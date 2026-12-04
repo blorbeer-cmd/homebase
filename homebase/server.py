@@ -1,0 +1,1964 @@
+"""Schlanker Webserver für homebase (nur Python-Standardbibliothek).
+
+Rechte prüft ausschließlich dieser Server: Ohne gültige Sitzung liefert die API nichts, der
+Familienbildschirm erhält eingeschränkte Antworten und darf keine Einstellungen lesen oder ändern.
+"""
+
+from __future__ import annotations
+
+import errno
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import socket
+import sqlite3
+import sys
+import threading
+import time as zeit
+from contextlib import ExitStack, contextmanager
+from dataclasses import replace
+from datetime import date, datetime, time, timedelta
+from http import HTTPStatus
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from . import ansicht, daten as daten_modul, mensamax_sim, regeln, speicher as speicher_modul, zugang
+from . import abruf as abruf_modul, buchen as buchen_modul, einrichten, familie as familie_modul, geheim as geheim_modul
+from .quellen import google_kalender, konfiguration
+from .ansicht import ELTERN, FAMILIE
+from .regeln import Einstellungen
+
+STATIC = Path(__file__).parent / "static"
+STATIC_TYPEN = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml"}
+COOKIE = "homebase_sitzung"
+SITZUNGSDAUER = {ELTERN: 12 * 3600, FAMILIE: 90 * 24 * 3600}
+MAX_KOERPER = 16384
+MAX_VERWERFEN = 1_048_576  # so viel eines abgelehnten Anfrage-Körpers wird vor dem Schließen noch gelesen (siehe _rest_verwerfen)
+FEHLVERSUCHE_LIMIT = 10
+FEHLVERSUCHE_FENSTER = 600
+MIN_CODE_LAENGE = 8
+MAX_CODE_LAENGE = 200
+ERSTES_DATUM, LETZTES_DATUM = date(2020, 1, 1), date(2035, 12, 31)
+PERSONEN_ZUGANG = "person:"
+
+
+class AuftragVerworfen(Exception):
+    """Ein Auftrag mit dieser Kennung wurde schon als "unbekannt" gemeldet und darf nicht mehr laufen."""
+
+
+class Zustand:
+    """Laufzeitdaten des Servers: Daten, Einstellungen, Zugangscodes und Sitzungen."""
+
+    def __init__(self, daten: dict, codes: dict[str, str], jetzt_fest: datetime | None = None,
+                 datenordner: Path | str | None = None, iterationen: int = zugang.ITERATIONEN,
+                 basis_roh: dict | None = None, echt: bool = False, geheim_fabrik=geheim_modul.standard,
+                 google_urls: dict | None = None, personen_codes: dict[str, str] | None = None,
+                 buchen: bool = False, buchen_fn=None):
+        for rolle, code in codes.items():
+            if rolle not in ansicht.ROLLEN or not isinstance(code, str) or not MIN_CODE_LAENGE <= len(code) <= MAX_CODE_LAENGE:
+                raise ValueError(f"Zugangscode für '{rolle}' muss {MIN_CODE_LAENGE} bis {MAX_CODE_LAENGE} Zeichen haben")
+        if FAMILIE not in codes or codes.get(ELTERN) == codes[FAMILIE]:
+            raise ValueError("Eltern und Familienbildschirm brauchen verschiedene Zugangscodes")
+        if datenordner is not None and not Path(datenordner).is_dir():
+            raise zugang.ZugangFehler(f"Datenordner '{datenordner}' existiert nicht")
+        if echt and (datenordner is None or basis_roh is None):
+            raise zugang.ZugangFehler("Lesebetrieb mit echten Quellen braucht einen Datenordner (HOMEBASE_DATENORDNER)")
+        # Lesebetrieb (lesender Pilot): echte Daten nur lesen; Bestellen, Abbestellen und Umplanen sind gesperrt.
+        self.echt = echt
+        # Buchen bei echtem MensaMax (HOMEBASE_BUCHEN=ein): eigener Schalter, nur im Lesebetrieb, standardmäßig aus.
+        if buchen and not echt:
+            raise ValueError("Buchen (HOMEBASE_BUCHEN=ein) gibt es nur im Lesebetrieb mit echten Daten (HOMEBASE_QUELLEN=echt)")
+        self.buchen = buchen
+        self.buchen_fn = buchen_fn  # Ersatz für mensamax.buchen (Tests)
+        # Zugänge (Kennwörter, Google) richtet die Einstellungsseite nur am PC selbst ein (siehe _lokal).
+        self.geheim_fabrik = geheim_fabrik
+        self.google_urls = {"auth": google_kalender.AUTH_URL, "token": google_kalender.TOKEN_URL,
+                            "api": google_kalender.API_URL, **(google_urls or {})}
+        self.google_status: dict[str, dict] = {}  # Google-Konto -> laufende oder letzte Verbindung (mit Kennung)
+        self.google_sperre = threading.Lock()  # Trennen und Abschluss einer Anmeldung schließen sich aus
+        self.daten = daten
+        self.jetzt_fest = jetzt_fest
+        self.datenordner = Path(datenordner) if datenordner is not None else None
+        self.iterationen = iterationen
+        # Wochenrhythmus und Ausnahmen sind nur mit Datenordner änderbar (SQLite, Etappe B).
+        self.speicher = None
+        if self.datenordner is not None and basis_roh is not None:
+            self.speicher = speicher_modul.Speicher(self.datenordner, basis_roh, echt=echt)
+            self._abruf_version = self.speicher.abruf_version()
+            self.daten = self.speicher.daten()
+        self._aufgeraeumt: datetime | None = None  # letzte Löschung nach der Jahresfrist (E7) im Lesebetrieb
+        self.einstellungen = Einstellungen()
+        if self.speicher is not None:
+            gespeichert = self.speicher.einstellungen_laden()
+            if gespeichert:
+                try:
+                    self.einstellungen = einstellungen_pruefen(self.einstellungen, gespeichert)
+                except ValueError as fehler:
+                    raise daten_modul.DatenFehler(f"Gespeicherte Einstellungen ungültig: {fehler}") from None
+        self.gespeichert, self.pruefer = self._zugaenge_laden(codes, personen_codes)
+        self.sitzungen: dict[str, tuple[str, float]] = {}
+        self.fehlversuche: dict[str, list[float]] = {}
+        self.sperre = threading.Lock()
+        self.aendern_sperre = threading.Lock()
+        self.schreib_sperre = threading.Lock()
+        # Anfrage-Kennung -> laufende Versuche je betroffenem (Kind, Tag). Mehrere Versuche mit derselben Kennung
+        # (z. B. erneutes Senden, während der erste noch läuft) zählen einzeln; erst nach dem letzten endet "läuft".
+        self._laufend: dict[str, list[list[tuple[str, str]]]] = {}
+        self._laufend_sperre = threading.Lock()
+        # "Jetzt abrufen" (Google): ein Abruf zur Zeit in diesem Prozess, höchstens einer je Minute.
+        self.abruf_sperre = threading.Lock()
+        self._letzter_handabruf: float | None = None  # zeit.monotonic() des letzten Starts
+        # "MensaMax abrufen": läuft im Hintergrund (Browser, Sekunden bis Minuten); die Oberfläche fragt den Status ab.
+        self.mensamax_sperre = threading.Lock()
+        self._mensamax_abruf: dict = {"zustand": "leer"}  # laufender oder letzter Abruf
+        self._mensamax_nr = 0
+        self._mensamax_abbruch = threading.Event()
+        self._letzter_mensamax: float | None = None  # zeit.monotonic() des letzten Starts
+        self._nachlesen_zeit: float | None = None  # zeit.monotonic() des letzten Nachlesens offener Buchungen
+        self._hintergrund: threading.Thread | None = None  # regelmäßige Klärung offener Buchungen (hintergrund_starten)
+        self._ende = threading.Event()
+
+    def _zugaenge_laden(self, codes, personen_codes):
+        gespeichert = zugang.laden(self.datenordner)
+        persoenlich = {k: v for k, v in gespeichert.items() if k.startswith(PERSONEN_ZUGANG)}
+        pruefer = {FAMILIE: zugang.Pruefer(code=codes[FAMILIE])}
+        if personen_codes is None and not persoenlich:
+            if ELTERN not in codes:
+                raise ValueError("Es fehlt der Zugang für Eltern")
+            alt = gespeichert.get(ELTERN)
+            if alt:
+                pruefer[ELTERN] = zugang.Pruefer(eintrag=alt)
+                if pruefer[ELTERN].passt(codes[FAMILIE]):
+                    raise zugang.ZugangFehler("Gerätecode und gespeicherter Eltern-Code müssen verschieden sein")
+                return {ELTERN: alt}, pruefer
+            pruefer[ELTERN] = zugang.Pruefer(code=codes[ELTERN])
+            return {}, pruefer
+
+        eltern = {p["id"] for p in self.daten["personen"].values() if p["art"] == "elternteil"}
+        if persoenlich and set(persoenlich) != {PERSONEN_ZUGANG + p for p in eltern}:
+            raise zugang.ZugangFehler("Persönliche Zugänge passen nicht zu den Eltern in den Familiendaten")
+        if not persoenlich:
+            if not isinstance(personen_codes, dict) or set(personen_codes) != eltern or len(eltern) != 2:
+                raise zugang.ZugangFehler("Für genau beide Elternteile einen persönlichen Code hinterlegen")
+            werte = list(personen_codes.values())
+            if any(not isinstance(code, str) or not MIN_CODE_LAENGE <= len(code) <= MAX_CODE_LAENGE for code in werte):
+                raise zugang.ZugangFehler("Persönliche Codes müssen 8 bis 200 Zeichen haben")
+            alt = zugang.Pruefer(eintrag=gespeichert[ELTERN]) if ELTERN in gespeichert else None
+            if len(set(werte + list(codes.values()))) != len(werte) + len(codes) or (alt and any(alt.passt(c) for c in werte)):
+                raise zugang.ZugangFehler("Persönliche Codes, alter Eltern-Code und Gerätecode müssen verschieden sein")
+            if self.datenordner is None:
+                raise zugang.ZugangFehler("Persönliche Zugänge brauchen einen Datenordner (HOMEBASE_DATENORDNER)")
+            persoenlich = {PERSONEN_ZUGANG + p: zugang.hash_erzeugen(c, self.iterationen) for p, c in personen_codes.items()}
+            try:
+                zugang.speichern(self.datenordner, persoenlich, self.jetzt())
+            except OSError:
+                raise zugang.ZugangFehler("Persönliche Zugänge konnten nicht gespeichert werden") from None
+        for konto, eintrag in persoenlich.items():
+            pruefer[konto] = zugang.Pruefer(eintrag=eintrag)
+            if pruefer[konto].passt(codes[FAMILIE]):
+                raise zugang.ZugangFehler("Gerätecode und persönliche Codes müssen verschieden sein")
+        return persoenlich, pruefer
+
+    def google_jetzt_abrufen(self) -> tuple[HTTPStatus, dict]:
+        """Liest die Google-Kalender sofort (wie 'python -m homebase.abruf google') und gibt (Status, Antwort) zurück.
+        Nur im Lesebetrieb. Dieselbe Sperre wie der Kommandozeilen-Abruf; läuft schon einer, gibt es sofort eine Meldung."""
+        if not self.echt or self.speicher is None:
+            return HTTPStatus.CONFLICT, {"fehler": "Abrufen ist nur im Lesebetrieb mit echten Daten möglich (HOMEBASE_QUELLEN=echt)."}
+        if not self.abruf_sperre.acquire(blocking=False):
+            return HTTPStatus.CONFLICT, {"fehler": "Ein Abruf läuft gerade. Bitte kurz warten und den Stand danach ansehen."}
+        try:
+            jetzt_zeit = zeit.monotonic()
+            if self._letzter_handabruf is not None and jetzt_zeit - self._letzter_handabruf < ABRUF_PAUSE:
+                rest = int(ABRUF_PAUSE - (jetzt_zeit - self._letzter_handabruf)) + 1
+                return HTTPStatus.TOO_MANY_REQUESTS, {
+                    "fehler": f"Der Kalender wurde gerade erst abgerufen. Bitte in {rest} Sekunden erneut versuchen."}
+            try:
+                geheim = self.geheim()
+                quellen = konfiguration.lesen(self.speicher.familie())
+                if not quellen.kalender:
+                    return HTTPStatus.CONFLICT, {"fehler": "Es ist noch kein Google-Kalender zugeordnet (Profil, Familie und Quellen)."}
+                with abruf_modul.allein(self.datenordner):
+                    self._letzter_handabruf = jetzt_zeit
+                    jetzt = self.jetzt()
+                    meldungen = abruf_modul.google_abrufen(
+                        self.speicher, quellen, geheim, jetzt, zeitraum=self.einstellungen.kalender_zeitraum,
+                        token_url=self.google_urls["token"], api_url=self.google_urls["api"])
+            except (abruf_modul.AbrufFehler, geheim_modul.GeheimFehler) as fehler:
+                return HTTPStatus.CONFLICT, {"fehler": str(fehler)}
+        finally:
+            self.abruf_sperre.release()
+        self.auffrischen()
+        probleme = [m for m in meldungen if "Stand unbekannt" in m]
+        return HTTPStatus.OK, {"ok": not probleme, "abgerufen": jetzt.isoformat(timespec="seconds"),
+                               "kalender": len(meldungen), "probleme": len(probleme), "meldungen": meldungen}
+
+    def mensamax_abruf_starten(self, datum, anzahl=1, kind=None) -> tuple[HTTPStatus, dict]:
+        """Startet das Lesen von `anzahl` Wochen ab der Woche von `datum` (alle Kinder mit MensaMax-Konto, oder nur `kind`)
+        im Hintergrund und gibt sofort den Status zurück. Nur im Lesebetrieb. Gleiche Sperre wie der Kommandozeilen-Abruf (abruf.allein), sie wird schon hier
+        belegt: Läuft ein anderer Abruf, gibt es sofort eine Meldung statt einer Wartezeit. Höchstens ein Abruf je Minute."""
+        if not self.echt or self.speicher is None:
+            return HTTPStatus.CONFLICT, {"fehler": "Abrufen ist nur im Lesebetrieb mit echten Daten möglich (HOMEBASE_QUELLEN=echt)."}
+        try:
+            wochen = abruf_modul.mensamax_wochen(datum, regeln.lokal(self.jetzt()).date(), anzahl)
+        except ValueError as fehler:
+            return HTTPStatus.BAD_REQUEST, {"fehler": str(fehler)}
+        if kind is not None and (not isinstance(kind, str) or not kind):
+            return HTTPStatus.BAD_REQUEST, {"fehler": "Bitte ein Kind angeben."}
+        with self.mensamax_sperre:
+            if self._mensamax_abruf.get("zustand") == "laeuft":
+                return HTTPStatus.CONFLICT, {"fehler": "Ein MensaMax-Abruf läuft gerade. Bitte kurz warten und das Ergebnis abwarten.",
+                                             "abruf": self._mensamax_abruf}
+            jetzt_zeit = zeit.monotonic()
+            if self._letzter_mensamax is not None and jetzt_zeit - self._letzter_mensamax < ABRUF_PAUSE:
+                rest = int(ABRUF_PAUSE - (jetzt_zeit - self._letzter_mensamax)) + 1
+                return HTTPStatus.TOO_MANY_REQUESTS, {
+                    "fehler": f"MensaMax wurde gerade erst abgerufen. Bitte in {rest} Sekunden erneut versuchen."}
+            stapel = ExitStack()
+            try:
+                abruf_modul.playwright_pruefen()  # fehlende Abhängigkeiten sofort melden, nicht erst im Hintergrund
+                geheim = self.geheim()
+                quellen = konfiguration.lesen(self.speicher.familie())
+                if not quellen.mensamax:
+                    return HTTPStatus.CONFLICT, {"fehler": "Es ist noch kein MensaMax-Konto zugeordnet (Profil, Familie und Quellen)."}
+                if kind is not None and kind not in {k.kind for k in quellen.mensamax}:
+                    return HTTPStatus.BAD_REQUEST, {"fehler": "Für dieses Kind ist kein MensaMax-Konto zugeordnet."}
+                stapel.enter_context(abruf_modul.allein(self.datenordner))
+            except (abruf_modul.AbrufFehler, geheim_modul.GeheimFehler) as fehler:
+                stapel.close()
+                return HTTPStatus.CONFLICT, {"fehler": str(fehler)}
+            jetzt = self.jetzt()
+            self._letzter_mensamax = jetzt_zeit
+            self._mensamax_nr += 1
+            status = {"nr": self._mensamax_nr, "zustand": "laeuft", "woche": wochen[0].isoformat(),
+                      "wochen": [w.isoformat() for w in wochen], "kind": kind, "fortschritt": None, "abbruch": False,
+                      "gestartet": jetzt.isoformat(timespec="seconds"), "beendet": None, "ok": None, "text": None, "meldungen": []}
+            self._mensamax_abruf = status
+            self._mensamax_abbruch = threading.Event()
+            try:
+                threading.Thread(target=self._mensamax_lauf, args=(status, stapel, quellen, geheim, jetzt, wochen, kind, self._mensamax_abbruch),
+                                 daemon=True).start()
+            except BaseException:
+                stapel.close()
+                self._mensamax_abruf = {"zustand": "leer"}
+                raise
+            return HTTPStatus.ACCEPTED, dict(status)
+
+    def _mensamax_lauf(self, status: dict, stapel: ExitStack, quellen, geheim, jetzt: datetime, wochen: list,
+                       kind: str | None = None, abbruch: threading.Event | None = None) -> None:
+        meldungen: list[str] = []
+
+        def fortschritt(kind_nr: int, kinder: int, woche_nr: int, anzahl: int) -> None:
+            with self.mensamax_sperre:
+                status["fortschritt"] = {"kind_nr": kind_nr, "kinder": kinder, "woche_nr": woche_nr, "wochen": anzahl}
+
+        try:
+            with stapel:  # gibt die Sperre am Ende frei
+                kanal = os.environ.get("HOMEBASE_BROWSER_KANAL", "msedge") or None
+                meldungen = abruf_modul.mensamax_abrufen(self.speicher, quellen, geheim, jetzt, kanal, wochen, kind=kind,
+                                                         fortschritt=fortschritt, abbruch=abbruch.is_set if abbruch else None)
+            self.auffrischen()
+            probleme = [m for m in meldungen if "Stand unbekannt" in m]
+            kinder = 1 if kind else len(quellen.mensamax)
+            wann = f"{regeln.lokal(self.jetzt()):%H:%M}"
+            raum = f"die Woche ab {wochen[0]:%d.%m.%Y}" if len(wochen) == 1 else f"{len(wochen)} Wochen ab {wochen[0]:%d.%m.%Y}"
+            gesamt = kinder * len(wochen)
+            if abbruch is not None and abbruch.is_set():
+                ergebnis = ("abgebrochen", False, f"Abruf um {wann} Uhr abgebrochen: {len(meldungen)} von {gesamt} Kind-Wochen gelesen"
+                            f"{f', davon {len(probleme)} mit Stand unbekannt' if probleme else ''}. "
+                            "Nicht gelesene Wochen bleiben auf ihrem bisherigen Stand.")
+            elif probleme:
+                teil = (f"bei {len(probleme)} von {kinder} Kindern" if len(wochen) == 1
+                        else f"{len(probleme)} von {gesamt} Kind-Wochen")
+                ergebnis = ("fehler", False, f"Abruf um {wann} Uhr für {raum} mit Problemen: {teil} unvollständig (Stand unbekannt).")
+            else:
+                ergebnis = ("fertig", True, f"MensaMax um {wann} Uhr abgerufen für {raum} (Kinder: {kinder}).")
+        except Exception as fehler:  # noqa: BLE001 - nie als Erfolg melden; Details nur als Art des Fehlers
+            ergebnis = ("fehler", False, f"Der Abruf ist unerwartet fehlgeschlagen ({type(fehler).__name__}). Stand unbekannt.")
+        with self.mensamax_sperre:
+            status.update(zustand=ergebnis[0], ok=ergebnis[1], text=ergebnis[2], meldungen=meldungen,
+                          beendet=self.jetzt().isoformat(timespec="seconds"))
+
+    def mensamax_abruf_abbrechen(self, nr) -> tuple[HTTPStatus, dict]:
+        """Bittet den laufenden MensaMax-Abruf mit der Nummer `nr`, nach dem aktuellen Schritt zu enden (der Browser liest eine
+        Woche zu Ende). Die Nummer ist die des angezeigten Laufs: Ein Tab mit veralteter Anzeige beendet nie einen neueren Lauf."""
+        if not self.echt or self.speicher is None:
+            return HTTPStatus.CONFLICT, {"fehler": "Abrufen ist nur im Lesebetrieb mit echten Daten möglich (HOMEBASE_QUELLEN=echt)."}
+        if isinstance(nr, bool) or not isinstance(nr, int) or nr < 1:
+            return HTTPStatus.BAD_REQUEST, {"fehler": "Bitte die Nummer des angezeigten Abrufs angeben."}
+        with self.mensamax_sperre:
+            if self._mensamax_abruf.get("zustand") != "laeuft":
+                return HTTPStatus.CONFLICT, {"fehler": "Es läuft gerade kein MensaMax-Abruf."}
+            if self._mensamax_abruf.get("nr") != nr:
+                return HTTPStatus.CONFLICT, {"fehler": "Dieser Abruf ist schon beendet; es läuft ein anderer. Bitte die Anzeige aktualisieren.",
+                                             "abruf": dict(self._mensamax_abruf)}
+            self._mensamax_abbruch.set()
+            self._mensamax_abruf["abbruch"] = True
+            return HTTPStatus.OK, dict(self._mensamax_abruf)
+
+    def mensamax_abruf_status(self) -> tuple[HTTPStatus, dict]:
+        if not self.echt or self.speicher is None:
+            return HTTPStatus.CONFLICT, {"fehler": "Abrufen ist nur im Lesebetrieb mit echten Daten möglich (HOMEBASE_QUELLEN=echt)."}
+        with self.mensamax_sperre:
+            return HTTPStatus.OK, dict(self._mensamax_abruf)
+
+    def geheim(self):
+        """Ablage für die Zugänge dieses Datenordners (geheim.Bereich); GeheimFehler, wenn keine eingerichtet ist."""
+        if self.speicher is None:
+            raise geheim_modul.GeheimFehler("Ohne Datenordner lassen sich keine Zugänge speichern.")
+        return geheim_modul.fuer_datenordner(self.speicher, self.geheim_fabrik())
+
+    def auffrischen(self) -> None:
+        """Lesebetrieb: Hat ein Abruf (python -m homebase.abruf) neue Stände gespeichert, Daten neu laden."""
+        if not self.echt:
+            return
+        # Löschfrist (E7) auch, wenn keine Abrufe mehr laufen: höchstens einmal je Stunde, vor dem Laden.
+        jetzt = self.jetzt()
+        if self._aufgeraeumt is None or not timedelta(0) <= jetzt - self._aufgeraeumt < timedelta(hours=1):
+            self.speicher.aufraeumen(jetzt)
+            self._aufgeraeumt = jetzt
+        version = self.speicher.abruf_version()
+        if version != self._abruf_version:
+            with self.schreib_sperre:
+                self.daten = self.speicher.daten()
+                self._abruf_version = version
+        self.buchungen_klaeren()
+
+    def hintergrund_starten(self, intervall: float = 60.0) -> None:
+        """Lesebetrieb: Prüft offene Buchungen ab sofort und danach in Abständen, auch ohne dass jemand die App öffnet (E5:
+        Nach einem Neustart liest homebase offene Aktionen selbst nach). Fehler hier stoppen die Prüfung nie."""
+        if not self.echt or self.speicher is None or self._hintergrund is not None:
+            return
+        self._ende = threading.Event()
+
+        def lauf() -> None:
+            while True:
+                try:
+                    self.auffrischen()
+                except Exception:  # noqa: BLE001 - die nächste Runde versucht es erneut
+                    pass
+                if self._ende.wait(intervall):
+                    return
+
+        self._hintergrund = threading.Thread(target=lauf, daemon=True, name="homebase-nachlesen")
+        self._hintergrund.start()
+
+    def hintergrund_beenden(self) -> None:
+        if self._hintergrund is not None:
+            self._ende.set()
+            self._hintergrund.join(10)
+            self._hintergrund = None
+
+    def buchungen_klaeren(self) -> None:
+        """Offene Buchungen (gesendet, unklar, geplant) aus den neuesten Abrufen klären und, solange welche offen sind, in
+        Abständen von fünf Minuten selbst nachlesen lassen (E5). Eine Buchung wird dabei nie erneut gesendet."""
+        if self.speicher.buchungen(nur_offen=True):
+            if buchen_modul.klaeren(self.speicher, self.daten, self.laufende_auftraege, self.jetzt()):
+                with self.schreib_sperre:
+                    self.daten = self.speicher.daten()
+                    self._abruf_version = self.speicher.abruf_version()
+        laufend = self.laufende_auftraege()
+        offen = [b for b in self.speicher.buchungen(nur_offen=True) if b["anfrage_id"] not in laufend]
+        if self.buchen and offen and (self._nachlesen_zeit is None or zeit.monotonic() - self._nachlesen_zeit > 300):
+            self.buchungen_nachlesen()
+
+    def buchungen_nachlesen(self) -> tuple[HTTPStatus, dict]:
+        """Liest die Wochen offener Buchungen bei MensaMax nur lesend neu (Hintergrundabruf wie "MensaMax abrufen")."""
+        if not self.buchen:
+            return HTTPStatus.CONFLICT, {"fehler": "Buchen ist nicht eingeschaltet."}
+        wochen = buchen_modul.offene_wochen(self.speicher, regeln.lokal(self.jetzt()).date())
+        if not wochen:
+            return HTTPStatus.OK, {"offen": False, "text": "Es gibt nichts nachzulesen."}
+        self._nachlesen_zeit = zeit.monotonic()
+        return self.mensamax_abruf_starten(wochen[0].isoformat(), (wochen[-1] - wochen[0]).days // 7 + 1)
+
+    def jetzt(self) -> datetime:
+        if self.jetzt_fest is not None:
+            return self.jetzt_fest
+        return datetime.now(regeln.ZEITZONE)
+
+    def _versuche(self, adresse: str, jetzt: float) -> list[float]:
+        versuche = [t for t in self.fehlversuche.get(adresse, []) if jetzt - t < FEHLVERSUCHE_FENSTER]
+        self.fehlversuche[adresse] = versuche
+        return versuche
+
+    def _fehlversuch(self, adresse: str) -> None:
+        with self.sperre:
+            self._versuche(adresse, zeit.monotonic()).append(zeit.monotonic())
+
+    def gesperrt(self, adresse: str) -> bool:
+        with self.sperre:
+            return len(self._versuche(adresse, zeit.monotonic())) >= FEHLVERSUCHE_LIMIT
+
+    def _konto_zu_code(self, code: str) -> tuple[str | None, object]:
+        """Konto zum Code und der dafür verwendete Prüfer. Die Hash-Prüfung dauert bewusst etwas; sie läuft
+        außerhalb der Sperre."""
+        konto, verwendet = None, None
+        for kandidat, pruefer in list(self.pruefer.items()):
+            if pruefer.passt(code):
+                konto, verwendet = kandidat, pruefer
+        return konto, verwendet
+
+    def anmelden(self, code: str, adresse: str) -> str | None:
+        if self.gesperrt(adresse):
+            return None
+        konto, verwendet = self._konto_zu_code(code)
+        if konto is None:
+            self._fehlversuch(adresse)
+            return None
+        with self.sperre:
+            # Wurde der Code während der Prüfung geändert, gilt der alte nicht mehr: keine Sitzung anlegen.
+            if self.pruefer.get(konto) is not verwendet:
+                return None
+            jetzt = zeit.monotonic()
+            # Abgelaufene Sitzungen bei jeder Anmeldung aufräumen.
+            self.sitzungen = {t: s for t, s in self.sitzungen.items() if s[1] > jetzt}
+            token = secrets.token_urlsafe(32)
+            self.sitzungen[token] = (konto, jetzt + SITZUNGSDAUER[self._rolle(konto)])
+            return token
+
+    def zugang_info(self, token: str) -> dict:
+        eintrag = self.gespeichert.get(self.konto(token))
+        return {"aenderbar": self.datenordner is not None, "geaendert": eintrag.get("geaendert") if eintrag else None}
+
+    def eltern_code_aendern(self, token: str, aktuell, neu, adresse: str) -> tuple[int, str]:
+        """Ändert den Code der angemeldeten Person und beendet ihre anderen Sitzungen."""
+        if self.datenordner is None:
+            return HTTPStatus.CONFLICT, "Ändern ist erst möglich, wenn ein Datenordner eingerichtet ist (HOMEBASE_DATENORDNER)."
+        if not isinstance(aktuell, str) or not isinstance(neu, str) or not aktuell or len(aktuell) > MAX_CODE_LAENGE:
+            return HTTPStatus.BAD_REQUEST, "Bitte bisherigen und neuen Code angeben."
+        if self.gesperrt(adresse):
+            return HTTPStatus.TOO_MANY_REQUESTS, "Zu viele Fehlversuche. Bitte in 10 Minuten erneut versuchen."
+        if not MIN_CODE_LAENGE <= len(neu) <= MAX_CODE_LAENGE:
+            return HTTPStatus.BAD_REQUEST, f"Der neue Code braucht {MIN_CODE_LAENGE} bis {MAX_CODE_LAENGE} Zeichen."
+        with self.aendern_sperre:
+            konto = self.konto(token)
+            if self._rolle(konto) != ELTERN:
+                return HTTPStatus.FORBIDDEN, "Bitte mit einem Elternzugang anmelden."
+            if not self.pruefer[konto].passt(aktuell):
+                self._fehlversuch(adresse)
+                return HTTPStatus.FORBIDDEN, "Der bisherige Code stimmt nicht."
+            if neu == aktuell:
+                return HTTPStatus.BAD_REQUEST, "Der neue Code ist derselbe wie der bisherige."
+            if any(p.passt(neu) for k, p in self.pruefer.items() if k != konto):
+                self._fehlversuch(adresse)
+                return HTTPStatus.BAD_REQUEST, "Bitte einen Code wählen, der für keinen anderen Zugang verwendet wird."
+            eintrag = {**zugang.hash_erzeugen(neu, self.iterationen), "geaendert": self.jetzt().isoformat(timespec="seconds")}
+            try:
+                zugang.speichern(self.datenordner, {**self.gespeichert, konto: eintrag}, self.jetzt())
+            except OSError:
+                return HTTPStatus.INTERNAL_SERVER_ERROR, "Der neue Code konnte nicht gespeichert werden. Der bisherige gilt weiter."
+            with self.sperre:
+                self.gespeichert[konto] = eintrag
+                self.pruefer[konto] = zugang.Pruefer(eintrag=eintrag)
+                self.sitzungen = {t: s for t, s in self.sitzungen.items() if s[0] != konto or t == token}
+        betroffene = "mit Eltern-Zugang" if konto == ELTERN else "mit diesem Zugang"
+        return HTTPStatus.OK, f"Gespeichert. Andere Geräte {betroffene} sind abgemeldet."
+
+    def konto(self, token: str | None) -> str | None:
+        if not token:
+            return None
+        with self.sperre:
+            eintrag = self.sitzungen.get(token)
+            if eintrag is None:
+                return None
+            konto, ablauf = eintrag
+            if zeit.monotonic() > ablauf:
+                del self.sitzungen[token]
+                return None
+            return konto
+
+    @staticmethod
+    def _rolle(konto: str | None) -> str | None:
+        if konto is None:
+            return None
+        return FAMILIE if konto == FAMILIE else ELTERN
+
+    @staticmethod
+    def person(konto: str | None) -> str | None:
+        return konto.removeprefix(PERSONEN_ZUGANG) if konto and konto.startswith(PERSONEN_ZUGANG) else None
+
+    def rolle(self, token: str | None) -> str | None:
+        return self._rolle(self.konto(token))
+
+    def sitzungsinfo(self, konto: str) -> dict:
+        info = {"rolle": self._rolle(konto), "lesebetrieb": self.echt, "buchen": self.buchen}
+        person = self.person(konto)
+        if person is not None:
+            info["person"] = {"id": person, "name": self.daten["personen"][person]["name"]}
+        return info
+
+    def abmelden(self, token: str | None) -> None:
+        with self.sperre:
+            self.sitzungen.pop(token or "", None)
+
+    # --- Laufende Essensaufträge ------------------------------------------------
+    @contextmanager
+    def auftrag_laufend(self, anfrage_id: str, paare: list[tuple[str, date]]):
+        """Markiert einen Versuch als laufend, bis er beendet ist (auch bei Fehlern). Unter der Sperre geschieht
+        kein Datenbankzugriff; ob die Kennung verworfen ist, prüft die Buchung in ihrer eigenen Transaktion."""
+        with self._laufend_sperre:
+            versuch = [(kind, tag.isoformat()) for kind, tag in paare]
+            self._laufend.setdefault(anfrage_id, []).append(versuch)
+        try:
+            yield
+        finally:
+            with self._laufend_sperre:
+                versuche = self._laufend[anfrage_id]
+                versuche.remove(versuch)
+                if not versuche:
+                    del self._laufend[anfrage_id]
+
+    def auftrag_laeuft(self, anfrage_id: str) -> bool:
+        with self._laufend_sperre:
+            return anfrage_id in self._laufend
+
+    def auftrag_klaeren(self, anfrage_id: str) -> tuple[str, dict | None]:
+        """Stand eines Auftrags: ("laeuft", None), ("fertig", Ergebnis) oder ("unbekannt", None).
+        "unbekannt" ist endgültig: Die Kennung wird dauerhaft in der Datenbank verworfen, ein später
+        eintreffender Versuch damit nie ausgeführt (auch nach einem Neustart). Ohne Datenordner gibt es keine
+        Aufträge.
+
+        Abstimmung mit einer Buchung derselben Kennung: Ist ein Versuch angemeldet, gilt "läuft". Sonst liest
+        speicher.anfrage_klaeren Ergebnis und Sperre in einer Schreibtransaktion; die Buchung prüft die Sperre in
+        der Transaktion, in der sie ihr Ergebnis speichert. Die Datenbank ordnet beide: Entweder sieht die Klärung
+        das gespeicherte Ergebnis ("fertig") oder die Buchung sieht die Sperre (abgelehnt, nichts gebucht)."""
+        with self._laufend_sperre:
+            if anfrage_id in self._laufend:
+                return "laeuft", None
+        if self.speicher is None:
+            return "unbekannt", None
+        # Protokollzeilen prüfen und die Kennung verwerfen in EINER Transaktion: Die Planung eines Auftrags (gleiche Sperre) kommt
+        # entweder vorher (dann gibt es Zeilen) oder nachher (dann sieht sie die verworfene Kennung und sendet nichts).
+        with self.speicher.eine_transaktion():
+            if self.echt and self.speicher.buchungen(anfrage_id):
+                # Echte Buchung mit Aktionsprotokoll: nie "unbekannt", auch nicht nach einem Neustart. Offene Tage stehen im
+                # Ergebnis als "unklar".
+                return "fertig", self.buchung_ergebnis(anfrage_id)
+            ergebnis = self.speicher.anfrage_klaeren(anfrage_id, self.jetzt())
+        return ("fertig", ergebnis) if ergebnis is not None else ("unbekannt", None)
+
+    def buchung_ergebnis(self, anfrage_id: str) -> dict:
+        """Ergebnis eines echten Buchungsauftrags aus dem Aktionsprotokoll (gespeichert oder, nach einem Abbruch, neu aufgebaut)."""
+        ergebnis = self.speicher.bestellanfrage_laden(anfrage_id)
+        if ergebnis is None or any(b["zustand"] in ("geplant", "gesendet") for b in self.speicher.buchungen(anfrage_id)):
+            ergebnis = buchen_modul.ergebnis_erneuern(self.speicher, self.speicher.daten(), anfrage_id, ergebnis, self.jetzt())
+        return ergebnis
+
+    def laufende_paare(self) -> set[tuple[str, str]]:
+        """Kind-Tag-Paare, deren Stand unbekannt ist: laufende Aufträge und (bei echtem Buchen) offene Einträge des Aktionsprotokolls."""
+        with self._laufend_sperre:
+            paare = {paar for versuche in self._laufend.values() for versuch in versuche for paar in versuch}
+        if self.echt and self.speicher is not None:  # auch bei ausgeschaltetem Buchen: Offene Aktionen verbergen wir nie
+            paare |= {(b["kind"], b["datum"]) for b in self.speicher.buchungen(nur_offen=True)}
+        return paare
+
+    def unklare_paare(self) -> set[tuple[str, str]]:
+        """Tage, deren Auftrag nicht mehr läuft, aber nicht geklärt ist (gesendet oder unklar im Aktionsprotokoll)."""
+        if not self.echt or self.speicher is None:
+            return set()
+        laufend = self.laufende_auftraege()
+        return {(b["kind"], b["datum"]) for b in self.speicher.buchungen(nur_offen=True) if b["anfrage_id"] not in laufend}
+
+    def laufende_auftraege(self) -> set[str]:
+        with self._laufend_sperre:
+            return set(self._laufend)
+
+    def auftrag_versuche(self, anfrage_id: str) -> int:
+        with self._laufend_sperre:
+            return len(self._laufend.get(anfrage_id, []))
+def einstellungen_als_json(einst: Einstellungen) -> dict:
+    return {
+        "mensamax_max_alter_stunden": einst.mensamax_max_alter_stunden,
+        "kalender_max_alter_minuten": einst.kalender_max_alter_minuten,
+        "kalender_zeitraum": einst.kalender_zeitraum,
+        "erinnerung_vortag": einst.erinnerung_vortag.strftime("%H:%M"),
+        **{feld: getattr(einst, feld) for feld in FRIST_TAGE},
+        **{feld: getattr(einst, feld).strftime("%H:%M") if getattr(einst, feld) else None for feld in FRIST_ZEIT},
+    }
+
+
+FRIST_TAGE = ("bestellen_tage_vorher", "abbestellen_tage_vorher")
+FRIST_ZEIT = ("bestellen_bis", "abbestellen_bis")
+
+
+def einstellungen_pruefen(alt: Einstellungen, eingabe) -> Einstellungen:
+    """Prüft geänderte Einstellungen nach Typ und erlaubtem Bereich."""
+    if not isinstance(eingabe, dict) or not eingabe:
+        raise ValueError("Bitte mindestens eine Einstellung angeben.")
+    erlaubt = {"mensamax_max_alter_stunden": (1, 168), "kalender_max_alter_minuten": (1, 1440)}
+    neu = {}
+    for feld, wert in eingabe.items():
+        if feld in erlaubt:
+            unten, oben = erlaubt[feld]
+            if not isinstance(wert, int) or isinstance(wert, bool) or not unten <= wert <= oben:
+                raise ValueError(f"'{feld}' muss eine ganze Zahl zwischen {unten} und {oben} sein.")
+            neu[feld] = wert
+        elif feld == "kalender_zeitraum":
+            if not isinstance(wert, str) or wert not in regeln.KALENDER_ZEITRAEUME:
+                raise ValueError("Abrufzeitraum der Kalender: bitte 2 Wochen, 1, 3, 6 oder 12 Monate wählen "
+                                 f"({', '.join(regeln.KALENDER_ZEITRAEUME)}).")
+            neu[feld] = wert
+        elif feld in FRIST_TAGE:
+            if wert is not None and (not isinstance(wert, int) or isinstance(wert, bool) or not 0 <= wert <= 14):
+                raise ValueError("Frist: Tage vorher müssen eine ganze Zahl zwischen 0 und 14 sein.")
+            neu[feld] = wert
+        elif feld in FRIST_ZEIT:
+            if wert in (None, ""):
+                neu[feld] = None
+                continue
+            try:
+                if not isinstance(wert, str) or len(wert) != 5:
+                    raise ValueError
+                neu[feld] = time.fromisoformat(wert)
+            except ValueError:
+                raise ValueError("Frist: Uhrzeit bitte als HH:MM angeben.") from None
+        elif feld == "erinnerung_vortag":
+            try:
+                if not isinstance(wert, str) or len(wert) != 5:
+                    raise ValueError
+                neu[feld] = time.fromisoformat(wert)
+            except ValueError:
+                raise ValueError("'erinnerung_vortag' muss eine Uhrzeit HH:MM sein.") from None
+        else:
+            raise ValueError(f"Unbekannte Einstellung '{feld}'.")
+    ergebnis = replace(alt, **neu)
+    for tage, zeit in zip(FRIST_TAGE, FRIST_ZEIT):
+        if (getattr(ergebnis, tage) is None) != (getattr(ergebnis, zeit) is None):
+            raise ValueError("Frist: Tage vorher und Uhrzeit gemeinsam angeben oder beides leer lassen.")
+    return ergebnis
+
+
+ABRUF_PAUSE = 60  # Sekunden zwischen zwei Abrufen per Knopf
+LOKALE_ADRESSEN = ("127.0.0.1", "localhost")  # der Webserver bindet nur IPv4; "::1" ginge nicht
+NUR_LESEN = ("Lesebetrieb mit echten Daten: Bestellen, Abbestellen und Umplanen sind hier gesperrt. "
+             "Bitte direkt in MensaMax bzw. im Kalender ändern.")
+PLANEN_AUS = "Planen ist erst möglich, wenn ein Datenordner eingerichtet ist (HOMEBASE_DATENORDNER)."
+AUSNAHME_FELDER = {"art", "kind", "person", "datum", "von", "bis", "bringen", "abholen", "bringt", "holt", "notiz"}
+
+
+def meldung_ohne_ort(fehler: Exception) -> str:
+    """Prüfmeldungen ohne interne Kennungen, verständlich für die Familie."""
+    text = str(fehler)
+    teil = text.split(": ", 1)
+    return f"Angaben unvollständig oder widersprüchlich: {teil[1] if len(teil) == 2 else text}."
+
+
+def ausnahme_eingabe(eingabe: dict) -> dict:
+    """Erlaubte Felder einer neuen Ausnahme; alles Weitere prüft daten.pruefen."""
+    if not set(eingabe) <= AUSNAHME_FELDER:
+        raise ValueError("Unbekannte Angaben in der Ausnahme.")
+    ausnahme = {}
+    for feld, wert in eingabe.items():
+        if wert is None and feld in ("bringt", "holt"):
+            ausnahme[feld] = None  # ausdrücklich niemand: Aufgabe ist offen
+            continue
+        if not isinstance(wert, str) or len(wert) > 200:
+            raise ValueError(f"'{feld}' ist ungültig.")
+        wert = wert.strip()
+        if wert:
+            ausnahme[feld] = wert
+    if "art" not in ausnahme:
+        raise ValueError("Bitte die Art der Ausnahme wählen.")
+    return ausnahme
+
+
+def rhythmus_eingabe(eingabe, daten: dict) -> dict:
+    """Ganze Woche aus der Oberfläche: alle Kinder, Montag bis Sonntag, optional Arbeitszeiten."""
+    if not isinstance(eingabe, dict) or set(eingabe) - {"gueltig_ab", "kinder", "eltern"}:
+        raise ValueError("Bitte Gültigkeitsbeginn, Kinder und Arbeitszeiten angeben.")
+    ab = eingabe.get("gueltig_ab")
+    try:
+        if not isinstance(ab, str) or len(ab) != 10 or not ERSTES_DATUM <= date.fromisoformat(ab) <= LETZTES_DATUM:
+            raise ValueError
+    except ValueError:
+        raise ValueError("Gültig ab: bitte ein Datum angeben.") from None
+    kinder = eingabe.get("kinder")
+    if not isinstance(kinder, dict) or set(kinder) != {k["id"] for k in daten["kinder"]}:
+        raise ValueError("Der Wochenrhythmus braucht Angaben für jedes Kind.")
+    eltern = eingabe.get("eltern") or {}
+    if not isinstance(eltern, dict):
+        raise ValueError("Arbeitszeiten ungültig.")
+    return {"gueltig_ab": ab, "kinder": kinder, "eltern": eltern}
+
+
+# Arten, die neu angelegt werden dürfen (nur Kinder). Ältere Erwachsenen-Arten wirken weiter und lassen sich löschen.
+KINDER_ARTEN = frozenset({"krank", "spaeter_bringen", "frueher_abholen", "zustaendigkeit", "essen_verzicht"})
+
+
+def vorschau_stand(vorschau: dict) -> str:
+    """Kennzeichen der Folgen einer Vorschau; ändern sie sich bis zum Speichern, ist eine neue Bestätigung nötig."""
+    inhalt = json.dumps(vorschau, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(inhalt.encode("utf-8")).hexdigest()[:32]
+
+
+def termin_stand(termin: dict) -> str:
+    """Kennzeichen des Terminstands, den eine Vorschau gezeigt hat (Beginn und Ende)."""
+    return f"{termin['start'].isoformat()}/{termin['ende'].isoformat()}"
+
+
+def planung_als_json(z: "Zustand", person: str | None) -> dict:
+    """Alles, was die Planungsansicht der Eltern braucht (Rohwerte zum Bearbeiten)."""
+    if z.speicher is None:
+        return {"aenderbar": False}
+    roh = z.speicher.roh()
+    heute = regeln.lokal(z.jetzt()).date().isoformat()
+    versionen = sorted(roh["wochenrhythmus"], key=lambda v: v["gueltig_ab"])
+    aktuell = [v for v in versionen if v["gueltig_ab"] <= heute]
+    zukunft = [v for v in versionen if v["gueltig_ab"] > heute]
+    bearbeiten = zukunft[-1] if zukunft else (aktuell[-1] if aktuell else None)
+
+    def ende(a):
+        return a.get("datum") or a.get("bis") or ""
+
+    anstehend = (a for a in roh["ausnahmen"] if ende(a) >= heute)
+    ausnahmen = []
+    for a in sorted(anstehend, key=lambda a: (a.get("datum") or a.get("von") or "", a["id"])):
+        if a["art"] in daten_modul.AUSNAHME_ARTEN_PERSON and person not in (None, a["person"]):
+            # Nur die für die gemeinsame Planung nötige Abwesenheit ausgeben.
+            a = {**{k: a[k] for k in ("id", "person", "datum", "von", "bis") if k in a}, "art": "nicht_verfuegbar"}
+        ausnahmen.append(a)
+    return {
+        "aenderbar": True,
+        "heute": heute,
+        "kinder": [{"id": k["id"], "name": k["name"]} for k in roh["kinder"]],
+        "personen": [{"id": p["id"], "name": p["name"], "art": p["art"]} for p in roh["personen"]],
+        "rhythmus": bearbeiten,
+        "rhythmen": versionen,  # alle Versionen: Vorlage passend zum gewählten Gültigkeitsdatum
+        "rhythmus_stand": speicher_modul.rhythmus_stand(roh["wochenrhythmus"]),
+        "versionen": [v["gueltig_ab"] for v in versionen],
+        "ausnahmen": ausnahmen,
+    }
+
+
+def bestell_aktion(eingabe) -> str:
+    aktion = eingabe.get("aktion", "bestellen") if isinstance(eingabe, dict) else "bestellen"
+    if aktion not in ("bestellen", "abbestellen"):
+        raise ValueError("Aktion muss 'bestellen' oder 'abbestellen' sein.")
+    return aktion
+
+
+def bestaetigung_eingabe(eingabe) -> tuple[frozenset, int]:
+    """Die in der Vorschau bestätigten Kind-Tag-Paare und die angezeigte Summe."""
+    b = eingabe.get("bestaetigt") if isinstance(eingabe, dict) else None
+    if not isinstance(b, dict) or not {"tage", "summe_cent"} <= set(b) <= {"tage", "summe_cent", "konto_stand"} \
+            or not isinstance(b["tage"], list) or len(b["tage"]) > 200:
+        raise ValueError("Bitte zuerst die Vorschau anzeigen und bestätigen.")
+    if not isinstance(b["summe_cent"], int) or isinstance(b["summe_cent"], bool) or not 0 <= b["summe_cent"] <= 10_000_000:
+        raise ValueError("Ungültige Summe.")
+    if "konto_stand" in b and (not isinstance(b["konto_stand"], str) or len(b["konto_stand"]) > 64):
+        raise ValueError("Ungültige Bestätigung.")
+    paare = set()
+    for t in b["tage"]:
+        # "preis_cent" (Einzelpreis der Vorschau, auch null) ist optional; im Lesebetrieb verlangt der Server ihn (bestaetigte_preise).
+        if not isinstance(t, dict) or not {"kind", "datum"} <= set(t) <= {"kind", "datum", "preis_cent"} \
+                or not all(isinstance(t[w], str) for w in ("kind", "datum")):
+            raise ValueError("Ungültige Bestätigung.")
+        preis = t.get("preis_cent")
+        if "preis_cent" in t and preis is not None and (not isinstance(preis, int) or isinstance(preis, bool) or not 0 <= preis <= 10_000_000):
+            raise ValueError("Ungültige Bestätigung.")
+        if len(t["kind"]) > 40 or len(t["datum"]) != 10:
+            raise ValueError("Ungültige Bestätigung.")
+        paare.add((t["kind"], t["datum"]))
+    return frozenset(paare), b["summe_cent"]
+
+
+def bestaetigte_preise(eingabe) -> dict | None:
+    """Einzelpreise je Kind und Tag, wie die Vorschau sie gezeigt hat (None, wenn die Bestätigung sie nicht enthält).
+    Setzt eine bereits geprüfte Bestätigung voraus (bestaetigung_eingabe)."""
+    tage = eingabe["bestaetigt"]["tage"]
+    if not all("preis_cent" in t for t in tage):
+        return None
+    return {(t["kind"], t["datum"]): t["preis_cent"] for t in tage}
+
+
+def oberflaeche_version() -> str:
+    """Undurchsichtige Kennung der ausgelieferten Oberfläche; ändert sie sich, bietet die Seite Neuladen an."""
+    merkmale = sorted((f.name, f.stat().st_mtime_ns, f.stat().st_size) for f in STATIC.iterdir() if f.suffix in STATIC_TYPEN)
+    return hashlib.sha256(repr(merkmale).encode()).hexdigest()[:16]
+
+
+class Anfrage(BaseHTTPRequestHandler):
+    server_version = "homebase"
+    sys_version = ""
+    zustand: Zustand  # wird in erzeugen() gesetzt
+    protokoll = True
+
+    def handle_one_request(self):
+        self._koerper_gelesen = False
+        self._zurueckhalten = None
+        self.command = None
+        try:
+            super().handle_one_request()
+        finally:
+            self._rest_verwerfen()
+
+    def _rest_verwerfen(self):
+        """Liest einen nicht gelesenen Anfrage-Körper, bevor die Verbindung schließt. Antwortet der Server früh (etwa 401
+        oder 403 vor dem Lesen) und schließt die Verbindung mit ungelesenen Daten, setzt das Betriebssystem sie zurück
+        (RST); unter Windows verliert der Browser dann auch die schon gesendete Antwort (WinError 10053, "Keine Verbindung")."""
+        if self._koerper_gelesen or getattr(self, "headers", None) is None or getattr(self, "command", None) in (None, "GET", "HEAD"):
+            return
+        try:
+            laenge = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return
+        if not 0 < laenge <= MAX_VERWERFEN:
+            return  # sehr große Körper werden nicht gelesen; die Anfrage ist ohnehin abgelehnt
+        self._koerper_gelesen = True
+        ende = zeit.monotonic() + 2  # gemeinsames Zeitbudget für das ganze Nachlesen, nicht je Lesevorgang
+        try:
+            while laenge > 0:
+                rest = ende - zeit.monotonic()
+                if rest <= 0:
+                    break
+                self.connection.settimeout(rest)
+                stueck = self.rfile.read1(min(laenge, 65536))  # höchstens ein Lesevorgang je Durchlauf
+                if not stueck:
+                    break
+                laenge -= len(stueck)
+        except OSError:
+            pass  # Gegenstelle hat schon geschlossen
+
+    def log_message(self, format, *args):  # noqa: A002 - Signatur der Basisklasse
+        if not self.protokoll:
+            return
+        # Nur Methode, Pfad ohne Parameter und Status; keine Cookies oder Inhalte.
+        sys.stderr.write(f"{self.log_date_time_string()} {self.command} {urlsplit(self.path).path} {args[1] if len(args) > 1 else ''}\n")
+
+    # --- Antworten ---------------------------------------------------------
+    def _kopfzeilen(self, status: int, typ: str, laenge: int, extra: dict | None = None):
+        self.send_response(status)
+        self.send_header("Content-Type", typ)
+        self.send_header("Content-Length", str(laenge))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
+            "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        )
+        for name, wert in (extra or {}).items():
+            self.send_header(name, wert)
+        self.end_headers()
+
+    def _json(self, status: int, inhalt: dict, extra: dict | None = None):
+        if self._zurueckhalten is not None:  # Antwort erst senden, wenn der Auftrag nicht mehr als laufend gilt
+            self._zurueckhalten.append((status, inhalt, extra))
+            return None
+        return self._json_senden(status, inhalt, extra)
+
+    def _json_senden(self, status: int, inhalt: dict, extra: dict | None = None):
+        roh = json.dumps(inhalt, ensure_ascii=False).encode("utf-8")
+        kopf = {"Cache-Control": "no-store"}
+        if self.zustand.rolle(self._token()) is not None:  # nur für angemeldete Geräte
+            kopf["X-Homebase-Version"] = oberflaeche_version()
+        kopf.update(extra or {})
+        self._kopfzeilen(status, "application/json; charset=utf-8", len(roh), kopf)
+        if self.command != "HEAD":
+            self.wfile.write(roh)
+
+    def _fehler(self, status: int, meldung: str, extra: dict | None = None):
+        self._json(status, {"fehler": meldung}, extra)
+
+    # --- Hilfen --------------------------------------------------------------
+    def _token(self) -> str | None:
+        roh = self.headers.get("Cookie")
+        if not roh:
+            return None
+        try:
+            keks = SimpleCookie(roh)
+        except Exception:  # noqa: BLE001 - kaputte Cookies gelten als nicht angemeldet
+            return None
+        return keks[COOKIE].value if COOKIE in keks else None
+
+    def _koerper(self):
+        if not self.headers.get("Content-Type", "").startswith("application/json"):
+            raise ValueError("Bitte JSON senden.")
+        try:
+            laenge = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            raise ValueError("Ungültige Länge.") from None
+        if laenge <= 0 or laenge > MAX_KOERPER:
+            raise ValueError("Anfrage ist leer oder zu groß.")
+        self._koerper_gelesen = True
+        try:
+            return json.loads(self.rfile.read(laenge).decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise ValueError("Ungültiges JSON.") from None
+
+    def _gleiche_herkunft(self) -> bool:
+        """Schreibende Anfragen nur von derselben Adresse (Schutz vor fremden Webseiten)."""
+        herkunft = self.headers.get("Origin")
+        if herkunft is None:
+            return True
+        return urlsplit(herkunft).netloc == self.headers.get("Host")
+
+    def _datum_param(self, abfrage: dict) -> date:
+        werte = abfrage.get("datum")
+        if not werte:
+            return regeln.lokal(self.zustand.jetzt()).date()
+        wert = werte[0]
+        if len(wert) != 10:
+            raise ValueError("Datum bitte als JJJJ-MM-TT angeben.")
+        tag = date.fromisoformat(wert)
+        if not ERSTES_DATUM <= tag <= LETZTES_DATUM:
+            raise ValueError("Datum liegt außerhalb des erlaubten Bereichs.")
+        return tag
+
+    # --- Routen --------------------------------------------------------------
+    def do_HEAD(self):  # noqa: N802
+        self.do_GET()
+
+    def do_GET(self):  # noqa: N802
+        teile = urlsplit(self.path)
+        if teile.path.startswith("/api/"):
+            self.zustand.auffrischen()
+            return self._api_get(teile.path, parse_qs(teile.query))
+        return self._statisch(teile.path)
+
+    def do_POST(self):  # noqa: N802
+        pfad = urlsplit(self.path).path
+        if not self._gleiche_herkunft():
+            return self._fehler(HTTPStatus.FORBIDDEN, "Anfrage von fremder Seite abgelehnt.")
+        if pfad == "/api/anmelden":
+            return self._anmelden()
+        if pfad == "/api/abmelden":
+            self.zustand.abmelden(self._token())
+            return self._json(HTTPStatus.OK, {"ok": True}, {"Set-Cookie": f"{COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"})
+        self.zustand.auffrischen()
+        if self.zustand.echt and (pfad.startswith("/api/termine/") or (pfad.startswith("/api/essen/") and not self.zustand.buchen)):
+            if self._eltern_pruefen() is None:
+                return None
+            return self._fehler(HTTPStatus.CONFLICT, NUR_LESEN)
+        if pfad == "/api/essen/nachlesen":
+            if self._eltern_pruefen() is None:
+                return None
+            return self._json(*self.zustand.buchungen_nachlesen())
+        if pfad == "/api/essen/vorschau":
+            if self._eltern_pruefen() is None:
+                return None
+            return self._bestell_vorschau()
+        if pfad.startswith("/api/termine/") and pfad.endswith("/vorschau"):
+            if self._eltern_pruefen() is None:
+                return None
+            return self._termin_umplanen(pfad.removeprefix("/api/termine/").removesuffix("/vorschau"), speichern=False)
+        if pfad == "/api/essen/bestellen":
+            if self._eltern_pruefen() is None:
+                return None
+            return self._bestellen()
+        if pfad in ("/api/ausnahmen", "/api/ausnahmen/vorschau"):
+            konto = self._eltern_pruefen()
+            if konto is None:
+                return None
+            return self._ausnahme(speichern=pfad == "/api/ausnahmen", person=self.zustand.person(konto))
+        if pfad == "/api/quellen/google/verbinden":
+            if self._eltern_pruefen() is None:
+                return None
+            return self._google_verbinden()
+        if pfad == "/api/quellen/google/abrufen":
+            if self._eltern_pruefen() is None:
+                return None
+            status, antwort = self.zustand.google_jetzt_abrufen()
+            return self._json(status, antwort)
+        if pfad == "/api/quellen/mensamax/abrufen":
+            if self._eltern_pruefen() is None:
+                return None
+            try:
+                eingabe = self._koerper()
+                if not isinstance(eingabe, dict) or "woche" not in eingabe or not set(eingabe) <= {"woche", "anzahl", "kind"}:
+                    raise ValueError("Bitte genau eine Woche angeben (optional: Anzahl der Wochen und ein Kind).")
+                if "kind" in eingabe and (not isinstance(eingabe["kind"], str) or not eingabe["kind"]):
+                    raise ValueError("Bitte ein Kind angeben oder das Feld weglassen.")  # null ist kein Sammelabruf
+            except ValueError as fehler:
+                return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+            status, antwort = self.zustand.mensamax_abruf_starten(eingabe["woche"], eingabe.get("anzahl", 1), eingabe.get("kind"))
+            return self._json(status, antwort)
+        if pfad == "/api/quellen/mensamax/abbrechen":
+            if self._eltern_pruefen() is None:
+                return None
+            try:
+                eingabe = self._koerper()
+                if not isinstance(eingabe, dict) or set(eingabe) != {"nr"}:
+                    raise ValueError("Bitte die Nummer des angezeigten Abrufs angeben.")
+            except ValueError as fehler:
+                return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+            status, antwort = self.zustand.mensamax_abruf_abbrechen(eingabe["nr"])
+            return self._json(status, antwort)
+        return self._fehler(HTTPStatus.NOT_FOUND, "Nicht gefunden.")
+
+    def do_DELETE(self):  # noqa: N802
+        pfad = urlsplit(self.path).path
+        if pfad.startswith("/api/quellen/"):
+            if self._eltern_pruefen() is None:
+                return None
+            if not self._gleiche_herkunft():
+                return self._fehler(HTTPStatus.FORBIDDEN, "Anfrage von fremder Seite abgelehnt.")
+            return self._zugang_entfernen(pfad.removeprefix("/api/quellen/"))
+        if not pfad.startswith("/api/ausnahmen/"):
+            return self._fehler(HTTPStatus.NOT_FOUND, "Nicht gefunden.")
+        if self._eltern_pruefen() is None:
+            return None
+        if not self._gleiche_herkunft():
+            return self._fehler(HTTPStatus.FORBIDDEN, "Anfrage von fremder Seite abgelehnt.")
+        z = self.zustand
+        if z.speicher is None:
+            return self._fehler(HTTPStatus.CONFLICT, PLANEN_AUS)
+        z.auffrischen()
+        ausnahme_id = pfad.removeprefix("/api/ausnahmen/")
+        if not ausnahme_id or len(ausnahme_id) > 40 or not ausnahme_id.replace("-", "").isalnum():
+            return self._fehler(HTTPStatus.BAD_REQUEST, "Ungültige Kennung.")
+        with z.schreib_sperre:
+            weg = next((a for a in z.daten["ausnahmen"] if a.get("id") == ausnahme_id), None)
+            if weg is not None and "kind" in weg:
+                roh = z.speicher.roh()
+                roh["ausnahmen"] = [a for a in roh["ausnahmen"] if a.get("id") != ausnahme_id]
+                widerspruch = ansicht.zeiten_widerspruch(daten_modul.pruefen(roh), ansicht.ausnahme_tage(weg))
+                if widerspruch:
+                    return self._fehler(HTTPStatus.BAD_REQUEST, f"Löschen nicht möglich. {widerspruch} "
+                                        "(Grund: eine andere Ausnahme für diesen Tag; bitte zuerst diese löschen oder anpassen.)")
+            if not z.speicher.ausnahme_loeschen(ausnahme_id, z.jetzt()):
+                return self._fehler(HTTPStatus.NOT_FOUND, "Diese Ausnahme gibt es nicht (mehr).")
+            z.daten = z.speicher.daten()
+        return self._json(HTTPStatus.OK, {"ok": True})
+
+    # --- Planen (Etappe B): nur Eltern -----------------------------------------
+    def _eltern_pruefen(self) -> str | None:
+        """Liefert das berechtigte Konto oder sendet eine Fehlerantwort."""
+        konto = self.zustand.konto(self._token())
+        if konto is None:
+            self._fehler(HTTPStatus.UNAUTHORIZED, "Bitte anmelden.")
+            return None
+        if self.zustand._rolle(konto) != ELTERN:
+            self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen planen.")
+            return None
+        return konto
+
+    def _ausnahme(self, speichern: bool, person: str | None):
+        z = self.zustand
+        if z.speicher is None:
+            return self._fehler(HTTPStatus.CONFLICT, PLANEN_AUS)
+        try:
+            eingabe = self._koerper()
+            if not isinstance(eingabe, dict) or not isinstance(eingabe.get("ausnahme"), dict):
+                raise ValueError("Bitte eine Ausnahme angeben.")
+            ausnahme = ausnahme_eingabe(eingabe["ausnahme"])
+            # Neue Ausnahmen nur für Kinder; Termine der Erwachsenen kommen aus dem Kalender (alte Einträge wirken weiter).
+            if ausnahme.get("art") not in KINDER_ARTEN or "kind" not in ausnahme or "person" in ausnahme:
+                raise ValueError("Termine und Abwesenheiten der Erwachsenen kommen aus dem Kalender. "
+                                 "Neue Ausnahmen gibt es nur für Kinder.")
+            anfrage_id = eingabe.get("anfrage_id")
+            if speichern and (not isinstance(anfrage_id, str) or not 8 <= len(anfrage_id) <= 64):
+                raise ValueError("Anfrage-Kennung fehlt.")
+            # Gespeichert wird nur, was die bestätigte Vorschau gezeigt hat (Kennzeichen ihrer Folgen).
+            bestaetigt = eingabe.get("vorschau_stand")
+            if speichern and not isinstance(bestaetigt, str):
+                raise ValueError("Bitte zuerst die Vorschau anzeigen.")
+        except ValueError as fehler:
+            return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+        with z.schreib_sperre:
+            if speichern:
+                vorhanden = z.speicher.ausnahme_zu_anfrage(anfrage_id)
+                if vorhanden is not None:  # Wiederholung derselben Anfrage: nichts doppelt anlegen
+                    return self._json(HTTPStatus.OK, {"id": vorhanden, "angelegt": False, "vorschau": None})
+            vorher = z.daten
+            roh = z.speicher.roh()
+            roh["ausnahmen"].append({**ausnahme, "id": "vorschau"})
+            try:
+                nachher = daten_modul.pruefen(roh)
+            except daten_modul.DatenFehler as fehler:
+                return self._fehler(HTTPStatus.BAD_REQUEST, meldung_ohne_ort(fehler))
+            neu = next(a for a in nachher["ausnahmen"] if a["id"] == "vorschau")
+            tage = ansicht.ausnahme_tage(neu)
+            if not all(ERSTES_DATUM <= t <= LETZTES_DATUM for t in tage):
+                return self._fehler(HTTPStatus.BAD_REQUEST, "Datum liegt außerhalb des erlaubten Bereichs.")
+            widerspruch = ansicht.zeiten_widerspruch(nachher, tage)
+            if widerspruch:
+                return self._fehler(HTTPStatus.BAD_REQUEST, widerspruch)
+            vorschau = ansicht.vorschau(vorher, nachher, tage, z.jetzt(), z.einstellungen, person)
+            stand = vorschau_stand(vorschau)
+            if not speichern:
+                return self._json(HTTPStatus.OK, {"vorschau": vorschau, "vorschau_stand": stand})
+            if stand != bestaetigt:
+                return self._json(HTTPStatus.CONFLICT, {
+                    "fehler": "Die Folgen haben sich seit der Vorschau geändert (z. B. auf einem anderen Gerät). "
+                              "Es wurde nichts gespeichert. Bitte die neue Vorschau prüfen und erneut speichern.",
+                    "vorschau": vorschau, "vorschau_stand": stand})
+            ausnahme_id, angelegt, z.daten = z.speicher.ausnahme_anlegen(ausnahme, anfrage_id, z.jetzt())
+        return self._json(HTTPStatus.CREATED if angelegt else HTTPStatus.OK,
+                          {"id": ausnahme_id, "angelegt": angelegt, "vorschau": vorschau if angelegt else None})
+
+    def _bestell_paare(self, eingabe, extra: set[str] = frozenset()) -> list[tuple[str, date]]:
+        """Kind-Tag-Paare aus einem Zeitraum (kinder, von, bis, wochentage) oder einer Auswahl (tage)."""
+        z = self.zustand
+        bekannt = [k["id"] for k in z.daten["kinder"]]
+        if not isinstance(eingabe, dict):
+            raise ValueError("Bitte Kinder und Tage angeben.")
+        felder = set(eingabe) - extra
+        if felder == {"tage"}:
+            tage = eingabe["tage"]
+            if not isinstance(tage, list) or not 1 <= len(tage) <= 200:
+                raise ValueError("Bitte mindestens einen Tag wählen.")
+            paare = []
+            for t in tage:
+                try:
+                    if not isinstance(t, dict) or set(t) != {"kind", "datum"} or t["kind"] not in bekannt or len(t["datum"]) != 10:
+                        raise ValueError
+                    tag = date.fromisoformat(t["datum"])
+                except (ValueError, TypeError):
+                    raise ValueError("Ungültige Auswahl.") from None
+                if not ERSTES_DATUM <= tag <= LETZTES_DATUM:
+                    raise ValueError("Datum liegt außerhalb des erlaubten Bereichs.")
+                paare.append((t["kind"], tag))
+            return list(dict.fromkeys(paare))
+        if felder != {"kinder", "von", "bis", "wochentage"}:
+            raise ValueError("Bitte Kinder, Zeitraum und Wochentage angeben.")
+        kinder, wochentage = eingabe["kinder"], eingabe["wochentage"]
+        if not isinstance(kinder, list) or not kinder or any(k not in bekannt for k in kinder) or len(set(kinder)) != len(kinder):
+            raise ValueError("Bitte mindestens ein Kind wählen.")
+        if not isinstance(wochentage, list) or not wochentage or any(t not in regeln.WOCHENTAGE for t in wochentage):
+            raise ValueError("Bitte mindestens einen Wochentag wählen.")
+        try:
+            von, bis = (date.fromisoformat(w) if isinstance(w, str) and len(w) == 10 else None for w in (eingabe["von"], eingabe["bis"]))
+        except ValueError:
+            von = bis = None
+        if von is None or bis is None or not ERSTES_DATUM <= von <= bis <= LETZTES_DATUM:
+            raise ValueError("Bitte einen gültigen Zeitraum angeben (Ende nicht vor Beginn).")
+        if (bis - von).days >= ansicht.MAX_BESTELLTAGE:
+            raise ValueError(f"Der Zeitraum darf höchstens {ansicht.MAX_BESTELLTAGE} Tage lang sein.")
+        return ansicht.zeitraum_paare([k for k in bekannt if k in kinder], von, bis, wochentage)
+
+    def _bestell_vorschau(self):
+        """Essen für einen Zeitraum oder eine Auswahl: nur Vorschau mit Anzahl und Preis."""
+        z = self.zustand
+        try:
+            eingabe = self._koerper()
+            aktion = bestell_aktion(eingabe)
+            paare = self._bestell_paare(eingabe, extra={"aktion"})
+        except ValueError as fehler:
+            return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+        vorschau = ansicht.bestell_vorschau(z.daten, paare, z.jetzt(), z.einstellungen, aktion, echt=z.echt)
+        if z.echt:  # die Vorschau gilt für die jetzige MensaMax-Zuordnung dieser Kinder
+            vorschau["konto_stand"] = buchen_modul.konto_stand(z.speicher.mensamax_kennzeichen(), [k["kind"] for k in vorschau["kinder"]])
+        if z.echt and vorschau["anzahl"] > buchen_modul.MAX_ESSEN:
+            return self._fehler(HTTPStatus.BAD_REQUEST, f"{vorschau['anzahl']} Essen auf einmal sind zu viel für MensaMax "
+                                f"(höchstens {buchen_modul.MAX_ESSEN} je Auftrag). Bitte den Zeitraum oder die Auswahl verkleinern.")
+        return self._json(HTTPStatus.OK, vorschau)
+
+    def _auftrag_status(self, abfrage: dict):
+        """Stand eines Essensauftrags anhand seiner Kennung: läuft, fertig (mit Ergebnis) oder unbekannt
+        (nie angekommen oder ohne Ausführung abgelehnt; endgültig, siehe Zustand.auftrag_klaeren). So klärt die
+        Oberfläche eine verlorene Antwort."""
+        z = self.zustand
+        anfrage_id = (abfrage.get("id") or [""])[0]
+        if not 8 <= len(anfrage_id) <= 64:
+            return self._fehler(HTTPStatus.BAD_REQUEST, "Anfrage-Kennung fehlt.")
+        status, ergebnis = z.auftrag_klaeren(anfrage_id)
+        if status == "fertig":
+            return self._json(HTTPStatus.OK, {"status": "fertig", "ergebnis": ergebnis})
+        return self._json(HTTPStatus.OK, {"status": status})
+
+    def _bestellen(self):
+        """Bestellt im MensaMax-Simulator, liest nach und meldet je Tag gebucht, nicht gebucht oder unklar.
+        Dieselbe Anfrage-Kennung liefert das gespeicherte Ergebnis und bucht nichts erneut."""
+        z = self.zustand
+        if z.speicher is None:
+            return self._fehler(HTTPStatus.CONFLICT, "Bestellen (Simulation) ist erst möglich, wenn ein Datenordner eingerichtet ist (HOMEBASE_DATENORDNER).")
+        try:
+            eingabe = self._koerper()
+            anfrage_id = eingabe.get("anfrage_id") if isinstance(eingabe, dict) else None
+            if not isinstance(anfrage_id, str) or not 8 <= len(anfrage_id) <= 64:
+                raise ValueError("Anfrage-Kennung fehlt.")
+            aktion = bestell_aktion(eingabe)
+            bestaetigt = bestaetigung_eingabe(eingabe)
+            preise = bestaetigte_preise(eingabe)
+            konto = eingabe["bestaetigt"].get("konto_stand")
+            if z.echt and (preise is None or konto is None):  # bei echtem Geld bindet die Bestätigung Einzelpreise und Konto
+                raise ValueError("Bitte die Vorschau neu anzeigen und bestätigen (Einzelpreise oder Konto fehlen).")
+            paare = self._bestell_paare(eingabe, extra={"anfrage_id", "aktion", "bestaetigt"})
+        except ValueError as fehler:
+            return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+        # Ab hier gilt der Auftrag als laufend: Jeder Abruf zeigt die betroffenen Tage als "Stand unbekannt",
+        # bis das Ergebnis gespeichert und der Datenstand aktualisiert ist (auch während er auf die Sperre wartet).
+        # Betroffen sind nur die bestätigten Kind-Tag-Paare; ausgelassene Tage im Zeitraum bleiben unverändert.
+        betroffen = [(kind, tag) for kind, tag in paare if (kind, tag.isoformat()) in bestaetigt[0]]
+        # Die Antwort geht erst hinaus, wenn der Auftrag nicht mehr als laufend gilt: Wer nach der Antwort den Stand des
+        # Auftrags abfragt, erhält "fertig" und nicht noch "läuft".
+        gehalten = []
+        self._zurueckhalten = gehalten
+        try:
+            with z.auftrag_laufend(anfrage_id, betroffen):
+                if z.echt:
+                    self._bestellen_echt(anfrage_id, aktion, bestaetigt, paare, preise, konto)
+                else:
+                    self._bestellen_ausfuehren(anfrage_id, aktion, bestaetigt, paare)
+        except AuftragVerworfen:
+            self._zurueckhalten = None
+            return self._fehler(HTTPStatus.CONFLICT, "Dieser Auftrag kam zu spät an und wurde bereits als nicht angekommen "
+                                "gemeldet. Es wurde nichts gesendet. Bitte die Vorschau neu anzeigen und erneut bestätigen.")
+        finally:
+            self._zurueckhalten = None
+        for status, inhalt, extra in gehalten[-1:]:
+            return self._json_senden(status, inhalt, extra)
+        return None
+
+    def _bestellen_echt(self, anfrage_id, aktion, bestaetigt, paare, preise, konto):
+        """Bestellt oder bestellt ab bei echtem MensaMax (siehe docs/mensamax-buchen.md). Die Anfrage läuft, bis das Ergebnis
+        gespeichert ist; geht die Antwort verloren, klärt die Oberfläche über die Kennung. Keine Schreibsperre während des
+        Browserlaufs."""
+        z = self.zustand
+        with z.schreib_sperre:
+            beantwortet = self._frueherer_auftrag(anfrage_id)
+        if beantwortet:
+            return None
+        try:
+            abruf_modul.playwright_pruefen()  # fehlende Programme und Zugänge sofort melden, vor jeder Planung
+            geheim = z.geheim()
+            with abruf_modul.allein(z.datenordner):  # dieselbe Sperre wie jeder Abruf: nie zwei Browserläufe gleichzeitig
+                with z.schreib_sperre:
+                    if self._frueherer_auftrag(anfrage_id):
+                        return None
+                    vorschau = ansicht.bestell_vorschau(z.daten, paare, z.jetzt(), z.einstellungen, aktion, echt=True)
+                    aktuelle_preise = {(k["kind"], t["datum"]): t["preis_cent"] for k in vorschau["kinder"] for t in k["tage"]
+                                       if t["art"] == aktion}
+                    konten = z.speicher.mensamax_kennzeichen()  # einmal gelesen: Prüfung und Planung sehen dieselbe Zuordnung
+                    if (ansicht.bestell_auswahl(vorschau) != bestaetigt or aktuelle_preise != preise
+                            or buchen_modul.konto_stand(konten, [k["kind"] for k in vorschau["kinder"]]) != konto):
+                        return self._fehler(HTTPStatus.CONFLICT, "Der Stand hat sich seit der Vorschau geändert. "
+                                            "Es wurde nichts gesendet. Bitte die Vorschau neu anzeigen und erneut bestätigen.")
+                    if vorschau["anzahl"] > buchen_modul.MAX_ESSEN:
+                        return self._fehler(HTTPStatus.BAD_REQUEST, f"Höchstens {buchen_modul.MAX_ESSEN} Essen je Auftrag.")
+                    with z.speicher.eine_transaktion():
+                        if z.speicher.anfrage_verworfen(anfrage_id):
+                            raise AuftragVerworfen(anfrage_id)
+                        ergebnis, senden = buchen_modul.planen(z.speicher, anfrage_id, aktion, vorschau, bestaetigt[0], z.jetzt(), konten)
+                if senden:  # ohne Schreibsperre: der Browserlauf dauert
+                    kanal = os.environ.get("HOMEBASE_BROWSER_KANAL", "msedge") or None
+                    ergebnis = buchen_modul.ausfuehren(z.speicher, geheim, anfrage_id, aktion, ergebnis, senden, z.jetzt, kanal,
+                                                       z.buchen_fn or buchen_modul.mensamax.buchen,
+                                                       lambda kind, tag: buchen_modul.frist_grund(z.einstellungen, aktion, tag, z.jetzt()))
+        except buchen_modul.BuchungAbgelehnt as fehler:
+            return self._fehler(HTTPStatus.CONFLICT, f"{fehler} Es wurde nichts gesendet.")
+        except (abruf_modul.AbrufFehler, geheim_modul.GeheimFehler) as fehler:
+            return self._fehler(HTTPStatus.CONFLICT, f"{fehler} Es wurde nichts gesendet.")
+        z.auffrischen()
+        return self._json(HTTPStatus.CREATED, {**ergebnis, "wiederholt": False})
+
+    def _frueherer_auftrag(self, anfrage_id) -> bool:
+        """Beantwortet eine Kennung, die schon bekannt ist, und gibt dann True zurück (der Aufrufer endet sofort, `_json` liefert
+        nichts zurück). False: neuer Auftrag, es wurde nicht geantwortet. Führt nie ein zweites Mal aus."""
+        z = self.zustand
+        if z.speicher.anfrage_verworfen(anfrage_id):
+            raise AuftragVerworfen(anfrage_id)
+        if z.auftrag_versuche(anfrage_id) > 1:  # derselbe Auftrag läuft noch (erneutes Senden): Antwort ist nicht das Ergebnis
+            self._json(HTTPStatus.ACCEPTED, {"status": "laeuft", "anfrage_id": anfrage_id})
+            return True
+        if z.speicher.buchungen(anfrage_id) or z.speicher.bestellanfrage_laden(anfrage_id) is not None:
+            self._json(HTTPStatus.OK, {**z.buchung_ergebnis(anfrage_id), "wiederholt": True})
+            return True
+        return False
+
+    def _bestellen_ausfuehren(self, anfrage_id, aktion, bestaetigt, paare):
+        z = self.zustand
+        with z.schreib_sperre:
+            if z.speicher.anfrage_verworfen(anfrage_id):  # frühe, klare Meldung; verbindlich ist die Prüfung unten
+                raise AuftragVerworfen(anfrage_id)
+            frueher = z.speicher.bestellanfrage_laden(anfrage_id)
+            if frueher is not None:
+                return self._json(HTTPStatus.OK, {**frueher, "wiederholt": True})
+            # Nur ausführen, was die Vorschau gezeigt hat: gleiche Kind-Tag-Paare, gleiche Summe. Prüfung und
+            # Ausführung nutzen denselben Zeitpunkt und dieselben Einstellungen (Fristen).
+            jetzt, einst = z.jetzt(), z.einstellungen
+            aktuell = ansicht.bestell_auswahl(ansicht.bestell_vorschau(z.daten, paare, jetzt, einst, aktion))
+            if aktuell != bestaetigt:
+                return self._fehler(HTTPStatus.CONFLICT, "Der Stand hat sich seit der Vorschau geändert. "
+                                    "Es wurde nichts gesendet. Bitte die Vorschau neu anzeigen und erneut bestätigen.")
+            # Simulatorbuchungen und Ergebnis werden gemeinsam gespeichert oder gemeinsam verworfen.
+            try:
+                with z.speicher.eine_transaktion():
+                    # In derselben Transaktion wie das Speichern des Ergebnisses (siehe Zustand.auftrag_klaeren).
+                    if z.speicher.anfrage_verworfen(anfrage_id):
+                        raise AuftragVerworfen(anfrage_id)
+                    ergebnis = ansicht.bestellen(z.speicher, mensamax_sim.Simulator(z.speicher), z.daten, paare, anfrage_id,
+                                                 jetzt, einst, aktion, nur=bestaetigt[0])
+                    z.speicher.bestellanfrage_speichern(anfrage_id, ergebnis, jetzt)
+            except sqlite3.Error:
+                return self._fehler(HTTPStatus.INTERNAL_SERVER_ERROR, "Speichern fehlgeschlagen. Es wurde nichts gebucht "
+                                    "(Simulation). Bitte erneut versuchen.")
+            z.daten = z.speicher.daten()
+        return self._json(HTTPStatus.CREATED, {**ergebnis, "wiederholt": False})
+
+    def _termin_umplanen(self, termin_id: str, speichern: bool):
+        """Termin auf neues Datum und neue Uhrzeit legen (Kalender-Simulator). Vorschau zeigt die Folgen."""
+        z = self.zustand
+        konto = z.konto(self._token())
+        if konto is None:
+            return self._fehler(HTTPStatus.UNAUTHORIZED, "Bitte anmelden.")
+        person = z.person(konto)
+        if z.speicher is None:
+            return self._fehler(HTTPStatus.CONFLICT, "Umplanen (Simulation) ist erst möglich, wenn ein Datenordner eingerichtet ist (HOMEBASE_DATENORDNER).")
+        daten = z.daten
+        termin = next((t for t in daten["termine"] if t["id"] == termin_id), None)
+        if termin is None or not ansicht.termin_sichtbar(daten, termin, ELTERN, person):
+            return self._fehler(HTTPStatus.NOT_FOUND, "Diesen Termin gibt es nicht (mehr).")
+        if not termin.get("dauerhaft"):
+            return self._fehler(HTTPStatus.BAD_REQUEST, "Dieser Termin hat keine dauerhafte Kennung aus dem Kalender. "
+                                "Bitte direkt im Kalender ändern.")
+        if "start" not in termin or regeln.lokal(termin["start"]).date() != regeln.lokal(termin["ende"]).date():
+            return self._fehler(HTTPStatus.BAD_REQUEST, "Ganztägige und mehrtägige Termine bitte direkt im Kalender ändern.")
+        try:
+            eingabe = self._koerper()
+            # Speichern braucht zusätzlich den Terminstand, den die Vorschau gezeigt hat.
+            felder = {"datum", "von", "bis"} | ({"stand", "vorschau_stand"} if speichern else set())
+            if not isinstance(eingabe, dict) or set(eingabe) != felder or not all(isinstance(w, str) for w in eingabe.values()):
+                raise ValueError
+            tag = date.fromisoformat(eingabe["datum"]) if len(eingabe["datum"]) == 10 else None
+            von, bis = (time.fromisoformat(w) if len(w) == 5 else None for w in (eingabe["von"], eingabe["bis"]))
+            if tag is None or von is None or bis is None:
+                raise ValueError
+        except ValueError:
+            return self._fehler(HTTPStatus.BAD_REQUEST, "Bitte Datum und Uhrzeiten angeben"
+                                + (" und vorher die Vorschau anzeigen." if speichern else "."))
+        if not ERSTES_DATUM <= tag <= LETZTES_DATUM:
+            return self._fehler(HTTPStatus.BAD_REQUEST, "Datum liegt außerhalb des erlaubten Bereichs.")
+        if bis <= von:
+            return self._fehler(HTTPStatus.BAD_REQUEST, "Das Ende muss nach dem Beginn liegen.")
+        alt_start, alt_ende = regeln.lokal(termin["start"]), regeln.lokal(termin["ende"])
+        unveraendert = {"von": tag == alt_start.date() and von == alt_start.time().replace(tzinfo=None),
+                        "bis": tag == alt_ende.date() and bis == alt_ende.time().replace(tzinfo=None)}
+        for feld, uhrzeit in (("von", von), ("bis", bis)):
+            if not unveraendert[feld] and regeln.ortszeit_mehrdeutig(tag, uhrzeit):
+                return self._fehler(HTTPStatus.BAD_REQUEST, f"Die Uhrzeit {uhrzeit:%H:%M} gibt es am {tag:%d.%m.%Y} wegen der "
+                                    "Umstellung auf Winterzeit zweimal. Bitte eine eindeutige Uhrzeit wählen.")
+        for uhrzeit in (von, bis):
+            if not regeln.ortszeit_gibt_es(tag, uhrzeit):
+                return self._fehler(HTTPStatus.BAD_REQUEST, f"Die Uhrzeit {uhrzeit:%H:%M} gibt es am {tag:%d.%m.%Y} wegen der "
+                                    "Umstellung auf Sommerzeit nicht. Bitte eine andere Uhrzeit wählen.")
+        kal = daten["kalender"][termin["kalender"]]
+        if not kal["abgedeckt_von"] <= tag <= kal["abgedeckt_bis"]:
+            return self._fehler(HTTPStatus.BAD_REQUEST, (
+                f"homebase kennt den Kalender „{kal['name']}“ nur vom {kal['abgedeckt_von']:%d.%m.} bis {kal['abgedeckt_bis']:%d.%m.%Y}. "
+                "Auf einen späteren Tag bitte direkt im Kalender verschieben."))
+        if regeln.woche_unklar(kal, tag):
+            return self._fehler(HTTPStatus.BAD_REQUEST, (
+                f"Der Stand des Kalenders „{kal['name']}“ ist in der Woche ab {regeln.wochenanfang(tag):%d.%m.%Y} unklar "
+                "(ein Termin war nicht lesbar). Bitte direkt im Kalender verschieben."))
+        # Unveränderte Zeitpunkte behalten ihren genauen Zeitpunkt (samt Versatz, z. B. zweite Herbststunde).
+        start = alt_start.isoformat() if unveraendert["von"] else f"{tag.isoformat()}T{von.strftime('%H:%M')}:00"
+        ende = alt_ende.isoformat() if unveraendert["bis"] else f"{tag.isoformat()}T{bis.strftime('%H:%M')}:00"
+        with z.schreib_sperre:
+            vorher = z.daten
+            termin = next((t for t in vorher["termine"] if t["id"] == termin_id), None)
+            if termin is None or not ansicht.termin_sichtbar(vorher, termin, ELTERN, person):
+                return self._fehler(HTTPStatus.NOT_FOUND, "Diesen Termin gibt es nicht (mehr).")
+            stand = termin_stand(termin)
+            if speichern and eingabe["stand"] != stand:
+                return self._fehler(HTTPStatus.CONFLICT, "Der Termin wurde inzwischen geändert (z. B. auf einem anderen Gerät). "
+                                    "Es wurde nichts gespeichert. Bitte die Vorschau neu anzeigen.")
+            roh = z.speicher.roh()
+            eintrag = next(t for t in roh["termine"] if t.get("id") == termin_id)
+            eintrag["start"], eintrag["ende"] = start, ende
+            nachher = daten_modul.pruefen(roh)
+            tage = sorted({regeln.lokal(termin["start"]).date(), tag})
+            vorschau = ansicht.vorschau(vorher, nachher, tage, z.jetzt(), z.einstellungen, person)
+            neu_t = next(t for t in nachher["termine"] if t["id"] == termin_id)
+            vorschau["termin"] = {"titel": termin["titel"], "stand": stand,
+                                  "bisher": ansicht.termin_zeitpunkt(regeln.lokal(termin["start"]), regeln.lokal(termin["ende"])),
+                                  "neu": ansicht.termin_zeitpunkt(regeln.lokal(neu_t["start"]), regeln.lokal(neu_t["ende"]))}
+            folgen_stand = vorschau_stand(vorschau)
+            if speichern and eingabe["vorschau_stand"] != folgen_stand:
+                return self._json(HTTPStatus.CONFLICT, {
+                    "fehler": "Die Folgen haben sich seit der Vorschau geändert (z. B. auf einem anderen Gerät). "
+                              "Es wurde nichts gespeichert. Bitte die neue Vorschau prüfen und erneut speichern.",
+                    "vorschau": vorschau, "vorschau_stand": folgen_stand})
+            if speichern:
+                z.daten = z.speicher.termin_umplanen(termin_id, start, ende, z.jetzt())
+        return self._json(HTTPStatus.OK, {"simulation": True, "gespeichert": speichern, "vorschau": vorschau,
+                                          "vorschau_stand": folgen_stand})
+
+    def _rhythmus_speichern(self, person: str | None):
+        z = self.zustand
+        if z.speicher is None:
+            return self._fehler(HTTPStatus.CONFLICT, PLANEN_AUS)
+        try:
+            eingabe = self._koerper()
+            # Stand der geladenen Vorlage: schützt vor dem Überschreiben einer Änderung von einem anderen Gerät.
+            stand = eingabe.pop("stand", None) if isinstance(eingabe, dict) else None
+            if not isinstance(stand, str):
+                raise ValueError("Bitte den Wochenrhythmus neu laden und erneut speichern.")
+            version = rhythmus_eingabe(eingabe, z.daten)
+        except ValueError as fehler:
+            return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+        def ausnahmen_pruefen(geprueft):
+            widerspruch = ansicht.zeiten_widerspruch(geprueft, ansicht.ausnahme_tage_ab(geprueft, date.fromisoformat(str(version["gueltig_ab"]))))
+            if widerspruch:
+                raise ValueError(f"{widerspruch} (Grund: eine gespeicherte Ausnahme für diesen Tag.)")
+
+        with z.schreib_sperre:
+            if speicher_modul.rhythmus_stand(z.speicher.roh()["wochenrhythmus"]) != stand:
+                return self._fehler(HTTPStatus.CONFLICT, "Der Wochenrhythmus wurde inzwischen geändert (z. B. auf einem anderen "
+                                    "Gerät). Es wurde nichts gespeichert. Deine Eingaben stehen noch im Formular; bitte neu laden "
+                                    "und die Änderung dort erneut eintragen.")
+            try:
+                z.daten = z.speicher.rhythmus_speichern(version, z.jetzt(), ausnahmen_pruefen)
+            except daten_modul.DatenFehler as fehler:
+                return self._fehler(HTTPStatus.BAD_REQUEST, meldung_ohne_ort(fehler))
+            except ValueError as fehler:
+                return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+        return self._json(HTTPStatus.OK, planung_als_json(z, person))
+
+    def do_PUT(self):  # noqa: N802
+        pfad = urlsplit(self.path).path
+        token = self._token()
+        konto = self.zustand.konto(token)
+        if konto is None:
+            return self._fehler(HTTPStatus.UNAUTHORIZED, "Bitte anmelden.")
+        rolle = self.zustand._rolle(konto)
+        if not self._gleiche_herkunft():
+            return self._fehler(HTTPStatus.FORBIDDEN, "Anfrage von fremder Seite abgelehnt.")
+        if pfad == "/api/zugangscode":
+            return self._code_aendern(rolle, token)
+        self.zustand.auffrischen()
+        if pfad.startswith("/api/termine/") and self.zustand.echt:
+            if rolle != ELTERN:
+                return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen Termine umplanen.")
+            return self._fehler(HTTPStatus.CONFLICT, NUR_LESEN)
+        if pfad.startswith("/api/termine/"):
+            if rolle != ELTERN:
+                return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen Termine umplanen.")
+            return self._termin_umplanen(pfad.removeprefix("/api/termine/"), speichern=True)
+        if pfad == "/api/wochenrhythmus":
+            if rolle != ELTERN:
+                return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen planen.")
+            return self._rhythmus_speichern(self.zustand.person(konto))
+        if pfad == "/api/familie" or pfad.startswith("/api/quellen/mensamax/"):
+            if rolle != ELTERN:
+                return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen Familie und Quellen ändern.")
+            if pfad == "/api/familie":
+                return self._familie_speichern()
+            return self._mensamax_kennwort(pfad.removeprefix("/api/quellen/mensamax/"))
+        if pfad != "/api/einstellungen":
+            return self._fehler(HTTPStatus.NOT_FOUND, "Nicht gefunden.")
+        if rolle != ELTERN:
+            return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen Einstellungen ändern.")
+        try:
+            eingabe = self._koerper()
+            basis = eingabe.pop("basis", None) if isinstance(eingabe, dict) else None
+            if basis is not None and not isinstance(basis, dict):
+                raise ValueError("Ungültiger Ausgangsstand der Einstellungen.")
+        except ValueError as fehler:
+            return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+        with self.zustand.schreib_sperre:
+            if basis is not None:
+                # Nur Felder, die im Formular gegenüber dem geladenen Stand geändert wurden, auf den aktuellen Stand
+                # anwenden: Ein älteres Formular überschreibt keine inzwischen gespeicherte Einstellung.
+                eingabe = {feld: wert for feld, wert in eingabe.items() if basis.get(feld) != wert}
+                if not eingabe:
+                    return self._json(HTTPStatus.OK, einstellungen_als_json(self.zustand.einstellungen))
+            try:
+                neu = einstellungen_pruefen(self.zustand.einstellungen, eingabe)
+            except ValueError as fehler:
+                return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+            if self.zustand.speicher is not None:
+                self.zustand.speicher.einstellungen_speichern(einstellungen_als_json(neu))
+            self.zustand.einstellungen = neu
+        return self._json(HTTPStatus.OK, einstellungen_als_json(neu))
+
+    # --- Familie und Quellen (Einstellungsseite): nur Eltern ---------------------
+    def _lokal(self) -> bool:
+        """Anfrage kommt vom PC selbst: Absender 127.0.0.1/::1 und Adresse localhost (gegen umgeleitete Namen)."""
+        absender = self.client_address[0]
+        host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").casefold()
+        return absender in ("127.0.0.1", "::1", "::ffff:127.0.0.1") and host in ("127.0.0.1", "localhost", "::1")
+
+    def _ablage(self):
+        """Ablage für Zugänge – nur im Lesebetrieb, am PC selbst und wenn eingerichtet. Sonst Fehlerantwort und None."""
+        if not self.zustand.echt:
+            # Der Beispielbetrieb darf ins Heimnetz und hat einen eigenen Datenordner: echte Zugänge gehören nicht dorthin.
+            self._fehler(HTTPStatus.CONFLICT, "Zugänge lassen sich nur im Lesebetrieb mit echten Daten einrichten "
+                         "(HOMEBASE_QUELLEN=echt), nicht im Beispielbetrieb.")
+            return None
+        if not self._lokal():
+            self._fehler(HTTPStatus.FORBIDDEN, "Zugänge lassen sich nur direkt am PC einrichten, auf dem homebase läuft "
+                         "(Adresse http://localhost).")
+            return None
+        try:
+            return self.zustand.geheim()
+        except geheim_modul.GeheimFehler as fehler:
+            self._fehler(HTTPStatus.CONFLICT, str(fehler))
+            return None
+
+    def _familie_lesen(self):
+        z = self.zustand
+        if z.speicher is None:
+            return self._fehler(HTTPStatus.CONFLICT, PLANEN_AUS)
+        familie = z.speicher.familie()
+        ablage, ablage_fehler = None, None
+        if z.echt:  # Beispielbetrieb liest den echten Anmeldespeicher gar nicht erst
+            try:
+                ablage = z.geheim()
+            except geheim_modul.GeheimFehler as fehler:
+                ablage_fehler = str(fehler)
+
+        def vorhanden(name):
+            if not z.echt:
+                return None  # Beispielbetrieb: kein Kennwortstand, der Anmeldespeicher wird nicht gelesen
+            if ablage is None:
+                return "unbekannt"
+            try:
+                return "gespeichert" if ablage.lesen(name) else "fehlt"
+            except geheim_modul.GeheimFehler:
+                return "unbekannt"
+
+        quellen = konfiguration.lesen(familie)
+        konten = {k.kind: k for k in quellen.mensamax}
+        kinder = [{**k, "kennwort": vorhanden(konten[k["id"]].geheimnis) if k["id"] in konten else None} for k in familie["kinder"]]
+        def google_zustand(konto):
+            """verbunden nur, wenn der gespeicherte Zugang zur Verbindung in dieser Datenbank gehört."""
+            if ablage is None:
+                return "unbekannt"
+            try:
+                text = ablage.lesen(konfiguration.google_geheimnis(konto))
+            except geheim_modul.GeheimFehler:
+                return "unbekannt"
+            if not text:
+                return "fehlt"
+            try:
+                verbindung = google_kalender.Zugang.aus_text(text).verbindung
+            except google_kalender.KalenderFehler:
+                return "neu_verbinden"
+            return "gespeichert" if verbindung and verbindung == verbindungen.get(konto) else "neu_verbinden"
+
+        verbindungen = z.speicher.google_verbindungen()
+        google = []
+        for konto in sorted(set(quellen.google_konten) | set(z.google_status) | {"standard"}):
+            laufend = z.google_status.get(konto, {})
+            status = google_zustand(konto)
+            eintrag = {"konto": konto, "status": "verbunden" if status == "gespeichert" else status,
+                       "verbindung": laufend.get("status"), "meldung": laufend.get("meldung")}
+            if laufend.get("status") == "wartet" and laufend.get("adresse") and self._lokal():
+                eintrag["adresse"] = laufend["adresse"]  # Anmeldelink nur direkt am PC, wie das Verbinden selbst
+            google.append(eintrag)
+        return self._json(HTTPStatus.OK, {
+            "personen": familie["personen"], "kinder": kinder, "kalender": familie["kalender"], "stand": familie["stand"],
+            "google": google, "lokal": self._lokal(), "ablage_fehler": ablage_fehler, "lesebetrieb": z.echt})
+
+    def _familie_speichern(self):
+        z = self.zustand
+        if z.speicher is None:
+            return self._fehler(HTTPStatus.CONFLICT, PLANEN_AUS)
+        if ELTERN not in z.pruefer and not self._lokal():
+            return self._fehler(HTTPStatus.FORBIDDEN, "Familie und Quellen bitte direkt am homebase-PC ändern.")
+        try:
+            eingabe = self._koerper()
+            if not isinstance(eingabe, dict):
+                raise ValueError("Ungültige Anfrage.")
+        except ValueError as fehler:
+            return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+        with z.schreib_sperre:
+            alt = z.speicher.familie()
+            if eingabe.get("stand") != alt["stand"]:
+                return self._fehler(HTTPStatus.CONFLICT, "Die Angaben wurden inzwischen geändert (anderes Gerät?). Bitte neu laden.")
+            try:
+                neu = familie_modul.eingabe_pruefen(eingabe, alt)
+                eltern = {PERSONEN_ZUGANG + p["id"] for p in neu["personen"] if p["art"] == "elternteil"}
+                if ELTERN not in z.pruefer and eltern != set(z.gespeichert):
+                    raise daten_modul.DatenFehler("Die Personen mit persönlichen Zugängen müssen Elternteile bleiben.")
+                wirkung = familie_modul.wirkung(alt, neu, z.speicher.roh())
+                # Die Bestätigung gilt nur für genau die angezeigten Folgen: Kam inzwischen eine weitere Entfernung
+                # hinzu, wird nichts gespeichert und die neue Vorschau gezeigt.
+                if wirkung and eingabe.get("bestaetigt") != wirkung:
+                    return self._json(HTTPStatus.CONFLICT, {"fehler": "Bitte die Folgen bestätigen.", "wirkung": wirkung})
+                if z.echt and z.laufende_auftraege() and z.speicher._quellen_aus(alt)[0] != z.speicher._quellen_aus(neu)[0]:
+                    # Ein laufender Bestellauftrag hält sein MensaMax-Konto bis zum Klick fest: Die Zuordnung ändert sich erst danach.
+                    return self._fehler(HTTPStatus.CONFLICT, "Gerade läuft eine Bestellung bei MensaMax. Die MensaMax-Zuordnung kann "
+                                        "erst danach geändert werden. Bitte in einer Minute erneut speichern.")
+                z.daten = z.speicher.familie_speichern(neu, alt["stand"])
+            except daten_modul.DatenFehler as fehler:
+                return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+        return self._familie_lesen()
+
+    def _mensamax_kennwort(self, kind: str):
+        ablage = self._ablage()
+        if ablage is None:
+            return None
+        if not self._gleiche_herkunft():
+            return self._fehler(HTTPStatus.FORBIDDEN, "Anfrage von fremder Seite abgelehnt.")
+        # Stand des Widerrufs zu Beginn der Anfrage: Lief währenddessen "einrichten loeschen", wird nichts gespeichert.
+        widerruf = self.zustand.speicher.widerruf_stand() if self.zustand.speicher is not None else None
+        konto = next((k for k in konfiguration.lesen(self.zustand.speicher.familie()).mensamax if k.kind == kind), None) \
+            if self.zustand.speicher is not None else None
+        if konto is None:
+            return self._fehler(HTTPStatus.NOT_FOUND, "Für dieses Kind ist kein MensaMax-Konto gespeichert.")
+        try:
+            eingabe = self._koerper()
+            kennwort = eingabe.get("kennwort") if isinstance(eingabe, dict) else None
+            if not isinstance(kennwort, str) or not 0 < len(kennwort) <= 200:
+                raise ValueError("Kennwort fehlt oder ist zu lang.")
+        except ValueError as f:
+            return self._fehler(HTTPStatus.BAD_REQUEST, str(f))
+        # Nur für das Konto, das im Formular angezeigt wurde: inzwischen geändert (anderer Tab) -> nichts speichern.
+        angezeigt = eingabe.get("konto")
+        aktuell = {"projekt": konto.projekt, "einrichtung": konto.einrichtung, "benutzer": konto.benutzer}
+        if not isinstance(angezeigt, dict) or {k: str(v).strip() for k, v in angezeigt.items()} != aktuell:
+            return self._fehler(HTTPStatus.CONFLICT, "Das MensaMax-Konto wurde inzwischen geändert. Bitte die Seite neu laden; "
+                                "das Kennwort wurde nicht gespeichert.")
+        try:
+            # Gemeinsame Regel aller Einrichtungswege (einrichten.schreiben_ohne_widerruf).
+            gespeichert = einrichten.schreiben_ohne_widerruf(ablage, self.zustand.speicher, konto.geheimnis, kennwort, widerruf)
+        except geheim_modul.GeheimFehler as f:
+            return self._fehler(HTTPStatus.CONFLICT, str(f))
+        if not gespeichert:
+            return self._fehler(HTTPStatus.CONFLICT, "Inzwischen wurden alle Zugänge widerrufen; das Kennwort wurde nicht "
+                                "gespeichert. Bitte die Seite neu laden.")
+        return self._json(HTTPStatus.OK, {"kennwort": "gespeichert"})
+
+    def _zugang_entfernen(self, rest: str):
+        ablage = self._ablage()
+        if ablage is None:
+            return None
+        z = self.zustand
+        quellen = konfiguration.lesen(z.speicher.familie()) if z.speicher is not None else None
+        if rest.startswith("mensamax/") and quellen is not None:
+            konto = next((k for k in quellen.mensamax if k.kind == rest.removeprefix("mensamax/")), None)
+            if konto is not None:
+                try:
+                    ablage.loeschen(konto.geheimnis)
+                except geheim_modul.GeheimFehler as f:
+                    return self._fehler(HTTPStatus.CONFLICT, str(f))
+                return self._json(HTTPStatus.OK, {"ok": True})
+        if rest.startswith("google/"):
+            name = rest.removeprefix("google/")
+            if konfiguration._KONTO.match(name):
+                # Eine noch wartende Anmeldung verliert ihre Gültigkeit und speichert danach nichts mehr.
+                with z.google_sperre:
+                    z.google_status.pop(name, None)
+                    try:
+                        ablage.loeschen(konfiguration.google_geheimnis(name))
+                    except geheim_modul.GeheimFehler as f:  # Zugang und Verbindung bleiben, wie sie sind
+                        return self._fehler(HTTPStatus.CONFLICT, str(f))
+                    if z.speicher is not None:  # Abrufstände dieser Verbindung gelten sofort nicht mehr
+                        z.speicher.google_verbindung_setzen(name, None)
+                return self._json(HTTPStatus.OK, {"ok": True})
+        return self._fehler(HTTPStatus.NOT_FOUND, "Nicht gefunden.")
+
+    def _google_verbinden(self):
+        ablage = self._ablage()
+        if ablage is None:
+            return None
+        z = self.zustand
+        try:
+            eingabe = self._koerper()
+            konto = eingabe.get("konto", "standard") if isinstance(eingabe, dict) else None
+            client = eingabe.get("client") if isinstance(eingabe, dict) else None
+            if not isinstance(konto, str) or not konfiguration._KONTO.match(konto):
+                raise ValueError("Name des Google-Zugangs: nur a-z, 0-9 und Bindestrich.")
+            if not isinstance(client, str) or len(client) > 20_000:
+                raise ValueError("Bitte den Inhalt der Client-Datei von Google einfügen.")
+            client_id, client_secret = einrichten.client_aus_text(client)
+        except ValueError as f:
+            return self._fehler(HTTPStatus.BAD_REQUEST, str(f))
+        except google_kalender.KalenderFehler as f:
+            return self._fehler(HTTPStatus.BAD_REQUEST, str(f))
+        urls = z.google_urls
+        state = secrets.token_urlsafe(24)
+        kennung = secrets.token_hex(8)
+        with z.google_sperre:
+            if z.google_status.get(konto, {}).get("status") == "wartet":
+                return self._fehler(HTTPStatus.CONFLICT, "Für diesen Zugang wartet bereits eine Anmeldung bei Google.")
+            pruefwert, herausforderung = google_kalender.pkce()
+            rueckleitung, abwarten = einrichten.rueckleitung_abwarten(state)
+            z.google_status[konto] = {"status": "wartet", "meldung": "Warte auf die Anmeldung bei Google …", "kennung": kennung}
+        adresse = google_kalender.anmeldeadresse(client_id, rueckleitung, state, herausforderung, urls["auth"])
+        with z.google_sperre:  # Link bleibt abrufbar, solange die Anmeldung wartet (Seite neu gezeichnet oder geladen)
+            if z.google_status.get(konto, {}).get("kennung") == kennung:
+                z.google_status[konto]["adresse"] = adresse
+        widerruf = z.speicher.widerruf_stand() if z.speicher is not None else None
+
+        def melden(status, meldung, zugang=None):
+            """Nur die noch gültige Anmeldung darf melden und speichern: nicht nach "Trennen" (dieser Server) und nicht
+            nach einem vollständigen Widerruf (Befehl "einrichten loeschen", anderer Prozess)."""
+            with z.google_sperre:
+                if z.google_status.get(konto, {}).get("kennung") != kennung:
+                    return
+                widerrufen = z.speicher is not None and z.speicher.widerruf_stand() != widerruf
+                if zugang is not None and not widerrufen:
+                    # Gemeinsame Regel aller Einrichtungswege (einrichten.schreiben_ohne_widerruf).
+                    if not einrichten.schreiben_ohne_widerruf(ablage, z.speicher, konfiguration.google_geheimnis(konto),
+                                                              zugang.als_text(), widerruf):
+                        widerrufen = True
+                    elif z.speicher is not None:
+                        z.speicher.google_verbindung_setzen(konto, zugang.verbindung)
+                if widerrufen:
+                    status, meldung = "fehler", "Inzwischen wurden alle Zugänge gelöscht. Anmeldung verworfen."
+                z.google_status[konto] = {"status": status, "meldung": meldung}
+
+        def fertigstellen():
+            try:
+                code = abwarten()
+                zugang = google_kalender.code_einloesen(client_id, client_secret, code, rueckleitung, pruefwert, urls["token"])
+                google_kalender.zugriffstoken(zugang, urls["token"])
+                melden("verbunden", "Verbunden (nur Leserechte).", zugang)
+            except (google_kalender.KalenderFehler, geheim_modul.GeheimFehler) as f:
+                melden("fehler", str(f))
+            except Exception:  # z. B. Datenbank nicht erreichbar: nie dauerhaft „Anmeldung läuft“
+                with z.google_sperre:  # ohne Datenbank melden, die könnte gerade die Ursache sein
+                    if z.google_status.get(konto, {}).get("kennung") == kennung:
+                        z.google_status[konto] = {"status": "fehler",
+                                                  "meldung": "Zugang konnte nicht gespeichert werden. Bitte erneut verbinden."}
+
+        threading.Thread(target=fertigstellen, daemon=True).start()
+        return self._json(HTTPStatus.OK, {"adresse": adresse})
+
+    def _google_kalenderliste(self, abfrage: dict):
+        ablage = self._ablage()
+        if ablage is None:
+            return None
+        konto = (abfrage.get("konto") or ["standard"])[0]
+        if not konfiguration._KONTO.match(konto):
+            return self._fehler(HTTPStatus.BAD_REQUEST, "Ungültiger Google-Zugang.")
+        urls = self.zustand.google_urls
+        try:
+            zugang = google_kalender.Zugang.aus_text(ablage.lesen(konfiguration.google_geheimnis(konto)))
+            # Wie beim Terminabruf: nur ein Zugang, der zur Verbindung in dieser Datenbank gehört. Der Anmeldespeicher
+            # ist für alle Datenordner gemeinsam; sonst erschienen Kalender einer anderen Verbindung.
+            verbindungen = self.zustand.speicher.google_verbindungen() if self.zustand.speicher is not None else {}
+            if not zugang.verbindung or zugang.verbindung != verbindungen.get(konto):
+                return self._fehler(HTTPStatus.CONFLICT, "Google-Zugang passt nicht zu dieser Datenbank. "
+                                    "Bitte unter „Familie und Quellen“ neu verbinden.")
+            liste = google_kalender.kalenderliste(google_kalender.zugriffstoken(zugang, urls["token"]), urls["api"])
+        except (google_kalender.KalenderFehler, geheim_modul.GeheimFehler) as f:
+            return self._fehler(HTTPStatus.BAD_GATEWAY, str(f))
+        return self._json(HTTPStatus.OK, {"konto": konto, "kalender": liste})
+
+    def _code_aendern(self, rolle: str, token: str):
+        if rolle != ELTERN:
+            return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen den Eltern-Code ändern.")
+        try:
+            eingabe = self._koerper()
+        except ValueError as fehler:
+            return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+        if not isinstance(eingabe, dict) or set(eingabe) != {"aktuell", "neu"}:
+            return self._fehler(HTTPStatus.BAD_REQUEST, "Bitte bisherigen und neuen Code angeben.")
+        status, meldung = self.zustand.eltern_code_aendern(token, eingabe["aktuell"], eingabe["neu"], self.client_address[0])
+        if status != HTTPStatus.OK:
+            return self._fehler(status, meldung)
+        return self._json(HTTPStatus.OK, {"ok": True, "meldung": meldung, **self.zustand.zugang_info(token)})
+
+    def _anmelden(self):
+        adresse = self.client_address[0]
+        if self.zustand.gesperrt(adresse):
+            return self._fehler(HTTPStatus.TOO_MANY_REQUESTS, "Zu viele Fehlversuche. Bitte in 10 Minuten erneut versuchen.")
+        try:
+            eingabe = self._koerper()
+        except ValueError as fehler:
+            return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+        code = eingabe.get("code") if isinstance(eingabe, dict) else None
+        if not isinstance(code, str) or not 1 <= len(code) <= MAX_CODE_LAENGE:
+            return self._fehler(HTTPStatus.BAD_REQUEST, "Bitte einen Zugangscode eingeben.")
+        token = self.zustand.anmelden(code, adresse)
+        if token is None:
+            zeit.sleep(0.5)
+            return self._fehler(HTTPStatus.UNAUTHORIZED, "Zugangscode stimmt nicht.")
+        konto = self.zustand.konto(token)
+        if konto is None:
+            return self._fehler(HTTPStatus.UNAUTHORIZED, "Bitte erneut anmelden.")
+        self.zustand.abmelden(self._token())
+        rolle = self.zustand._rolle(konto)
+        keks = f"{COOKIE}={token}; Path=/; Max-Age={SITZUNGSDAUER[rolle]}; HttpOnly; SameSite=Strict"
+        return self._json(HTTPStatus.OK, self.zustand.sitzungsinfo(konto), {"Set-Cookie": keks})
+
+    def _api_get(self, pfad: str, abfrage: dict):
+        token = self._token()
+        z = self.zustand
+        konto = z.konto(token)
+        if konto is None:
+            return self._fehler(HTTPStatus.UNAUTHORIZED, "Bitte anmelden.")
+        rolle = z._rolle(konto)
+        try:
+            if pfad == "/api/sitzung":
+                return self._json(HTTPStatus.OK, z.sitzungsinfo(konto))
+            if pfad == "/api/einstellungen":
+                if rolle != ELTERN:
+                    return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen Einstellungen sehen.")
+                return self._json(HTTPStatus.OK, einstellungen_als_json(z.einstellungen))
+            if pfad == "/api/planung":
+                if rolle != ELTERN:
+                    return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen planen.")
+                return self._json(HTTPStatus.OK, planung_als_json(z, z.person(konto)))
+            if pfad == "/api/zugangscode":
+                if rolle != ELTERN:
+                    return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen den Eltern-Code ändern.")
+                return self._json(HTTPStatus.OK, z.zugang_info(token))
+            if pfad == "/api/familie":
+                if rolle != ELTERN:
+                    return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen Familie und Quellen sehen.")
+                return self._familie_lesen()
+            if pfad == "/api/quellen/mensamax/abruf":
+                if rolle != ELTERN:
+                    return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen abrufen.")
+                return self._json(*self.zustand.mensamax_abruf_status())
+            if pfad == "/api/quellen/google/kalender":
+                if rolle != ELTERN:
+                    return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen Quellen einrichten.")
+                return self._google_kalenderliste(abfrage)
+            if pfad == "/api/essen/auftrag":
+                if rolle != ELTERN:
+                    return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen bestellen.")
+                return self._auftrag_status(abfrage)
+            if pfad == "/api/persoenliche-aenderungen":
+                person = z.person(konto)
+                if rolle != ELTERN or not person:
+                    return self._fehler(HTTPStatus.FORBIDDEN, "Nur persönliche Zugänge dürfen eigene Änderungen sehen.")
+                start = self._datum_param(abfrage)
+                anzahl = int(abfrage.get("tage", ["5"])[0])
+                if not 1 <= anzahl <= 42 or (LETZTES_DATUM - start).days < anzahl - 1:
+                    raise ValueError("Für die Datumswahl sind 1 bis 42 Tage im erlaubten Zeitraum möglich.")
+                return self._json(HTTPStatus.OK, ansicht.persoenliche_aenderungen(z.daten, start, anzahl, z.jetzt(), z.einstellungen, person))
+            if pfad in ("/api/tag", "/api/woche"):
+                tag = self._datum_param(abfrage)
+                # Erst die laufenden Aufträge, dann den Datenstand lesen: Ist ein Auftrag schon fertig, ist auch der
+                # Datenstand schon der neue.
+                laufend = z.laufende_paare()
+                unklar = z.unklare_paare()
+                daten = z.daten
+                erzeugen = ansicht.tagesansicht if pfad == "/api/tag" else ansicht.wochenansicht
+                antwort = erzeugen(daten, tag, z.jetzt(), z.einstellungen, rolle, z.person(konto))
+                antwort["beispieldaten"] = not z.echt
+                antwort["lesebetrieb"] = z.echt
+                antwort["buchen"] = z.buchen
+                return self._json(HTTPStatus.OK, ansicht.essen_in_bearbeitung(antwort, laufend, unklar))
+        except ValueError as fehler:
+            return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler) or "Ungültige Anfrage.")
+        return self._fehler(HTTPStatus.NOT_FOUND, "Nicht gefunden.")
+
+    def _statisch(self, pfad: str):
+        if pfad in ("/", ""):
+            pfad = "/index.html"
+        name = pfad.lstrip("/")
+        datei = (STATIC / name).resolve()
+        if STATIC.resolve() not in datei.parents or not datei.is_file() or datei.suffix not in STATIC_TYPEN:
+            return self._fehler(HTTPStatus.NOT_FOUND, "Nicht gefunden.")
+        inhalt = datei.read_bytes()
+        self._kopfzeilen(HTTPStatus.OK, STATIC_TYPEN[datei.suffix], len(inhalt), {"Cache-Control": "no-cache"})
+        if self.command != "HEAD":
+            self.wfile.write(inhalt)
+
+
+class Webserver(ThreadingHTTPServer):
+    """Belegt den Port allein. Unter Windows würde SO_REUSEADDR einen zweiten homebase-Server
+    (etwa einen alten Stand) still auf demselben Port zulassen; Anfragen landen dann zufällig dort."""
+
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
+def erzeugen(zustand: Zustand, host: str = "127.0.0.1", port: int = 8080, protokoll: bool = True) -> ThreadingHTTPServer:
+    handler = type("HomebaseAnfrage", (Anfrage,), {"zustand": zustand, "protokoll": protokoll})
+    server = Webserver((host, port), handler)
+    server.daemon_threads = True
+    return server
+
+
+def main() -> int:
+    echt = os.environ.get("HOMEBASE_QUELLEN", "beispiel") == "echt"
+    try:
+        basis_roh = daten_modul.roh_laden(os.environ.get("HOMEBASE_DATEN", daten_modul.STANDARD_DATEI))
+        if echt:  # geprüft wird mit den gespeicherten Abrufen (Speicher im Lesebetrieb)
+            konfiguration.lesen(basis_roh)
+            daten = None
+        else:
+            daten = daten_modul.pruefen(basis_roh)
+    except daten_modul.DatenFehler as fehler:
+        print(f"homebase startet nicht: {fehler}", file=sys.stderr)
+        return 2
+
+    if os.environ.get("HOMEBASE_QUELLEN", "beispiel") not in ("beispiel", "echt"):
+        print("homebase startet nicht: HOMEBASE_QUELLEN muss 'beispiel' oder 'echt' sein.", file=sys.stderr)
+        return 2
+    if echt and Path(os.environ.get("HOMEBASE_DATEN", daten_modul.STANDARD_DATEI)).resolve() == daten_modul.STANDARD_DATEI.resolve():
+        print("homebase startet nicht: Für echte Quellen HOMEBASE_DATEN auf die eigene Familiendatei setzen "
+              "(außerhalb des Repos).", file=sys.stderr)
+        return 2
+
+    jetzt_fest = None
+    if echt:
+        pass  # echte Uhrzeit, keine Demo-Zeit
+    elif os.environ.get("HOMEBASE_JETZT"):
+        jetzt_fest = regeln.lokal(datetime.fromisoformat(os.environ["HOMEBASE_JETZT"]))
+    elif daten["demo_jetzt"] and os.environ.get("HOMEBASE_ECHTZEIT") != "1":
+        jetzt_fest = daten["demo_jetzt"]
+
+    host = os.environ.get("HOMEBASE_HOST", "127.0.0.1")
+    if echt and host not in LOKALE_ADRESSEN:
+        # Pilot-Entscheidung: echte Daten nur auf diesem PC. Zugriff aus dem Netz braucht eine eigene Freigabe.
+        print(f"homebase startet nicht: Im Lesebetrieb mit echten Daten ist nur eine lokale Adresse erlaubt "
+              f"({', '.join(LOKALE_ADRESSEN)}), nicht HOMEBASE_HOST={host}.", file=sys.stderr)
+        return 2
+    buchen_wert = os.environ.get("HOMEBASE_BUCHEN", "").strip().lower()
+    if buchen_wert not in ("", "aus", "ein"):
+        print("homebase startet nicht: HOMEBASE_BUCHEN muss 'ein' oder 'aus' sein (ohne Angabe: aus).", file=sys.stderr)
+        return 2
+    if buchen_wert == "ein" and not echt:
+        print("homebase startet nicht: HOMEBASE_BUCHEN=ein gilt nur zusammen mit HOMEBASE_QUELLEN=echt. In den Beispieldaten "
+              "bestellt homebase im Simulator.", file=sys.stderr)
+        return 2
+    codes = {FAMILIE: os.environ.get("HOMEBASE_CODE_FAMILIE", "").strip()}
+    if alter_code := os.environ.get("HOMEBASE_CODE_ELTERN", "").strip():
+        codes[ELTERN] = alter_code
+    try:
+        personen_roh = os.environ.get("HOMEBASE_CODE_PERSONEN")
+        personen_codes = None
+        if personen_roh:
+            try:
+                personen_codes = json.loads(personen_roh)
+                if not isinstance(personen_codes, dict):
+                    raise ValueError
+            except ValueError:
+                raise zugang.ZugangFehler("HOMEBASE_CODE_PERSONEN muss ein JSON-Objekt mit persönlichen Codes sein") from None
+        zustand = Zustand(daten, codes, jetzt_fest, os.environ.get("HOMEBASE_DATENORDNER") or None,
+                         basis_roh=basis_roh, echt=echt, personen_codes=personen_codes,
+                         buchen=buchen_wert == "ein")
+    except (zugang.ZugangFehler, daten_modul.DatenFehler, sqlite3.Error) as fehler:
+        print(f"homebase startet nicht: {fehler}", file=sys.stderr)
+        return 2
+    except ValueError as fehler:
+        print(f"homebase startet nicht: {fehler}. Bitte HOMEBASE_CODE_ELTERN und HOMEBASE_CODE_FAMILIE setzen.", file=sys.stderr)
+        return 2
+
+    zustand.hintergrund_starten()  # offene Buchungen nach einem Neustart sofort und danach regelmäßig klären (nur Lesebetrieb)
+    port = int(os.environ.get("HOMEBASE_PORT", "8080"))
+    try:
+        server = erzeugen(zustand, host, port)
+    except OSError as fehler:
+        # 10048/10013: Windows meldet einen belegten (bzw. exklusiv belegten) Port so.
+        if fehler.errno == errno.EADDRINUSE or getattr(fehler, "winerror", None) in (10048, 10013):
+            print(f"homebase startet nicht: Port {port} ist schon belegt, vermutlich läuft homebase bereits. "
+                  "Das andere Fenster mit Strg+C beenden oder HOMEBASE_PORT ändern.", file=sys.stderr)
+        else:
+            print(f"homebase startet nicht: Adresse {host}:{port} ist nicht nutzbar ({fehler.strerror or fehler}). "
+                  "HOMEBASE_HOST prüfen.", file=sys.stderr)
+        return 2
+    print(f"homebase läuft auf http://{'localhost' if host in ('0.0.0.0', '127.0.0.1') else host}:{port}", flush=True)
+    if echt:
+        print("Lesebetrieb mit echten Quellen: Stände kommen aus 'python -m homebase.abruf'.", flush=True)
+        if buchen_wert == "ein":
+            print("ACHTUNG: Buchen ist eingeschaltet. homebase bestellt und bestellt ab bei echtem MensaMax und bucht echtes Geld. "
+                  "Der Prototyp Familienmensa soll nicht für dieselben Tage buchen.", flush=True)
+    if jetzt_fest:
+        print(f"Beispieldaten mit fester Uhrzeit: {jetzt_fest.isoformat(timespec='minutes')}", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0

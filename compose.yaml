@@ -1,0 +1,23 @@
+# homebase lokal starten:  docker compose up --build
+# Erreichbar nur auf diesem PC (127.0.0.1).
+services:
+  homebase:
+    build: .
+    image: homebase:etappe-a
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      HOMEBASE_CODE_ELTERN: ${HOMEBASE_CODE_ELTERN:-}
+      HOMEBASE_CODE_PERSONEN: ${HOMEBASE_CODE_PERSONEN:-}
+      HOMEBASE_CODE_FAMILIE: ${HOMEBASE_CODE_FAMILIE:?Zugangscode für Familienbildschirm setzen}
+      HOMEBASE_DATENORDNER: /daten
+    volumes:
+      - homebase-daten:/daten
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  homebase-daten:

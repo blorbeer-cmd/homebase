@@ -1,0 +1,964 @@
+"""Einstellungsseite "Familie und Quellen": Regeln, API, Rechte und Zugänge (nur erfundene Daten)."""
+
+import json
+import tempfile
+import threading
+import time
+import unittest
+import urllib.parse
+import urllib.request
+from datetime import date, timedelta
+
+from homebase import ansicht, daten, familie, geheim, regeln, server, speicher as speicher_modul
+from homebase.quellen import google_kalender, konfiguration
+
+from . import test_api
+from .hilfen import ansicht_oeffnen, roh_mit
+from .test_quellen import ANNA_KONTO, JETZT, GoogleSimulator, familie_roh
+
+DONNERSTAG = date(2026, 12, 3)
+ANNA = {"projekt": "P1", "einrichtung": "Kita", "benutzer": "anna-test"}
+
+
+def eingabe(roh: dict) -> dict:
+    return json.loads(json.dumps(familie.familie_aus(roh)))
+
+
+class Regeln(unittest.TestCase):
+    def setUp(self):
+        self.roh = roh_mit(ausnahmen=[
+            {"id": "a1", "art": "krank", "kind": "ben", "von": "2026-12-03", "bis": "2026-12-04"},
+            {"id": "a2", "art": "zustaendigkeit", "kind": "anna", "datum": "2026-12-03", "holt": "papa"}])
+        self.alt = familie.familie_aus(self.roh)
+
+    def speichern(self, e):
+        neu = familie.eingabe_pruefen(e, self.alt)
+        return neu, daten.pruefen(familie.anwenden(self.roh, neu))
+
+    def test_drittes_kind_beginnt_ohne_kita(self):
+        e = eingabe(self.roh)
+        e["kinder"].append({"id": "neu-1", "name": "Carla", "kuerzel": "C", "emails": "carla@example.org"})
+        neu, d = self.speichern(e)
+        carla = neu["kinder"][2]
+        self.assertTrue(carla["id"].startswith("k-"))
+        self.assertEqual(carla["emails"], ["carla@example.org"])
+        plan = regeln.gueltiger_plan(d, carla["id"], DONNERSTAG)
+        self.assertFalse(plan.kita)
+        tag = ansicht.tagesansicht(d, DONNERSTAG, JETZT, regeln.Einstellungen(), ansicht.ELTERN)
+        self.assertEqual(len(tag["tag"]["kinder"]), 3)
+
+    def test_ein_kind_genuegt_und_entfernt_ausnahmen_und_rhythmus(self):
+        e = eingabe(self.roh)
+        e["kinder"] = [k for k in e["kinder"] if k["id"] == "anna"]
+        neu, d = self.speichern(e)
+        self.assertEqual([k["id"] for k in d["kinder"]], ["anna"])
+        self.assertEqual([a["id"] for a in d["ausnahmen"]], ["a2"])
+        self.assertEqual(set(d["wochenrhythmus"][0]["kinder"]), {"anna"})
+        texte = familie.wirkung(self.alt, neu, self.roh)
+        self.assertEqual(len(texte), 1)
+        self.assertIn("Ben wird entfernt", texte[0])
+        self.assertIn("1 Ausnahme", texte[0])
+        tag = ansicht.wochenansicht(d, DONNERSTAG, JETZT, regeln.Einstellungen(), ansicht.FAMILIE)
+        self.assertEqual({len(t["kinder"]) for t in tag["tage"]}, {1})
+
+    def test_entfernte_person_macht_dienste_offen(self):
+        e = eingabe(self.roh)
+        e["personen"] = [p for p in e["personen"] if p["id"] != "mama"]
+        neu, d = self.speichern(e)
+        plan = regeln.gueltiger_plan(d, "ben", date(2026, 12, 7))
+        self.assertIsNone(plan.holt)  # Mama holte laut Wochenrhythmus ab: jetzt offen
+        self.assertIn("10 Bring- oder Abholdienst", " ".join(familie.wirkung(self.alt, neu, self.roh)))
+        e = eingabe(self.roh)
+        e["personen"] = [p for p in e["personen"] if p["id"] != "papa"]
+        neu, d = self.speichern(e)
+        self.assertEqual([a["id"] for a in d["ausnahmen"]], ["a1"])  # Ausnahme nannte Papa
+
+    def test_neue_person_im_neuen_kalender(self):
+        e = eingabe(self.roh)
+        e["personen"].append({"id": "neu-7", "name": "Tante", "art": "grosseltern", "emails": []})
+        e["kalender"].append({"id": "neu-8", "name": "Tante", "art": "grosseltern", "person": "neu-7",
+                              "google_id": "tante@example.org"})
+        neu, d = self.speichern(e)
+        tante = neu["personen"][-1]["id"]
+        self.assertEqual(neu["kalender"][-1]["person"], tante)
+        kal = d["kalender"][neu["kalender"][-1]["id"]]
+        self.assertEqual(regeln.kalenderstand(kal, DONNERSTAG, JETZT, regeln.Einstellungen()), regeln.STAND_UNBEKANNT)
+
+    def test_ungueltige_eingaben(self):
+        faelle = [
+            (lambda e: e.update(kinder=[]), "Mindestens ein Kind"),
+            (lambda e: e["kinder"][1].update(kuerzel="a"), "eigenes Kürzel"),
+            (lambda e: e["kinder"][0].update(kuerzel="ABCD"), "Kürzel"),
+            (lambda e: e["kinder"][0].update(id="fremd"), "unbekannte Kennung"),
+            (lambda e: e["kinder"][0].update(name=" "), "Text fehlt"),
+            (lambda e: e["kinder"][0].update(mensamax={"projekt": "P"}), "Projekt, Einrichtung und Benutzer"),
+            (lambda e: e.update(personen=[p for p in e["personen"] if p["art"] != "elternteil"]), "Elternteil"),
+            (lambda e: e["personen"][0].update(art="chef"), "Art"),
+            (lambda e: e["kalender"].append({"name": "X", "art": "persoenlich"}), "Person wählen"),
+            (lambda e: e["kalender"].extend([{"name": "A", "art": "familie", "google_id": "x@example.org"},
+                                             {"name": "B", "art": "familie", "google_id": "x@example.org"}]), "zweimal"),
+            (lambda e: e.update(kinder=[{"name": f"K{i}", "kuerzel": str(i)} for i in range(7)]), "höchstens"),
+        ]
+        for aendern, text in faelle:
+            e = eingabe(self.roh)
+            aendern(e)
+            with self.subTest(text=text), self.assertRaisesRegex(daten.DatenFehler, text):
+                familie.eingabe_pruefen(e, self.alt)
+
+
+class FamilieApi(test_api.ServerTest):
+    """Demo-Familie mit Datenordner; Zugänge über eine Ablage im Arbeitsspeicher."""
+
+    echt = False
+
+    def setUp(self):
+        self.ordner = tempfile.TemporaryDirectory()
+        self.addCleanup(self.ordner.cleanup)
+        self.sim = GoogleSimulator()
+        self.addCleanup(self.sim.schliessen)
+        self.ablage = geheim.Speicherintern()
+        roh = familie_roh()
+        if not self.echt:  # Beispieldaten bringen ihren Kalenderstand mit
+            for k in roh["kalender"]:
+                k.update(abgerufen="2026-12-03T06:55:00", abgedeckt_von="2026-11-30", abgedeckt_bis="2026-12-13")
+        self.zustand = server.Zustand(None if self.echt else daten.pruefen(roh), dict(test_api.CODES), JETZT, self.ordner.name,
+                                      basis_roh=roh, echt=self.echt, geheim_fabrik=lambda: self.ablage,
+                                      google_urls={"auth": self.sim.basis + "/auth", "token": self.sim.basis + "/token",
+                                                   "api": self.sim.basis + "/calendar/v3"})
+        self.server = server.erzeugen(self.zustand, "127.0.0.1", 0, protokoll=False)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.eltern = self.anmelden(test_api.ELTERN)
+
+    @property
+    def bereich(self):
+        """Zugänge dieses Datenordners, wie der Server sie liest (geheim.Bereich über self.ablage)."""
+        return geheim.fuer_datenordner(self.zustand.speicher, self.ablage)
+
+    def lesen(self, kopf=None):
+        antwort, inhalt = self.anfrage("GET", "/api/familie", keks=self.eltern, kopf=kopf)
+        self.assertEqual(antwort.status, 200, inhalt)
+        return json.loads(inhalt)
+
+    def speichern(self, f, **extra):
+        koerper = {"stand": f["stand"], "personen": f["personen"], "kinder": f["kinder"], "kalender": f["kalender"], **extra}
+        return self.anfrage("PUT", "/api/familie", koerper, keks=self.eltern)
+
+    def test_rechte(self):
+        familie_keks = self.anmelden(test_api.FAMILIE)
+        for methode, pfad in [("GET", "/api/familie"), ("PUT", "/api/familie"), ("PUT", "/api/quellen/mensamax/anna"),
+                              ("POST", "/api/quellen/google/verbinden"), ("GET", "/api/quellen/google/kalender"),
+                              ("DELETE", "/api/quellen/google/standard")]:
+            with self.subTest(pfad=pfad):
+                self.assertEqual(self.anfrage(methode, pfad, {} if methode != "GET" else None, keks=familie_keks)[0].status, 403)
+                self.assertEqual(self.anfrage(methode, pfad, {} if methode != "GET" else None)[0].status, 401)
+
+    def test_kind_hinzufuegen_und_entfernen_mit_bestaetigung(self):
+        f = self.lesen()
+        self.assertEqual([k["kennwort"] for k in f["kinder"]], ["fehlt", "fehlt"] if self.echt else [None, None])
+        f["kinder"].append({"id": "neu-1", "name": "Carla", "kuerzel": "C"})
+        antwort, inhalt = self.speichern(f)
+        self.assertEqual(antwort.status, 200, inhalt)
+        f = json.loads(inhalt)
+        self.assertEqual([k["name"] for k in f["kinder"]], ["Anna", "Ben", "Carla"])
+        antwort, inhalt = self.anfrage("GET", "/api/tag?datum=2026-12-03", keks=self.eltern)
+        self.assertEqual(len(json.loads(inhalt)["tag"]["kinder"]), 3)
+        f["kinder"] = f["kinder"][:1]
+        antwort, inhalt = self.speichern(f)
+        self.assertEqual(antwort.status, 409)
+        self.assertEqual(len(json.loads(inhalt)["wirkung"]), 2)
+        self.assertEqual(len(self.lesen()["kinder"]), 3)  # ohne Bestätigung nichts gespeichert
+        wirkung = json.loads(inhalt)["wirkung"]
+        antwort, _ = self.speichern(f, bestaetigt=True)  # pauschale Zustimmung reicht nicht
+        self.assertEqual(antwort.status, 409)
+        # Codex-Review PR #7: Die Bestätigung gilt nur für genau die angezeigten Folgen. Kommt eine weitere Entfernung
+        # hinzu, wird nichts gespeichert und die neue Vorschau gezeigt.
+        mehr = {**f, "personen": [p for p in f["personen"] if p["id"] != "papa"]}
+        antwort, inhalt = self.speichern(mehr, bestaetigt=wirkung)
+        self.assertEqual(antwort.status, 409)
+        self.assertEqual(len(json.loads(inhalt)["wirkung"]), 3)
+        self.assertEqual(len(self.lesen()["kinder"]), 3)
+        self.assertIn("papa", [p["id"] for p in self.lesen()["personen"]])
+        antwort, _ = self.speichern(f, bestaetigt=wirkung)
+        self.assertEqual(antwort.status, 200)
+        antwort, _ = self.speichern({**self.lesen(), "kinder": f["kinder"]}, bestaetigt=wirkung)  # wiederholt: nichts mehr zu bestätigen
+        self.assertEqual(antwort.status, 200)
+        antwort, inhalt = self.anfrage("GET", "/api/woche?datum=2026-12-03", keks=self.anmelden(test_api.FAMILIE))
+        self.assertEqual({len(t["kinder"]) for t in json.loads(inhalt)["tage"]}, {1})
+
+    def test_doppeltes_mensamax_konto_wird_abgelehnt(self):
+        # Codex-Review PR #7: Zwei Kinder dürfen nicht dasselbe MensaMax-Konto erhalten.
+        f = self.lesen()
+        f["kinder"][1]["mensamax"] = dict(f["kinder"][0]["mensamax"])
+        for _ in range(2):
+            antwort, inhalt = self.speichern(f)
+            self.assertEqual(antwort.status, 400)
+            self.assertIn("schon einem anderen Kind", json.loads(inhalt)["fehler"])
+        self.assertNotEqual(self.lesen()["kinder"][1].get("mensamax"), f["kinder"][0]["mensamax"])
+
+    def test_veralteter_stand_wird_abgelehnt(self):
+        f = self.lesen()
+        f["kinder"][0]["name"] = "Anni"
+        self.assertEqual(self.speichern(f)[0].status, 200)
+        f["kinder"][0]["name"] = "Annika"
+        antwort, inhalt = self.speichern(f)
+        self.assertEqual(antwort.status, 409)
+        self.assertIn("inzwischen geändert", inhalt)
+
+    def test_fehler_wird_verstaendlich_gemeldet(self):
+        f = self.lesen()
+        f["kinder"][1]["kuerzel"] = "a"
+        antwort, inhalt = self.speichern(f)
+        self.assertEqual(antwort.status, 400)
+        self.assertIn("Kürzel", json.loads(inhalt)["fehler"])
+
+    def nur_im_lesebetrieb(self):
+        if not self.echt:
+            self.skipTest("Zugänge nur im Lesebetrieb (FamilieImLesebetrieb)")
+
+    def test_zugaenge_nur_im_lesebetrieb(self):
+        # Claude-Review PR #7 (Schleife, Runde 1): Der Beispielbetrieb richtet keine echten Zugänge ein.
+        if self.echt:
+            self.skipTest("gilt für den Beispielbetrieb")
+        client = json.dumps({"installed": {"client_id": "id", "client_secret": "geheim"}})
+        for _ in range(2):
+            for methode, pfad, koerper in [
+                ("PUT", "/api/quellen/mensamax/anna", {"kennwort": "erfunden-123", "konto": ANNA}),
+                ("POST", "/api/quellen/google/verbinden", {"konto": "standard", "client": client}),
+                ("GET", "/api/quellen/google/kalender?konto=standard", None),
+                ("DELETE", "/api/quellen/google/standard", None),
+            ]:
+                with self.subTest(pfad=pfad):
+                    antwort, inhalt = self.anfrage(methode, pfad, koerper, keks=self.eltern)
+                    self.assertEqual(antwort.status, 409, inhalt)
+                    self.assertIn("Lesebetrieb", json.loads(inhalt)["fehler"])
+        self.assertEqual(self.ablage.werte, {})
+        self.assertEqual(self.zustand.speicher.google_verbindungen(), {})
+        f = self.lesen()
+        self.assertFalse(f["lesebetrieb"])
+        self.assertIsNone(f["ablage_fehler"])
+        # Der Datenordner bleibt ein Beispiel-Datenordner und startet weiter im Beispielbetrieb.
+        speicher_modul.Speicher(self.ordner.name, familie_roh(), echt=False)
+
+    def test_kennwort_nur_am_pc_und_nie_zurueck(self):
+        self.nur_im_lesebetrieb()
+        fremd = {"Host": "homebase.example:8080"}
+        antwort, _ = self.anfrage("PUT", "/api/quellen/mensamax/anna", {"kennwort": "erfunden-123", "konto": ANNA}, keks=self.eltern, kopf=fremd)
+        self.assertEqual(antwort.status, 403)
+        self.assertIsNone(self.bereich.lesen(ANNA_KONTO))
+        antwort, _ = self.anfrage("PUT", "/api/quellen/mensamax/anna", {"kennwort": "erfunden-123", "konto": ANNA}, keks=self.eltern,
+                                  kopf={"Host": f"localhost:{self.port}"})
+        self.assertEqual(antwort.status, 200)
+        self.assertEqual(self.bereich.lesen(ANNA_KONTO), "erfunden-123")
+        roh = json.dumps(self.lesen())
+        self.assertNotIn("erfunden-123", roh)
+        self.assertEqual(self.lesen()["kinder"][0]["kennwort"], "gespeichert")
+        self.assertFalse(self.lesen(kopf=fremd)["lokal"])
+        self.assertEqual(self.anfrage("DELETE", "/api/quellen/mensamax/anna", keks=self.eltern)[0].status, 200)
+        self.assertIsNone(self.bereich.lesen(ANNA_KONTO))
+        antwort, _ = self.anfrage("PUT", "/api/quellen/mensamax/anna", {"kennwort": "x" * 201}, keks=self.eltern)
+        self.assertEqual(antwort.status, 400)
+        antwort, _ = self.anfrage("PUT", "/api/quellen/mensamax/anna", {"kennwort": "x"}, keks=self.eltern,
+                                  kopf={"Origin": "https://fremde-seite.example"})
+        self.assertEqual(antwort.status, 403)
+
+    def test_ohne_ablage_verstaendliche_meldung(self):
+        self.nur_im_lesebetrieb()
+        def fehlt():
+            raise geheim.GeheimFehler("Keine Ablage für Zugangsdaten.")
+        self.zustand.geheim_fabrik = fehlt
+        f = self.lesen()
+        self.assertEqual(f["ablage_fehler"], "Keine Ablage für Zugangsdaten.")
+        self.assertEqual(f["kinder"][0]["kennwort"], "unbekannt")
+        antwort, inhalt = self.anfrage("PUT", "/api/quellen/mensamax/anna", {"kennwort": "x"}, keks=self.eltern)
+        self.assertEqual(antwort.status, 409)
+
+    def test_google_verbinden_und_kalenderliste(self):
+        self.nur_im_lesebetrieb()
+        client = json.dumps({"installed": {"client_id": "id", "client_secret": "geheim"}})
+        antwort, inhalt = self.anfrage("POST", "/api/quellen/google/verbinden", {"konto": "standard", "client": "kaputt"},
+                                       keks=self.eltern)
+        self.assertEqual(antwort.status, 400)
+        antwort, inhalt = self.anfrage("POST", "/api/quellen/google/verbinden", {"konto": "standard", "client": client},
+                                       keks=self.eltern)
+        self.assertEqual(antwort.status, 200, inhalt)
+        adresse = json.loads(inhalt)["adresse"]
+        self.assertEqual(self.lesen()["google"][0]["verbindung"], "wartet")
+        # Codex-Review PR #7: Der Anmeldelink bleibt abrufbar, solange die Anmeldung wartet (Neuzeichnen, Neuladen).
+        for _ in range(2):
+            self.assertEqual(self.lesen()["google"][0]["adresse"], adresse)
+        werte = urllib.parse.parse_qs(urllib.parse.urlsplit(adresse).query)
+        ziel = werte["redirect_uri"][0] + "?" + urllib.parse.urlencode({"code": "guter-code", "state": werte["state"][0]})
+        urllib.request.urlopen(ziel, timeout=5).read()  # der Browser kehrt von Google zurück
+        for _ in range(50):
+            g = self.lesen()["google"][0]
+            if g["status"] == "verbunden":
+                break
+            time.sleep(0.05)
+        self.assertEqual((g["konto"], g["status"], g["verbindung"]), ("standard", "verbunden", "verbunden"))
+        self.assertNotIn("adresse", g)  # nach Abschluss kein Anmeldelink mehr
+        antwort, inhalt = self.anfrage("GET", "/api/quellen/google/kalender?konto=standard", keks=self.eltern)
+        self.assertEqual(antwort.status, 200, inhalt)
+        liste = json.loads(inhalt)["kalender"]
+        self.assertEqual([k["name"] for k in liste], ["Mama", "Familie"])  # Hauptkalender zuerst
+        self.assertNotIn("geheim", json.dumps(self.lesen()))
+        self.assertEqual(self.anfrage("DELETE", "/api/quellen/google/standard", keks=self.eltern)[0].status, 200)
+        self.assertEqual(self.lesen()["google"][0]["status"], "fehlt")
+
+    def test_alter_zugang_ohne_kalenderliste(self):
+        self.nur_im_lesebetrieb()
+        self.zustand.speicher.google_verbindung_setzen("standard", "v1")
+        self.bereich.schreiben("google/standard", google_kalender.Zugang("id", "geheim", "erneuern", "v1").als_text())
+        self.sim.scope = google_kalender.SCOPE  # Zugang aus der ersten Version: nur Termine
+        antwort, inhalt = self.anfrage("GET", "/api/quellen/google/kalender", keks=self.eltern)
+        self.assertEqual(antwort.status, 502)
+        self.assertIn("neu verbinden", json.loads(inhalt)["fehler"])
+
+
+class FamilieImLesebetrieb(FamilieApi):
+    echt = True
+
+    def test_abruf_nutzt_die_gespeicherte_zuordnung(self):
+        f = self.lesen()
+        f["kalender"] = [k for k in f["kalender"] if k["id"] == "familie"]
+        f["kinder"][1].pop("mensamax")
+        self.assertEqual(self.speichern(f)[0].status, 200)
+        s = speicher_modul.Speicher(self.ordner.name, familie_roh(), echt=True)
+        from homebase.quellen import konfiguration
+        quellen = konfiguration.lesen(s.familie())
+        self.assertEqual([k.id for k in quellen.kalender], ["familie"])
+        self.assertEqual([k.kind for k in quellen.mensamax], ["anna"])
+        # Stände eines entfernten Kalenders erscheinen nicht mehr
+        s.kalender_speichern("mama-privat", JETZT, [{"id": "gx", "kalender": "mama-privat", "titel": "Alt", "datum": "2026-12-03",
+                                                    "ganztaegig": True, "teilnehmer": ["mama"], "vertraulich": False}],
+                             JETZT.date() - timedelta(days=3), JETZT.date() + timedelta(days=10))
+        self.assertNotIn("Alt", json.dumps(self.anfrage("GET", "/api/tag?datum=2026-12-03", keks=self.eltern)[1]))
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:  # pragma: no cover - abhängig von der Umgebung
+    sync_playwright = None
+
+from . import test_quellen  # noqa: E402
+
+PFLICHT = test_quellen.PFLICHT
+
+
+@unittest.skipIf(sync_playwright is None and not PFLICHT, "Playwright nicht installiert")
+class FamilieImBrowser(unittest.TestCase):
+    setUpClass = classmethod(test_quellen.LesebetriebImBrowser.setUpClass.__func__)
+    tearDownClass = classmethod(test_quellen.LesebetriebImBrowser.tearDownClass.__func__)
+
+    def setUp(self):
+        api = FamilieApi("test_rechte")
+        api.echt = True
+        api.setUp()
+        self.addCleanup(api.doCleanups)
+        self.addCleanup(api.tearDown)
+        self.basis = f"http://localhost:{api.port}"
+        self.api = api
+
+    def seite(self, breite, schema="light"):
+        kontext = self.browser.new_context(viewport={"width": breite, "height": 900}, color_scheme=schema, locale="de-DE")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        fehler = []
+        seite.on("pageerror", lambda e: fehler.append(str(e)))
+        self.addCleanup(lambda: self.assertEqual(fehler, [], "JavaScript-Fehler auf der Seite"))
+        seite.goto(self.basis + "/#/profil/familie")
+        seite.get_by_label("Zugangscode").fill(test_api.CODES[test_api.ELTERN])
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.get_by_role("heading", name="Familie und Quellen").wait_for()
+        return seite
+
+    def ohne_waagerechtes_scrollen(self, seite):
+        self.assertLessEqual(seite.evaluate("document.documentElement.scrollWidth"), seite.evaluate("window.innerWidth"))
+
+    def test_kind_anlegen_und_entfernen(self):
+        seite = self.seite(375)
+        self.ohne_waagerechtes_scrollen(seite)
+        seite.get_by_role("button", name="Kind hinzufügen").click()
+        self.assertEqual(seite.evaluate("document.activeElement.id"), "fk-2-name")  # Fokus im neuen Feld
+        seite.locator("#fk-2-name").fill("Carla")
+        seite.locator("#fk-2-kuerzel").fill("C")
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("Gespeichert.").wait_for()
+        self.assertEqual(seite.locator("legend").filter(has_text="Carla").count(), 1)
+        seite.get_by_role("button", name="Ben entfernen").click()
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("Ben wird entfernt").wait_for()  # Wirkung vor dem Speichern
+        # Jede weitere Änderung verwirft die angezeigte Bestätigung (Codex-Review PR #7).
+        seite.get_by_role("button", name="Papa entfernen").click()
+        self.assertEqual(seite.get_by_role("button", name="So speichern").count(), 0)
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("Papa wird entfernt").wait_for()
+        self.assertEqual(seite.get_by_text("Ben wird entfernt").count(), 1)
+        seite.get_by_role("button", name="Abbrechen").click()
+        seite.reload()
+        # Die Überschrift steht schon während „Lädt …“ da: erst auf das geladene Formular warten, dann zählen.
+        seite.locator("legend").filter(has_text="Mama").first.wait_for()
+        self.assertEqual(seite.locator("legend").filter(has_text="Papa").count(), 1)  # nichts gespeichert
+        seite.get_by_role("button", name="Ben entfernen").click()
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("Ben wird entfernt").wait_for()
+        self.assertEqual(seite.evaluate("document.activeElement.textContent"), "So speichern")
+        seite.get_by_role("button", name="So speichern").click()
+        seite.get_by_text("Gespeichert.").wait_for()
+        ansicht_oeffnen(seite, "#/heute")
+        seite.get_by_role("heading", name="Heute").wait_for()
+        self.assertGreater(seite.get_by_text("Carla").count(), 0)
+        self.assertEqual(seite.get_by_text("Ben", exact=True).count(), 0)
+
+    def test_google_status_aktualisieren_behaelt_eingaben(self):
+        # Codex-Review PR #7: Nur der Google-Status wird neu geladen, ungespeicherte Eingaben bleiben.
+        seite = self.seite(375)
+        seite.locator("#fk-0-name").fill("Annika")
+        seite.get_by_role("button", name="Kind hinzufügen").click()
+        seite.locator("#fk-2-name").fill("Carla")
+        seite.get_by_text("Verbinden …").first.click()
+        for _ in range(2):
+            seite.get_by_role("button", name="Status aktualisieren").first.click()
+            seite.locator("button:focus", has_text="Status aktualisieren").wait_for()  # neu gezeichnet, Fokus bleibt
+            self.assertEqual(seite.locator("#fk-0-name").input_value(), "Annika")
+            self.assertEqual(seite.locator("#fk-2-name").input_value(), "Carla")
+        self.ohne_waagerechtes_scrollen(seite)
+
+    def test_anmeldelink_bleibt_beim_aktualisieren(self):
+        # Codex-Review PR #7: „Status aktualisieren“ vor dem Öffnen des Links darf ihn nicht entfernen.
+        seite = self.seite(375)
+        seite.get_by_text("Verbinden …").first.click()
+        seite.get_by_label("oder Inhalt einfügen").first.fill(json.dumps({"installed": {"client_id": "id", "client_secret": "x"}}))
+        seite.get_by_role("button", name="Mit Google verbinden").first.click()
+        seite.get_by_role("link", name="Google-Anmeldung öffnen").wait_for()
+        for _ in range(2):
+            seite.get_by_role("button", name="Status aktualisieren").first.click()
+            seite.locator("button:focus", has_text="Status aktualisieren").wait_for()
+            self.assertEqual(seite.get_by_role("link", name="Google-Anmeldung öffnen").count(), 1)
+        seite.reload()
+        seite.get_by_role("link", name="Google-Anmeldung öffnen").wait_for()  # auch nach dem Neuladen
+        # Codex-Review PR #7 (nach Runde 4): Die wartende erste Anmeldung lässt sich mit „Trennen“ abbrechen.
+        seite.once("dialog", lambda dialog: dialog.accept())
+        seite.get_by_role("button", name="Trennen").first.click()
+        seite.get_by_role("link", name="Google-Anmeldung öffnen").wait_for(state="detached")
+        self.assertTrue(seite.get_by_role("button", name="Trennen").first.is_disabled())
+
+    def test_erste_anmeldung_sofort_abbrechbar(self):
+        # Codex-Review PR #7 (8451a43): „Trennen“ gleich nach „Mit Google verbinden“, ohne Statusaktualisierung.
+        seite = self.seite(375)
+        self.assertTrue(seite.get_by_role("button", name="Trennen").first.is_disabled())
+        seite.get_by_text("Verbinden …").first.click()
+        seite.get_by_label("oder Inhalt einfügen").first.fill(json.dumps({"installed": {"client_id": "id", "client_secret": "x"}}))
+        seite.get_by_role("button", name="Mit Google verbinden").first.click()
+        seite.locator("a:focus", has_text="Google-Anmeldung öffnen").wait_for()  # Fokus auf dem Anmeldelink
+        self.assertIn("Warte auf die Anmeldung", seite.locator("#google-titel").locator("..").inner_text())
+        seite.once("dialog", lambda dialog: dialog.accept())
+        seite.get_by_role("button", name="Trennen").first.click()
+        seite.get_by_role("link", name="Google-Anmeldung öffnen").wait_for(state="detached")
+
+    def test_kalenderliste_verschwindet_nach_trennen(self):
+        # Codex-Review PR #7 (8451a43): Keine Kalender eines getrennten Zugangs mehr zur Auswahl.
+        api = self.api
+        api.zustand.speicher.google_verbindung_setzen("standard", "v1")
+        api.bereich.schreiben("google/standard", google_kalender.Zugang("id", "geheim", "erneuern", "v1").als_text())
+        seite = self.seite(1366)
+        seite.get_by_role("button", name="Kalender von Google laden").first.click()
+        seite.get_by_role("combobox", name="Google-Kalender").first.wait_for()  # Liste geladen, Auswahl statt Textfeld
+        seite.once("dialog", lambda dialog: dialog.accept())
+        seite.get_by_role("button", name="Trennen").first.click()
+        seite.get_by_text("Zugang „standard“: nicht verbunden").wait_for()
+        self.assertEqual(seite.get_by_role("combobox", name="Google-Kalender").count(), 0)
+        self.assertGreater(seite.get_by_label("Google-Kalender-ID (oder unten „Kalender von Google laden“)").count(), 0)
+
+    def test_kennwortfeld_am_pc_und_pc_breite_dunkel(self):
+        seite = self.seite(1366, "dark")
+        self.ohne_waagerechtes_scrollen(seite)
+        feld = seite.get_by_label("MensaMax-Kennwort (Kennwort fehlt)").first
+        feld.fill("erfunden-123")
+        seite.get_by_role("button", name="Kennwort speichern").first.click()
+        seite.get_by_text("Kennwort im Windows-Anmeldespeicher gespeichert.").wait_for()
+        self.assertEqual(feld.input_value(), "")
+        self.assertGreater(seite.get_by_role("button", name="Kalender von Google laden").count(), 0)
+
+
+# ---------------------------------------------------------------- Befunde aus dem Review von PR #7
+class ReviewBefunde(FamilieApi):
+    """Je Befund ein Test (Lesebetrieb, erfundene Daten für zwei Kinder)."""
+
+    echt = True
+
+    def abruf_speicher(self):
+        s = speicher_modul.Speicher(self.ordner.name, familie_roh(), echt=True)
+        s.google_verbindung_setzen("standard", "v1")  # wie nach "Mit Google verbinden"
+        return s
+
+    def tag(self, keks=None):
+        antwort, inhalt = self.anfrage("GET", "/api/tag?datum=2026-12-03", keks=keks or self.eltern)
+        self.assertEqual(antwort.status, 200, inhalt)
+        return json.loads(inhalt)
+
+    def test_lesebetrieb_startet_nur_lokal(self):
+        import io
+        import os
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        from unittest.mock import patch
+        datei = Path(self.ordner.name) / "familie.json"
+        datei.write_text(json.dumps(familie_roh()), encoding="utf-8")
+        umgebung = {"HOMEBASE_QUELLEN": "echt", "HOMEBASE_DATEN": str(datei), "HOMEBASE_DATENORDNER": self.ordner.name,
+                    "HOMEBASE_CODE_ELTERN": test_api.CODES[test_api.ELTERN], "HOMEBASE_CODE_FAMILIE": test_api.CODES[test_api.FAMILIE],
+                    "HOMEBASE_HOST": "0.0.0.0"}
+        with patch.dict(os.environ, umgebung), redirect_stderr(io.StringIO()) as fehler:
+            self.assertEqual(server.main(), 2)
+        self.assertIn("nur eine lokale Adresse", fehler.getvalue())
+        # Codex-Review PR #7 (8451a43): "::1" bindet der Webserver nicht; nicht anbieten. Andere Fehler beim Start
+        # sind kein "Port belegt".
+        self.assertNotIn("::1", server.LOKALE_ADRESSEN)
+        with patch.dict(os.environ, {**umgebung, "HOMEBASE_HOST": "::1"}), redirect_stderr(io.StringIO()) as fehler:
+            self.assertEqual(server.main(), 2)
+        self.assertIn("nur eine lokale Adresse", fehler.getvalue())
+        import errno
+        for fehlerobjekt, erwartet in ((OSError(errno.EADDRINUSE, "belegt"), "schon belegt"),
+                                       (OSError(errno.EADDRNOTAVAIL, "nicht verfügbar"), "nicht nutzbar")):
+            with patch.dict(os.environ, {**umgebung, "HOMEBASE_HOST": "127.0.0.1"}), redirect_stderr(io.StringIO()) as fehler, \
+                    patch.object(server, "erzeugen", side_effect=fehlerobjekt):
+                self.assertEqual(server.main(), 2)
+            self.assertIn(erwartet, fehler.getvalue())
+
+    def test_pilot_datenordner_nie_im_beispielbetrieb(self):
+        # Codex-Review PR #7: Ohne HOMEBASE_QUELLEN=echt darf der Pilot-Datenordner weder geladen noch ins Netz.
+        import io
+        import os
+        from contextlib import redirect_stderr
+        from unittest.mock import patch
+        self.abruf_speicher()  # Datenordner des Lesebetriebs (wie nach dem ersten Start mit echten Quellen)
+        for _ in range(2):
+            with self.assertRaisesRegex(daten.DatenFehler, "eigenen Datenordner"):
+                speicher_modul.Speicher(self.ordner.name, familie_roh(), echt=False)
+        umgebung = {"HOMEBASE_DATENORDNER": self.ordner.name, "HOMEBASE_HOST": "0.0.0.0",
+                    "HOMEBASE_CODE_ELTERN": test_api.CODES[test_api.ELTERN], "HOMEBASE_CODE_FAMILIE": test_api.CODES[test_api.FAMILIE]}
+        with patch.dict(os.environ, umgebung), redirect_stderr(io.StringIO()) as fehler, \
+                patch.object(server, "erzeugen", side_effect=AssertionError("darf nicht starten")):
+            os.environ.pop("HOMEBASE_QUELLEN", None)
+            os.environ.pop("HOMEBASE_DATEN", None)
+            self.assertEqual(server.main(), 2)
+        self.assertIn("eigenen Datenordner", fehler.getvalue())
+        # Ein neuer, leerer Datenordner für die Beispieldaten funktioniert weiter.
+        with tempfile.TemporaryDirectory() as anderer:
+            speicher_modul.Speicher(anderer, familie_roh(), echt=False)
+
+    def test_quellwechsel_und_entfernen_ist_sofort_unbekannt(self):
+        from homebase.quellen import mensamax
+        from .test_quellen import MO, ANNA_KONTO, woche, zelle
+        s = self.abruf_speicher()
+        termine, _ = google_kalender.umwandeln([{"id": "e1", "summary": "Elternabend", "start": {"date": "2026-12-03"},
+                                                 "end": {"date": "2026-12-04"}}], "familie", {}, MO, MO + timedelta(13))
+        alte_quelle = s.kalender_kennzeichen()["familie"]
+        s.kalender_speichern("familie", JETZT, termine, MO, MO + timedelta(13), quelle=alte_quelle)
+        anna = mensamax.woche_auswerten(woche(zelle(DONNERSTAG, 1, klassen=("speiseplan-menue", "tdselected"))), MO)
+        s.essen_speichern("anna", anna["tage"], anna["guthaben_cent"], JETZT, ANNA_KONTO)
+        tag = self.tag()
+        self.assertIn("Elternabend", json.dumps(tag))
+        self.assertEqual(tag["tag"]["kinder"][0]["essen"]["status"], regeln.BESTELLT)
+        self.assertTrue(tag["guthaben"])
+        f = self.lesen()
+        f["kalender"][0]["google_id"] = "anderer@group.calendar.google.com"
+        f["kinder"][0].pop("mensamax")
+        self.assertEqual(self.speichern(f)[0].status, 200)
+        tag = self.tag()
+        self.assertNotIn("Elternabend", json.dumps(tag))
+        self.assertEqual(tag["tag"]["kinder"][0]["essen"]["status"], regeln.UNBEKANNT)
+        self.assertEqual(tag["guthaben"], [])
+        # Ein verspätetes Ergebnis der alten Zuordnung bleibt unsichtbar.
+        s.essen_speichern("anna", anna["tage"], anna["guthaben_cent"], JETZT + timedelta(minutes=5), ANNA_KONTO)
+        self.assertFalse(s.kalender_speichern("familie", JETZT, termine, MO, MO + timedelta(13), quelle=alte_quelle))
+        tag = self.tag()
+        self.assertNotIn("Elternabend", json.dumps(tag))
+        self.assertEqual(tag["tag"]["kinder"][0]["essen"]["status"], regeln.UNBEKANNT)
+
+    def test_erneut_zugeordnetes_konto_braucht_neuen_abruf(self):
+        # Codex-Review PR #7: Konto entfernen und wieder zuordnen darf alte Stände nicht zurückbringen.
+        from homebase import abruf
+        from homebase.quellen import mensamax
+        from .test_quellen import MO, ANNA_KONTO, woche, zelle
+        s = self.abruf_speicher()
+        anna = mensamax.woche_auswerten(woche(zelle(DONNERSTAG, 1, klassen=("speiseplan-menue", "tdselected"))), MO)
+        self.assertTrue(s.essen_speichern("anna", anna["tage"], anna["guthaben_cent"], JETZT, ANNA_KONTO))
+        self.assertEqual(self.tag()["tag"]["kinder"][0]["essen"]["status"], regeln.BESTELLT)
+        vorher = s.mensamax_kennzeichen()  # ein Abruf beginnt mit der alten Zuordnung
+        f = self.lesen()
+        konto = f["kinder"][0].pop("mensamax")
+        self.assertEqual(self.speichern(f)[0].status, 200)
+        f = self.lesen()
+        f["kinder"][0]["mensamax"] = konto
+        self.assertEqual(self.speichern(f)[0].status, 200)
+        for _ in range(2):
+            tag = self.tag()
+            self.assertEqual(tag["tag"]["kinder"][0]["essen"]["status"], regeln.UNBEKANNT)
+            self.assertEqual(tag["guthaben"], [])
+        # Verspätetes Ergebnis des Abrufs von vor dem Wechsel: nicht gespeichert, nicht als Erfolg gemeldet.
+        konten = konfiguration.lesen(s.familie()).mensamax
+        meldungen = abruf.mensamax_speichern(s, konten, {"anna": {"wochen": {MO: anna}}}, [MO], JETZT, vorher)
+        self.assertTrue(all("nicht gespeichert" in m for m in meldungen if m.startswith("anna")), meldungen)
+        self.assertEqual(self.tag()["tag"]["kinder"][0]["essen"]["status"], regeln.UNBEKANNT)
+        # Ein neuer Abruf ab der neuen Zuordnung zählt wieder.
+        self.assertTrue(s.essen_speichern("anna", anna["tage"], anna["guthaben_cent"], JETZT, s.mensamax_kennzeichen()["anna"]))
+        self.assertEqual(self.tag()["tag"]["kinder"][0]["essen"]["status"], regeln.BESTELLT)
+
+    def test_kontowechsel_waehrend_des_abrufs_ordnet_nie_falsch_zu(self):
+        # Codex-Review PR #7: Konto A durch B ersetzt, während der Abruf noch die Zuordnung von A kennt.
+        from unittest.mock import patch
+        from homebase import abruf
+        from homebase.quellen import mensamax
+        from .test_quellen import MO, woche, zelle
+        s = self.abruf_speicher()
+        veraltet = konfiguration.lesen(s.familie())  # main() hat die Konten vor dem Google-Abruf geladen (Konto A)
+        f = self.lesen()
+        f["kinder"][0]["mensamax"]["benutzer"] = "anna-neu"  # Konto B
+        self.assertEqual(self.speichern(f)[0].status, 200)
+        bestellt = mensamax.woche_auswerten(woche(zelle(DONNERSTAG, 1, klassen=("speiseplan-menue", "tdselected"))), MO)
+        gelesen = []
+
+        def lesen(konten, geheim, wochen, kanal):
+            gelesen.append({k.kind: k.benutzer for k in konten})
+            return {k.kind: {"wochen": {w: bestellt for w in wochen}} for k in konten}
+
+        with patch.object(mensamax, "lesen", side_effect=lesen):
+            abruf.mensamax_abrufen(s, veraltet, None, JETZT, None)
+        self.assertEqual(gelesen[0]["anna"], "anna-neu")  # gelesen wird das aktuelle Konto B, nicht A
+        self.assertEqual(self.tag()["tag"]["kinder"][0]["essen"]["status"], regeln.BESTELLT)
+
+        # Wechsel genau während des Lesens: nichts wird gespeichert, der Stand bleibt beim neuen Konto unbekannt.
+        def lesen_und_wechseln(konten, geheim, wochen, kanal):
+            neu = self.lesen()
+            alt = neu["kinder"][0]["mensamax"]["benutzer"]
+            neu["kinder"][0]["mensamax"]["benutzer"] = "anna-dritt" if alt != "anna-dritt" else "anna-viert"
+            self.assertEqual(self.speichern(neu)[0].status, 200)
+            return lesen(konten, geheim, wochen, kanal)
+
+        for _ in range(2):
+            with patch.object(mensamax, "lesen", side_effect=lesen_und_wechseln):
+                meldungen = abruf.mensamax_abrufen(s, veraltet, None, JETZT, None)
+            self.assertTrue(all("nicht gespeichert" in m for m in meldungen if m.startswith("anna")), meldungen)
+            self.assertEqual(self.tag()["tag"]["kinder"][0]["essen"]["status"], regeln.UNBEKANNT)
+
+    def test_widerruf_loescht_alle_zugaenge_ausser_bei_laufendem_abruf(self):
+        import io
+        from contextlib import redirect_stdout
+        from pathlib import Path
+        from homebase import abruf, einrichten
+        for name in ("mensamax/p1/kita/anna-test", "mensamax/alt/kita/frueher", "google/standard", "google/frueher"):
+            self.bereich.schreiben(name, "erfunden")
+        s = self.abruf_speicher()
+        s.protokollieren("google", "familie", True, "1 Termine", JETZT)
+        with abruf.allein(Path(self.ordner.name)):
+            with self.assertRaises(abruf.AbrufFehler):
+                einrichten.widerrufen(self.bereich, s, Path(self.ordner.name))
+        self.assertEqual(len(self.ablage.werte), 4)  # nichts gelöscht, solange ein Abruf läuft
+        with redirect_stdout(io.StringIO()):
+            einrichten.widerrufen(self.bereich, s, Path(self.ordner.name))
+        self.assertEqual(self.ablage.werte, {})
+        self.assertEqual(s.protokoll(), [])
+
+    def test_trennen_macht_wartende_anmeldung_ungueltig(self):
+        client = json.dumps({"installed": {"client_id": "id", "client_secret": "geheim"}})
+        antwort, inhalt = self.anfrage("POST", "/api/quellen/google/verbinden", {"konto": "standard", "client": client}, keks=self.eltern)
+        self.assertEqual(antwort.status, 200)
+        self.assertEqual(self.anfrage("DELETE", "/api/quellen/google/standard", keks=self.eltern)[0].status, 200)
+        werte = urllib.parse.parse_qs(urllib.parse.urlsplit(json.loads(inhalt)["adresse"]).query)
+        ziel = werte["redirect_uri"][0] + "?" + urllib.parse.urlencode({"code": "guter-code", "state": werte["state"][0]})
+        urllib.request.urlopen(ziel, timeout=5).read()
+        time.sleep(0.5)  # Hintergrundvorgang hätte jetzt gespeichert
+        self.assertIsNone(self.bereich.lesen("google/standard"))
+        self.assertEqual(self.lesen()["google"][0]["status"], "fehlt")
+
+    def test_widerruf_verwirft_wartende_anmeldung(self):
+        # Codex-Review PR #7: "einrichten loeschen" (anderer Prozess) während einer wartenden Google-Anmeldung.
+        import io
+        from contextlib import redirect_stdout
+        from pathlib import Path
+        from homebase import einrichten
+        client = json.dumps({"installed": {"client_id": "id", "client_secret": "geheim"}})
+        antwort, inhalt = self.anfrage("POST", "/api/quellen/google/verbinden", {"konto": "standard", "client": client}, keks=self.eltern)
+        self.assertEqual(antwort.status, 200)
+        with redirect_stdout(io.StringIO()):
+            einrichten.widerrufen(self.bereich, self.abruf_speicher(), Path(self.ordner.name))
+        werte = urllib.parse.parse_qs(urllib.parse.urlsplit(json.loads(inhalt)["adresse"]).query)
+        ziel = werte["redirect_uri"][0] + "?" + urllib.parse.urlencode({"code": "guter-code", "state": werte["state"][0]})
+        urllib.request.urlopen(ziel, timeout=5).read()
+        for _ in range(50):
+            g = self.lesen()["google"][0]
+            if g["verbindung"] != "wartet":
+                break
+            time.sleep(0.05)
+        self.assertIsNone(self.bereich.lesen("google/standard"))
+        self.assertEqual((g["status"], g["verbindung"]), ("fehlt", "fehler"))
+        self.assertIn("Anmeldung verworfen", g["meldung"])
+
+    def test_trennen_oder_neu_verbinden_macht_termine_sofort_unbekannt(self):
+        # Codex-Review PR #7: Abrufstand gilt nur für die Verbindung, mit der er gelesen wurde.
+        from .test_quellen import MO
+        s = self.abruf_speicher()
+        quelle = s.kalender_kennzeichen()["familie"]  # Verbindung v1
+        termine, _ = google_kalender.umwandeln([{"id": "e1", "summary": "Elternabend", "start": {"date": "2026-12-03"},
+                                                 "end": {"date": "2026-12-04"}}], "familie", {}, MO, MO + timedelta(13))
+        self.assertTrue(s.kalender_speichern("familie", JETZT, termine, MO, MO + timedelta(13), quelle=quelle))
+        self.assertIn("Elternabend", json.dumps(self.tag()))
+        self.bereich.schreiben("google/standard", "erfunden")
+        self.assertEqual(self.anfrage("DELETE", "/api/quellen/google/standard", keks=self.eltern)[0].status, 200)
+        self.assertNotIn("Elternabend", json.dumps(self.tag()))
+        # Neue Verbindung unter demselben Namen: der alte Stand und verspätete Ergebnisse der alten bleiben unsichtbar.
+        s.google_verbindung_setzen("standard", "v2")
+        self.assertFalse(s.kalender_speichern("familie", JETZT, termine, MO, MO + timedelta(13), quelle=quelle))
+        self.assertNotIn("Elternabend", json.dumps(self.tag()))
+        self.assertTrue(s.kalender_speichern("familie", JETZT, termine, MO, MO + timedelta(13),
+                                             quelle=s.kalender_kennzeichen()["familie"]))  # jetzt v2
+        self.assertIn("Elternabend", json.dumps(self.tag()))
+
+    def test_zugang_zu_anderer_datenbank_heisst_neu_verbinden(self):
+        # Claude-Review PR #7 (Runde 1): nicht "verbunden" anzeigen, wenn der Abruf ihn nie nutzen würde.
+        s = self.abruf_speicher()  # Verbindung "v1" in dieser Datenbank
+        for verbindung, erwartet in (("", "neu_verbinden"), ("alt", "neu_verbinden"), ("v1", "verbunden")):
+            with self.subTest(verbindung=verbindung):
+                self.bereich.schreiben("google/standard", google_kalender.Zugang("id", "geheim", "x", verbindung).als_text())
+                self.assertEqual(self.lesen()["google"][0]["status"], erwartet)
+        self.bereich.schreiben("google/standard", "kaputt")
+        self.assertEqual(self.lesen()["google"][0]["status"], "neu_verbinden")
+        s.google_verbindung_setzen("standard", None)
+        self.assertEqual(self.anfrage("DELETE", "/api/quellen/google/standard", keks=self.eltern)[0].status, 200)
+        self.assertEqual(self.lesen()["google"][0]["status"], "fehlt")
+
+    def test_ablagefehler_lassen_nichts_haengen(self):
+        # Claude-Review PR #7 (Schleife, Runde 1): Fehler beim Speichern ergeben eine Meldung, nie dauerhaft „wartet“.
+        from unittest.mock import patch
+        client = json.dumps({"installed": {"client_id": "id", "client_secret": "geheim"}})
+        for fehler in (geheim.GeheimFehler("Windows-Anmeldespeicher nicht änderbar; Zugang nicht gespeichert."),
+                       OSError("unerwartet")):
+            with self.subTest(fehler=type(fehler).__name__), patch.object(self.ablage, "schreiben", side_effect=fehler):
+                antwort, inhalt = self.anfrage("POST", "/api/quellen/google/verbinden", {"konto": "standard", "client": client},
+                                               keks=self.eltern)
+                self.assertEqual(antwort.status, 200, inhalt)
+                werte = urllib.parse.parse_qs(urllib.parse.urlsplit(json.loads(inhalt)["adresse"]).query)
+                ziel = werte["redirect_uri"][0] + "?" + urllib.parse.urlencode({"code": "guter-code", "state": werte["state"][0]})
+                urllib.request.urlopen(ziel, timeout=5).read()
+                for _ in range(50):
+                    g = self.lesen()["google"][0]
+                    if g["verbindung"] != "wartet":
+                        break
+                    time.sleep(0.05)
+                self.assertEqual((g["status"], g["verbindung"]), ("fehlt", "fehler"))
+                self.assertIn("nicht gespeichert", g["meldung"])
+                if isinstance(fehler, geheim.GeheimFehler):  # die Ablagen melden Schreibfehler als GeheimFehler
+                    antwort, inhalt = self.anfrage("PUT", "/api/quellen/mensamax/anna",
+                                                   {"kennwort": "erfunden-123", "konto": ANNA}, keks=self.eltern)
+                    self.assertEqual(antwort.status, 409)
+                    self.assertIn("nicht gespeichert", json.loads(inhalt)["fehler"])
+        self.assertEqual(self.ablage.werte, {})
+
+    def test_loeschfehler_beim_trennen_ergeben_eine_meldung(self):
+        # Claude-Review PR #7 (Schleife, Runde 2): Ablagefehler beim Trennen nie als Abbruch ohne Antwort.
+        from unittest.mock import patch
+        self.abruf_speicher()  # Verbindung "v1" in dieser Datenbank
+        zugang = google_kalender.Zugang("id", "geheim", "x", "v1").als_text()
+        self.bereich.schreiben("google/standard", zugang)
+        self.bereich.schreiben(ANNA_KONTO, "erfunden")
+        vorher = dict(self.ablage.werte)
+        fehler = geheim.GeheimFehler("Windows-Anmeldespeicher nicht änderbar; Zugang nicht gelöscht.")
+        with patch.object(self.ablage, "loeschen", side_effect=fehler):
+            for pfad in ("/api/quellen/google/standard", "/api/quellen/mensamax/anna"):
+                with self.subTest(pfad=pfad):
+                    antwort, inhalt = self.anfrage("DELETE", pfad, keks=self.eltern)
+                    self.assertEqual(antwort.status, 409, inhalt)
+                    self.assertIn("nicht gelöscht", json.loads(inhalt)["fehler"])
+        self.assertEqual(self.ablage.werte, vorher)
+        self.assertEqual(self.lesen()["google"][0]["status"], "verbunden")  # Verbindung bleibt gültig
+        self.assertEqual(self.anfrage("DELETE", "/api/quellen/google/standard", keks=self.eltern)[0].status, 200)
+        self.assertEqual(self.lesen()["google"][0]["status"], "fehlt")
+
+    def test_geaenderte_gastadressen_machen_den_stand_unbekannt(self):
+        # Codex-Review PR #7 (8451a43): Gespeicherte Termine enthalten die Zuordnung der Gäste.
+        from .test_quellen import MO
+        s = self.abruf_speicher()
+        kennzeichen = s.kalender_kennzeichen()
+        roh = [{"id": "e1", "summary": "Schwimmkurs", "start": {"dateTime": "2026-12-03T10:00:00+01:00"},
+                "end": {"dateTime": "2026-12-03T11:00:00+01:00"}, "attendees": [{"email": "kind@example.org"}]}]
+        f = self.lesen()
+        f["kinder"][0]["emails"] = ["kind@example.org"]
+        f["kinder"][1]["emails"] = []
+        self.assertEqual(self.speichern(f)[0].status, 200)
+        quelle = s.kalender_kennzeichen()["familie"]
+        self.assertNotEqual(quelle, kennzeichen["familie"])  # neue Zuordnung, neues Kennzeichen
+        termine, _ = google_kalender.umwandeln(roh, "familie", konfiguration.lesen(s.familie()).emails, MO, MO + timedelta(13))
+        self.assertEqual(termine[0]["teilnehmer"], ["anna"])
+        self.assertTrue(s.kalender_speichern("familie", JETZT, termine, MO, MO + timedelta(13), quelle=quelle))
+        self.assertIn("Schwimmkurs", json.dumps(self.tag()))
+        f = self.lesen()
+        f["kinder"][0]["emails"], f["kinder"][1]["emails"] = [], ["kind@example.org"]  # Adresse gehört jetzt Ben
+        self.assertEqual(self.speichern(f)[0].status, 200)
+        tag = self.tag()
+        self.assertNotIn("Schwimmkurs", json.dumps(tag))  # nicht mehr bei Anna, bis zum nächsten Abruf unbekannt
+        self.assertEqual(next(k for k in tag["tag"]["kalender"] if k["id"] == "familie")["stand"], "unbekannt")
+        # Ein Abruf, der noch mit der alten Zuordnung begonnen hat, speichert nichts.
+        self.assertFalse(s.kalender_speichern("familie", JETZT, termine, MO, MO + timedelta(13), quelle=quelle))
+
+    def test_loeschfrist_auch_ohne_weitere_abrufe(self):
+        # Codex-Review PR #7 (8451a43): Die Webansicht liefert nach einem Jahr keine alten Stände mehr.
+        from .test_quellen import MO, woche, zelle
+        from homebase.quellen import mensamax
+        s = self.abruf_speicher()
+        alt = JETZT - timedelta(days=366)
+        termine, _ = google_kalender.umwandeln([{"id": "e1", "summary": "Alter Termin", "start": {"date": "2026-12-03"},
+                                                 "end": {"date": "2026-12-04"}}], "familie", {}, MO, MO + timedelta(13))
+        self.assertTrue(s.kalender_speichern("familie", alt, termine, MO, MO + timedelta(13), quelle=s.kalender_kennzeichen()["familie"]))
+        anna = mensamax.woche_auswerten(woche(zelle(DONNERSTAG, 1, klassen=("speiseplan-menue", "tdselected"))), MO)
+        self.assertTrue(s.essen_speichern("anna", anna["tage"], anna["guthaben_cent"], alt, ANNA_KONTO))
+        for _ in range(2):
+            tag = self.tag()
+            self.assertNotIn("Alter Termin", json.dumps(tag))
+            self.assertEqual(tag["guthaben"], [])
+        with speicher_modul.closing(speicher_modul.sqlite3.connect(s.pfad)) as db:
+            self.assertEqual([db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+                              for t in ("abruf_kalender", "abruf_essen", "abruf_guthaben")], [0, 0, 0])
+
+    def test_kalenderliste_nur_mit_verbindung_dieser_datenbank(self):
+        # Codex-Review PR #7 (nach Runde 4): Der Anmeldespeicher ist für alle Datenordner gemeinsam.
+        self.abruf_speicher()  # Verbindung "v1" in dieser Datenbank
+        for verbindung in ("", "andere-datenbank"):
+            with self.subTest(verbindung=verbindung):
+                self.bereich.schreiben("google/standard", google_kalender.Zugang("id", "geheim", "x", verbindung).als_text())
+                antwort, inhalt = self.anfrage("GET", "/api/quellen/google/kalender", keks=self.eltern)
+                self.assertEqual(antwort.status, 409, inhalt)
+                self.assertIn("neu verbinden", json.loads(inhalt)["fehler"])
+                self.assertNotIn("Mama", inhalt.decode() if isinstance(inhalt, bytes) else inhalt)
+        self.assertEqual(self.sim.anfragen, [])  # Google wurde gar nicht gefragt
+        self.bereich.schreiben("google/standard", google_kalender.Zugang("id", "geheim", "erneuern", "v1").als_text())
+        antwort, inhalt = self.anfrage("GET", "/api/quellen/google/kalender", keks=self.eltern)
+        self.assertEqual(antwort.status, 200, inhalt)
+
+    def test_widerruf_waehrend_der_kennworteingabe_speichert_nichts(self):
+        # Codex-Review PR #7 (nach Runde 4): Der Widerruf überholt eine bereits laufende Kennwortspeicherung.
+        import io
+        from contextlib import redirect_stdout
+        from pathlib import Path
+        from unittest.mock import patch
+        from homebase import einrichten
+        original = server.Anfrage._koerper
+
+        def widerruf_dazwischen(anfrage):
+            with redirect_stdout(io.StringIO()):
+                einrichten.widerrufen(self.bereich, self.abruf_speicher(), Path(self.ordner.name))
+            return original(anfrage)
+
+        with patch.object(server.Anfrage, "_koerper", widerruf_dazwischen):
+            antwort, inhalt = self.anfrage("PUT", "/api/quellen/mensamax/anna", {"kennwort": "erfunden-123", "konto": ANNA},
+                                           keks=self.eltern)
+        self.assertEqual(antwort.status, 409, inhalt)
+        self.assertIn("widerrufen", json.loads(inhalt)["fehler"])
+        self.assertEqual(self.ablage.werte, {})
+        # Eine neue Eingabe nach dem Widerruf ist eine neue Einrichtung und wird gespeichert.
+        antwort, _ = self.anfrage("PUT", "/api/quellen/mensamax/anna", {"kennwort": "erfunden-123", "konto": ANNA}, keks=self.eltern)
+        self.assertEqual(antwort.status, 200)
+        self.assertEqual(self.bereich.lesen(ANNA_KONTO), "erfunden-123")
+
+    def test_kennwort_nur_fuer_das_angezeigte_konto(self):
+        f = self.lesen()
+        alt = dict(f["kinder"][0]["mensamax"])
+        f["kinder"][0]["mensamax"]["benutzer"] = "anna-neu"  # zweiter Tab ändert das Konto
+        self.assertEqual(self.speichern(f)[0].status, 200)
+        antwort, inhalt = self.anfrage("PUT", "/api/quellen/mensamax/anna", {"kennwort": "erfunden-123", "konto": alt}, keks=self.eltern)
+        self.assertEqual(antwort.status, 409)
+        self.assertEqual(self.ablage.werte, {})
+        antwort, _ = self.anfrage("PUT", "/api/quellen/mensamax/anna", {"kennwort": "erfunden-123"}, keks=self.eltern)
+        self.assertEqual(antwort.status, 409)
+
+    def test_entfernter_kalender_und_alte_termine_werden_geloescht(self):
+        from .test_quellen import MO
+        s = self.abruf_speicher()
+        eintrag = [{"id": "gx", "kalender": "mama-privat", "titel": "Alt", "datum": "2026-12-03", "ganztaegig": True,
+                    "teilnehmer": [], "vertraulich": False}]
+        kennzeichen = s.kalender_kennzeichen()  # Quellen, mit denen ein laufender Abruf begonnen hat
+        s.kalender_speichern("mama-privat", JETZT, eintrag, MO, MO + timedelta(13), quelle=kennzeichen["mama-privat"])
+        s.kalender_speichern("familie", JETZT - timedelta(days=400), [], MO, MO, quelle=kennzeichen["familie"])
+        s.kalender_speichern("familie", JETZT, fehler="Google nicht erreichbar.", quelle=kennzeichen["familie"])
+        s.aufraeumen(JETZT)  # Familienkalender: seit über einem Jahr nur noch Fehler
+        with speicher_modul.closing(speicher_modul.sqlite3.connect(s.pfad)) as db:
+            self.assertEqual(sorted(z[0] for z in db.execute("SELECT id FROM abruf_kalender")), ["mama-privat"])
+        f = self.lesen()
+        f["kalender"] = [k for k in f["kalender"] if k["id"] != "mama-privat"]
+        self.assertEqual(self.speichern(f)[0].status, 200)
+        with speicher_modul.closing(speicher_modul.sqlite3.connect(s.pfad)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM abruf_kalender").fetchone()[0], 0)
+        # Codex-Review PR #7: Ein danach eintreffendes Ergebnis des laufenden Abrufs schreibt die Termine nicht zurück.
+        self.assertFalse(s.kalender_speichern("mama-privat", JETZT, eintrag, MO, MO + timedelta(13), quelle=kennzeichen["mama-privat"]))
+        with speicher_modul.closing(speicher_modul.sqlite3.connect(s.pfad)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM abruf_kalender").fetchone()[0], 0)
+
+
+class VorlagenSpeichern(unittest.TestCase):
+    """Die ausgelieferte Vorlage und die Beispieldaten lassen sich unverändert speichern (Kalender "omi-opa"
+    heißt wie die Person "omi-opa")."""
+
+    def test_unveraendert_speichern(self):
+        from pathlib import Path
+        for datei, echt in ((Path(daten.__file__).parent / "beispieldaten" / "familie-vorlage.json", True),
+                            (daten.STANDARD_DATEI, False)):
+            with self.subTest(datei=datei.name), tempfile.TemporaryDirectory() as ordner:
+                s = speicher_modul.Speicher(ordner, daten.roh_laden(datei), echt=echt)
+                f = s.familie()
+                neu = familie.eingabe_pruefen({k: f[k] for k in ("personen", "kinder", "kalender")}, f)
+                self.assertEqual([k["id"] for k in neu["kalender"]], [k["id"] for k in f["kalender"]])
+                s.familie_speichern(neu, f["stand"])
+
+
+class AbgesagteEinladung(unittest.TestCase):
+    def test_absage_im_eigenen_kalender_ohne_hinterlegte_adresse(self):
+        # Codex-Review PR #7 (nach Runde 4): Google markiert die Besitzerin auf ihrer Kopie mit "self".
+        roh_termine = [
+            {"id": "a", "summary": "Elternabend", "start": {"dateTime": "2026-12-03T14:45:00+01:00"},
+             "end": {"dateTime": "2026-12-03T16:00:00+01:00"},
+             "attendees": [{"email": "unbekannt@example.org", "self": True, "responseStatus": "declined"}]},
+            {"id": "b", "summary": "Sport", "start": {"dateTime": "2026-12-03T14:45:00+01:00"},
+             "end": {"dateTime": "2026-12-03T16:00:00+01:00"},
+             "attendees": [{"email": "unbekannt@example.org", "self": True, "responseStatus": "accepted"}]}]
+        termine, _ = google_kalender.umwandeln(roh_termine, "mama-privat", {}, date(2026, 11, 30), date(2026, 12, 13), "mama")
+        roh = roh_mit(kalender=[{"id": "mama-privat", "name": "Kalender Mama", "art": "persoenlich", "person": "mama",
+                                 "abgerufen": "2026-12-03T06:55:00", "abgedeckt_von": "2026-11-30", "abgedeckt_bis": "2026-12-13"}],
+                      termine=termine)
+        d = daten.pruefen(roh)
+        abgesagt, zugesagt = d["termine"]
+        self.assertEqual(regeln.termin_personen(d, abgesagt), [])
+        self.assertEqual(regeln.termin_personen(d, zugesagt), ["mama"])
+        # Ohne "self" bleibt eine unbekannte Absage ohne Wirkung auf die Zuordnung (wie bisher).
+        ohne_self = [dict(roh_termine[0], attendees=[{"email": "unbekannt@example.org", "responseStatus": "declined"}])]
+        termine, _ = google_kalender.umwandeln(ohne_self, "mama-privat", {}, date(2026, 11, 30), date(2026, 12, 13), "mama")
+        self.assertEqual((termine[0]["teilnehmer"], termine[0]["abgesagt"]), ([], []))
+        # Der Abruf übergibt die Person des Kalenders.
+        self.assertEqual({k.id: k.person for k in konfiguration.lesen(familie_roh()).kalender},
+                         {"familie": None, "mama-privat": "mama"})
+
+    def test_absage_im_eigenen_kalender_bindet_nicht(self):
+        termine, _ = google_kalender.umwandeln([
+            {"id": "a", "summary": "Elternabend", "start": {"dateTime": "2026-12-03T14:45:00+01:00"},
+             "end": {"dateTime": "2026-12-03T16:00:00+01:00"}, "attendees": [{"email": "mama@example.org", "responseStatus": "declined"}]},
+            {"id": "b", "summary": "Zahnarzt", "start": {"dateTime": "2026-12-03T14:45:00+01:00"},
+             "end": {"dateTime": "2026-12-03T16:00:00+01:00"}}],
+            "mama-privat", {"mama@example.org": "mama"}, date(2026, 11, 30), date(2026, 12, 13))
+        roh = roh_mit(kalender=[{"id": "mama-privat", "name": "Kalender Mama", "art": "persoenlich", "person": "mama",
+                                 "abgerufen": "2026-12-03T06:55:00", "abgedeckt_von": "2026-11-30", "abgedeckt_bis": "2026-12-13"}],
+                      termine=termine)
+        d = daten.pruefen(roh)
+        abgesagt, ohne_gaeste = d["termine"]
+        self.assertEqual(regeln.termin_personen(d, abgesagt), [])
+        self.assertEqual(regeln.termin_personen(d, ohne_gaeste), ["mama"])  # Ersatzzuordnung bleibt
+        # Mama holt beide Kinder um 15:00 ab: nur der Zahnarzttermin macht die Abholung offen.
+        for kind in ("anna", "ben"):
+            plan = regeln.gueltiger_plan(d, kind, DONNERSTAG)
+            self.assertEqual(plan.abholung_offen_wegen["art"] if plan.abholung_offen_wegen else None, "termin")
+        roh["termine"] = [termine[0]]
+        d = daten.pruefen(roh)
+        for kind in ("anna", "ben"):
+            self.assertIsNone(regeln.gueltiger_plan(d, kind, DONNERSTAG).abholung_offen_wegen)

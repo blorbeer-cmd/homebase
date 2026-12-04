@@ -1,0 +1,95 @@
+{
+  "hinweis": "Erfundene Beispieldaten für Etappe A. Keine echten Personen, Termine, Guthaben oder Buchungen.",
+  "demo_jetzt": "2026-11-30T07:30:00",
+  "personen": [
+    {"id": "mama", "name": "Mama", "art": "elternteil"},
+    {"id": "papa", "name": "Papa", "art": "elternteil"},
+    {"id": "omi-opa", "name": "Omi + Opa", "art": "grosseltern"}
+  ],
+  "kinder": [
+    {"id": "mila", "name": "Mila", "kuerzel": "M"},
+    {"id": "jonas", "name": "Jonas", "kuerzel": "J"}
+  ],
+  "wochenrhythmus": [
+    {
+      "gueltig_ab": "2026-09-01",
+      "kinder": {
+        "mila": {
+          "mo": {"kita": true, "bringen": "07:45", "bringt": "papa", "abholen": "14:30", "holt": "mama", "essen": true},
+          "di": {"kita": true, "bringen": "07:45", "bringt": "papa", "abholen": "15:00", "holt": "omi-opa", "essen": true},
+          "mi": {"kita": true, "bringen": "07:45", "bringt": "mama", "abholen": "15:30", "holt": "papa", "essen": true},
+          "do": {"kita": true, "bringen": "07:45", "bringt": "mama", "abholen": "16:00", "holt": "papa", "essen": true},
+          "fr": {"kita": true, "bringen": "07:45", "bringt": "papa", "abholen": "14:30", "holt": "mama", "essen": true},
+          "sa": {"kita": false},
+          "so": {"kita": false}
+        },
+        "jonas": {
+          "mo": {"kita": true, "bringen": "07:45", "bringt": "papa", "abholen": "14:30", "holt": "mama", "essen": true},
+          "di": {"kita": true, "bringen": "07:45", "bringt": "papa", "abholen": "15:00", "holt": "omi-opa", "essen": true},
+          "mi": {"kita": true, "bringen": "07:45", "bringt": "mama", "abholen": "15:30", "holt": "papa", "essen": true},
+          "do": {"kita": true, "bringen": "07:45", "bringt": "mama", "abholen": "14:30", "holt": "mama", "essen": true},
+          "fr": {"kita": true, "bringen": "07:45", "bringt": "papa", "abholen": "14:30", "holt": "mama", "essen": true},
+          "sa": {"kita": false},
+          "so": {"kita": false}
+        }
+      },
+      "eltern": {
+        "mama": {"mo": [{"von": "08:00", "bis": "14:00"}], "di": [{"von": "08:00", "bis": "14:00"}], "mi": [{"von": "08:00", "bis": "14:00"}], "do": [{"von": "08:00", "bis": "14:00"}], "fr": [{"von": "08:00", "bis": "14:00"}]},
+        "papa": {"mo": [{"von": "08:00", "bis": "15:00"}], "di": [{"von": "08:00", "bis": "15:00"}], "mi": [{"von": "08:00", "bis": "15:00"}], "do": [{"von": "08:00", "bis": "15:00"}], "fr": [{"von": "08:00", "bis": "15:00"}]}
+      }
+    }
+  ],
+  "schliesstage": [
+    {"datum": "2026-12-04", "bezeichnung": "Kita geschlossen (Teamtag)"}
+  ],
+  "ausnahmen": [
+    {"id": "a1", "art": "krank", "kind": "mila", "von": "2026-11-30", "bis": "2026-11-30", "notiz": "Erkältung (erfunden)"},
+    {"id": "a2", "art": "spaeter_bringen", "kind": "jonas", "datum": "2026-12-02", "bringen": "09:00", "bringt": "papa", "notiz": "Frühstück zu Hause"}
+  ],
+  "essen": {
+    "quelle": "MensaMax (Beispieldaten)",
+    "eintraege": [
+      {"kind": "mila", "datum": "2026-11-30", "status": "abbestellt", "gericht": "Nudeln mit Tomatensoße", "preis_cent": 380, "abgerufen": "2026-11-30T06:00:00"},
+      {"kind": "jonas", "datum": "2026-11-30", "status": "bestellt", "gericht": "Nudeln mit Tomatensoße", "preis_cent": 380, "abgerufen": "2026-11-30T06:00:00"},
+      {"kind": "mila", "datum": "2026-12-01", "abruf_fehler": true, "abgerufen": "2026-11-30T06:00:00"},
+      {"kind": "jonas", "datum": "2026-12-01", "status": "bestellt", "gericht": "Kartoffelgratin und Gurkensalat", "preis_cent": 380, "abgerufen": "2026-11-28T18:00:00"},
+      {"kind": "mila", "datum": "2026-12-02", "status": "kein_angebot", "abgerufen": "2026-11-30T06:00:00"},
+      {"kind": "jonas", "datum": "2026-12-02", "status": "bestellt", "gericht": "Ofengemüse mit Reis", "preis_cent": 380, "abgerufen": "2026-11-30T06:00:00"},
+      {"kind": "mila", "datum": "2026-12-03", "status": "bestellt", "gericht": "Kartoffel-Möhren-Eintopf", "preis_cent": 380, "abgerufen": "2026-11-30T06:00:00"},
+      {"kind": "jonas", "datum": "2026-12-03", "status": "nicht_bestellt", "gericht": "Kartoffel-Möhren-Eintopf", "preis_cent": 380, "abgerufen": "2026-11-30T06:00:00"},
+      {"kind": "mila", "datum": "2026-12-04", "status": "kein_angebot", "abgerufen": "2026-11-30T06:00:00"},
+      {"kind": "jonas", "datum": "2026-12-04", "status": "kein_angebot", "abgerufen": "2026-11-30T06:00:00"},
+      {"kind": "mila", "datum": "2026-12-07", "status": "nicht_bestellt", "gericht": "Linsensuppe", "preis_cent": 380, "abgerufen": "2026-11-30T06:00:00"},
+      {"kind": "mila", "datum": "2026-12-08", "status": "nicht_bestellt", "gericht": "Gemüselasagne", "preis_cent": 380, "abgerufen": "2026-11-30T06:00:00", "sim": "abgelehnt"},
+      {"kind": "mila", "datum": "2026-12-09", "status": "kein_angebot", "abgerufen": "2026-11-30T06:00:00"},
+      {"kind": "mila", "datum": "2026-12-10", "status": "nicht_bestellt", "gericht": "Hähnchen mit Reis", "preis_cent": 380, "abgerufen": "2026-11-30T06:00:00"},
+      {"kind": "mila", "datum": "2026-12-11", "status": "nicht_bestellt", "gericht": "Fischstäbchen", "preis_cent": 380, "abgerufen": "2026-11-30T06:00:00"},
+      {"kind": "jonas", "datum": "2026-12-07", "status": "nicht_bestellt", "gericht": "Linsensuppe", "preis_cent": 380, "abgerufen": "2026-11-30T06:00:00"},
+      {"kind": "jonas", "datum": "2026-12-08", "status": "nicht_bestellt", "gericht": "Gemüselasagne", "preis_cent": 380, "abgerufen": "2026-11-30T06:00:00"},
+      {"kind": "jonas", "datum": "2026-12-09", "status": "nicht_bestellt", "gericht": "Kartoffelpuffer", "preis_cent": 380, "abgerufen": "2026-11-30T06:00:00"},
+      {"kind": "jonas", "datum": "2026-12-10", "status": "bestellt", "gericht": "Hähnchen mit Reis", "preis_cent": 380, "abgerufen": "2026-11-30T06:00:00"},
+      {"kind": "jonas", "datum": "2026-12-11", "status": "nicht_bestellt", "gericht": "Fischstäbchen", "preis_cent": 380, "abgerufen": "2026-11-30T06:00:00", "sim": "keine_antwort"}
+    ],
+    "guthaben": [
+      {"kind": "mila", "betrag_cent": 2350, "abgerufen": "2026-11-30T06:00:00"},
+      {"kind": "jonas", "betrag_cent": 760, "abgerufen": "2026-11-30T06:00:00"}
+    ]
+  },
+  "kalender": [
+    {"id": "familie", "name": "Familienkalender", "art": "familie", "abgerufen": "2026-11-30T07:25:00", "abgedeckt_von": "2026-11-30", "abgedeckt_bis": "2026-12-13"},
+    {"id": "mama-privat", "name": "Kalender Mama", "art": "persoenlich", "person": "mama", "abgerufen": "2026-11-30T07:25:00", "abgedeckt_von": "2026-11-30", "abgedeckt_bis": "2026-12-13"},
+    {"id": "papa-privat", "name": "Kalender Papa", "art": "persoenlich", "person": "papa", "abgerufen": "2026-11-30T07:25:00", "abgedeckt_von": "2026-11-30", "abgedeckt_bis": "2026-12-13"},
+    {"id": "omi-opa", "name": "Omi + Opa", "art": "grosseltern", "person": "omi-opa", "abgerufen": "2026-11-30T06:40:00", "abgedeckt_von": "2026-11-30", "abgedeckt_bis": "2026-12-13"}
+  ],
+  "termine": [
+    {"id": "termin-bibliothek", "kalender": "familie", "titel": "Bibliothek", "start": "2026-11-30T16:30:00", "ende": "2026-11-30T17:30:00", "teilnehmer": ["jonas", "mama"], "vertraulich": false},
+    {"id": "termin-chorprobe", "kalender": "omi-opa", "titel": "Chorprobe", "start": "2026-11-30T19:00:00", "ende": "2026-11-30T21:00:00", "teilnehmer": [], "vertraulich": false},
+    {"id": "termin-laternen", "kalender": "familie", "titel": "Laternen basteln in der Kita", "datum": "2026-12-01", "ganztaegig": true, "teilnehmer": ["mila", "jonas"], "vertraulich": false},
+    {"id": "termin-kinderarzt", "kalender": "familie", "titel": "Kinderarzt (Vorsorge, erfunden)", "start": "2026-12-01T10:00:00", "ende": "2026-12-01T11:00:00", "teilnehmer": ["jonas", "papa"], "vertraulich": true},
+    {"id": "termin-turnen", "kalender": "familie", "titel": "Turnen", "start": "2026-12-02T16:00:00", "ende": "2026-12-02T17:00:00", "teilnehmer": ["mila", "papa"], "vertraulich": false},
+    {"id": "termin-zahnarzt", "kalender": "mama-privat", "titel": "Zahnarzt Praxis Beispiel", "start": "2026-12-03T13:30:00", "ende": "2026-12-03T15:30:00", "teilnehmer": ["mama"], "vertraulich": true},
+    {"id": "termin-elternabend", "kalender": "papa-privat", "titel": "Elternabend Schule", "start": "2026-12-04T19:30:00", "ende": "2026-12-04T21:00:00", "teilnehmer": ["papa"], "vertraulich": false},
+    {"id": "termin-adventsmarkt", "kalender": "familie", "titel": "Adventsmarkt", "start": "2026-12-05T15:00:00", "ende": "2026-12-05T18:00:00", "teilnehmer": [], "vertraulich": false},
+    {"id": "termin-tante-rita", "kalender": "familie", "titel": "Besuch bei Tante Rita", "start": "2026-12-06T14:00:00", "ende": "2026-12-06T17:00:00", "teilnehmer": [], "vertraulich": false}
+  ]
+}

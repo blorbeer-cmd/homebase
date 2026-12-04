@@ -1,0 +1,100 @@
+# MensaMax: Bestellen und Abbestellen im Lesebetrieb (vorgezogene Etappe E)
+
+Stand 03.12.2026. Ablauf, Zustände und Fehlerfälle der Buchung bei echtem MensaMax. Fachliche
+Grundlage: `docs/review-konzept.md` (L5, E5, Etappe E), `FAMILIENALLTAG-REGELN.md`.
+
+## 1. Einschalten (standardmäßig aus)
+
+Buchen ist ein eigener Schalter, getrennt vom Lesebetrieb:
+
+```text
+HOMEBASE_QUELLEN=echt
+HOMEBASE_BUCHEN=ein
+```
+
+Ohne `HOMEBASE_BUCHEN=ein` bleibt alles wie vorher: Aktionen antworten mit 409, die Oberfläche
+zeigt keine Bestellknöpfe. Der Windows-Prototyp „Familienmensa“ bleibt der Betriebsweg. Prototyp und
+homebase sollen nie gleichzeitig für dieselben Tage buchen; beide sind durch die Zustandsprüfung im
+Portal gegen Doppelbuchung geschützt (siehe 3), aber nicht gegeneinander abgestimmt.
+
+## 2. Ablauf einer Buchung
+
+1. **Vorschau** (`POST /api/essen/vorschau`): Kind, Tage, Preis, Frist aus dem Profil. Im
+   Lesebetrieb zählen nur Tage mit belastbarem Stand, vorhandener Menüzelle und bekanntem Preis (das Gericht darf noch fehlen: weit in der Zukunft steht nur „Tagesessen“);
+   alles andere steht als „prüfen“ in der Vorschau. Höchstens 40 Essen je Auftrag.
+2. **Bestätigen** (`POST /api/essen/bestellen` mit der bestätigten Vorschau und einer
+   Anfrage-Kennung). Der Server prüft erneut: Weicht die aktuelle Vorschau von der bestätigten ab
+   (Tage, Summe, **Einzelpreis je Kind und Tag**, **MensaMax-Zuordnung der Kinder** laut `konto_stand` der Vorschau,
+   abgelaufene Frist), wird nichts gesendet (409). Die Bestätigung muss
+   die Einzelpreise enthalten, sonst 400.
+3. **Planen:** Je Kind und Tag entsteht in einer Transaktion ein Eintrag `geplant` im
+   Aktionsprotokoll. Läuft für ein Kind und einen Tag schon eine offene Aktion, wird der Auftrag
+   abgelehnt (409). Dieselbe Kennung führt nie ein zweites Mal aus.
+4. **Sperre:** `abruf.allein` wie bei den Abrufen. Läuft ein Abruf, kommt sofort eine Meldung.
+5. **Senden:** Der Lesedienst meldet sich an, liest die Woche und prüft je Tag (siehe 3). Unmittelbar
+   vor dem Klick wird der Eintrag auf `gesendet` gesetzt und gespeichert.
+6. **Nachlesen:** Die Woche wird neu geladen und vollständig gelesen. Je Kind und Tag gilt:
+   MensaMax zeigt den Zielzustand → `bestaetigt`; zeigt ihn nicht → `nicht_gebucht`; Seite nicht
+   lesbar oder Stand unklar → `unklar`.
+7. **Ergebnis:** Die Antwort enthält je Tag gebucht, nicht gebucht oder unklar. Der gelesene Stand
+   wird als normaler Abruf gespeichert, damit Heute, Tag und Woche ihn zeigen. Endgültige Zustände, Ergebnis und
+   gelesener Stand werden **in einer Transaktion** gespeichert; scheitert das, bleibt der gesendete Eintrag
+   offen (`unklar`) und der Tag „Stand unbekannt“. Die Oberfläche hält die Kennung eines Auftrags mit
+   unklaren Tagen offen und aktualisiert die Ergebniskarte, sobald der Server den Ausgang kennt.
+
+## 3. Prüfungen unmittelbar vor dem Klick (je Tag, sonst nichts gesendet)
+
+- Seitenaufbau bekannt (`woche_auswerten`): sonst ist die ganze Woche gestoppt.
+- Genau eine Menüzeile „Tagesessen Kita“ für den Tag, genau ein passender Knopf („Bestellen“ bzw.
+  „Stornieren“), Zelle nicht gesperrt.
+- Ausgangszustand wie erwartet (zum Bestellen „nicht bestellt“, zum Abbestellen „bestellt“). Ist der
+  Zielzustand schon erreicht, wird nichts gesendet; so entsteht keine Doppelbuchung.
+- Preis im Portal gleich dem Preis der bestätigten Vorschau; sonst gestoppt („Preis geändert“). Nach jedem
+  Klick wird die Woche vor dem nächsten Tag neu gelesen und neu geprüft.
+- Das MensaMax-Konto des Kindes ist seit der Vorschau unverändert (auch während des Browserlaufs, geprüft
+  unmittelbar vor dem Speichern von „gesendet“).
+- Nur eine **bekannte Einzelfrage** wird bestätigt (Positivliste, `DIALOG_WOERTER` in `mensamax.py`): höchstens ein
+  Dialog je Klick, genau ein Aktionswort der gewählten Art, sonst nur erlaubte Wörter. Jeder andere Text (Sammelfragen,
+  Zusätze wie „einschließlich der Folgetermine“, neue Formulierungen) wird abgebrochen; die Meldung nennt dann den
+  Wortlaut der Frage (lokal gespeichert, vor dem Weitergeben Namen entfernen). Der echte Wortlaut von MensaMax ist
+  noch unbekannt; die erste echte Buchung zeigt, ob die Liste erweitert werden muss.
+- Die Bestell- bzw. Abbestellfrist gilt im Augenblick des Sendens: Sie wird unmittelbar vor dem Speichern von „gesendet“
+  je Kind und Tag erneut geprüft; ein inzwischen abgelaufener Tag wird mit Grund übersprungen.
+- Ändert sich nach dem Senden ein nicht gewählter Tag, gilt nichts als bestätigt (alles `unklar`, mit Warnung). Ein
+  späterer Abruf schließt den Eintrag als `nicht_gebucht` mit dieser Warnung, nie als `bestaetigt`.
+- Die MensaMax-Zuordnung eines Kindes lässt sich nicht ändern, solange ein Bestellauftrag läuft (409).
+
+## 4. Zustände im Aktionsprotokoll
+
+| Zustand | Bedeutung | Offen? |
+|---|---|---|
+| `geplant` | Auftrag angenommen, noch nichts gesendet | ja |
+| `gesendet` | Klick ausgelöst, Ergebnis noch nicht nachgelesen | ja |
+| `bestaetigt` | MensaMax zeigt den Zielzustand | nein |
+| `nicht_gebucht` | nichts gesendet oder MensaMax zeigt nach dem Senden keine Änderung (mit Grund) | nein |
+| `unklar` | nach dem Senden nicht lesbar | ja |
+
+Offene Tage zeigen die Oberfläche und die API als „Stand unbekannt“, nie als „bestellt“ oder „nicht
+bestellt“.
+
+## 5. Fehlerfälle
+
+| Fall | Ergebnis |
+|---|---|
+| Frist abgelaufen, Kita-Plan ändert sich, Stand veraltet | nicht in der Vorschau bestellbar |
+| Preis geändert, Knopf fehlt, Zelle gesperrt, Status geändert | Tag `nicht_gebucht`, Grund genannt |
+| Unbekannte Seitenstruktur | ganze Woche `nicht_gebucht`, nichts gesendet |
+| Anmeldung scheitert, Playwright oder Edge fehlt | alle Tage des Kindes `nicht_gebucht` |
+| Teilfehler (ein Tag ok, einer nicht) | je Tag eigenes Ergebnis |
+| Antwort an den Browser geht verloren | Auftrag läuft weiter; die Oberfläche fragt per Kennung nach |
+| Seite nach dem Senden nicht lesbar | `unklar`, kein „bestellt“ |
+| Neustart nach `gesendet` | ein Hintergrundlauf liest nach dem Start sofort und danach regelmäßig nach, auch ohne geöffnete App (nie blind wiederholen) |
+| Neustart nach `geplant` | `nicht_gebucht` (nie gesendet) |
+
+Eine unklare Aktion löst homebase selbst: ein neuer Abruf der betroffenen Woche setzt `unklar` und
+`gesendet` auf `bestaetigt` oder `nicht_gebucht`. Eine automatische Wiederholung der Buchung gibt
+es nie.
+
+## 6. Prüfschritte für die erste echte Buchung (macht der Nutzer)
+
+Siehe `docs/lesender-pilot.md`, Abschnitt „Bestellen und Abbestellen“.

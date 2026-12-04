@@ -1,0 +1,19 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+*.ics
+konten.json
+zugang.json
+kita-tage.json
+*.lock
+.qa-tools/
+node_modules/
+# Lesender Pilot: lokale Familiendatei und Google-Client-Datei nie committen
+familie.json
+familie-*.json
+!homebase/beispieldaten/familie-vorlage.json
+client_secret*.json
+*.sqlite3

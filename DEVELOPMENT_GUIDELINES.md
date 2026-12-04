@@ -1,0 +1,86 @@
+# Entwicklungsrichtlinien für homebase
+
+Ergänzt [`GEMEINSAME_REGELN.md`](GEMEINSAME_REGELN.md) um das, was nur für homebase gilt.
+Fachlich maßgeblich sind [`PROJEKTKONZEPT.md`](PROJEKTKONZEPT.md),
+[`FAMILIENALLTAG-REGELN.md`](FAMILIENALLTAG-REGELN.md) und [`DESIGN.md`](DESIGN.md). Weicht der
+Code davon ab, Dokumentation und Code im selben Arbeitspaket in Einklang bringen oder die
+Abweichung melden.
+
+## 1. Ziele – in dieser Reihenfolge
+
+1. **Datenschutz und Rechte:** Kinderdaten, Gesundheitsgründe, Guthaben und private Termine
+   sehen nur berechtigte Personen. Gemeinsam genutzte Geräte erhalten diese Daten gar nicht.
+2. **Verlässliche Aussagen:** Ein falscher Erfolg ist schlimmer als „Stand unbekannt“. Jede
+   Anzeige nennt Quelle und Stand; Aktionen werden beim Anbieter erneut gelesen und pro Kind und
+   Tag bestätigt.
+3. **Einfache Bedienung für beide Eltern:** „Wer holt morgen ab und ist das Essen geregelt?“ ist
+   ohne Erklärung beantwortbar.
+4. **Schlanke Wartbarkeit durch eine Person.**
+
+Bei Zielkonflikten gewinnt die weiter oben stehende Priorität.
+
+## 2. Technik
+
+| Bereich | Bestätigt | Vorschlag | Offen |
+|---|---|---|---|
+| Prototyp | Windows-App in Python 3.12 (Tkinter, Playwright mit Microsoft Edge, pywin32) bleibt Betriebsweg | – | Ablösung durch den Server-Dienst |
+| Datenquellen | Google Kalender für Termine (Calendar API, OAuth nur mit Leserechten für Termine und Kalenderliste), MensaMax für den Bestellstatus (Playwright mit Microsoft Edge, nur im Lesedienst `homebase/quellen/`); seit 12/2026 lesender Pilot lokal auf dem Windows-PC (`docs/lesender-pilot.md`) | – | Listen-App; Lesedienst auf dem Server |
+| Datenhaltung | seit Etappe B SQLite (`homebase.sqlite3` im Datenordner) für Wochenrhythmus und Ausnahmen; jede Änderung wird vor dem Schreiben vollständig geprüft | ein Dienst mit SQLite auf dem Home-Lab-Server; je Eintrag Quelle, Abrufzeit, Gültigkeit | Rollen und Geräte |
+| Web-App (seit Etappe A) | Python 3.12 nur mit Standardbibliothek (`http.server`, `zoneinfo`), Zusatzpaket nur `tzdata`; Ordner `homebase/` | – | Framework erst bei belegtem Bedarf |
+| Oberfläche | eigene responsive Webansicht nach `DESIGN.md`: HTML, CSS und JavaScript ohne Framework, ohne fremde CDN, Systemschriften (keine Schriftdateien) | – | Basis eigene App oder Yuvomi-Modul (Prüfung laut Marktvergleich) |
+| Zugänge | Persönliche Elternzugänge und Lesekonto fürs Küchentablet per Code, Sitzung als `HttpOnly`-Cookie. Die API prüft Rolle und Identität. Persönliche Codes sind in der App änderbar und werden nur als Hash (PBKDF2-SHA256, 600 000 Durchläufe) im Datenordner gespeichert. Der gemeinsame Eltern-Code ist nur vor der Umstellung verfügbar | – | Anbindung an Home-Lab-Anmeldung |
+| Auslieferung | Container-Image mit fester Version, Betrieb über das Home-Lab-Repo (ADR 0005); Basis `python:3.12.16-slim-trixie` mit Prüfsumme (Stand 11/2026). Seit 12/2026 automatisch: Nach jedem Merge auf `main` mit grüner QA veröffentlicht die CI das Image privat in der GitHub Container Registry (`:main` und feste Version `:main-JJJJMMTT-<commit>` mit dem Datum des Commits, Ablauf `image.yml`); der Home-Lab-Server folgt `:main` von selbst (Home-Lab-Repo, ADR 0006) | – | – |
+
+Neue Plattformen, Frameworks oder größere Abhängigkeiten nur mit Nutzen, Folgenabschätzung und
+Zustimmung des Nutzers.
+
+- **Jeder Merge auf `main` geht in Betrieb**, sobald homebase auf dem Home-Lab-Server läuft (ADR 0006
+  im Home-Lab-Repo). Deshalb muss `main` jederzeit lauffähig sein: Änderungen am Datenformat im
+  Datenordner (SQLite, JSON) übernehmen vorhandene Daten beim Start selbst und ohne Handarbeit;
+  eine neue Version, die alte Daten nicht lesen kann, meldet das verständlich statt sie zu
+  überschreiben. Nicht fertige Funktionen bleiben hinter einer Einstellung oder auf dem Branch.
+
+## 3. Fachliche Regeln im Code
+
+- Zeitzone ist immer Europe/Berlin. Datumsangaben im Code als Datum, nicht als Text.
+- Ein leerer, nicht lesbarer oder veralteter Kalender bedeutet nie Anwesenheit oder Absage.
+- Status des Essens: „bestellt“, „nicht bestellt“ (nur nach erfolgreichem Abruf), „kein Angebot“,
+  „Stand unbekannt“. Ein Abruffehler erzeugt nie „nicht bestellt“.
+- Kostenpflichtige oder ändernde Aktionen: vorher Vorschau mit Kind, Tagen und Preis; danach
+  erneut lesen; wiederholte Ausführung erzeugt keine zweite Buchung.
+- Anbieterseiten können sich ändern: Unbekannte Seitenstruktur stoppt Änderungen und meldet
+  einen unklaren Zustand.
+
+## 4. Tests
+
+- Prüfbefehl: `bash scripts/qa.sh` (Markdown, YAML, Regel-Kopien, Tests der Web-App,
+  Python-Tests des Prototyps, Secret-Scan).
+- Die Tests der Web-App liegen in `tests/`: Regeln (`test_regeln.py`), API und Rechte
+  (`test_api.py`) laufen überall; der Browsertest (`test_oberflaeche.py`) braucht Playwright und
+  Microsoft Edge und ist in der CI auf dem Windows-Runner Pflicht. Die CI baut zusätzlich das
+  Container-Image und prüft, dass die API ohne Anmeldung nichts liefert.
+- Die Python-Tests (`test_mensa.py`) laufen offline gegen eine lokale Testseite und brauchen
+  Windows und Microsoft Edge. In der CI laufen sie auf einem Windows-Runner.
+- Actions-Minuten sparen (Windows zählt doppelt): Windows-Tests und Docker-Prüfung laufen nur nach
+  grüner QA und bei Code-Änderungen, bei PRs erst ab „Ready for review“, auf `main` nur auf
+  Knopfdruck. Vor dem Merge muss ein Lauf mit Windows-Tests für den aktuellen Head grün sein.
+  Korrekturen gesammelt pushen, nicht einzeln.
+- Fremddienste werden in Tests simuliert. Keine echten Konten, keine Netzwerkzugriffe auf
+  Anbieter. Ausnahme: das Google-Testkonto mit erfundenen Daten (`docs/google-testkonto.md`). Seine
+  Tests (`tests/live/`) laufen im CI-Ablauf „Google-Testkonto“ (nachts und auf Knopfdruck). Im
+  Prüfbefehl und in der übrigen CI fehlt der Zugang, dort werden sie übersprungen.
+- Jede geänderte fachliche Regel bekommt einen Test mit erfundenen Daten für zwei Kinder,
+  einschließlich Fehlerfall und wiederholter Ausführung.
+
+## 5. Design
+
+- Verbindlich ist [`DESIGN.md`](DESIGN.md) zusätzlich zum Design-Mindeststandard
+  (`GEMEINSAME_REGELN.md`, Abschnitt 7).
+- [`design/homebase.html`](design/homebase.html) ist eine Designreferenz, kein Produktcode.
+
+## 6. Zusätzliche Definition of Done
+
+- Für jede neue Datenquelle gibt es einen Datensteckbrief: Zweck, Felder, Empfänger, Ablage,
+  Löschfrist und Widerruf.
+- Für den Betrieb im Home-Lab gilt zusätzlich die App-Definition-of-Done des Home-Lab-Repos
+  (`docs/konzept.md`, 5.4).

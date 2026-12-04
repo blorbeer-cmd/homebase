@@ -1,0 +1,2252 @@
+"""Browsertest A6: "Heute", "Woche" und "Essen" in 375 px, am Tablet und am PC, hell und dunkel, mit Tastatur.
+
+Läuft mit Playwright und Microsoft Edge (wie der Windows-Prototyp). Fehlt beides, wird der Test
+lokal übersprungen; in der CI (HOMEBASE_UI_PFLICHT=1) ist er Pflicht. Mit
+HOMEBASE_SCREENSHOTS=<Ordner> werden Bildschirmfotos für den PR gespeichert.
+"""
+
+import copy
+import http.client
+import json
+import os
+import re
+import sqlite3
+import tempfile
+import threading
+import unittest
+from contextlib import closing
+from pathlib import Path
+from unittest import mock
+
+from homebase import daten, mensamax_sim, server, speicher, zugang
+from homebase.ansicht import ELTERN, FAMILIE
+
+from .hilfen import ansicht_oeffnen
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:  # pragma: no cover - abhängig von der Umgebung
+    sync_playwright = None
+
+CODES = {ELTERN: "ui-test-eltern-01", FAMILIE: "ui-test-familie-01"}
+GROESSEN = {"handy": (375, 812), "tablet": (1100, 900), "pc": (1366, 900)}
+PFLICHT = os.environ.get("HOMEBASE_UI_PFLICHT") == "1"
+FOTOS = os.environ.get("HOMEBASE_SCREENSHOTS")
+
+
+@unittest.skipIf(sync_playwright is None and not PFLICHT, "Playwright nicht installiert")
+class OberflaecheA6(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        d = daten.laden()
+        cls.zustand = server.Zustand(d, dict(CODES), d["demo_jetzt"])
+        cls.server = server.erzeugen(cls.zustand, "127.0.0.1", 0, protokoll=False)
+        cls.basis = f"http://127.0.0.1:{cls.server.server_address[1]}"
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.pw = sync_playwright().start()
+        # Microsoft Edge wie in der CI; lokal ersatzweise ein mit HOMEBASE_TEST_BROWSER angegebener Chromium.
+        eigener = os.environ.get("HOMEBASE_TEST_BROWSER")
+        try:
+            optionen = {"executable_path": eigener} if eigener and not PFLICHT else {"channel": "msedge"}
+            cls.browser = cls.pw.chromium.launch(**optionen)
+        except Exception as fehler:  # noqa: BLE001
+            cls.pw.stop()
+            cls.server.shutdown()
+            cls.server.server_close()
+            if PFLICHT:
+                raise
+            raise unittest.SkipTest(f"Microsoft Edge nicht startbar: {fehler}") from None
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.pw.stop()
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def seite(self, rolle, breite, hoehe, schema):
+        kontext = self.browser.new_context(viewport={"width": breite, "height": hoehe}, color_scheme=schema, locale="de-DE")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        fehler = []
+        seite.on("pageerror", lambda e: fehler.append(str(e)))
+        self.addCleanup(lambda: self.assertEqual(fehler, [], "JavaScript-Fehler auf der Seite"))
+        seite.goto(self.basis + "/")
+        seite.get_by_label("Zugangscode").fill(CODES[rolle])
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.get_by_role("heading", name="Heute").wait_for()
+        return seite
+
+    def test_persoenlicher_tag_am_handy_und_dashboard_am_tablet(self):
+        ordner = self.enterContext(tempfile.TemporaryDirectory())
+        roh = daten.roh_laden()
+        roh["ausnahmen"].append({
+            "id": "vertretung-ui", "art": "zustaendigkeit", "kind": "jonas", "datum": "2026-11-30", "holt": "papa",
+        })
+        next(t for t in roh["termine"] if t["id"] == "termin-chorprobe")["ende_nicht_festgelegt"] = True
+        roh["termine"].append({
+            "id": "test-kalenderfarbe-papa", "kalender": "papa-privat", "titel": "Brettspielabend",
+            "start": "2026-11-30T20:00:00", "ende": "2026-11-30T21:00:00", "vertraulich": False,
+        })
+        d = daten.pruefen(roh)
+        codes = {"mama": "ui-persoenlich-mama", "papa": "ui-persoenlich-papa"}
+        z = server.Zustand(d, {FAMILIE: CODES[FAMILIE]}, d["demo_jetzt"], ordner,
+                            iterationen=1000, basis_roh=roh, personen_codes=codes)
+        sv = server.erzeugen(z, "127.0.0.1", 0, protokoll=False)
+        threading.Thread(target=sv.serve_forever, daemon=True).start()
+        self.addCleanup(sv.server_close)
+        self.addCleanup(sv.shutdown)
+        basis = f"http://127.0.0.1:{sv.server_address[1]}/"
+        faelle = (
+            (codes["mama"], 320, 640, "light", "Mein Tag", "Papa holt ab"),
+            (codes["papa"], 320, 640, "dark", "Mein Tag", "Du holst ab"),
+            (codes["papa"], 1366, 900, "light", "Mein Tag", "Du holst ab"),
+            (CODES[FAMILIE], 768, 1024, "light", "Heute", "Omi + Opa holt ab"),
+            (CODES[FAMILIE], 1024, 768, "light", "Heute", "Omi + Opa holt ab"),
+        )
+        for code, breite, hoehe, schema, titel, text in faelle:
+            with self.subTest(breite=breite, hoehe=hoehe, schema=schema):
+                kontext = self.browser.new_context(viewport={"width": breite, "height": hoehe},
+                                                   color_scheme=schema, locale="de-DE", has_touch=True, is_mobile=True)
+                self.addCleanup(kontext.close)
+                seite = kontext.new_page()
+                seite.goto(basis)
+                seite.get_by_label("Zugangscode").fill(code)
+                seite.get_by_role("button", name="Anmelden").tap()
+                seite.get_by_role("heading", name=titel, exact=True, level=1).wait_for()
+                persoenlich = titel == "Mein Tag"
+                mobil = persoenlich and breite < 760
+                aufgaben = "Deine Aufgaben" if mobil else "Meine Aufgaben"
+                bereich = seite.get_by_role("region", name=aufgaben) if persoenlich else seite.get_by_role(
+                    "region", name="Morgen · Dienstag, 1. Dezember")
+                aufgabe = bereich.get_by_text(text, exact=True)
+                box = aufgabe.bounding_box()
+                self.assertGreaterEqual(box["y"], 0)
+                self.assertLessEqual(box["y"] + box["height"], hoehe)
+                self.pruefe_ansicht(seite, f"{titel} {breite}x{hoehe}")
+                self.foto(seite, f"zugaenge-{breite}-{schema}.png")
+                if mobil:
+                    self.pruefe_persoenliche_handyansicht(seite, ist_mama=code == codes["mama"])
+                elif persoenlich:
+                    self.assertFalse(seite.locator("#handy-nav").is_visible())
+                    seite.get_by_role("link", name="Nächster Tag").tap()
+                    seite.get_by_text("Dienstag, 1. Dezember", exact=True).wait_for()
+                    self.assertLess(seite.get_by_role("heading", name="Meine Aufgaben").bounding_box()["y"], hoehe)
+                else:
+                    self.assertIn("Stand unbekannt", bereich.inner_text())
+                    self.assertEqual(seite.get_by_role("button", name="Tag bearbeiten").count(), 0)
+
+    def pruefe_persoenliche_handyansicht(self, seite, ist_mama):
+        self.assertEqual(seite.locator("#morgen-titel").count(), 0)
+        self.assertFalse(seite.locator(".brand").is_visible())
+        unten = seite.locator("#handy-nav")
+        self.assertTrue(unten.is_visible())
+        self.assertEqual(unten.get_by_role("link", name="Übersicht").get_attribute("aria-current"), "page")
+        self.assertGreaterEqual(unten.get_by_role("link", name="Profil").bounding_box()["height"], 44)
+        ablauf = seite.get_by_role("region", name="Tagesablauf")
+        self.assertEqual(ablauf.locator(".tagesablauf-kopf .kuerzel").count(), 2)
+        ablauf.locator(".kuerzel").first.tap()
+        dialog = seite.locator("#essen-dialog")
+        dialog.wait_for()
+        seite.keyboard.press("Escape")
+        dialog.wait_for(state="hidden")
+        termin = ablauf.locator("li.termin").filter(has_text="Bibliothek")
+        self.assertEqual(termin.locator(".t-zeit time").all_inner_texts(), ["16:30", "17:30"])
+        self.assertNotIn("bis ", termin.locator(".t-zeit").inner_text())
+        quelle = termin.get_by_text("Familienkalender", exact=True)
+        chorprobe = ablauf.locator("li.termin").filter(has_text="Chorprobe")
+        self.assertEqual(chorprobe.locator(".t-zeit time").all_inner_texts(), ["19:00"])
+        andere = chorprobe.locator(".t-quelle")
+        hintergrund = "e => getComputedStyle(e).backgroundColor"
+        self.assertNotEqual(quelle.evaluate(hintergrund), andere.evaluate(hintergrund))
+        with self.subTest(anzeige="Kalenderfarben"):
+            statusfarben = seite.evaluate("""() => {
+                const probe = document.createElement("span");
+                document.body.append(probe);
+                const farben = ["k-bestellt", "k-fehlt"].map(status => {
+                    probe.className = "marke " + status;
+                    return getComputedStyle(probe).backgroundColor;
+                });
+                probe.remove();
+                return farben;
+            }""")
+            for name in ("Kalender Papa", "Omi + Opa"):
+                farbe = ablauf.get_by_text(name, exact=True).evaluate(hintergrund)
+                self.assertNotIn(farbe, statusfarben, name)
+
+        datumswahl = seite.locator(".handy-datumwahl")
+        datumswahl.tap()
+        monat = seite.get_by_role("region", name="November 2026")
+        monat.wait_for()
+        self.assertFalse(seite.get_by_role("navigation", name="Datumsleiste").is_visible())
+        monat.locator("[data-datum='2026-11-30'][data-aenderung]").wait_for()
+        self.assertGreaterEqual(monat.locator("[data-datum='2026-11-30']").bounding_box()["width"], 44)
+        self.pruefe_ohne_ueberlauf(seite, "Monatsraster")
+        monat.get_by_role("button", name="Nächster Monat").tap()
+        dezember = seite.get_by_role("region", name="Dezember 2026")
+        dezember.locator("[data-datum='2026-12-02'][data-aenderung]").wait_for()
+        self.assertEqual(dezember.locator("[data-datum='2026-12-03'][data-aenderung]").count(), int(ist_mama))
+        unbekannt = dezember.locator("[data-datum='2026-12-14'][data-stand-unklar]")
+        unbekannt.wait_for(timeout=4000)
+        self.assertIn("Änderungsstand unbekannt", unbekannt.get_attribute("aria-label"))
+        self.assertEqual(unbekannt.evaluate("e => getComputedStyle(e, '::before').content"), '"?"')
+        dezember.get_by_text("? Änderungsstand unbekannt", exact=True).wait_for()
+        dezember.locator("[data-datum='2026-12-01']").tap()
+        dezember.wait_for(state="hidden")
+        self.warte_bis(seite, lambda: "1. Dez." in datumswahl.inner_text(), "gewählter Tag im Kopf")
+        ganztags = ablauf.get_by_role("list", name="Ganztägig")
+        self.assertEqual(ganztags.locator(".t-ende").count(), 0)
+
+        seite.get_by_role("radio", name="Tag").focus()
+        seite.keyboard.press("ArrowRight")
+        woche = seite.get_by_role("list", name="Tage der Woche")
+        woche.wait_for()
+        self.assertEqual(woche.get_by_role("link").count(), 7)
+        self.assertTrue(seite.get_by_role("radio", name="Woche").evaluate("e => e === document.activeElement"))
+        datumswahl.tap()
+        dezember.locator("[data-datum='2026-12-08']").tap()
+        self.assertTrue(seite.get_by_role("radio", name="Woche").is_checked())
+        self.warte_bis(seite, lambda: "7. Dez." in datumswahl.inner_text(), "gewählte Woche im Kopf")
+        woche.get_by_role("link").nth(1).tap()
+        self.warte_bis(seite, lambda: "8. Dez." in datumswahl.inner_text(), "gewählter Tag im Kopf")
+
+        # Wischen verschiebt die Leiste. Erst ein Tipp auf einen Tag ändert die Ansicht.
+        streifen = seite.locator(".handy-streifentage")
+        box = streifen.bounding_box()
+        x, y = box["x"] + box["width"] * .75, box["y"] + box["height"] * .5
+        cdp = seite.context.new_cdp_session(seite)
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+        for i in range(1, 8):
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x - i * 12, "y": y}]})
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        cdp.detach()
+        streifen.locator("[data-datum='2026-12-11']").wait_for()
+        self.assertIn("8. Dez.", datumswahl.inner_text())
+        seite.get_by_role("button", name="Frühere Tage").click()
+        streifen.locator("[data-datum='2026-12-08']").wait_for()
+
+        leiste = seite.get_by_role("navigation", name="Datumsleiste")
+        mitteilung = leiste.get_by_role("status")
+        muster = "**/api/persoenliche-aenderungen?*"
+        with self.subTest(anzeige="Abruffehler in der Datumsleiste"):
+            seite.route(muster, lambda route: route.abort())
+            try:
+                seite.get_by_role("button", name="Spätere Tage").click()
+                leiste.get_by_text("Änderungen konnten nicht geladen werden.", exact=True).wait_for(state="attached")
+                self.assertGreaterEqual(mitteilung.bounding_box()["height"], 14)
+            finally:
+                seite.unroute(muster)
+            seite.get_by_role("button", name="Frühere Tage").click()
+            leiste.get_by_text("? Änderungsstand unbekannt", exact=True).wait_for()
+            leiste.locator("[data-datum='2026-12-08'][data-stand-unklar]").wait_for()
+        with self.subTest(anzeige="Offline in der Datumsleiste"):
+            seite.context.set_offline(True)
+            leiste.get_by_text("Änderungen offline unbekannt.", exact=True).wait_for(state="attached")
+            self.assertGreaterEqual(mitteilung.bounding_box()["height"], 14)
+
+    def pruefe_ansicht(self, seite, name):
+        breite = seite.evaluate("() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]")
+        self.assertLessEqual(breite[0], breite[1], f"{name}: waagerechtes Scrollen")
+        kuerzel = seite.locator("button.kuerzel")
+        self.assertGreater(kuerzel.count(), 0)
+        for i in range(kuerzel.count()):
+            knopf = kuerzel.nth(i)
+            box = knopf.bounding_box()
+            self.assertGreaterEqual(box["width"], 44, f"{name}: Kürzel zu schmal")
+            self.assertGreaterEqual(box["height"], 44, f"{name}: Kürzel zu niedrig")
+            beschriftung = knopf.get_attribute("aria-label") or ""
+            self.assertRegex(beschriftung, r"^(Mila|Jonas), .+: .+", f"{name}: Kürzel ohne Namen")
+        self.pruefe_ohne_ueberlauf(seite, name)
+
+    def warte_bis(self, seite, bedingung, beschreibung="Bedingung", sekunden=15):
+        """Wartet begrenzt (nie endlos) auf eine Bedingung im Browser oder Test."""
+        for _ in range(int(sekunden * 20)):
+            if bedingung():
+                return
+            seite.wait_for_timeout(50)
+        self.fail(f"Zeitüberschreitung: {beschreibung}")
+
+    def pruefe_ohne_ueberlauf(self, seite, name):
+        breite = seite.evaluate("() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]")
+        self.assertLessEqual(breite[0], breite[1], f"{name}: waagerechtes Scrollen")
+        # Nichts ragt über den rechten Rand hinaus (abgeschnittene Inhalte).
+        ueberstand = seite.evaluate(
+            "() => [...document.querySelectorAll('main *')].filter(e => e.getBoundingClientRect().right > document.documentElement.clientWidth + 1).length"
+        )
+        self.assertEqual(ueberstand, 0, f"{name}: Inhalt ragt über den Rand")
+
+    def tastatur_oeffnet_essen(self, seite, name):
+        for _ in range(60):
+            seite.keyboard.press("Tab")
+            if seite.evaluate("() => document.activeElement.classList.contains('kuerzel')"):
+                break
+        else:
+            self.fail(f"{name}: Kürzel per Tab nicht erreichbar")
+        umriss = seite.evaluate("() => getComputedStyle(document.activeElement).outlineStyle")
+        self.assertNotEqual(umriss, "none", f"{name}: Fokus nicht sichtbar")
+        seite.keyboard.press("Enter")
+        dialog = seite.locator("#essen-dialog")
+        self.assertTrue(dialog.is_visible())
+        self.assertIn("Status", dialog.inner_text())
+        seite.keyboard.press("Escape")
+        self.assertFalse(dialog.is_visible())
+        self.assertTrue(seite.evaluate("() => document.activeElement.classList.contains('kuerzel')"), f"{name}: Fokus nicht zurück")
+
+    def pruefe_kuerzel_in_datumszeile(self, seite, name):
+        """Die Essenskürzel stehen in jeder Tageskarte in derselben Zeile wie das Datum."""
+        in_zeile = seite.evaluate(
+            """() => [...document.querySelectorAll('.woche .tag-kopf')].map(k => {
+                const d = k.querySelector('.tag-link').getBoundingClientRect();
+                const r = k.querySelector('.kuerzel-reihe').getBoundingClientRect();
+                return Math.abs((d.top + d.bottom) / 2 - (r.top + r.bottom) / 2) < d.height / 2 && r.height <= 46;
+            })"""
+        )
+        self.assertEqual(len(in_zeile), 7)
+        self.assertTrue(all(in_zeile), f"{name}: Kürzel nicht in der Datumszeile")
+
+    def foto(self, seite, datei):
+        if FOTOS:
+            Path(FOTOS).mkdir(parents=True, exist_ok=True)
+            seite.screenshot(path=str(Path(FOTOS) / datei), full_page=True)
+
+    def test_heute_und_woche_auf_handy_und_pc_hell_und_dunkel(self):
+        for geraet, (breite, hoehe) in GROESSEN.items():
+            for schema in ("light", "dark"):
+                with self.subTest(geraet=geraet, schema=schema):
+                    seite = self.seite(FAMILIE, breite, hoehe, schema)
+                    self.pruefe_ansicht(seite, f"Heute {geraet} {schema}")
+                    self.assertEqual(seite.get_by_role("link", name="Tag öffnen", exact=True).count(), 0)
+                    for name, element in (("Datum", seite.get_by_label("Datum wählen")),
+                                          ("Datenstand", seite.get_by_role("button", name="Datenstand", exact=False)),
+                                          ("Profil", seite.get_by_role("link", name="Profil"))):
+                        box = element.bounding_box()
+                        self.assertGreaterEqual(box["width"], 44, f"{name} zu schmal")
+                        self.assertGreaterEqual(box["height"], 44, f"{name} zu niedrig")
+                    self.tastatur_oeffnet_essen(seite, f"Heute {geraet} {schema}")
+                    self.foto(seite, f"heute-{geraet}-{schema}.png")
+                    seite.get_by_role("link", name="Woche", exact=True).click()
+                    seite.get_by_role("heading", name="Woche").wait_for()
+                    self.pruefe_ansicht(seite, f"Woche {geraet} {schema}")
+                    self.pruefe_kuerzel_in_datumszeile(seite, f"Woche {geraet} {schema}")
+                    self.tastatur_oeffnet_essen(seite, f"Woche {geraet} {schema}")
+                    self.foto(seite, f"woche-{geraet}-{schema}.png")
+                    seite.get_by_role("link", name="Organisieren").click()
+                    seite.get_by_role("heading", name="Mittagessen der Woche").wait_for()
+                    self.pruefe_ansicht(seite, f"Essen {geraet} {schema}")
+
+    def test_tag_mit_offener_abholung_aus_der_woche_finden(self):
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        seite.get_by_role("link", name="Woche", exact=True).click()
+        seite.get_by_role("link", name="Donnerstag, 3. Dezember öffnen").click()
+        seite.get_by_role("heading", name="Donnerstag").wait_for()
+        text = seite.locator("main").inner_text()
+        self.assertIn("Jonas · 14:30 · Abholung offen", text)
+        self.assertIn("Jonas · Essen fehlt", text)
+        self.pruefe_ansicht(seite, "Tag Donnerstag")
+        self.foto(seite, "tag-donnerstag-eltern-handy.png")
+
+    def test_vorlaeufige_hinweise_aus_veraltetem_kalender_in_woche_und_formular(self):
+        # Um 08:00 sind die Kalender der Beispieldaten älter als der Grenzwert, also veraltet.
+        self.planen_einrichten()
+        bisher = self.zustand.jetzt_fest
+        self.zustand.jetzt_fest = bisher.replace(hour=8, minute=0)
+        self.addCleanup(setattr, self.zustand, "jetzt_fest", bisher)
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        seite.get_by_role("link", name="Woche", exact=True).click()
+        karte = seite.locator(".woche li.tag").filter(has=seite.get_by_role("link", name="Donnerstag, 3. Dezember öffnen"))
+        hinweis = karte.locator("li.hinweis").filter(has_text="Jonas · 14:30 · Abholung offen")
+        self.assertIn("Vorläufig: Kalender veraltet", hinweis.inner_text())
+        # Termine nennen auch in der kompakten Woche ihren Kalender und den veralteten Stand als Text.
+        montag = seite.locator(".woche li.tag").filter(has=seite.get_by_role("link", name="Montag, 30. November öffnen"))
+        termin = montag.locator(".timeline > li", has_text="Bibliothek")
+        self.assertIn("Familienkalender", termin.inner_text())
+        self.assertIn("Stand veraltet", termin.inner_text())
+        self.pruefe_ansicht(seite, "Woche mit vorläufigem Hinweis")
+        # Vorschlag aus einem Kindertermin: das vorausgefüllte Formular nennt den veralteten Stand.
+        ansicht_oeffnen(seite, "#/tag/2026-12-01")
+        seite.get_by_role("heading", name="Dienstag", exact=True).wait_for()
+        # Nur der Hinweis der Tagesansicht (mit Aktion), nicht der kompakte aus der eben verlassenen Woche.
+        kitazeit = seite.locator("li.hinweis", has_text="Termin während der Kita-Zeit").filter(
+            has=seite.get_by_role("link", name="Ausnahme eintragen"))
+        kitazeit.wait_for()
+        self.assertIn("vorläufig: Familienkalender ist veraltet", kitazeit.inner_text())
+        kitazeit.get_by_role("link", name="Ausnahme eintragen").click()
+        seite.get_by_text("Aus dem Hinweis vorausgefüllt", exact=False).wait_for()
+        self.assertEqual(seite.locator("#a-uhrzeit").input_value(), "10:00")
+        warnung = seite.locator(".vorlaeufig-hinweis")
+        self.assertTrue(warnung.is_visible())
+        self.assertIn("Kalender ist veraltet", warnung.inner_text())
+        self.pruefe_ohne_ueberlauf(seite, "Ausnahme aus vorläufigem Hinweis")
+
+    def test_schema_auswahl_im_profil_ueberschreibt_system(self):
+        seite = self.seite(FAMILIE, *GROESSEN["pc"], "light")
+        hell = seite.evaluate("() => getComputedStyle(document.body).backgroundColor")
+        seite.get_by_role("link", name="Profil").click()
+        seite.get_by_role("heading", name="Darstellung").wait_for()
+        seite.get_by_label("Dunkel", exact=True).check()
+        dunkel = seite.evaluate("() => getComputedStyle(document.body).backgroundColor")
+        self.assertNotEqual(hell, dunkel)
+        seite.reload()
+        seite.get_by_role("heading", name="Darstellung").wait_for()
+        self.assertTrue(seite.get_by_label("Dunkel", exact=True).is_checked())
+        self.pruefe_ohne_ueberlauf(seite, "Profil")
+
+    def test_familienbildschirm_ohne_einstellungen_und_guthaben(self):
+        seite = self.seite(FAMILIE, *GROESSEN["pc"], "light")
+        self.assertNotIn("Guthaben", seite.locator("main").inner_text())
+        seite.get_by_role("link", name="Organisieren").click()
+        seite.get_by_role("heading", name="Mittagessen der Woche").wait_for()
+        text = seite.locator("main").inner_text()
+        for verboten in ("Guthaben", "€", "Bestellen"):
+            self.assertNotIn(verboten, text)
+        seite.get_by_role("link", name="Profil").click()
+        seite.get_by_role("heading", name="Darstellung").wait_for()
+        self.assertEqual(seite.get_by_role("heading", name="Einstellungen").count(), 0)
+
+    def test_essen_zeigt_eltern_guthaben_und_vorschau_ohne_bestellung(self):
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        seite.get_by_role("link", name="Organisieren").click()
+        seite.get_by_role("heading", name="Guthaben").wait_for()
+        text = seite.locator("main").inner_text()
+        self.assertIn("Mila: Noch kein Gericht angezeigt", text)
+        self.assertIn("Vorschau: 1 Essen · 3,80", text)
+        self.assertFalse(seite.get_by_role("button", name="Bestellen", exact=True).is_disabled())
+        seite.get_by_label("Jonas · Donnerstag, 3. Dezember", exact=False).uncheck()
+        self.assertTrue(seite.get_by_role("button", name="Bestellen", exact=True).is_disabled())
+        self.assertIn("Nichts ausgewählt.", seite.locator("main").inner_text())
+        self.assertNotIn("null", seite.locator("main").inner_text())
+        # Nachladen (wie durch den Zeitgeber) behält die Auswahl bei.
+        seite.evaluate("route()")
+        seite.get_by_role("heading", name="Guthaben").wait_for()
+        self.assertFalse(seite.get_by_label("Jonas · Donnerstag, 3. Dezember", exact=False).is_checked())
+        self.assertTrue(seite.get_by_role("button", name="Bestellen", exact=True).is_disabled())
+        self.pruefe_ansicht(seite, "Essen Eltern Handy")
+        self.foto(seite, "essen-eltern-handy.png")
+
+    def test_unsicherer_stand_nur_als_symbol_ohne_entwarnung(self):
+        seite = self.seite(FAMILIE, *GROESSEN["pc"], "light")
+        tagesablauf = seite.locator("section[aria-labelledby=ablauf-titel]")
+        knopf = seite.get_by_role("button", name="Datenstand", exact=False)
+        self.assertNotIn("veraltet", tagesablauf.inner_text())
+        self.assertNotIn("Alles geregelt", tagesablauf.inner_text())
+        self.assertIn("Stand unklar", knopf.inner_text())
+        knopf.hover()
+        info = seite.locator("#stand-info")
+        self.assertTrue(info.is_visible())
+        self.assertIn("Omi + Opa: veraltet", info.inner_text())
+        self.assertIn("1× Abruf fehlgeschlagen", info.inner_text())
+        seite.mouse.move(5, 600)
+        info.wait_for(state="hidden")
+        seite.get_by_role("link", name="Vorheriger Tag").click()
+        seite.get_by_role("heading", name="Sonntag", exact=True).wait_for()
+        self.assertNotIn("Keine Kita und keine Termine", tagesablauf.inner_text())
+        self.assertNotIn("Alles geregelt", tagesablauf.inner_text())
+        self.assertIn("Datenstand ist unklar", tagesablauf.inner_text())
+        morgen = seite.locator("section[aria-labelledby=morgen-titel]").inner_text()
+        self.assertNotIn("Alles geregelt", morgen)
+        seite.get_by_role("link", name="Woche", exact=True).click()
+        seite.get_by_text("Datenstand teilweise unklar", exact=False).wait_for()
+        self.assertNotIn("alles geregelt", seite.locator(".sub").inner_text())
+
+    def test_datumsauswahl_fuer_tag_und_woche(self):
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        seite.get_by_label("Datum wählen").fill("2026-12-03")
+        seite.get_by_role("heading", name="Donnerstag").wait_for()
+        self.assertEqual(seite.evaluate("location.hash"), "#/tag/2026-12-03")
+        seite.get_by_role("link", name="Woche", exact=True).click()
+        seite.get_by_label("Woche wählen", exact=False).fill("2026-12-10")
+        seite.get_by_text("7.12. bis 13.12.", exact=False).wait_for()
+        self.assertEqual(seite.evaluate("location.hash"), "#/woche/2026-12-10")
+
+    def test_morgen_ohne_tag_oeffnen_und_kinder_zusammengefasst(self):
+        seite = self.seite(FAMILIE, *GROESSEN["handy"], "light")
+        morgen = seite.locator("section[aria-labelledby=morgen-titel]")
+        self.assertEqual(morgen.get_by_role("link").count(), 0)
+        self.assertIn("Omi + Opa holt ab", morgen.inner_text())
+        self.assertIn("Mila & Jonas", morgen.inner_text())
+
+    def test_inhaltssprung_behaelt_woche_und_zeigt_neutralen_termin_mit_person(self):
+        seite = self.seite(FAMILIE, *GROESSEN["handy"], "dark")
+        seite.get_by_role("link", name="Woche", exact=True).click()
+        donnerstag = seite.locator(".woche > li").nth(3)
+        donnerstag.get_by_text("Privater Termin", exact=True).wait_for()
+        self.assertIn("Mama", donnerstag.locator("li.termin").inner_text())
+        sprunglink = seite.get_by_role("link", name="Zum Inhalt springen")
+        sprunglink.focus()
+        seite.keyboard.press("Enter")
+        self.assertTrue(seite.evaluate("location.hash").startswith("#/woche"))
+        self.assertEqual(seite.evaluate("document.activeElement.id"), "inhalt")
+        self.assertTrue(seite.get_by_role("heading", name="Woche").is_visible())
+
+    def test_einstellungen_im_profil_speichern(self):
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        self.addCleanup(lambda: setattr(self.zustand, "einstellungen", type(self.zustand.einstellungen)()))
+        seite.get_by_role("link", name="Profil").click()
+        feld = seite.get_by_label("Kalender zu alt nach (Minuten)")
+        seite.wait_for_function("() => document.getElementById('e-kalender').value === '15'")
+        feld.fill("60")
+        seite.get_by_role("button", name="Speichern").click()
+        seite.get_by_text("Gespeichert.", exact=True).wait_for()
+        self.assertEqual(self.zustand.einstellungen.kalender_max_alter_minuten, 60)
+        feld.fill("0")
+        seite.get_by_role("button", name="Speichern").click()
+        seite.get_by_text("zwischen 1 und 1440", exact=False).wait_for()
+        self.assertEqual(self.zustand.einstellungen.kalender_max_alter_minuten, 60)
+
+    def test_eltern_code_im_profil_aendern(self):
+        ordner = tempfile.TemporaryDirectory()
+        self.addCleanup(ordner.cleanup)
+        z = self.zustand
+        vorher = (z.datenordner, z.iterationen, dict(z.pruefer), dict(z.gespeichert))
+
+        def zuruecksetzen():
+            z.datenordner, z.iterationen = vorher[0], vorher[1]
+            z.pruefer, z.gespeichert = vorher[2], vorher[3]
+        self.addCleanup(zuruecksetzen)
+
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        seite.get_by_role("link", name="Profil").click()
+        seite.get_by_text("kein Speicherort", exact=False).wait_for()
+        self.assertFalse(seite.get_by_label("Bisheriger Code").is_visible())
+
+        z.datenordner, z.iterationen = Path(ordner.name), 1000
+        seite.reload()
+        seite.get_by_label("Bisheriger Code").fill(CODES[ELTERN])
+        seite.get_by_label("Neuer Code (mindestens 8 Zeichen)").fill("ui-neuer-code-01")
+        seite.get_by_label("Neuen Code wiederholen").fill("ui-anderer-code")
+        seite.get_by_role("button", name="Code ändern").click()
+        seite.get_by_text("stimmen nicht überein", exact=False).wait_for()
+        seite.get_by_label("Neuen Code wiederholen").fill("ui-neuer-code-01")
+        seite.get_by_role("button", name="Code ändern").click()
+        seite.get_by_text("Andere Geräte mit Eltern-Zugang sind abgemeldet", exact=False).wait_for()
+        self.assertEqual(seite.get_by_label("Bisheriger Code").input_value(), "")
+        self.assertTrue((Path(ordner.name) / zugang.DATEI).exists())
+        self.pruefe_ohne_ueberlauf(seite, "Profil Code")
+
+    def planen_einrichten(self):
+        """Gibt dem Testserver einen eigenen Datenordner mit SQLite-Speicher (nach dem Test zurückgesetzt)."""
+        ordner = tempfile.TemporaryDirectory()
+        self.addCleanup(ordner.cleanup)
+        z = self.zustand
+        vorher = (z.speicher, z.daten)
+
+        def zuruecksetzen():
+            z.speicher, z.daten = vorher
+        self.addCleanup(zuruecksetzen)
+        z.speicher = speicher.Speicher(ordner.name, daten.roh_laden())
+        z.daten = z.speicher.daten()
+
+    def test_ausnahme_mit_vorschau_eintragen_und_in_der_woche_sehen(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        seite.get_by_role("link", name="Organisieren").click()
+        seite.get_by_role("link", name="Ausnahmen", exact=True).click()
+        seite.get_by_role("heading", name="Ausnahme eintragen").wait_for()
+        self.pruefe_ohne_ueberlauf(seite, "Planen Handy")
+        seite.get_by_label("Art").select_option("krank")
+        seite.get_by_label("Wer?").select_option("jonas")
+        seite.locator("#a-datum").fill("2026-12-03")
+        seite.get_by_label("Bis einschließlich").fill("2026-12-03")
+        speichern = seite.get_by_role("button", name="Speichern", exact=True)
+        self.assertTrue(speichern.is_disabled(), "Speichern erst nach der Vorschau")
+        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        vorschau = seite.locator(".vorschau-box")
+        vorschau.get_by_text("Jonas: Krank · bleibt zu Hause").wait_for()
+        self.assertIn("Erledigt: Jonas · 14:30 · Abholung offen", vorschau.inner_text())
+        self.foto(seite, "planen-vorschau-handy.png")
+        speichern.click()
+        seite.get_by_text("Gespeichert.", exact=False).first.wait_for()
+        self.assertIn("3.12. · Jonas · Krank / bleibt zu Hause", seite.locator(".ausnahmen").inner_text())
+        ansicht_oeffnen(seite, "#/woche/2026-11-30")
+        donnerstag = seite.locator(".woche > li").nth(3)
+        donnerstag.get_by_text("Krank · bleibt zu Hause").wait_for()
+        self.assertNotIn("Abholung offen", donnerstag.inner_text())
+
+    def test_wochenrhythmus_mit_arbeitszeit_im_browser_speichern(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "dark")
+        seite.get_by_role("link", name="Organisieren").click()
+        seite.get_by_role("link", name="Wochenrhythmus", exact=True).click()
+        seite.get_by_role("heading", name="Wochenrhythmus", exact=True).wait_for()
+        seite.get_by_label("Gilt ab").fill("2026-12-07")
+        seite.get_by_label("Do", exact=True).check()
+        seite.locator("#r-mama-bis").fill("16:00")
+        seite.get_by_role("button", name="Woche speichern").click()
+        seite.get_by_text("Gespeichert. Gilt ab 7.12.", exact=False).wait_for()
+        self.pruefe_ohne_ueberlauf(seite, "Planen PC")
+        self.foto(seite, "planen-pc-dark.png")
+        ansicht_oeffnen(seite, "#/tag/2026-12-10")
+        seite.get_by_role("heading", name="Donnerstag").wait_for()
+        self.assertIn("Mama arbeitet 08:00–16:00 (Wochenrhythmus)", seite.locator("main").inner_text())
+
+    def test_kindertermin_oeffnet_vorausgefuellte_ausnahme(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        ansicht_oeffnen(seite, "#/tag/2026-12-01")
+        hinweis = seite.locator(".hinweis", has_text="Termin während der Kita-Zeit")
+        hinweis.wait_for()
+        self.assertIn("Kinderarzt (Vorsorge, erfunden)", hinweis.inner_text())
+        hinweis.get_by_role("link", name="Ausnahme eintragen").click()
+        seite.get_by_text("Aus dem Hinweis vorausgefüllt", exact=False).wait_for()
+        self.assertEqual(seite.get_by_label("Art").input_value(), "frueher_abholen")
+        self.assertEqual(seite.get_by_label("Wer?").input_value(), "jonas")
+        self.assertEqual(seite.locator("#a-datum").input_value(), "2026-12-01")
+        self.assertEqual(seite.locator("#a-uhrzeit").input_value(), "10:00")
+        optionen = seite.get_by_label("Art").locator("option").all_inner_texts()
+        self.assertNotIn("Länger arbeiten", optionen)
+        self.pruefe_ohne_ueberlauf(seite, "Planen vorausgefüllt")
+
+    def test_wer_uebernimmt_aus_offener_abholung(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        hinweis = seite.locator(".hinweis", has_text="Abholung offen")
+        hinweis.get_by_role("link", name="Wer übernimmt?").click()
+        seite.get_by_text("Bitte wählen, wer abholt", exact=False).wait_for()
+        self.assertEqual(seite.get_by_label("Art").input_value(), "zustaendigkeit")
+        self.assertEqual(seite.get_by_label("Wer?").input_value(), "jonas")
+        self.assertEqual(seite.evaluate("document.activeElement.id"), "a-holt")
+        seite.locator("#a-holt").select_option("papa")
+        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        vorschau = seite.locator(".vorschau-box")
+        vorschau.get_by_text("Erledigt: Jonas · 14:30 · Abholung offen").wait_for()
+        self.assertIn("Kalender Papa: „Jonas abholen 14:30“", vorschau.inner_text())
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("Gespeichert.", exact=False).first.wait_for()
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        seite.get_by_role("heading", name="Donnerstag").wait_for()
+        self.assertNotIn("Abholung offen", seite.locator("main").inner_text())
+        self.assertIn("Papa holt ab", seite.locator("main").inner_text())
+
+    def test_navigation_springt_nicht_wenn_datenstand_wechselt(self):
+        for breite, hoehe in (GROESSEN["pc"], GROESSEN["handy"]):
+            with self.subTest(breite=breite):
+                seite = self.seite(ELTERN, breite, hoehe, "light")
+                knopf = seite.get_by_role("button", name="Datenstand", exact=False)
+                self.assertIn("Stand unklar", knopf.inner_text())
+                heute = seite.get_by_role("link", name="Organisieren").bounding_box()
+                profil = seite.get_by_role("link", name="Profil").bounding_box()
+                seite.get_by_role("link", name="Profil").click()
+                seite.get_by_role("heading", name="Darstellung").wait_for()
+                self.assertFalse(knopf.is_visible())
+                self.assertEqual(seite.get_by_role("link", name="Organisieren").bounding_box(), heute)
+                self.assertEqual(seite.get_by_role("link", name="Profil").bounding_box(), profil)
+
+    def test_essen_fuer_zeitraum_vorschau(self):
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        seite.get_by_role("link", name="Organisieren").click()
+        seite.get_by_role("heading", name="Für einen Zeitraum bestellen").wait_for()
+        seite.get_by_label("Mila", exact=True).uncheck()
+        seite.locator("#z-bis").fill("2026-12-06")
+        seite.get_by_role("button", name="Vorschau berechnen").click()
+        box = seite.locator(".zeitraum-ergebnis")
+        box.get_by_text("Jonas: 1 zu bestellen", exact=False).wait_for()
+        self.assertNotIn("Mila", box.inner_text())
+        self.assertIn("Simulation mit Beispieldaten", box.inner_text())
+        self.pruefe_ohne_ueberlauf(seite, "Essen Zeitraum")
+        self.foto(seite, "essen-zeitraum-handy.png")
+
+    def test_bestellen_zeigt_rueckmeldung_je_tag(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        ansicht_oeffnen(seite, "#/essen/2026-12-07")
+        seite.get_by_role("heading", name="Für einen Zeitraum bestellen").wait_for()
+        seite.locator("#z-von").fill("2026-12-07")
+        seite.locator("#z-bis").fill("2026-12-11")
+        seite.get_by_role("button", name="Vorschau berechnen").click()
+        seite.get_by_role("button", name="9 Essen bestellen").click()
+        karte = seite.locator(".ergebnis")
+        karte.get_by_text("7 gebucht · 1 nicht gebucht · 1 unklar").wait_for()
+        text = karte.inner_text()
+        self.assertIn("Simulation – nur Beispieldaten", text)
+        self.assertIn("Dienstag, 8. Dezember · Mila: MensaMax hat die Bestellung abgelehnt.", text)
+        self.assertIn("Freitag, 11. Dezember · Jonas: Keine Bestätigung erhalten", text)
+        self.assertIn("Übersprungen: 1 schon bestellt", text)
+        self.pruefe_ohne_ueberlauf(seite, "Bestellergebnis Handy")
+        self.foto(seite, "essen-bestellergebnis-handy.png")
+        # Die Woche zeigt die bestätigten Buchungen; abgelehnte und unklare Tage bleiben offen.
+        # Die Liste wird nach der Ergebniskarte neu gezeichnet (bis dahin "wird geklärt"): auf den Server-Stand warten.
+        seite.locator(".essen-liste").get_by_text("Mila: Bestellt").first.wait_for()
+        liste = seite.locator(".essen-liste").inner_text()
+        self.assertIn("Mila: Bestellt", liste)
+        self.assertIn("Mila: Nicht bestellt", liste)  # abgelehnt: bestätigt nicht bestellt
+        self.assertIn("Jonas: Stand unbekannt", liste)  # unklar: nie "nicht bestellt"
+
+    def test_tag_bearbeiten_und_termin_umplanen(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        ansicht_oeffnen(seite, "#/woche/2026-11-30")
+        seite.get_by_role("button", name="Donnerstag, 3. Dezember bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Donnerstag, 3. Dezember")
+        dialog.wait_for()
+        self.assertIn("Wer übernimmt?", dialog.inner_text())
+        self.assertEqual(dialog.get_by_role("link", name="Krank").count(), 2)
+        self.pruefe_ohne_ueberlauf(seite, "Tag bearbeiten Handy")
+        self.foto(seite, "tag-bearbeiten-handy.png")
+        dialog.get_by_role("button", name="Aktionen für Zahnarzt Praxis Beispiel").click()
+        self.assertIn("In Google anzeigen", dialog.get_by_role("menu").inner_text())
+        dialog.get_by_role("menuitem", name="Umplanen …").click()
+        umplanen = seite.get_by_role("dialog", name="Umplanen: Zahnarzt Praxis Beispiel")
+        umplanen.get_by_label("Beginn").fill("15:00")
+        umplanen.get_by_label("Ende").fill("16:00")
+        self.assertIn("Dauer: 1 h 00 min", umplanen.inner_text())
+        umplanen.get_by_role("button", name="Vorschau anzeigen").click()
+        umplanen.get_by_text("Erledigt: Jonas · 14:30 · Abholung offen").wait_for()
+        umplanen.get_by_role("button", name="Speichern").click()
+        fertig = seite.locator("#termin-dialog")
+        fertig.get_by_text("✓ Gespeichert. Neuer Zeitpunkt: Donnerstag, 3. Dezember, 15:00–16:00").wait_for()
+        self.assertFalse(dialog.is_visible())
+        fertig.get_by_role("button", name="Fertig").click()
+        fertig.wait_for(state="hidden")
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        seite.get_by_role("heading", name="Donnerstag").wait_for()
+        self.assertNotIn("Abholung offen", seite.locator("main").inner_text())
+
+    def test_umschalter_tag_und_woche(self):
+        seite = self.seite(FAMILIE, *GROESSEN["pc"], "light")
+        seite.get_by_role("link", name="Woche", exact=True).click()
+        seite.get_by_role("heading", name="Woche").wait_for()
+        self.assertEqual(seite.get_by_role("link", name="Woche", exact=True).get_attribute("aria-current"), "page")
+        seite.get_by_role("link", name="Tag", exact=True).click()
+        seite.get_by_role("heading", name="Heute").wait_for()
+        self.assertEqual(seite.get_by_role("link", name="Übersicht").get_attribute("aria-current"), "page")
+
+    def test_datumsleiste_springt_nicht_und_heute_bleibt_sichtbar(self):
+        seite = self.seite(FAMILIE, *GROESSEN["pc"], "light")
+        heute = seite.get_by_role("link", name="Heute", exact=True)
+        self.assertEqual(heute.get_attribute("aria-current"), "date")
+        vorher = seite.get_by_role("link", name="Vorheriger Tag").bounding_box()
+        seite.get_by_role("link", name="Nächster Tag").click()
+        seite.get_by_role("heading", name="Dienstag", exact=True).wait_for()
+        self.assertIsNone(heute.get_attribute("aria-current"))
+        self.assertEqual(seite.get_by_role("link", name="Vorheriger Tag").bounding_box(), vorher)
+        self.assertEqual(seite.get_by_role("link", name="Tag", exact=True).get_attribute("aria-current"), "page")
+        self.assertEqual(seite.get_by_role("link", name="Übersicht").get_attribute("aria-current"), "page")
+        self.assertEqual(seite.get_by_role("link", name="Zur Woche").count(), 0)
+        heute.click()
+        seite.get_by_role("heading", name="Heute").wait_for()
+        seite.get_by_role("link", name="Woche", exact=True).click()
+        diese = seite.get_by_role("link", name="Diese Woche")
+        self.assertEqual(diese.get_attribute("aria-current"), "date")
+        seite.get_by_role("link", name="Nächste Woche").click()
+        seite.get_by_text("7.12. bis 13.12.", exact=False).wait_for()
+        self.assertIsNone(diese.get_attribute("aria-current"))
+
+    def test_hinweis_bei_neuer_version(self):
+        seite = self.seite(FAMILIE, *GROESSEN["handy"], "light")
+        self.assertEqual(seite.locator("#neue-version").count(), 0)
+        seite.evaluate("versionPruefen('andere-version')")
+        hinweis = seite.locator("#neue-version")
+        self.assertIn("Neue Version von homebase verfügbar.", hinweis.inner_text())
+        hinweis.get_by_role("button", name="Neu laden").click()
+        seite.get_by_role("heading", name="Heute").wait_for()
+        self.assertEqual(seite.locator("#neue-version").count(), 0)
+
+    def test_unter_reiter_einheitlich_und_ohne_springen(self):
+        for breite, hoehe in (GROESSEN["pc"], GROESSEN["handy"]):
+            with self.subTest(breite=breite):
+                seite = self.seite(ELTERN, breite, hoehe, "light")
+                lage = lambda: seite.locator(".unter-reiter").bounding_box()  # noqa: E731
+                tag = lage()
+                seite.get_by_role("link", name="Woche", exact=True).click()
+                seite.get_by_role("heading", name="Woche").wait_for()
+                woche = lage()
+                seite.get_by_role("link", name="Organisieren").click()
+                seite.get_by_role("heading", name="Mittagessen der Woche").wait_for()
+                organisieren = lage()
+                self.assertEqual((tag["x"], tag["y"]), (woche["x"], woche["y"]))
+                self.assertEqual((tag["x"], tag["y"]), (organisieren["x"], organisieren["y"]))
+                self.assertEqual(tag["height"], organisieren["height"])
+                self.assertEqual(seite.locator(".unter-reiter").count(), 1)
+
+    def test_pfeile_der_datumsleiste_bleiben_an_ihrer_stelle(self):
+        for breite, hoehe in (GROESSEN["pc"], GROESSEN["handy"]):
+            with self.subTest(breite=breite):
+                seite = self.seite(ELTERN, breite, hoehe, "light")
+                lage = lambda name: seite.get_by_role("link", name=name, exact=True).bounding_box()  # noqa: E731
+                heute = (lage("Vorheriger Tag"), lage("Nächster Tag"))
+                seite.get_by_role("link", name="Nächster Tag", exact=True).click()
+                seite.get_by_role("heading", name="Dienstag", exact=True).wait_for()
+                self.assertEqual((lage("Vorheriger Tag"), lage("Nächster Tag")), heute)
+                seite.get_by_role("link", name="Nächster Tag", exact=True).click()
+                seite.get_by_role("heading", name="Mittwoch", exact=True).wait_for()
+                self.assertEqual((lage("Vorheriger Tag"), lage("Nächster Tag")), heute)
+                seite.get_by_role("link", name="Woche", exact=True).click()
+                seite.get_by_role("heading", name="Woche").wait_for()
+                woche = (lage("Vorwoche"), lage("Nächste Woche"))
+                self.assertEqual(woche, heute)
+                seite.get_by_role("link", name="Nächste Woche", exact=True).click()
+                seite.get_by_text("7.12. bis 13.12.", exact=False).wait_for()
+                self.assertEqual((lage("Vorwoche"), lage("Nächste Woche")), woche)
+                seite.get_by_role("link", name="Organisieren").click()
+                seite.get_by_role("heading", name="Mittagessen der Woche").wait_for()
+                self.assertEqual((lage("Vorwoche"), lage("Nächste Woche")), woche)
+
+    def test_verspaetete_vorschau_wird_verworfen(self):
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        seite.get_by_role("link", name="Organisieren").click()
+        seite.get_by_role("heading", name="Für einen Zeitraum bestellen oder abbestellen").wait_for()
+        angehalten = []
+        seite.route("**/api/essen/vorschau", lambda route: angehalten.append(route))
+        seite.get_by_role("button", name="Vorschau berechnen").click()
+        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        seite.get_by_label("Mila", exact=True).uncheck()  # Auswahl ändert sich, während die Antwort unterwegs ist
+        angehalten[0].continue_()
+        seite.wait_for_load_state("networkidle")
+        self.assertEqual(seite.locator(".zeitraum-ergebnis .vorschau-box").count(), 0)
+        self.assertEqual(seite.get_by_role("button", name="Essen bestellen").count(), 0)
+
+    def test_tag_bearbeiten_bestellen_mit_vorschau(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Donnerstag, 3. Dezember")
+        dialog.get_by_role("button", name="Bestellen", exact=True).click()
+        dialog.get_by_text("Jonas · Donnerstag, 3. Dezember · 3,80 € (Simulation)").wait_for()
+        self.pruefe_ohne_ueberlauf(seite, "Tag bearbeiten Bestätigung Handy")
+        dialog.get_by_role("button", name="Abbrechen").click()
+        self.assertTrue(dialog.get_by_role("button", name="Bestellen", exact=True).is_visible())
+        dialog.get_by_role("button", name="Bestellen", exact=True).click()
+        dialog.get_by_role("button", name="Jetzt bestellen").click()
+        dialog.get_by_text("✓ Gebucht (Simulation)").wait_for()
+
+    def test_schmales_handy_und_beruehrungsflaechen(self):
+        seite = self.seite(ELTERN, 320, 700, "light")
+        for ziel, ueberschrift in (("#/tag/2026-12-01", "Dienstag"), ("#/woche/2026-11-30", "Woche"), ("#/essen/2026-11-30", "Essen")):
+            with self.subTest(ziel=ziel):
+                ansicht_oeffnen(seite, ziel)
+                seite.get_by_role("heading", name=ueberschrift, exact=True).wait_for()
+                self.pruefe_ohne_ueberlauf(seite, f"320 px {ziel}")
+                for knopf in seite.locator(".datum-nav > *, .umschalter-option").all():
+                    self.assertGreaterEqual(knopf.bounding_box()["height"], 44)
+
+    def test_veraltete_ausnahmevorschau_gibt_speichern_nicht_frei(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        seite.get_by_role("heading", name="Ausnahme eintragen").wait_for()
+        seite.get_by_label("Wer?").select_option("jonas")
+        angehalten = []
+        seite.route("**/api/ausnahmen/vorschau", lambda route: angehalten.append(route))
+        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        seite.get_by_label("Wer?").select_option("mila")  # Auswahl ändert sich, während die Antwort unterwegs ist
+        angehalten[0].continue_()
+        seite.wait_for_load_state("networkidle")
+        seite.wait_for_timeout(200)
+        self.assertTrue(seite.get_by_role("button", name="Speichern", exact=True).is_disabled())
+
+    def test_kita_umschalten_behaelt_tastaturfokus(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/rhythmus")
+        seite.get_by_role("heading", name="Wochenrhythmus", exact=True).wait_for()
+        seite.locator("#r-mila-kita").focus()
+        seite.keyboard.press("Space")
+        self.assertEqual(seite.evaluate("document.activeElement.id"), "r-mila-kita")
+        self.assertFalse(seite.locator("#r-mila-kita").is_checked())
+
+    def test_tagesdialog_ohne_offene_punkte_und_ergebnis_nur_fuer_eltern(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        ansicht_oeffnen(seite, "#/tag/2026-12-06")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Sonntag, 6. Dezember")
+        dialog.wait_for()
+        self.assertNotIn("null", dialog.inner_text())
+        # Ein Bestellergebnis gehört zur Elternsitzung und verschwindet beim Abmelden.
+        dialog.get_by_role("button", name="Schließen").click()
+        seite.evaluate("zustand.bestellErgebnis = {aktion: 'bestellen', gebucht: [], nicht_gebucht: [], unklar: [], summe_cent: 0}")
+        seite.evaluate("sitzungAusblenden()")
+        self.assertIsNone(seite.evaluate("zustand.bestellErgebnis"))
+
+    def test_tagesdialog_meldet_unbekannten_kalenderstand(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        # Am 20. Dezember liegen alle Kalender außerhalb des abgerufenen Zeitraums: kein "Keine Termine." wie bei einem freien Tag.
+        ansicht_oeffnen(seite, "#/tag/2026-12-20")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Sonntag, 20. Dezember")
+        dialog.wait_for()
+        text = dialog.inner_text()
+        self.assertNotIn("Keine Termine.", text)
+        self.assertIn("Keine Termine bekannt.", text)
+        self.assertIn("Familienkalender Stand unbekannt", text)
+        self.assertIn("Die Liste kann unvollständig sein.", text)
+        dialog.get_by_role("button", name="Schließen").click()
+        # Ein veralteter Kalender wird ebenfalls genannt, auch wenn andere Termine bekannt sind.
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Donnerstag, 3. Dezember")
+        dialog.wait_for()
+        text = dialog.inner_text()
+        self.assertIn("Omi + Opa veraltet", text)
+        self.assertNotIn("Familienkalender Stand unbekannt", text)
+        self.assertIn("Zahnarzt", text)
+
+    def test_ansicht_gilt_erst_als_gezeichnet_wenn_ihre_antwort_gezeichnet_ist(self):
+        # Review PR #20: Eine verworfene, ältere Antwort für dieselbe Adresse markiert die Ansicht nicht als fertig.
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        gehalten = []
+        seite.route(re.compile(r"/api/tag\?datum=2026-12-03$"), lambda route: gehalten.append(route))
+        seite.evaluate("location.hash = '#/tag/2026-12-03'")
+        self.warte_bis(seite, lambda: len(gehalten) == 1, "erste Anfrage")
+        seite.evaluate("() => { route({ hintergrund: true }); }")  # neuerer Abruf derselben Adresse (nicht auf ihn warten)
+        self.warte_bis(seite, lambda: len(gehalten) == 2, "zweite Anfrage")
+        gehalten[0].continue_()  # die ältere Antwort kommt an und wird verworfen
+        seite.wait_for_timeout(500)
+        self.assertNotEqual(seite.locator("#inhalt").get_attribute("data-route"), "#/tag/2026-12-03")
+        self.assertIn("Heute", seite.locator("#inhalt h1").inner_text())
+        gehalten[1].continue_()
+        seite.locator('#inhalt[data-route="#/tag/2026-12-03"]').wait_for(state="attached")
+        self.assertIn("Donnerstag", seite.locator("#inhalt h1").inner_text())
+
+    def test_abmelden_entfernt_eltern_dialoge(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        seite.get_by_role("dialog", name="Tag bearbeiten · Donnerstag, 3. Dezember").wait_for()
+        self.assertIn("Zahnarzt", seite.locator("#tag-dialog").inner_text())
+        seite.evaluate("zeigeAnmeldung()")  # wie beim Abmelden
+        self.assertEqual(seite.locator("#tag-dialog, #termin-dialog").count(), 0)
+        self.assertNotIn("Zahnarzt", seite.content())
+
+    def test_terminmenue_im_tagesdialog_auf_320_px(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, 320, 700, "light")
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Donnerstag, 3. Dezember")
+        dialog.get_by_role("button", name="Aktionen für Zahnarzt Praxis Beispiel").click()
+        for eintrag in ("In Google anzeigen", "Umplanen …"):
+            box = dialog.get_by_role("menuitem", name=eintrag).bounding_box()
+            self.assertGreaterEqual(box["x"], 0, eintrag)
+            self.assertLessEqual(box["x"] + box["width"], 320, eintrag)
+        dialog.get_by_role("menuitem", name="Umplanen …").click()
+        umplanen = seite.get_by_role("dialog", name="Umplanen: Zahnarzt Praxis Beispiel")
+        umplanen.get_by_label("Datum").fill("2026-12-02")
+        umplanen.get_by_role("button", name="Vorschau anzeigen").click()
+        umplanen.get_by_text("→ Mittwoch, 2. Dezember").wait_for()
+
+    def test_verspaetete_planung_nach_reiterwechsel_wird_verworfen(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/heute")
+        seite.get_by_role("link", name="Organisieren").wait_for()
+        angehalten = []
+        seite.route("**/api/planung", lambda route: angehalten.append(route) if not angehalten else route.continue_())
+        seite.goto(self.basis + "/#/organisieren/ausnahmen")  # Antwort wird absichtlich angehalten: nicht auf das Zeichnen warten
+        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        ansicht_oeffnen(seite, "#/organisieren/rhythmus")
+        seite.get_by_role("heading", name="Wochenrhythmus", exact=True).wait_for()
+        angehalten[0].continue_()
+        seite.wait_for_load_state("networkidle")
+        seite.wait_for_timeout(200)
+        self.assertEqual(seite.get_by_role("heading", name="Ausnahmen", exact=True).count(), 0)
+        self.assertEqual(seite.get_by_role("heading", name="Wochenrhythmus", exact=True).count(), 1)
+
+    def test_auswahlfelder_ganze_zeile_anklickbar(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/essen")
+        feld = seite.locator("#z-tag-mo")
+        zeile = seite.locator(".haken", has=feld)
+        zeile.scroll_into_view_if_needed()
+        box = zeile.bounding_box()
+        self.assertGreaterEqual(box["height"], 44)
+        vorher = feld.is_checked()
+        x, y = box["x"] + box["width"] - 2, box["y"] + 2  # Ecke der Zeile, außerhalb von Kästchen und Text
+        seite.mouse.click(x, y)
+        self.assertNotEqual(feld.is_checked(), vorher)
+
+    def test_tagesdialog_zeigt_neuen_stand_nach_unklarer_bestellung(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        ansicht_oeffnen(seite, "#/tag/2026-12-11")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 11. Dezember")
+        self.assertIn("Jonas: Nicht bestellt", dialog.inner_text())
+        zeile = dialog.locator(".schnell > li", has_text="Jonas: Nicht bestellt")
+        zeile.get_by_role("button", name="Bestellen").click()
+        zeile.get_by_role("button", name="Jetzt bestellen").click()
+        dialog.get_by_text("Unklar:").wait_for()
+        text = dialog.inner_text()  # schon mit der Rückmeldung, nicht erst nach dem Nachladen
+        self.assertNotIn("Jonas · Essen fehlt", text)
+        self.assertNotIn("Jonas: Nicht bestellt", text)
+        self.assertIn("Jonas: Stand unbekannt", text)
+        self.assertIn("Unklar:", seite.evaluate("document.activeElement.textContent"))
+
+    def test_tagesdialog_unklar_auch_ohne_nachladen(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        ansicht_oeffnen(seite, "#/tag/2026-12-11")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 11. Dezember")
+        seite.route("**/api/tag?datum=2026-12-11", lambda route: route.abort())
+        zeile = dialog.locator(".schnell > li", has_text="Jonas: Nicht bestellt")
+        zeile.get_by_role("button", name="Bestellen").click()
+        zeile.get_by_role("button", name="Jetzt bestellen").click()
+        dialog.get_by_text("Der aktuelle Stand konnte nicht geladen werden").wait_for()
+        text = dialog.inner_text()
+        self.assertIn("Jonas: Stand unbekannt", text)
+        self.assertNotIn("Jonas: Nicht bestellt", text)
+        self.assertNotIn("Jonas · Essen fehlt", text)
+
+    def test_spaete_antwort_ueberschreibt_neu_geoeffneten_tagesdialog_nicht(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/tag/2026-12-11")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 11. Dezember")
+        angehalten = []
+        seite.route("**/api/tag?datum=2026-12-11", lambda route: angehalten.append(route))
+        zeile = dialog.locator(".schnell > li", has_text="Mila: Nicht bestellt")
+        zeile.get_by_role("button", name="Bestellen").click()
+        zeile.get_by_role("button", name="Jetzt bestellen").click()
+        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        dialog.get_by_role("button", name="Schließen").click()
+        ansicht_oeffnen(seite, "#/tag/2026-12-10")
+        seite.get_by_role("heading", name="Donnerstag", exact=True).wait_for()
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        neu = seite.get_by_role("dialog", name="Tag bearbeiten · Donnerstag, 10. Dezember")
+        neu.wait_for()
+        for route in angehalten:  # Antworten für den Freitag (Ansicht und Dialog) kommen jetzt erst an
+            route.continue_()
+        seite.wait_for_timeout(300)
+        self.assertTrue(neu.is_visible())
+        self.assertIn("Donnerstag, 10. Dezember", seite.locator("#tag-dialog-titel").inner_text())
+
+    def tagesdialog_11(self, groesse="handy"):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN[groesse], "light")
+        ansicht_oeffnen(seite, "#/tag/2026-12-11")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        return seite, seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 11. Dezember")
+
+    def jonas_bestellen(self, dialog):
+        zeile = dialog.locator(".schnell > li", has_text="Jonas: Nicht bestellt")
+        zeile.get_by_role("button", name="Bestellen").click()
+        zeile.get_by_role("button", name="Jetzt bestellen").click()
+
+    def pruefe_jonas_unbekannt(self, dialog):
+        text = dialog.inner_text()
+        zeile = next(z for z in text.splitlines() if z.startswith("Jonas: "))
+        self.assertIn("Stand unbekannt", zeile)
+        self.assertNotIn("Jonas: Nicht bestellt", text)
+        self.assertNotIn("Jonas · Essen fehlt", text)
+
+    def test_verlorene_bestellantwort_zeigt_stand_unbekannt(self):
+        seite, dialog = self.tagesdialog_11()
+        seite.route("**/api/essen/auftrag*", lambda route: route.abort())  # Klärung beim Server noch nicht möglich
+
+        def antwort_verlieren(route):
+            route.fetch()  # der Server verarbeitet die Bestellung ...
+            route.abort()  # ... aber die Antwort erreicht den Browser nicht
+
+        seite.route("**/api/essen/bestellen", antwort_verlieren)
+        self.jonas_bestellen(dialog)
+        dialog.get_by_text("Keine lesbare Rückmeldung").wait_for()
+        self.pruefe_jonas_unbekannt(dialog)
+
+    def test_unlesbare_bestellantwort_zeigt_stand_unbekannt(self):
+        seite, dialog = self.tagesdialog_11()
+        seite.route("**/api/essen/auftrag*", lambda route: route.abort())  # Klärung beim Server noch nicht möglich
+
+        def kuerzen(route):
+            antwort = route.fetch()  # verarbeitet; die Antwort kommt nur unvollständig an
+            route.fulfill(response=antwort, body='{"gebucht": [')
+
+        seite.route("**/api/essen/bestellen", kuerzen)
+        self.jonas_bestellen(dialog)
+        dialog.get_by_text("Keine lesbare Rückmeldung").wait_for()
+        self.pruefe_jonas_unbekannt(dialog)
+
+    def test_nicht_angekommene_bestellung_kann_neu_gesendet_werden(self):
+        seite, dialog = self.tagesdialog_11()
+        versuche = []
+
+        def erster_kommt_nicht_an(route):
+            versuche.append(1)
+            if len(versuche) == 1:
+                route.abort()  # erreicht den Server nicht
+            else:
+                route.continue_()
+
+        seite.route("**/api/essen/bestellen", erster_kommt_nicht_an)
+        self.jonas_bestellen(dialog)
+        dialog.get_by_text("Keine lesbare Rückmeldung").wait_for()
+        # Der neu gelesene Tag zeigt wieder "Nicht bestellt": ein neuer Auftrag auf Grundlage dieses Stands.
+        dialog.locator(".schnell > li", has_text="Jonas: Nicht bestellt").wait_for()
+        # Review PR #5: Die Klärung ist abgeschlossen; der Dialog sagt das und nennt den nächsten Schritt.
+        dialog.get_by_text("Nicht angekommen – es wurde nichts gesendet", exact=False).wait_for()
+        self.assertIn("erneut „Bestellen“ tippen", dialog.inner_text())
+        self.assertNotIn("homebase klärt das beim Server", dialog.inner_text())
+        self.jonas_bestellen(dialog)
+        dialog.get_by_text("Unklar:").wait_for()
+        self.assertEqual(len(versuche), 2)
+
+    def test_wiedergeoeffneter_dialog_zeigt_rueckmeldung(self):
+        seite, dialog = self.tagesdialog_11()
+        angehalten = []
+        seite.route("**/api/essen/bestellen", lambda route: angehalten.append(route))
+        self.jonas_bestellen(dialog)
+        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        self.assertIn("Jonas: Wird gesendet", dialog.inner_text())
+        self.assertIn("Weitere Essensaktionen sind so lange gesperrt", dialog.inner_text())
+        dialog.get_by_role("button", name="Schließen").click()
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        self.assertIn("Jonas: Wird gesendet", dialog.inner_text())
+        angehalten[0].continue_()
+        dialog.get_by_text("Unklar:").wait_for()
+        self.pruefe_jonas_unbekannt(dialog)
+
+    def test_verlorene_antwort_im_tagesdialog_zeigt_nachgelesenes_ergebnis(self):
+        """Review PR #5: Auch "Tag bearbeiten" ersetzt "unklar" durch das beim Server nachgelesene Ergebnis."""
+        seite, dialog = self.tagesdialog_11()
+
+        def verlieren(route):
+            antwort = route.fetch()  # der Server bucht …
+            route.fulfill(response=antwort, body='{"gebucht": [')  # … die Antwort kommt unlesbar an
+
+        seite.route("**/api/essen/bestellen", verlieren)
+        mila = dialog.locator(".schnell > li", has_text="Mila: Nicht bestellt")
+        mila.get_by_role("button", name="Bestellen").click()
+        mila.get_by_role("button", name="Jetzt bestellen").click()
+        dialog.get_by_text("beim Server nachgelesen", exact=False).wait_for()
+        text = dialog.inner_text()
+        self.assertIn("✓ Gebucht (Simulation) · beim Server nachgelesen", text)
+        self.assertIn("Mila: Bestellt", text)
+        self.assertNotIn("ob gesendet wurde, ist unklar", text)
+
+    def test_nachladen_waehrend_der_vorschau_behaelt_die_vorschau(self):
+        """Review PR #5: Das regelmäßige Nachladen zeichnet den Dialog nicht neu, solange eine Vorschau lädt."""
+        seite, dialog = self.tagesdialog_11()
+        angehalten = []
+        seite.route("**/api/essen/vorschau", lambda route: angehalten.append(route))
+        mila = dialog.locator(".schnell > li", has_text="Mila: Nicht bestellt")
+        mila.get_by_role("button", name="Bestellen").click()
+        self.warte_bis(seite, lambda: bool(angehalten), "Vorschau angehalten")
+        self.assertIn("Vorschau wird geladen", dialog.inner_text())
+        seite.evaluate("route()")  # wie beim Sichtbarwerden; wartet, bis Ansicht und Dialog nachgeladen sind
+        angehalten[0].continue_()
+        zeile = dialog.locator(".schnell > li", has_text="Mila:")
+        zeile.get_by_role("button", name="Jetzt bestellen").wait_for()
+        self.assertNotIn("Vorschau wird geladen", dialog.inner_text())
+
+    def test_verspaetet_eintreffender_auftrag_bucht_nach_nicht_angekommen_nichts(self):
+        """Review PR #5: Nach "Nicht angekommen" wird derselbe Auftrag auch bei späterer Ankunft nicht ausgeführt."""
+        seite, dialog = self.tagesdialog_11()
+        keks = "; ".join(f"{k['name']}={k['value']}" for k in seite.context.cookies())
+        unterwegs = []
+
+        def festhalten(route):
+            unterwegs.append(route.request.post_data)  # der Auftrag hängt noch im Netz …
+            route.abort()  # … der Browser sieht einen Verbindungsabbruch
+
+        seite.route("**/api/essen/bestellen", festhalten)
+        mila = dialog.locator(".schnell > li", has_text="Mila: Nicht bestellt")
+        mila.get_by_role("button", name="Bestellen").click()
+        mila.get_by_role("button", name="Jetzt bestellen").click()
+        dialog.get_by_text("Nicht angekommen – es wurde nichts gesendet", exact=False).wait_for()
+        # Jetzt trifft der festgehaltene Auftrag doch noch beim Server ein: abgelehnt, nichts gebucht.
+        verbindung = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=15)
+        verbindung.request("POST", "/api/essen/bestellen", unterwegs[0],
+                           {"Content-Type": "application/json", "Cookie": keks, "Origin": self.basis})
+        self.assertEqual(verbindung.getresponse().status, 409)
+        verbindung.close()
+        seite.evaluate("route()")
+        self.assertIn("Mila: Nicht bestellt", dialog.inner_text())
+        self.assertNotIn("Mila: Bestellt", dialog.inner_text())
+
+    def test_ladefehler_der_vorschau_sagt_dass_nichts_gesendet_wurde(self):
+        """Review PR #5: Scheitert nur die Vorschau, ist der Versand nicht unklar."""
+        seite, dialog = self.tagesdialog_11()
+        seite.route("**/api/essen/vorschau", lambda route: route.abort())
+        mila = dialog.locator(".schnell > li", has_text="Mila: Nicht bestellt")
+        mila.get_by_role("button", name="Bestellen").click()
+        mila.get_by_text("die Vorschau konnte nicht geladen werden", exact=False).wait_for()
+        text = mila.inner_text()
+        self.assertIn("Es wurde nichts gesendet", text)
+        self.assertNotIn("ob gesendet wurde", text)
+        seite.unroute("**/api/essen/vorschau")
+        mila.get_by_role("button", name="Bestellen").click()  # erneut: Vorschau kommt jetzt
+        mila.get_by_role("button", name="Jetzt bestellen").wait_for()
+
+    def test_schnellaktion_am_hinweis_waehrend_des_sendens_gesperrt(self):
+        seite, dialog = self.tagesdialog_11()
+        angehalten = []
+        seite.route("**/api/essen/bestellen", lambda route: angehalten.append(route))
+        mila = dialog.locator(".schnell > li", has_text="Mila: Nicht bestellt")
+        mila.get_by_role("button", name="Bestellen").click()
+        mila.get_by_role("button", name="Jetzt bestellen").click()
+        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        self.assertTrue(dialog.get_by_role("button", name="Essen für Jonas bestellen …").is_disabled())
+        angehalten[0].continue_()
+        dialog.get_by_text("✓ Gebucht (Simulation)").wait_for()
+        self.assertTrue(dialog.get_by_role("button", name="Essen für Jonas bestellen …").is_enabled())
+
+    def test_umplanen_aus_dem_tagesablauf_gibt_fokus_zurueck(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        menue = seite.locator("main").get_by_role("button", name="Aktionen für Zahnarzt Praxis Beispiel")
+        menue.focus()
+        seite.keyboard.press("Enter")
+        seite.locator("main").get_by_role("menuitem", name="Umplanen …").click()
+        umplanen = seite.locator("#termin-dialog")
+        umplanen.get_by_role("button", name="Vorschau anzeigen").wait_for()
+        seite.keyboard.press("Escape")
+        umplanen.wait_for(state="hidden")
+        for _ in range(40):  # Fokus wird nach dem Schließen zurückgegeben
+            if seite.evaluate("document.activeElement?.classList.contains('menue-knopf')"):
+                break
+            seite.wait_for_timeout(50)
+        self.assertEqual(seite.evaluate("document.activeElement.getAttribute('aria-label')"), "Aktionen für Zahnarzt Praxis Beispiel")
+
+    def test_nur_ein_terminmenue_als_geoeffnet_gemeldet(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Donnerstag, 3. Dezember")
+        erster = dialog.get_by_role("button", name="Aktionen für Zahnarzt Praxis Beispiel")
+        erster.focus()
+        seite.keyboard.press("Enter")
+        # Ein zweites Terminmenü öffnen (der Knopf im Tagesablauf hinter dem Dialog)
+        seite.evaluate("document.querySelector('main .menue-knopf').click()")
+        offen = seite.evaluate("[...document.querySelectorAll('.menue-knopf')].filter(b => b.getAttribute('aria-expanded') === 'true').length")
+        self.assertEqual(offen, 1)
+
+    def test_zeitraumvorschau_direkt_abbrechen(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/essen")
+        seite.locator("#z-tag-fr").uncheck()
+        seite.get_by_role("button", name="Vorschau berechnen").click()
+        box = seite.locator(".zeitraum .vorschau-box")
+        box.wait_for()
+        box.get_by_role("button", name="Abbrechen").click()
+        self.assertEqual(seite.locator(".zeitraum .vorschau-box").count(), 0)
+        self.assertEqual(seite.evaluate("document.activeElement.textContent"), "Vorschau berechnen")
+        self.assertFalse(seite.locator("#z-tag-fr").is_checked())  # Auswahl bleibt
+
+    def test_wochenrhythmus_fragt_vor_dem_verwerfen(self):
+        self.planen_einrichten()
+        z = self.zustand
+        version = copy.deepcopy(next(v for v in z.speicher.roh()["wochenrhythmus"]))
+        version["gueltig_ab"] = "2026-12-14"
+        version["eltern"]["mama"]["fr"] = [{"von": "08:00", "bis": "16:00"}]
+        z.daten = z.speicher.rhythmus_speichern(version, z.jetzt())
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/rhythmus")
+        seite.get_by_role("heading", name="Wochenrhythmus", exact=True).wait_for()
+        seite.get_by_role("radio", name="Fr", exact=True).check()
+        seite.locator("#r-mama-von").fill("09:10")
+        seite.locator("#r-mama-von").dispatch_event("change")
+        fragen = []
+        seite.once("dialog", lambda d: (fragen.append(d.message), d.dismiss()))
+        seite.locator("#r-ab").fill("2026-12-07")
+        seite.locator("#r-ab").dispatch_event("change")
+        self.assertEqual(len(fragen), 1)
+        self.assertEqual(seite.locator("#r-mama-von").input_value(), "09:10")  # Eingabe bleibt
+        self.assertIn("Deine Eingaben bleiben erhalten", seite.locator(".rhythmus").inner_text())
+
+    def test_datumsleiste_bei_doppelter_schrift(self):
+        self.planen_einrichten()
+        for breite in (320, 375, 640):
+            seite = self.seite(ELTERN, breite, 800, "light")
+            for ziel in ("#/tag/2026-12-01", "#/woche/2026-11-30", "#/organisieren/essen", "#/organisieren/ausnahmen"):
+                with self.subTest(breite=breite, ziel=ziel):
+                    ansicht_oeffnen(seite, ziel)
+                    if "ausnahmen" in ziel:
+                        seite.get_by_role("button", name="Vorschau anzeigen").wait_for()
+                    else:
+                        seite.locator(".datum-nav").wait_for()
+                    if "essen" in ziel:
+                        seite.locator("#z-bis").wait_for()
+                    # Doppelte Standardschrift wie in der Browsereinstellung (CSSOM, mit der Sicherheitsrichtlinie vereinbar)
+                    seite.evaluate("document.documentElement.style.setProperty('font-size', '200%', 'important')")
+                    self.assertEqual(seite.evaluate("getComputedStyle(document.documentElement).fontSize"), "32px")
+                    seite.wait_for_timeout(100)
+                    self.pruefe_ohne_ueberlauf(seite, f"200 % Schrift {breite} px {ziel}")
+
+    def test_neue_bestellung_nach_gegenaktion_bekommt_neue_kennung(self):
+        seite, dialog = self.tagesdialog_11()
+        kennungen = []
+
+        def mitschreiben(route):
+            kennungen.append(json.loads(route.request.post_data)["anfrage_id"])
+            if len(kennungen) == 1:
+                route.fetch()  # verarbeitet, Antwort geht verloren
+                route.abort()
+            else:
+                route.continue_()
+
+        seite.route("**/api/essen/bestellen", mitschreiben)
+
+        def aktion(zeilentext, knopf, ja):
+            zeile = dialog.locator(".schnell > li", has_text=zeilentext)
+            zeile.get_by_role("button", name=knopf, exact=True).click()
+            zeile.get_by_role("button", name=ja).click()
+
+        aktion("Mila: Nicht bestellt", "Bestellen", "Jetzt bestellen")
+        dialog.locator(".schnell > li", has_text="Mila: Bestellt").wait_for()  # neu gelesen: war verarbeitet
+        aktion("Mila: Bestellt", "Abbestellen", "Jetzt abbestellen")
+        dialog.get_by_text("✓ Abbestellt (Simulation)").wait_for()
+        aktion("Mila:", "Bestellen", "Jetzt bestellen")
+        dialog.get_by_text("✓ Gebucht (Simulation)").wait_for()
+        self.assertEqual(len(kennungen), 3)
+        self.assertNotEqual(kennungen[0], kennungen[2])
+        dialog.locator(".schnell > li", has_text="Mila: Bestellt").wait_for()
+
+    def test_fehlerseite_502_gilt_als_unklar(self):
+        seite, dialog = self.tagesdialog_11()
+        seite.route("**/api/essen/auftrag*", lambda route: route.abort())  # Klärung beim Server noch nicht möglich
+
+        def fehlerseite(route):
+            route.fetch()  # verarbeitet; ein vorgeschalteter Server liefert eine HTML-Fehlerseite
+            route.fulfill(status=502, content_type="text/html", body="<html><body>Bad Gateway</body></html>")
+
+        seite.route("**/api/essen/bestellen", fehlerseite)
+        self.jonas_bestellen(dialog)
+        dialog.get_by_text("Keine lesbare Rückmeldung").wait_for()
+        self.pruefe_jonas_unbekannt(dialog)
+
+    def test_ablehnung_im_wiedergeoeffneten_dialog(self):
+        seite, dialog = self.tagesdialog_11()
+        angehalten = []
+        seite.route("**/api/essen/bestellen", lambda route: angehalten.append(route))
+        self.jonas_bestellen(dialog)
+        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        dialog.get_by_role("button", name="Schließen").click()
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog.locator(".schnell > li", has_text="Jonas:").first.wait_for()
+        # Den Tagesabruf nach der Ablehnung kontrolliert anhalten: erst die Ablehnung, dann der neue Stand.
+        tagesabrufe = []
+        seite.route("**/api/tag?*", lambda route: tagesabrufe.append(route))
+        angehalten[0].fulfill(status=409, content_type="application/json",
+                              body=json.dumps({"fehler": "Der Stand hat sich seit der Vorschau geändert. Es wurde nichts gesendet."}))
+        dialog.get_by_text("✕ Der Stand hat sich seit der Vorschau geändert").wait_for()
+        self.warte_bis(seite, lambda: bool(tagesabrufe), "Tagesabruf nach der Ablehnung")
+        text = dialog.inner_text()
+        self.assertNotIn("Wird gesendet", text)
+        self.assertNotIn("Jonas: Nicht bestellt", text)  # noch nicht neu gelesen: kein voreiliges "Nicht bestellt"
+        seite.unroute("**/api/tag?*")
+        for route in tagesabrufe:
+            route.continue_()
+        dialog.locator(".schnell > li", has_text="Jonas: Nicht bestellt").wait_for()
+        self.assertIn("✕ Der Stand hat sich seit der Vorschau geändert", dialog.inner_text())
+
+    def test_zeitraum_unlesbare_antwort_zeigt_unklar_und_erneut_senden(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/essen")
+        seite.locator("#z-von").fill("2026-12-07")
+        seite.locator("#z-bis").fill("2026-12-08")
+        seite.get_by_role("button", name="Vorschau berechnen").click()
+        box = seite.locator(".zeitraum .vorschau-box")
+        box.wait_for()
+        angehalten = []
+        seite.route("**/api/essen/auftrag*", lambda route: route.abort())  # Klärung beim Server noch nicht möglich
+        seite.route("**/api/essen/bestellen", lambda route: angehalten.append(route))
+        box.get_by_role("button", name="Essen bestellen").click()
+        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        # Während des Sendens: Versand sichtbar, Abbrechen gesperrt
+        self.assertTrue(box.get_by_role("button", name="Wird gesendet …").is_disabled())
+        self.assertTrue(box.get_by_role("button", name="Abbrechen").is_disabled())
+        antwort = angehalten[0].fetch()
+        angehalten[0].fulfill(response=antwort, body='{"gebucht": [')
+        karte = seite.locator(".ergebnis")
+        karte.get_by_text("Keine lesbare Rückmeldung").first.wait_for()
+        self.assertIn("unklar", karte.inner_text())
+        seite.unroute("**/api/essen/bestellen")
+        karte.get_by_role("button", name="Erneut senden").click()
+        seite.locator(".ergebnis").get_by_text("Dieser Auftrag war schon gesendet").wait_for()
+
+    def test_verlorene_antwort_zeigt_das_beim_server_nachgelesene_ergebnis(self):
+        """Review PR #5: Nach einer verlorenen Antwort ersetzt das nachgelesene Ergebnis die Karte "unklar"."""
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/essen")
+        seite.locator("#z-von").fill("2026-12-07")
+        seite.locator("#z-bis").fill("2026-12-07")
+        seite.get_by_role("button", name="Vorschau berechnen").click()
+        box = seite.locator(".zeitraum .vorschau-box")
+        box.wait_for()
+
+        def verlieren(route):
+            antwort = route.fetch()  # der Server bucht …
+            route.fulfill(response=antwort, body='{"gebucht": [')  # … die Antwort kommt unlesbar an
+
+        seite.route("**/api/essen/bestellen", verlieren)
+        box.get_by_role("button", name="Essen bestellen").click()
+        karte = seite.locator(".ergebnis")
+        karte.get_by_text("beim Server nachgelesen").wait_for()
+        text = karte.inner_text()
+        self.assertIn("2 gebucht · 0 nicht gebucht · 0 unklar", text)
+        self.assertEqual(karte.get_by_role("button", name="Erneut senden").count(), 0)
+
+    def test_neue_bestellung_nach_abbestellung_auf_zweitem_geraet(self):
+        seite, dialog = self.tagesdialog_11()
+        z = self.zustand
+        versuche = []
+
+        def verloren_und_anderswo_abbestellt(route):
+            versuche.append(1)
+            if len(versuche) == 1:
+                route.fetch()  # gebucht, Antwort geht verloren ...
+                z.speicher.sim_abbestellen("mila", "2026-12-11", z.jetzt())  # ... ein zweites Gerät bestellt ab
+                z.daten = z.speicher.daten()
+                route.abort()
+            else:
+                route.continue_()
+
+        seite.route("**/api/essen/bestellen", verloren_und_anderswo_abbestellt)
+        zeile = lambda text: dialog.locator(".schnell > li", has_text=text)
+        zeile("Mila: Nicht bestellt").get_by_role("button", name="Bestellen", exact=True).click()
+        zeile("Mila:").get_by_role("button", name="Jetzt bestellen").click()
+        # Je nach Tempo steht noch "unklar" oder schon das beim Server nachgelesene Ergebnis des ersten Auftrags da.
+        dialog.get_by_text(re.compile("Keine lesbare Rückmeldung|beim Server nachgelesen")).wait_for()
+        neu = zeile("Mila:").get_by_role("button", name="Bestellen", exact=True)
+        neu.wait_for()  # erst nach der Klärung beim Server: neuer Auftrag auf Grundlage des neu gelesenen Stands
+        neu.click()
+        zeile("Mila:").get_by_role("button", name="Jetzt bestellen").click()
+        dialog.get_by_text("✓ Gebucht (Simulation)", exact=True).wait_for()
+        zeile("Mila: Bestellt").wait_for()  # Rückmeldung und neu gelesener Stand passen zusammen
+        with closing(sqlite3.connect(z.speicher.pfad)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM sim_bestellungen WHERE kind = 'mila' AND datum = '2026-12-11'").fetchone()[0], 1)
+
+    def test_essensansicht_gesperrt_solange_ein_auftrag_laeuft(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/essen")
+        seite.locator("#z-von").fill("2026-12-07")
+        seite.locator("#z-bis").fill("2026-12-07")
+        seite.get_by_role("button", name="Vorschau berechnen").click()
+        box = seite.locator(".zeitraum .vorschau-box")
+        box.wait_for()
+        angehalten = []
+        seite.route("**/api/essen/bestellen", lambda route: angehalten.append(route))
+        box.get_by_role("button", name="Essen bestellen").click()
+        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        for feld in ("#z-von", "#z-bis", "#z-kind-mila"):
+            self.assertTrue(seite.locator(feld).is_disabled(), feld)
+        self.assertTrue(box.get_by_role("button", name="Wird gesendet …").is_visible())
+        angehalten[0].continue_()
+        seite.locator(".ergebnis").wait_for()
+        self.assertTrue(seite.locator("#z-von").is_enabled())
+
+    def zeitraum_vorschau(self, seite, von, bis, kinder=("jonas", "mila")):
+        seite.locator("#z-von").fill(von)
+        seite.locator("#z-bis").fill(bis)
+        for kind in ("jonas", "mila"):
+            feld = seite.locator(f"#z-kind-{kind}")
+            feld.check() if kind in kinder else feld.uncheck()
+        seite.get_by_role("button", name="Vorschau berechnen").click()
+        box = seite.locator(".zeitraum .vorschau-box")
+        box.wait_for()
+        return box
+
+    def test_nicht_angekommener_zeitraumauftrag_wird_abgeschlossen(self):
+        """Review PR #5: "unbekannt" schließt auch die Ergebniskarte ab; kein wirkungsloses "Erneut senden"."""
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/essen/2026-12-07")
+        box = self.zeitraum_vorschau(seite, "2026-12-07", "2026-12-08")
+        seite.route("**/api/essen/bestellen", lambda route: route.abort())  # erreicht den Server nicht
+        box.get_by_role("button", name="Essen bestellen").click()
+        karte = seite.locator(".ergebnis")
+        karte.get_by_text("Der Auftrag kam beim Server nicht an", exact=False).wait_for()
+        text = karte.inner_text()
+        self.assertIn("0 gebucht · 4 nicht gebucht · 0 unklar", text)
+        self.assertIn("Nicht angekommen – es wurde nichts gesendet", text)
+        self.assertIn("Vorschau neu berechnen", text)
+        self.assertEqual(karte.get_by_role("button", name="Erneut senden").count(), 0)
+        # Mit neuer Vorschau (neue Kennung) wird normal gebucht.
+        seite.unroute("**/api/essen/bestellen")
+        box = self.zeitraum_vorschau(seite, "2026-12-07", "2026-12-08")
+        box.get_by_role("button", name="Essen bestellen").click()
+        # Simulator: Milas Essen am 8.12. wird in den Beispieldaten abgelehnt.
+        seite.locator(".ergebnis").get_by_text("3 gebucht · 1 nicht gebucht · 0 unklar").wait_for()
+
+    def test_nachladen_waehrend_der_zeitraumvorschau_behaelt_sie(self):
+        """Review PR #5: Das automatische Nachladen wartet, solange eine Vorschau lädt."""
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/essen/2026-12-07")
+        seite.get_by_role("heading", name="Mittagessen der Woche").wait_for()
+        angehalten, abrufe = [], []
+        seite.route("**/api/essen/vorschau", lambda route: angehalten.append(route))
+        seite.on("request", lambda anfrage: abrufe.append(anfrage.url) if "/api/woche" in anfrage.url else None)
+        seite.locator("#z-von").fill("2026-12-07")
+        seite.locator("#z-bis").fill("2026-12-08")
+        seite.get_by_role("button", name="Vorschau berechnen").click()
+        self.warte_bis(seite, lambda: bool(angehalten), "Vorschau angehalten")
+        self.assertIn("Vorschau wird berechnet", seite.locator(".zeitraum").inner_text())
+        seite.evaluate("() => { aktualisieren(); return new Promise((fertig) => setTimeout(fertig, 300)); }")
+        self.assertEqual(abrufe, [], "Nachladen trotz ladender Vorschau")
+        angehalten[0].continue_()
+        seite.locator(".zeitraum .vorschau-box").get_by_role("button", name="Essen bestellen").wait_for()
+        self.assertNotIn("Vorschau wird berechnet", seite.locator(".zeitraum").inner_text())
+
+    def test_frueher_gestarteter_abruf_ersetzt_die_zeitraumvorschau_nicht(self):
+        """Review PR #5: Kommt ein schon laufendes Nachladen erst nach "Vorschau berechnen" zurück, bleibt die Vorschau."""
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/essen/2026-12-07")
+        seite.get_by_role("heading", name="Mittagessen der Woche").wait_for()
+        woche, vorschau = [], []
+        seite.route("**/api/woche*", lambda route: woche.append(route))
+        seite.route("**/api/essen/vorschau", lambda route: vorschau.append(route))
+        seite.evaluate("() => { route({ hintergrund: true }); }")  # wie das regelmäßige Nachladen
+        self.warte_bis(seite, lambda: bool(woche), "Wochenabruf angehalten")
+        seite.locator("#z-von").fill("2026-12-07")
+        seite.locator("#z-bis").fill("2026-12-08")
+        seite.get_by_role("button", name="Vorschau berechnen").click()
+        self.warte_bis(seite, lambda: bool(vorschau), "Vorschau angehalten")
+        with seite.expect_response("**/api/woche*"):
+            woche[0].continue_()  # der ältere Abruf kommt zuerst zurück …
+        seite.evaluate("() => new Promise((fertig) => setTimeout(fertig, 200))")  # Antwort im Browser verarbeitet
+        self.assertIn("Vorschau wird berechnet", seite.locator(".zeitraum").inner_text())
+        vorschau[0].continue_()  # … danach die Vorschau
+        seite.locator(".zeitraum .vorschau-box").get_by_role("button", name="Essen bestellen").wait_for()
+
+    def test_unklare_bestellung_bleibt_in_allen_ansichten_unbekannt(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/essen/2026-12-07")
+        seite.get_by_role("heading", name="Mittagessen der Woche").wait_for()
+        jonas = seite.get_by_role("button", name="Jonas, Freitag, 11. Dezember", exact=False)
+        self.assertIn("Nicht bestellt", jonas.get_attribute("aria-label"))
+        box = self.zeitraum_vorschau(seite, "2026-12-11", "2026-12-11", kinder=("jonas",))
+
+        def verlieren(route):
+            route.fetch()  # verarbeitet (Simulator: unklar), Antwort geht verloren
+            route.abort()
+
+        seite.route("**/api/essen/bestellen", verlieren)
+        seite.route("**/api/woche*", lambda route: route.abort())  # auch das Nachladen schlägt fehl
+        # Klärung beim Server noch nicht möglich; sonst ersetzt das nachgelesene Ergebnis je nach Tempo die Karte.
+        seite.route("**/api/essen/auftrag*", lambda route: route.abort())
+        box.get_by_role("button", name="Essen bestellen").click()
+        seite.locator(".ergebnis").get_by_text("Keine lesbare Rückmeldung").first.wait_for()
+        jonas = seite.get_by_role("button", name="Jonas, Freitag, 11. Dezember", exact=False)
+        self.assertIn("Stand unbekannt", jonas.get_attribute("aria-label"))
+        # Erst ein erfolgreicher Abruf ersetzt die Markierung durch den Stand des Servers.
+        seite.unroute("**/api/essen/auftrag*")
+        seite.unroute("**/api/woche*")
+        seite.unroute("**/api/essen/bestellen")
+        ansicht_oeffnen(seite, "#/woche/2026-12-07")
+        seite.get_by_role("heading", name="Woche", exact=True).wait_for()
+        ansicht_oeffnen(seite, "#/organisieren/essen/2026-12-07")
+        jonas = seite.get_by_role("button", name="Jonas, Freitag, 11. Dezember", exact=False)
+        jonas.wait_for()
+        self.assertIn("Stand unbekannt", jonas.get_attribute("aria-label"))  # Server: unklar
+
+    def test_auftragssperre_bleibt_nach_ansichtswechsel(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/essen")
+        box = self.zeitraum_vorschau(seite, "2026-12-07", "2026-12-07", kinder=("mila",))
+        angehalten = []
+        seite.route("**/api/essen/bestellen", lambda route: angehalten.append(route))
+        box.get_by_role("button", name="Essen bestellen").click()
+        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        seite.get_by_role("link", name="Übersicht").click()
+        seite.get_by_role("link", name="Organisieren").click()
+        seite.locator("#z-von").wait_for()
+        seite.get_by_text("Ein Essensauftrag wird gesendet").wait_for()
+        for feld in ("#z-von", "#z-bis", "#z-kind-mila"):
+            self.assertTrue(seite.locator(feld).is_disabled(), feld)
+        self.assertTrue(seite.get_by_role("button", name="Vorschau berechnen").is_disabled())
+        angehalten[0].continue_()
+        seite.locator(".ergebnis").get_by_text("Ergebnis der Bestellung").wait_for()
+        self.assertTrue(seite.locator("#z-von").is_enabled())
+        self.assertEqual(seite.get_by_text("Ein Essensauftrag wird gesendet").count(), 0)
+
+    def test_ausnahme_mit_geaenderten_folgen_verlangt_neue_bestaetigung(self):
+        self.planen_einrichten()
+        z = self.zustand
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen?art=krank&kind=mila&datum=2026-12-07")
+        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        speichern = seite.get_by_role("button", name="Speichern", exact=True)
+        self.warte_bis(seite, lambda: not (speichern.is_disabled()), 'speichern.is_disabled()')
+        # Ein zweites Gerät bestellt inzwischen Milas Essen.
+        z.speicher.sim_buchen("mila", "2026-12-07", "zweites-geraet-01", z.jetzt())
+        z.daten = z.speicher.daten()
+        anzahl = len(z.daten["ausnahmen"])
+        speichern.click()
+        seite.get_by_text("Die Folgen haben sich seit der Vorschau geändert").wait_for()
+        self.assertIn("Bitte abbestellen", seite.locator("form .vorschau-box").inner_text())
+        self.assertEqual(len(z.speicher.daten()["ausnahmen"]), anzahl)  # noch nicht gespeichert
+        speichern.click()
+        seite.get_by_text("✓ Gespeichert.").wait_for()
+        self.assertEqual(len(z.speicher.daten()["ausnahmen"]), anzahl + 1)
+
+    def test_offene_woche_zeigt_unklare_bestellung_sofort(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/essen/2026-12-07")
+        box = self.zeitraum_vorschau(seite, "2026-12-11", "2026-12-11", kinder=("jonas",))
+        angehalten = []
+        seite.route("**/api/essen/bestellen", lambda route: angehalten.append(route))
+        box.get_by_role("button", name="Essen bestellen").click()
+        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        ansicht_oeffnen(seite, "#/woche/2026-12-07")
+        freitag = seite.locator(".woche > li").filter(has=seite.get_by_role("link", name="Freitag, 11. Dezember öffnen"))
+        freitag.get_by_text("Jonas · Mittagessen prüfen").wait_for()  # Auftrag läuft: schon jetzt kein "Essen fehlt"
+        self.assertEqual(freitag.get_by_text("Jonas · Essen fehlt").count(), 0)
+        seite.route("**/api/woche*", lambda route: route.abort())  # Nachladen schlägt fehl
+        antwort = angehalten[0].fetch()  # verarbeitet (Simulator: unklar), Antwort geht verloren
+        angehalten[0].abort()
+        del antwort
+        freitag.get_by_text("Jonas · Mittagessen prüfen").wait_for()
+        self.assertEqual(freitag.get_by_text("Jonas · Essen fehlt").count(), 0)
+        kuerzel = freitag.get_by_role("button", name="Jonas, Freitag, 11. Dezember", exact=False)
+        self.assertIn("Stand unbekannt", kuerzel.get_attribute("aria-label"))
+
+    def test_erneut_senden_gesperrt_waehrend_ein_auftrag_laeuft(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/essen/2026-12-07")
+        box = self.zeitraum_vorschau(seite, "2026-12-11", "2026-12-11", kinder=("jonas",))
+
+        def verlieren(route):
+            route.fetch()
+            route.abort()
+
+        seite.route("**/api/essen/auftrag*", lambda route: route.abort())  # Klärung beim Server noch nicht möglich
+        seite.route("**/api/essen/bestellen", verlieren)
+        box.get_by_role("button", name="Essen bestellen").click()
+        erneut = seite.locator(".ergebnis").get_by_role("button", name="Erneut senden")
+        erneut.wait_for()
+        seite.unroute("**/api/essen/bestellen")
+        angehalten = []
+        seite.route("**/api/essen/bestellen", lambda route: angehalten.append(route))
+        box = self.zeitraum_vorschau(seite, "2026-12-08", "2026-12-08", kinder=("mila",))
+        box.get_by_role("button", name="Essen bestellen").click()
+        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        self.assertTrue(seite.locator(".ergebnis").get_by_role("button", name="Erneut senden").is_disabled())
+        self.assertTrue(seite.locator(".ergebnis").get_by_role("button", name="Schließen").is_enabled())
+        angehalten[0].continue_()
+        # Die neue Rückmeldung ersetzt die alte Karte (ohne "Erneut senden").
+        seite.locator(".ergebnis").get_by_role("button", name="Erneut senden").wait_for(state="detached")
+        self.assertIn("Dienstag, 8. Dezember · Mila", seite.locator(".ergebnis").inner_text())  # Rückmeldung zum neuen Auftrag
+
+    def test_spaete_konfliktantwort_ersetzt_neuen_ausnahme_entwurf_nicht(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen?art=krank&kind=mila&datum=2026-12-07")
+        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        speichern = seite.get_by_role("button", name="Speichern", exact=True)
+        self.warte_bis(seite, lambda: not (speichern.is_disabled()), 'speichern.is_disabled()')
+        angehalten = []
+        seite.route("**/api/ausnahmen", lambda route: angehalten.append(route))
+        speichern.click()
+        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        seite.get_by_label("Wer?").select_option("jonas")
+        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.locator("form .vorschau-box").get_by_text("Jonas").first.wait_for()
+        angehalten[0].fulfill(status=409, content_type="application/json", body=json.dumps({
+            "fehler": "Die Folgen haben sich seit der Vorschau geändert.", "vorschau_stand": "alt",
+            "vorschau": {"anzahl": 1, "tage": [{"datum": "2026-12-07", "titel": "Montag, 7. Dezember",
+                                                "aenderungen": ["Mila: Mittagessen ist bestellt. Bitte abbestellen"]}]}}))
+        seite.wait_for_timeout(300)
+        self.assertNotIn("Mila: Mittagessen ist bestellt", seite.locator("form .vorschau-box").inner_text())
+        self.assertEqual(seite.get_by_label("Wer?").input_value(), "jonas")
+
+    def test_offener_tagesdialog_zeigt_unklare_bestellung_aus_der_essensansicht(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/essen/2026-12-07")
+        box = self.zeitraum_vorschau(seite, "2026-12-11", "2026-12-11", kinder=("jonas",))
+        angehalten = []
+        seite.route("**/api/essen/bestellen", lambda route: angehalten.append(route))
+        box.get_by_role("button", name="Essen bestellen").click()
+        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        ansicht_oeffnen(seite, "#/tag/2026-12-11")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 11. Dezember")
+        # Der laufende Auftrag betrifft Jonas: Stand unbekannt, keine Bestellaktion; Mila ist gesperrt (gemeinsame Sperre).
+        jonas = dialog.locator(".schnell > li", has_text="Jonas:")
+        self.assertIn("Stand unbekannt", jonas.inner_text())
+        self.assertEqual(jonas.get_by_role("button", name="Bestellen", exact=True).count(), 0)
+        mila = dialog.locator(".schnell > li", has_text="Mila:")
+        self.assertTrue(mila.get_by_role("button", name="Bestellen", exact=True).is_disabled())
+        self.assertIn("Ein Essensauftrag wird gesendet", dialog.inner_text())
+        angehalten[0].fetch()  # verarbeitet (Simulator: unklar), Antwort geht verloren
+        angehalten[0].abort()
+        dialog.locator(".schnell > li", has_text="Jonas: Stand unbekannt").wait_for()
+        self.pruefe_jonas_unbekannt(dialog)
+        self.assertTrue(dialog.is_visible())
+
+    def test_ein_essensauftrag_ueber_beide_einstiege(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/essen/2026-12-07")
+        box = self.zeitraum_vorschau(seite, "2026-12-07", "2026-12-07", kinder=("mila",))
+        gesendet = []
+        seite.route("**/api/essen/bestellen", lambda route: gesendet.append(route))
+        box.get_by_role("button", name="Essen bestellen").click()
+        self.warte_bis(seite, lambda: not (not gesendet), 'not gesendet')
+        ansicht_oeffnen(seite, "#/tag/2026-12-07")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Montag, 7. Dezember")
+        for knopf in dialog.locator(".essen-aktion").all():
+            self.assertTrue(knopf.is_disabled())
+        # Auch ein programmatischer Versuch sendet nichts, solange der erste Auftrag läuft.
+        self.assertTrue(seite.evaluate("zustand.essenAuftragLaeuft"))
+        self.assertFalse(seite.evaluate("essenAuftragBeginnen()"))
+        seite.wait_for_timeout(200)
+        self.assertEqual(len(gesendet), 1)
+        gesendet[0].continue_()
+        for _ in range(40):
+            if not seite.evaluate("zustand.essenAuftragLaeuft"):
+                break
+            seite.wait_for_timeout(50)
+        self.assertFalse(seite.evaluate("zustand.essenAuftragLaeuft"))
+        # Der offene Dialog liest danach den Stand des Servers: bestellt, Abbestellen angeboten.
+        mila = dialog.locator(".schnell > li", has_text="Mila: Bestellt")
+        mila.wait_for()
+        self.assertTrue(mila.get_by_role("button", name="Abbestellen", exact=True).is_enabled())
+
+    def test_sperre_gehoert_zum_auftrag_und_zur_sitzung(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/heute")
+        seite.get_by_role("link", name="Organisieren").wait_for()
+        ergebnis = seite.evaluate("""() => {
+          const alt = essenAuftragBeginnen();      // Auftrag aus der alten Anmeldung
+          sitzungAusblenden();                     // Abmelden ...
+          const neu = essenAuftragBeginnen();      // ... neuer Auftrag nach erneuter Anmeldung
+          essenAuftragBeenden(alt);                // verspätete Antwort des alten Auftrags
+          const nochGesperrt = zustand.essenAuftragLaeuft === neu;
+          const zweiter = essenAuftragBeginnen();  // ein weiterer Auftrag darf nicht starten
+          essenAuftragBeenden(neu);
+          return { nochGesperrt, zweiter, frei: zustand.essenAuftragLaeuft };
+        }""")
+        self.assertEqual(ergebnis, {"nochGesperrt": True, "zweiter": 0, "frei": False})
+
+    def test_gespeicherte_ausnahme_behaelt_den_naechsten_entwurf(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen?art=krank&kind=mila&datum=2026-12-07")
+        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        speichern = seite.get_by_role("button", name="Speichern", exact=True)
+        self.warte_bis(seite, lambda: not (speichern.is_disabled()), 'speichern.is_disabled()')
+        angehalten = []
+        seite.route("**/api/ausnahmen", lambda route: angehalten.append(route))
+        speichern.click()
+        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        seite.get_by_label("Wer?").select_option("jonas")
+        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.locator("form .vorschau-box").get_by_text("Jonas").first.wait_for()
+        angehalten[0].continue_()
+        seite.get_by_text("Die vorherige Ausnahme ist gespeichert").wait_for()
+        self.assertEqual(seite.get_by_label("Wer?").input_value(), "jonas")
+        self.assertIn("Jonas", seite.locator("form .vorschau-box").inner_text())
+        liste = seite.locator("section[aria-labelledby='ausnahmen-titel']")
+        self.assertIn("Mila", liste.inner_text())
+
+    def test_dialog_uebernimmt_stand_der_hauptansicht_wenn_eigener_abruf_scheitert(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/essen/2026-12-07")
+        box = self.zeitraum_vorschau(seite, "2026-12-07", "2026-12-07", kinder=("mila",))
+        angehalten = []
+        seite.route("**/api/essen/bestellen", lambda route: angehalten.append(route))
+        box.get_by_role("button", name="Essen bestellen").click()
+        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        ansicht_oeffnen(seite, "#/woche/2026-12-07")
+        seite.get_by_role("button", name="Montag, 7. Dezember bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Montag, 7. Dezember")
+        dialog.wait_for()
+        seite.route("**/api/tag*", lambda route: route.abort())  # Einzelabrufe des Dialogs scheitern
+        angehalten[0].continue_()  # Simulator bestätigt (201); die Woche lädt erfolgreich neu
+        dialog.locator(".schnell > li", has_text="Mila: Bestellt").wait_for()
+        self.assertTrue(dialog.locator(".schnell > li", has_text="Mila: Bestellt").get_by_role("button", name="Abbestellen").is_enabled())
+
+    def test_offene_essensdetails_zeigen_unklaren_stand(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/essen/2026-12-07")
+        box = self.zeitraum_vorschau(seite, "2026-12-11", "2026-12-11", kinder=("jonas",))
+        angehalten = []
+        seite.route("**/api/essen/bestellen", lambda route: angehalten.append(route))
+        box.get_by_role("button", name="Essen bestellen").click()
+        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        ansicht_oeffnen(seite, "#/woche/2026-12-07")
+        seite.get_by_role("button", name="Jonas, Freitag, 11. Dezember", exact=False).click()
+        details = seite.locator("#essen-dialog")
+        details.wait_for()
+        self.assertIn("Stand unbekannt", details.inner_text())  # Auftrag läuft
+        angehalten[0].fetch()  # verarbeitet (Simulator: unklar), Antwort geht verloren
+        angehalten[0].abort()
+        seite.wait_for_timeout(500)
+        text = details.inner_text()
+        self.assertIn("Stand unbekannt", text)
+        self.assertNotIn("Nicht bestellt", text)
+        self.assertNotIn("Essen fehlt", text)
+
+    def test_stand_bleibt_unbekannt_bis_der_server_den_auftrag_gespeichert_hat(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/woche/2026-12-07")
+        seite.get_by_role("button", name="Montag, 7. Dezember bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Montag, 7. Dezember")
+        weiter = threading.Event()
+        angekommen = threading.Event()
+        original = mensamax_sim.Simulator.bestellen
+
+        def langsam(simulator, *argumente):
+            angekommen.set()
+            weiter.wait(10)  # der Simulator speichert erst, wenn der Test ihn freigibt
+            return original(simulator, *argumente)
+
+        faeden = []
+        keks = "; ".join(f"{k['name']}={k['value']}" for k in seite.context.cookies())
+
+        def weiterleiten_und_antwort_verlieren(route):
+            # Die Anfrage erreicht den Server (eigener Faden), die Antwort an den Browser geht verloren.
+            anfrage = route.request
+            def senden():
+                verbindung = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=15)
+                verbindung.request("POST", "/api/essen/bestellen", anfrage.post_data,
+                                   {"Content-Type": "application/json", "Cookie": keks, "Origin": self.basis})
+                verbindung.getresponse().read()
+            faden = threading.Thread(target=senden)
+            faden.start()
+            faeden.append(faden)
+            route.abort()
+
+        with mock.patch.object(mensamax_sim.Simulator, "bestellen", langsam):
+            seite.route("**/api/essen/bestellen", weiterleiten_und_antwort_verlieren)
+            zeile = dialog.locator(".schnell > li", has_text="Mila: Nicht bestellt")
+            zeile.get_by_role("button", name="Bestellen").click()
+            zeile.get_by_role("button", name="Jetzt bestellen").click()
+            self.assertTrue(angekommen.wait(10))
+            dialog.get_by_text("Keine lesbare Rückmeldung").wait_for()
+            for _ in range(3):  # erfolgreiche Abrufe, bevor der Server gespeichert hat
+                seite.evaluate("route()")
+                seite.wait_for_timeout(300)
+                self.assertNotIn("Mila: Nicht bestellt", dialog.inner_text())
+                montag = seite.locator(".woche > li").filter(has=seite.get_by_role("link", name="Montag, 7. Dezember öffnen"))
+                self.assertIn("Stand unbekannt", montag.get_by_role("button", name="Mila, Montag, 7. Dezember", exact=False).get_attribute("aria-label"))
+            weiter.set()
+            for faden in faeden:
+                faden.join(15)
+        for _ in range(3):  # Klärung per Kennung, danach frischer Stand
+            seite.evaluate("route()")
+            seite.wait_for_timeout(300)
+        dialog.locator(".schnell > li", has_text="Mila: Bestellt").wait_for()
+
+    def test_aelterer_abruf_ueberschreibt_neueren_stand_nicht(self):
+        self.planen_einrichten()
+        z = self.zustand
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/tag/2026-12-07")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Montag, 7. Dezember")
+        angehalten = []
+        seite.route("**/api/tag?datum=2026-12-07", lambda route: angehalten.append(route) if not angehalten else route.continue_())
+        zeile = dialog.locator(".schnell > li", has_text="Mila: Nicht bestellt")
+        zeile.get_by_role("button", name="Bestellen").click()
+        zeile.get_by_role("button", name="Jetzt bestellen").click()
+        dialog.get_by_text("✓ Gebucht (Simulation)").wait_for()
+        while not angehalten:  # erster Abruf nach der Bestellung (Inhalt "Bestellt") wird zurückgehalten
+            seite.wait_for_timeout(50)
+        z.speicher.sim_abbestellen("mila", "2026-12-07", z.jetzt())  # ein zweites Gerät bestellt ab
+        z.daten = z.speicher.daten()
+        seite.evaluate("route()")  # neuerer Abruf: "Abbestellt"
+        dialog.locator(".schnell > li", has_text="Mila: Abbestellt").wait_for()
+        angehalten[0].continue_()  # die ältere Antwort kommt jetzt an
+        seite.wait_for_timeout(500)
+        self.assertIn("Mila: Abbestellt", dialog.inner_text())
+        self.assertNotIn("Mila: Bestellt", dialog.inner_text())
+
+    # ---------- Review: Oberfläche (P2) ----------
+    def test_fokus_bleibt_beim_nachladen_von_tag_bearbeiten(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        # Erst die Tagesansicht des 3. Dezember abwarten: Bis dahin steht noch "Heute" (30. November) mit einem
+        # eigenen Knopf "Tag bearbeiten" da, und der Fokus landete auf dem falschen Tag.
+        seite.wait_for_function("() => zustand.letzteDaten && zustand.letzteDaten.route.ansicht === 'tag'"
+                                " && zustand.letzteDaten.daten.tag.datum === '2026-12-03'")
+        seite.get_by_role("button", name="Tag bearbeiten").focus()
+        seite.keyboard.press("Enter")
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Donnerstag, 3. Dezember")
+        frueher = dialog.locator("[data-fokus='ausnahme-frueher_abholen-jonas']")
+        frueher.focus()
+        seite.evaluate("route()")  # dieselbe Aktualisierung wie der Zeitgeber
+        seite.wait_for_timeout(400)
+        self.assertEqual(seite.evaluate("document.activeElement.dataset.fokus"), "ausnahme-frueher_abholen-jonas")
+        self.assertTrue(seite.evaluate("document.getElementById('tag-dialog').contains(document.activeElement)"))
+
+    def test_loeschen_erhaelt_den_ausnahme_entwurf(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        seite.get_by_role("heading", name="Ausnahme eintragen").wait_for()
+        seite.get_by_label("Wer?").select_option("jonas")
+        seite.locator("#a-datum").fill("2026-12-07")
+        seite.locator("#a-bis").fill("2026-12-07")
+        seite.locator("#a-notiz").fill("Notiz (erfunden)")
+        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        speichern = seite.get_by_role("button", name="Speichern", exact=True)
+        self.warte_bis(seite, lambda: not (speichern.is_disabled()), 'speichern.is_disabled()')
+        seite.once("dialog", lambda d: d.accept())
+        seite.locator("section[aria-labelledby='ausnahmen-titel'] li").first.get_by_role("button", name="Löschen", exact=False).click()
+        seite.get_by_text("Ausnahme gelöscht.").wait_for()
+        self.assertEqual(seite.get_by_label("Wer?").input_value(), "jonas")
+        self.assertEqual(seite.locator("#a-datum").input_value(), "2026-12-07")
+        self.assertEqual(seite.locator("#a-notiz").input_value(), "Notiz (erfunden)")
+        self.assertTrue(speichern.is_disabled())  # Vorschau überholt: neue Vorschau aus dem Entwurf
+        self.assertIn("Bitte die Vorschau neu anzeigen", seite.locator("form").first.inner_text())
+        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        self.warte_bis(seite, lambda: not (speichern.is_disabled()), 'speichern.is_disabled()')
+
+    def test_loeschbestaetigung_nennt_weiter_wirksame_ausnahme(self):
+        self.planen_einrichten()
+        z = self.zustand
+        for nummer, zeit in enumerate(("08:30", "09:00")):
+            z.speicher.ausnahme_anlegen({"art": "spaeter_bringen", "kind": "mila", "datum": "2026-12-07", "bringen": zeit},
+                                        f"bringen-{nummer}-0001", z.jetzt())
+        z.daten = z.speicher.daten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        liste = seite.locator("section[aria-labelledby='ausnahmen-titel']")
+        eintrag = liste.locator("li", has_text="Kita ab 09:00").filter(has_text="Mila")
+        meldungen = []
+        seite.once("dialog", lambda d: (meldungen.append(d.message), d.dismiss()))
+        eintrag.get_by_role("button", name="Löschen", exact=False).click()
+        seite.wait_for_timeout(200)
+        self.assertIn("gelten weiter", meldungen[0])
+        self.assertIn("Kita ab 08:30", meldungen[0].replace("\n", " ") + " ".join(liste.locator("li").all_inner_texts()))
+        self.assertNotIn("Danach gilt an diesen Tagen wieder der Wochenrhythmus", meldungen[0])
+
+    def test_alte_antwort_401_beendet_neue_anmeldung_nicht(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/essen")
+        seite.locator("#z-von").wait_for()
+        angehalten = []
+        seite.route("**/api/essen/vorschau", lambda route: angehalten.append(route))
+        seite.get_by_role("button", name="Vorschau berechnen").click()
+        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        seite.evaluate("sitzungAusblenden(); angemeldet('familie')")  # andere Anmeldung (Familienbildschirm)
+        seite.get_by_role("link", name="Übersicht").wait_for()
+        angehalten[0].fulfill(status=401, content_type="application/json", body=json.dumps({"fehler": "Bitte anmelden."}))
+        seite.wait_for_timeout(400)
+        self.assertEqual(seite.get_by_label("Zugangscode").count(), 0)  # keine Anmeldemaske
+
+    def test_spaete_planungsantwort_ersetzt_andere_auswahl_nicht(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/heute")
+        seite.get_by_role("link", name="Organisieren").wait_for()
+        angehalten = []
+        seite.route("**/api/planung", lambda route: angehalten.append(route) if not angehalten else route.continue_())
+        seite.goto(self.basis + "/#/organisieren/ausnahmen?art=krank&kind=mila&datum=2026-12-07")  # Antwort wird absichtlich angehalten: nicht auf das Zeichnen warten
+        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen?art=krank&kind=jonas&datum=2026-12-11")
+        seite.get_by_label("Wer?").wait_for()
+        angehalten[0].continue_()
+        seite.wait_for_timeout(400)
+        self.assertEqual(seite.get_by_label("Wer?").input_value(), "jonas")
+        self.assertEqual(seite.locator("#a-datum").input_value(), "2026-12-11")
+        # Zweite Variante: Planen wird nach einem Wechsel zur Woche nie mehr durch "Lädt …" ersetzt.
+        ansicht_oeffnen(seite, "#/woche/2026-12-07")
+        seite.get_by_role("heading", name="Woche", exact=True).wait_for()
+        seite.evaluate("zeichnePlanen()")
+        seite.wait_for_timeout(200)
+        self.assertEqual(seite.get_by_text("Lädt …").count(), 0)
+        self.assertTrue(seite.get_by_role("heading", name="Woche", exact=True).is_visible())
+
+    def test_wochenrhythmus_speichern_sperrt_felder_und_pruefung_veraendert_nichts(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/rhythmus")
+        seite.get_by_role("heading", name="Wochenrhythmus", exact=True).wait_for()
+        # Prüfung ohne Veränderung: Kita aus, Arbeitsende gelöscht, Speichern meldet den Fehler, Kita wieder an.
+        kita = seite.locator("#r-mila-kita")
+        bringen_vorher = seite.locator("#r-mila-bringen").input_value()
+        kita.uncheck()
+        seite.locator("#r-mama-bis").fill("")
+        seite.locator("#r-mama-bis").dispatch_event("change")
+        seite.get_by_role("button", name="Woche speichern").click()
+        seite.get_by_text("Bitte Beginn und Ende angeben").wait_for()
+        kita.check()
+        self.assertTrue(kita.is_checked())  # springt nicht zurück
+        self.assertEqual(seite.locator("#r-mila-bringen").input_value(), bringen_vorher)
+        # Während des Speicherns sind die Felder gesperrt.
+        seite.locator("#r-mama-bis").fill("16:00")
+        seite.locator("#r-mama-bis").dispatch_event("change")
+        angehalten = []
+        seite.route("**/api/wochenrhythmus", lambda route: angehalten.append(route))
+        seite.get_by_role("button", name="Woche speichern").click()
+        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        self.assertTrue(seite.locator("#r-mama-bis").is_disabled())
+        self.assertIn("Wird gespeichert", seite.locator(".rhythmus").inner_text())
+        angehalten[0].continue_()
+        seite.get_by_text("Gespeichert. Gilt ab").wait_for()
+
+    def test_umplanen_keine_vorschau_waehrend_des_speicherns(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        _, _, umplanen = self.umplanen_oeffnen(seite)
+        umplanen.get_by_label("Beginn").fill("15:00")
+        umplanen.get_by_label("Ende").fill("16:00")
+        umplanen.get_by_role("button", name="Vorschau anzeigen").click()
+        speichern = umplanen.get_by_role("button", name="Speichern")
+        self.warte_bis(seite, lambda: not (speichern.is_disabled()), 'speichern.is_disabled()')
+        angehalten = []
+        seite.route("**/api/termine/*", lambda route: angehalten.append(route) if route.request.method == "PUT" else route.continue_())
+        speichern.click()
+        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        self.assertTrue(umplanen.get_by_role("button", name="Vorschau anzeigen").is_disabled())
+        angehalten[0].continue_()
+        umplanen.get_by_text("✓ Gespeichert").wait_for()
+
+    def test_umplanen_dialog_bei_doppelter_schrift(self):
+        self.planen_einrichten()
+        for breite in (320, 375):
+            seite = self.seite(ELTERN, breite, 800, "light")
+            _, _, umplanen = self.umplanen_oeffnen(seite)
+            umplanen.get_by_role("button", name="Vorschau anzeigen").wait_for()
+            seite.evaluate("document.documentElement.style.setProperty('font-size', '200%', 'important')")
+            seite.wait_for_timeout(100)
+            breiten = seite.evaluate("(() => { const d = document.getElementById('termin-dialog'); return [d.scrollWidth, d.clientWidth]; })()")
+            self.assertLessEqual(breiten[0], breiten[1], f"Umplanen bei 200 % und {breite} px")
+
+    def test_einstellungen_eines_aelteren_formulars_loeschen_keine_frist(self):
+        self.planen_einrichten()
+        self.addCleanup(lambda: setattr(self.zustand, "einstellungen", type(self.zustand.einstellungen)()))
+        seite_a = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        seite_b = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        for seite in (seite_a, seite_b):
+            ansicht_oeffnen(seite, "#/profil")
+            seite.locator("#bestellen_tage_vorher, [name=bestellen_tage_vorher]").first.wait_for()
+            seite.wait_for_timeout(300)  # Einstellungen geladen
+        seite_a.locator("[name=bestellen_tage_vorher]").fill("8")
+        seite_a.locator("[name=bestellen_bis]").fill("07:30")
+        seite_a.locator("[name=bestellen_tage_vorher]").locator("xpath=ancestor::form").get_by_role("button", name="Speichern").click()
+        seite_a.get_by_text("Gespeichert.").wait_for()
+        seite_b.locator("[name=kalender_max_alter_minuten]").fill("90")
+        seite_b.locator("[name=kalender_max_alter_minuten]").locator("xpath=ancestor::form").get_by_role("button", name="Speichern").click()
+        seite_b.get_by_text("Gespeichert.").wait_for()
+        einst = self.zustand.einstellungen
+        self.assertEqual((einst.bestellen_tage_vorher, einst.bestellen_bis.strftime("%H:%M"), einst.kalender_max_alter_minuten), (8, "07:30", 90))
+
+    def test_aeltere_nachladung_ueberschreibt_neuere_rueckmeldung_nicht(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/tag/2026-12-11")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 11. Dezember")
+        angehalten = []
+        # Der Abruf nach Milas Bestellung (Ansicht und Dialog nutzen ihn gemeinsam) wird zurückgehalten.
+        seite.route("**/api/tag?datum=2026-12-11", lambda route: angehalten.append(route) if not angehalten else route.continue_())
+        mila = dialog.locator(".schnell > li", has_text="Mila: Nicht bestellt")
+        mila.get_by_role("button", name="Bestellen").click()
+        mila.get_by_role("button", name="Jetzt bestellen").click()
+        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        jonas = dialog.locator(".schnell > li", has_text="Jonas: Nicht bestellt")
+        jonas.get_by_role("button", name="Bestellen").click()
+        jonas.get_by_role("button", name="Jetzt bestellen").click()
+        dialog.get_by_text("Unklar:").wait_for()
+        seite.wait_for_timeout(300)  # Jonas' eigener Abruf ist durch
+        for route in angehalten:  # Milas ältere Abrufe kommen erst jetzt an
+            route.continue_()
+        seite.wait_for_timeout(300)
+        text = dialog.inner_text()
+        self.assertIn("Jonas: Stand unbekannt", text)
+        self.assertIn("Unklar:", text)
+
+    def umplanen_oeffnen(self, seite, groesse="pc"):
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Donnerstag, 3. Dezember")
+        menue = dialog.get_by_role("button", name="Aktionen für Zahnarzt Praxis Beispiel")
+        menue.focus()
+        seite.keyboard.press("Enter")
+        dialog.get_by_role("menuitem", name="Umplanen …").click()
+        return dialog, menue, seite.locator("#termin-dialog")
+
+    def test_umplanen_zeigt_laufendes_speichern_und_sperrt_abbrechen(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        _, _, umplanen = self.umplanen_oeffnen(seite)
+        umplanen.get_by_label("Beginn").fill("15:00")
+        umplanen.get_by_label("Ende").fill("16:00")
+        umplanen.get_by_role("button", name="Vorschau anzeigen").click()
+        speichern = umplanen.get_by_role("button", name="Speichern")
+        self.warte_bis(seite, lambda: not (speichern.is_disabled()), 'speichern.is_disabled()')
+        angehalten = []
+        seite.route("**/api/termine/*", lambda route: angehalten.append(route) if route.request.method == "PUT" else route.continue_())
+        speichern.click()
+        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        laufend = umplanen.get_by_role("button", name="Wird gespeichert …")
+        self.assertTrue(laufend.is_disabled())
+        self.assertTrue(umplanen.get_by_role("button", name="Abbrechen").is_disabled())
+        seite.keyboard.press("Escape")
+        self.assertTrue(umplanen.is_visible())  # Escape bricht das laufende Speichern nicht ab
+        angehalten[0].continue_()
+        umplanen.get_by_text("✓ Gespeichert. Neuer Zeitpunkt").wait_for()
+        self.assertEqual(len(angehalten), 1)  # nur einmal gesendet
+
+    def test_umplanen_abbrechen_gibt_fokus_an_den_termin_zurueck(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        dialog, menue, umplanen = self.umplanen_oeffnen(seite)
+        umplanen.get_by_role("button", name="Vorschau anzeigen").wait_for()
+        seite.keyboard.press("Escape")
+        umplanen.wait_for(state="hidden")
+        self.assertTrue(dialog.is_visible())
+        for _ in range(40):  # Fokus wird nach dem Schließen zurückgegeben
+            if seite.evaluate("document.activeElement?.classList.contains('menue-knopf')"):
+                break
+            seite.wait_for_timeout(50)
+        self.assertEqual(seite.evaluate("document.activeElement.getAttribute('aria-label')"), "Aktionen für Zahnarzt Praxis Beispiel")
+
+    def test_essensaktionen_gesperrt_solange_gesendet_wird(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/tag/2026-12-11")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 11. Dezember")
+        angehalten = []
+        seite.route("**/api/essen/bestellen", lambda route: angehalten.append(route))
+        mila = dialog.locator(".schnell > li", has_text="Mila: Nicht bestellt")
+        mila.get_by_role("button", name="Bestellen").click()
+        mila.get_by_role("button", name="Jetzt bestellen").click()
+        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        jonas = dialog.locator(".schnell > li", has_text="Jonas: Nicht bestellt")
+        self.assertTrue(jonas.get_by_role("button", name="Bestellen").is_disabled())
+        angehalten[0].continue_()
+        dialog.get_by_text("✓ Gebucht (Simulation)").wait_for()
+        dialog.locator(".schnell > li", has_text="Mila: Bestellt").wait_for()  # nach dem Neuladen: Stand des Servers
+        self.assertTrue(dialog.locator(".schnell > li", has_text="Jonas: Nicht bestellt").get_by_role("button", name="Bestellen").is_enabled())
+
+    def test_essen_fehlt_direkt_am_hinweis_klaeren(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, 320, 850, "light")
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Donnerstag, 3. Dezember")
+        dialog.get_by_role("button", name="Essen für Jonas bestellen …").click()
+        ja = dialog.get_by_role("button", name="Jetzt bestellen")
+        ja.wait_for()
+        self.assertEqual(seite.evaluate("document.activeElement.textContent"), "Jetzt bestellen")
+        box = ja.bounding_box()
+        self.assertTrue(0 <= box["y"] <= 850 - box["height"])
+
+    def test_tagesdialog_bietet_bestellen_ohne_angezeigtes_gericht(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        ansicht_oeffnen(seite, "#/tag/2026-12-02")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Mittwoch, 2. Dezember")
+        zeile = dialog.locator(".schnell > li", has_text="Mila: Noch kein Gericht angezeigt")
+        zeile.get_by_role("button", name="Bestellen").click()
+        zeile.get_by_role("button", name="Jetzt bestellen").wait_for()
+
+    def test_erneut_versuchen_behaelt_vorausgefuellte_ausnahme(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/heute")
+        seite.get_by_role("link", name="Organisieren").wait_for()
+        versuche = []
+        seite.route("**/api/planung", lambda route: (versuche.append(1), route.abort() if len(versuche) == 1 else route.continue_()))
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen?art=frueher_abholen&kind=jonas&datum=2026-12-01&abholen=10:00")
+        seite.get_by_role("button", name="Erneut versuchen").click()
+        seite.get_by_role("heading", name="Ausnahme eintragen").wait_for()
+        self.assertEqual(seite.locator("#a-art").input_value(), "frueher_abholen")
+        self.assertEqual(seite.get_by_label("Wer?").input_value(), "jonas")
+
+    def test_wochenrhythmus_vorlage_passt_zum_gueltigkeitsdatum(self):
+        self.planen_einrichten()
+        z = self.zustand
+        version = copy.deepcopy(next(v for v in z.speicher.roh()["wochenrhythmus"]))
+        version["gueltig_ab"] = "2026-12-14"
+        version["eltern"]["mama"]["fr"] = [{"von": "08:00", "bis": "16:00"}]
+        z.daten = z.speicher.rhythmus_speichern(version, z.jetzt())
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/rhythmus")
+        seite.get_by_role("heading", name="Wochenrhythmus", exact=True).wait_for()
+        seite.get_by_role("radio", name="Fr", exact=True).check()
+        self.assertEqual(seite.locator("#r-mama-bis").input_value(), "16:00")
+        seite.locator("#r-ab").fill("2026-12-07")
+        seite.locator("#r-ab").dispatch_event("change")
+        self.assertEqual(seite.locator("#r-mama-bis").input_value(), "14:00")
+        self.assertIn("Vorlage: die Woche, die ab", seite.locator(".rhythmus").inner_text())
+
+    def test_abbestellen_direkt_aus_der_essenskarte(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/essen")
+        seite.get_by_role("button", name="Abbestellen …").click()
+        self.assertTrue(seite.locator("#z-aktion-abbestellen").is_checked())
+        self.assertEqual(seite.evaluate("document.activeElement.id"), "z-aktion-abbestellen")
+        self.assertTrue(seite.locator("#zeitraum-titel").is_visible())
+
+    def test_gespeicherte_ausnahme_wird_sichtbar_bestaetigt(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen?art=krank&kind=mila&datum=2026-12-09")
+        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        status = seite.get_by_text("✓ Gespeichert.")
+        status.wait_for()
+        self.assertIn("Gespeichert", seite.evaluate("document.activeElement.textContent"))
+        self.assertTrue(status.is_visible())
+        box = status.bounding_box()
+        self.assertTrue(0 <= box["y"] <= GROESSEN["handy"][1])
+
+    def test_abbestellen_fuer_zeitraum_im_browser(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        seite.get_by_role("link", name="Organisieren").click()
+        seite.get_by_label("Abbestellen", exact=True).check()
+        seite.locator("#z-von").fill("2026-11-30")
+        seite.locator("#z-bis").fill("2026-12-04")
+        seite.get_by_role("button", name="Vorschau berechnen").click()
+        seite.get_by_role("button", name="3 Essen abbestellen").click()
+        karte = seite.locator(".ergebnis")
+        karte.get_by_text("3 abbestellt · 2 nicht abbestellt · 0 unklar").wait_for()
+        self.assertIn("Ergebnis der Abbestellung", karte.inner_text())
+        self.pruefe_ohne_ueberlauf(seite, "Abbestellen Handy")
+
+    def test_familienbildschirm_hat_kein_planen(self):
+        self.planen_einrichten()
+        seite = self.seite(FAMILIE, *GROESSEN["handy"], "light")
+        seite.get_by_role("link", name="Organisieren").click()
+        seite.get_by_role("heading", name="Mittagessen der Woche").wait_for()
+        self.assertEqual(seite.get_by_role("link", name="Ausnahmen", exact=True).count(), 0)
+        self.assertEqual(seite.get_by_role("button", name="Tag bearbeiten").count(), 0)
+        ansicht_oeffnen(seite, "#/planen")
+        seite.get_by_text("Nur Eltern dürfen planen.", exact=False).wait_for()
+
+    def test_unterbrochene_abmeldung_sperrt_ansicht_bis_zur_bestaetigung(self):
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        seite.route("**/api/abmelden", lambda route: route.abort("internetdisconnected"))
+        seite.get_by_role("link", name="Profil").click()
+        seite.get_by_role("button", name="Abmelden").click()
+        seite.get_by_text("Die Abmeldung ist noch offen.", exact=False).wait_for()
+        self.assertFalse(seite.get_by_label("Zugangscode").is_visible())
+        self.assertNotIn("Guthaben", seite.locator("main").inner_text())
+        seite.reload()
+        seite.get_by_text("Die Abmeldung ist noch offen.", exact=False).wait_for()
+        seite.unroute("**/api/abmelden")
+        seite.get_by_role("button", name="Erneut versuchen").click()
+        seite.get_by_label("Zugangscode").wait_for()
+        seite.get_by_label("Zugangscode").fill(CODES[FAMILIE])
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.get_by_role("heading", name="Heute").wait_for()
+        self.assertNotIn("Guthaben", seite.locator("main").inner_text())
+
+if __name__ == "__main__":
+    unittest.main()

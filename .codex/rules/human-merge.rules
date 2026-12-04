@@ -1,0 +1,70 @@
+# Gemeinsame Merge-Sicherung für Home-Lab und App-Repos (GEMEINSAME_REGELN.md, Abschnitt 8).
+#
+# GitHub sieht lokale Codex-Sessions als den angemeldeten Nutzer; private Repos im kostenlosen
+# Tarif haben keine Schutzregeln für main. Deshalb: Merge nur nach Rückfrage im Werkzeug (die
+# ausdrückliche Freigabe im Chat bleibt Voraussetzung), Pushes auf main und direkte
+# Merge-API-Aufrufe sind gesperrt.
+
+prefix_rule(
+    pattern = ["gh", "pr", "merge"],
+    decision = "prompt",
+    justification = "Merge only after the user explicitly approved this PR in chat; bind it to the reviewed head with --merge --match-head-commit.",
+    match = [
+        "gh pr merge 12 --merge --match-head-commit abc1234",
+        "gh pr merge 12",
+    ],
+)
+
+prefix_rule(
+    pattern = ["gh", "pr", "merge", ["--admin", "--auto"]],
+    decision = "forbidden",
+    justification = "No auto-merge and no bypass of protection rules; the rule matches only when the flag directly follows 'merge', otherwise the general prompt applies.",
+    match = [
+        "gh pr merge --admin 12",
+        "gh pr merge --auto 12",
+    ],
+)
+
+prefix_rule(
+    pattern = ["git", "push", "origin", ["main", "HEAD:main", "HEAD:refs/heads/main"]],
+    decision = "forbidden",
+    justification = "Push only the feature branch; main changes go through a pull request.",
+    match = [
+        "git push origin main",
+        "git push origin HEAD:main",
+        "git push origin HEAD:refs/heads/main",
+    ],
+    not_match = [
+        "git push origin codex/feature-branch",
+    ],
+)
+
+prefix_rule(
+    pattern = ["git", "push", ["--force", "--force-with-lease", "-f", "--mirror"]],
+    decision = "forbidden",
+    justification = "No force-push at all; update feature branches by merging main (GEMEINSAME_REGELN.md, section 4).",
+    match = [
+        "git push --force origin main",
+        "git push --force-with-lease origin HEAD:main",
+        "git push -f origin codex/feature-branch",
+    ],
+)
+
+prefix_rule(
+    pattern = ["gh", "api", ["--method", "-X"], "PUT"],
+    decision = "forbidden",
+    justification = "Do not merge through a direct GitHub API PUT; use gh pr merge after explicit approval.",
+    match = [
+        "gh api --method PUT repos/owner/repo/pulls/12/merge",
+        "gh api -X PUT repos/owner/repo/pulls/12/merge",
+    ],
+)
+
+prefix_rule(
+    pattern = ["gh", "api", "graphql"],
+    decision = "prompt",
+    justification = "GraphQL can merge pull requests (mergePullRequest); ask before every GraphQL call.",
+    match = [
+        "gh api graphql -f query=x",
+    ],
+)

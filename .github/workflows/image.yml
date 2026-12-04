@@ -1,0 +1,84 @@
+name: Image veröffentlichen
+
+# Nach jedem Merge auf main: Sobald der Ablauf „QA“ für diesen Commit grün ist, wird das
+# Container-Image gebaut und privat in der GitHub Container Registry abgelegt.
+#   ghcr.io/<owner>/homebase:main                      folgt immer dem letzten grünen Stand
+#   ghcr.io/<owner>/homebase:main-JJJJMMTT-<commit>    feste Version (Datum des Commits), bleibt für Rückgriffe
+# Der Home-Lab-Server folgt :main automatisch (Home-Lab-Repo, ADR 0006).
+# Kein manueller Start: Ausgeliefert wird nur, was die QA für genau diesen Commit bestanden hat.
+# Wiederholen geht über „Re-run“ eines Laufs dieses Ablaufs oder des QA-Laufs auf main.
+
+on:
+  workflow_run:
+    workflows: [QA]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: image-main
+  cancel-in-progress: false
+  # Wartende Läufe einreihen statt ersetzen (bis 100 je Gruppe, GitHub-Changelog 05/2026). Sonst
+  # könnte ein wiederholter älterer Lauf den wartenden Lauf eines neueren Commits verdrängen.
+  queue: max
+
+jobs:
+  publish:
+    name: Build and push image
+    # Nur nach grüner QA eines Pushes auf main (kein PR-Lauf).
+    if: >-
+      github.event_name == 'workflow_run'
+        && github.event.workflow_run.conclusion == 'success'
+        && github.event.workflow_run.event == 'push'
+        && github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    env:
+      COMMIT: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+          # Ganze Historie: Vor dem Verschieben von :main wird geprüft, dass der Kandidat nicht älter ist.
+          fetch-depth: 0
+      - name: Image names
+        id: name
+        run: |
+          owner="$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
+          repo="ghcr.io/${owner}/homebase"
+          # Datum des Commits (nicht des Laufs): Ein wiederholter Lauf ergibt denselben Namen.
+          datum="$(TZ=Europe/Berlin git log -1 --format=%cd --date=format-local:%Y%m%d "$COMMIT")"
+          echo "repo=${repo}" >> "$GITHUB_OUTPUT"
+          echo "version=main-${datum}-${COMMIT:0:7}" >> "$GITHUB_OUTPUT"
+      - name: Build image
+        env:
+          REPO: ${{ steps.name.outputs.repo }}
+          VERSION: ${{ steps.name.outputs.version }}
+        run: |
+          docker build \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${COMMIT}" \
+            --label "org.opencontainers.image.version=${VERSION}" \
+            -t "${REPO}:${VERSION}" -t "${REPO}:main" .
+      - name: Smoke test (no data without login)
+        env:
+          IMAGE: ${{ steps.name.outputs.repo }}:${{ steps.name.outputs.version }}
+        run: |
+          docker run -d --name homebase -p 127.0.0.1:8080:8080 --read-only --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            -e HOMEBASE_CODE_ELTERN=ci-eltern-code-01 -e HOMEBASE_CODE_FAMILIE=ci-familie-code-01 "$IMAGE"
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8080/ >/dev/null && break; sleep 1; done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/tag)" = "401"
+          docker rm -f homebase
+      - name: Push to GitHub Container Registry
+        env:
+          REPO: ${{ steps.name.outputs.repo }}
+          VERSION: ${{ steps.name.outputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/scripts/image-veroeffentlichen.sh

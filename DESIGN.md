@@ -1,0 +1,115 @@
+# Design von homebase
+
+**Entwurf für den Review.** Das Küchentablet dient dem schnellen Überblick. Das Handy ist der bevorzugte Ort für Änderungen. Die Wochenansicht unterstützt zusätzlich die Planung am PC.
+
+Für persönliche Zugänge startet dieselbe Oberfläche auf Handy und Rechner mit **Mein Tag**.
+Eigene Bring- und Abholaufgaben und Änderungen stehen zuerst, gefolgt von gemeinsam offenen
+Punkten und dem Tagesablauf. Auf breiten Bildschirmen können Aufgaben und Tagesablauf
+nebeneinander stehen. Der Gerätezugang öffnet den gemeinsamen Überblick mit Abholung und
+ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tagesablauf.
+
+## Persönliche Handyansicht
+
+- Bis 759 px stehen **Übersicht**, **Organisieren** und **Profil** als Symbole mit Kurzlabel
+  unten. Die Übersicht beginnt mit Datum und Umschalter **Tag / Woche**. Der Datenstand
+  bleibt im Kopf erreichbar. Im Tag folgen die persönlichen Aufgaben und der Tagesablauf.
+- Ein Tipp auf das Datum klappt darunter den Monatskalender auf. Pfeile und horizontales
+  Wischen wechseln den Monat. Ein gewählter Tag schließt den Kalender und öffnet den Tag
+  oder die entsprechende Woche. Heute ist unterstrichen, die Auswahl hervorgehoben.
+  Eine Raute kennzeichnet eigene Änderungen bei Bringen oder Abholen. Ein Fragezeichen
+  mit einer Textlegende markiert Tage mit unklarem Änderungsstand, auch wenn bereits eine
+  Änderung bekannt ist. Vertikales Scrollen und die Zurück-Geste am Bildschirmrand bleiben beim Browser.
+- Bei geschlossenem Kalender steht unten im Tag eine Leiste mit fünf Tagen. Wischen und
+  Pfeile blättern die Leiste. Ein Tipp wählt den Tag. Bei einem Abruffehler oder offline
+  steht der Status im Monatskalender und in der Datumsleiste als Text. Die Woche zeigt
+  sieben antippbare Tageszeilen mit Änderungen und offenen Punkten. Pfeile oder horizontales Wischen in der
+  unteren Leiste wechseln die Woche.
+- Essenskürzel stehen neben **Tagesablauf**, die Bearbeitung bleibt beim Tagesablauf
+  erreichbar. Die Endzeit eines Termins steht bei vorhandener Uhrzeit kleiner unter der
+  Startzeit. Der Kalendername ist als farbiges Etikett sichtbar. Die immer gleiche
+  Reihenfolge der Kalender hält die Farben über Tage hinweg stabil. Die Etiketten nutzen
+  `lilac` und `plum`, `sky` und `ocean`, `pale-denim` und `denim-ink`, `stone` und
+  `stone-ink` sowie `edge` und `ink`. Bei Google-Terminen ohne festgelegte Endzeit erscheint
+  ab dem nächsten Abruf nur die Startzeit.
+
+## Bedienstruktur
+
+| Ansicht | Inhalt und Aktionen |
+|---|---|
+| **Navigation** | Auf dem Rechner und Küchentablet stehen **Übersicht** und **Organisieren** oben, Profil oben rechts. Die Unter-Reiter sind Übersicht „Tag / Woche“ und Organisieren „Essen / Ausnahmen / Wochenrhythmus“ (Familienbildschirm: nur Essen). Die reguläre Datumsleiste enthält „Heute“, Pfeil zurück, Datumsauswahl und Pfeil vor. Die persönliche Übersicht auf schmalen Geräten folgt der Bedienung oben. |
+| **Tag bearbeiten** | Nur Eltern. Knopf im Kopf der Tagesansicht und „Bearbeiten“ unten an jeder Wochenkarte. Fenster mit offenen Punkten („Wer übernimmt?“), Schnellwahl für Ausnahmen je Kind (vorausgefüllt mit Datum), Mittagessen des Tages mit „Bestellen“ bzw. „Abbestellen“ (zeigt erst Kind, Tag und Preis bzw. Erstattung, dann „Jetzt bestellen“ oder „Abbrechen“) und den Terminen des Tages. |
+| **Termin-Menü (⋯)** | Nur Eltern, an Terminen im Tagesablauf und in „Tag bearbeiten“: „In Google anzeigen“ (ab Kalenderanbindung) und „Umplanen …“ (Datum, Beginn, Ende mit Dauer; Vorschau der Folgen; nur Einzeltermine an einem Tag und nur innerhalb des abgerufenen Kalenderzeitraums). |
+| **Heute** | Offene Punkte oben, darunter der Tagesablauf als Zeitachse: Ganztägiges und Abwesenheiten als Karten über der Achse, danach Bringen, Abholen und Termine nach Uhrzeit. Kinder mit gleichem Plan stehen in einer Zeile („Mila & Jonas“). Kleine Essenskürzel stehen neben dem Datum. Die reguläre Bringzeit steht im Wochenrhythmus. Daneben die Karte „Morgen“ (wer holt ab, offene Punkte) ohne eigenen Knopf zum Öffnen; dafür gibt es „Nächster Tag“ oben. Vortag, Datumsauswahl und nächster Tag stehen im Kopf. |
+| **Woche** | Montag bis Sonntag als Karten. Kopf jeder Karte: Wochentag und Datum links, Essenskürzel immer in derselben Zeile rechts. Darunter offene Punkte und dieselben Karten wie in „Heute“, kompakt und ohne Zeitleiste: Uhrzeit links, Karte rechts (Abholung, Abweichungen und Termine nach Uhrzeit, Ganztägiges darüber); ein farbiger Rand unterscheidet Kita (neutral), Familienkalender (`plum`), persönliche Kalender (`muted-ink`) und „Omi + Opa“ (`pine`), der Kalendername steht zusätzlich als Text am Termin, bei veraltetem Kalender mit „Stand veraltet“. Das Datum öffnet den Tag. Ein Kürzel öffnet den genauen Bestellstatus und das Gericht, sofern verfügbar. Vorwoche, Datumsauswahl (beliebiger Tag der gewünschten Woche) und nächste Woche stehen im Kopf. |
+| **Essen** | Woche mit Status und Gericht je Kind und Tag. Eltern sehen zusätzlich Preise, Guthaben und „Bestellen und abbestellen“: Auswahl der Tage mit fehlendem Essen und Vorschau mit Anzahl und Gesamtpreis. Darunter „Für einen Zeitraum bestellen oder abbestellen“ (Umschalter Bestellen/Abbestellen; Abbestellen nennt die Erstattung und lässt Tage ohne Bestellung aus): Kinder, Zeitraum (bis 92 Tage) und Wochentage wählen; die Vorschau nennt je Kind Anzahl und Preis sowie ausgelassene Tage mit Grund (keine Kita, krank, Schließtag, schon bestellt) und Tage zum Prüfen (Stand unbekannt, Frist abgelaufen). Gesendet wird erst nach Bestätigung genau dieser Vorschau; hat sich der Stand inzwischen geändert, verlangt homebase eine neue Vorschau. In Etappe B sendet „Bestellen“/„Abbestellen“ nur an den MensaMax-Simulator mit Beispieldaten; echte Aktionen bei MensaMax brauchen die eigene Freigabe in Etappe E. |
+| **Profil** | Zugang und Abmelden, Farbschema (Systemdesign, Hell, Dunkel) für dieses Gerät. Für Eltern „Eltern-Code ändern“ (bisheriger Code, neuer Code, Wiederholung), die Einstellungen (Grenzwerte für „zu alt“) und der Einstieg „Familie und Quellen“: eigene Seite mit Bereichen Kinder, Personen, Kalender und Google-Zugänge als Karten (PC zweispaltig, Handy untereinander), je Eintrag ein umrandeter Block mit Feldern und „… entfernen“, darunter „… hinzufügen“; ein „Speichern“ für alles, Entfernen zeigt vorher die Folgen. Kennwort- und Google-Felder erscheinen nur am PC selbst, sonst ein Hinweis. |
+| **Datenstand** | Kleines Symbol in der App-Leiste. Ist alles aktuell, zeigt es nur das Symbol. Ist ein Stand veraltet oder unklar, wird es rot und zeigt „Veraltet“ bzw. „Stand unklar“ als Text. Überfahren mit der Maus, Tastaturfokus oder Antippen zeigt Quelle und Abrufzeit je Kalender und für das Essen. |
+| **Planen** (umgesetzt in Etappe B, nur Eltern) | „Ausnahme eintragen“ (nur Ausnahmen der Kinder; Termine Erwachsener kommen aus dem Kalender) mit Vorschau vor dem Speichern; der Hinweis „Termin während der Kita-Zeit“ öffnet das Formular vorausgefüllt, Liste der anstehenden Ausnahmen mit „Löschen“ (fragt nach) und „Wochenrhythmus“ mit Wochentag-Auswahl (Mo–So), je Kind Kita-Zeiten, Bring- und Abholperson, Mittagessen und je Elternteil Arbeitszeit; „Woche speichern“ speichert alle Tage gemeinsam ab „Gilt ab“. Bedienung: `docs/etappe-b.md`. |
+| **Organisieren** | Eigener Einstieg für „Ausnahme eintragen“, „Essen verwalten“, „Einkaufsliste“, „To-dos“ und „Wochenrhythmus“. Vertrauliche Daten und schreibende Aktionen liegen in der Elternansicht. |
+| **Ausnahme eintragen** | Art, betroffenes Kind und Zeitraum zuerst. Ausnahmen gibt es nur für Kinder: krank, später bringen, früher abholen, wer bringt oder holt ändert sich, isst nicht mit. Abwesenheiten der Erwachsenen (privater Termin, länger arbeiten, Dienstreise) kommen als Termin aus dem Kalender und erscheinen als Konflikt („Abholung offen“). Dann erscheinen die passenden Zeit- und Betreuungsfelder. Die Vorschau zeigt, welche Zuständigkeiten und Bestellungen betroffen sind. |
+| **Wochenrhythmus** | Montag bis Sonntag in einer Ansicht, ohne konkrete Datumsangaben. Die ganze Woche lässt sich bearbeiten und gemeinsam speichern. Je Elternteil und Wochentag gibt es Arbeitsblöcke, je Kind Kita, Mittagsteilnahme und Bring-, Abhol- und Betreuungsregeln. Ein Gültigkeitsbeginn ist eine Einstellung für die Wochenregel. Einzelne Ausnahmen haben ihr eigenes Datum. |
+| **Essen verwalten** | Gericht, tatsächlicher Bestellstatus und relevantes Guthaben. Der Änderungsablauf verlangt eine eindeutige Auswahl von Kind, Zeitraum und Aktion. Vor einer Bestellung sind Anzahl und Gesamtpreis sichtbar. |
+
+## Visuelle Regeln
+
+- Die Ansichten teilen sich dieselbe Schrift, Linienführung, Icons und Abstände. Der helle Entwurf kombiniert warmen Hintergrund, dunkle Schrift und gedecktes Violett für Navigation und primäre Aktionen. Im dunklen Entwurf liegt die Schrift auf gedämpften dunklen Flächen. „Systemdesign“, „Hell“ und „Dunkel“ stehen als Auswahl zur Verfügung.
+- Je Kind gibt es ein kleines Kürzel in fester Haushaltsreihenfolge. Bei gleichen Anfangsbuchstaben können die Eltern unterschiedliche Kürzel vergeben. Grün bedeutet bestellt, Rot mit Unterstreichung bedeutet bestätigt nicht bestellt, ein neutraler Kreis bedeutet kein Essen geplant und eine gestrichelte Umrandung steht für einen unbekannten Stand. Auf dem Handy bleibt trotz kleiner Darstellung die Berührungsfläche groß. Jedes Kürzel hat einen Namen und Status für Screenreader. Tippen oder Tastatur öffnet Details. „Essen fehlt“ und „Mittagessen prüfen“ bleiben als hervorgehobene Textmeldungen sichtbar, wenn Handlungsbedarf besteht. Zeigt MensaMax noch kein Gericht an, ist das kein Handlungsbedarf (Text „Noch kein Gericht angezeigt“, neutrales Kürzel).
+- Amber kennzeichnet etwas zu Klärendes. Abholungen, bestehende Termine und normale Tagesabläufe bekommen eine ruhige Darstellung. Der Entwurf verwendet keine großen Finanzzahlen im Familienüberblick.
+- Auf dem Handy stehen Tage und Formulare untereinander. Am Tablet können Tagesablauf und offene Punkte nebeneinander stehen. Die Woche nutzt auf ausreichend breiten Geräten sieben Spalten. Fokus, lesbare Kontraste und berührbare Schaltflächen sind Teil der Abnahme.
+- Alle Status müssen vorkommen können, auch offline, veraltet, keine Bestellungen, Termin ausgefallen, Aktion geplant, fehlgeschlagen oder bestätigt. Kalender, Push und MensaMax haben jeweils einen eigenen Ergebnisstatus. Auf einem gemeinsam genutzten Gerät bleibt der Anlass privater Termine neutral.
+
+## Gestaltungswerte
+
+Verbindliche Werte für die Web-App (`homebase/static/app.css`). Farben sind als Paar „hell / dunkel“
+angegeben. Alle Textpaare erreichen mindestens 5:1 Kontrast (Prüfung 30.11.2026).
+
+| Name | Hell | Dunkel | Verwendung |
+|---|---|---|---|
+| `paper` | `#f8f7f3` | `#1c1d27` | Seitenhintergrund |
+| `sheet` | `#fffefa` | `#252633` | Karten, App-Leiste, Dialoge |
+| `ink` | `#22243a` | `#f1efff` | Text |
+| `muted-ink` | `#575a70` | `#b9bbcf` | Nebentext, Zeiten |
+| `edge` | `#e1e0e9` | `#3e4052` | Linien, neutrale Kürzel |
+| `plum` / `on-plum` | `#493a8b` / `#ffffff` | `#c7b8ff` / `#221642` | Navigation, primäre Aktion, Fokus |
+| `lilac` | `#ede8fa` | `#352b54` | aktive Navigation, Hover |
+| `apricot` / `alert` | `#fbefd9` / `#694114` | `#3a2b1f` / `#f0bd75` | zu Klärendes (Amber) |
+| `mint` / `pine` | `#e7f1e9` / `#255842` | `#203a32` / `#addec3` | bestellt, alles geregelt |
+| `rose` / `berry` | `#f8e2e2` / `#842e3e` | `#482a35` / `#ffc1cc` | nicht bestellt, Fehlermeldung |
+| `sky` / `ocean` | `#e2f1f7` / `#155870` | `#203e4a` / `#a9def0` | Kalenderetikett |
+| `pale-denim` / `denim-ink` | `#e0e7fb` / `#263c79` | `#2e3958` / `#c9d4fc` | Kalenderetikett (Kontrast 8,5:1 / 7,8:1) |
+| `stone` / `stone-ink` | `#ece9e2` / `#51463a` | `#38332c` / `#e8dac7` | Kalenderetikett (Kontrast 7,6:1 / 9,1:1) |
+
+| Name | Wert | Verwendung |
+|---|---|---|
+| Schrift | Systemschrift (`Segoe UI`, `system-ui`) | keine Schriftdateien, keine fremden Server |
+| `text-s` / `text-m` / `text-l` | 13 / 16 / 18 px | Nebentext / Text / Abschnittstitel |
+| `text-xl` | 26–38 px (mit Bildschirmbreite) | Titel der Ansicht |
+| `space-1` … `space-5` | 4 / 8 / 12 / 16 / 24 px | Abstände |
+| `radius-s` / `radius-m` | 8 / 14 px | Bedienelemente / Karten |
+| `touch` | 44 px | Mindestgröße jeder Berührungsfläche, auch der Essenskürzel |
+| Fokus | 3 px Rahmen in `plum`, 2 px Abstand | sichtbarer Tastaturfokus |
+
+**Essenskürzel:** Buchstabe des Kindes plus Zeichen, damit der Status nicht nur an der Farbe
+hängt: ✓ bestellt (grün), ✕ nicht bestellt (rot, unterstrichen), – kein Essen geplant,
+abbestellt oder noch kein Gericht angezeigt (neutral; amber, wenn zu klären), ? Stand unbekannt (gestrichelt).
+Die Woche nutzt ab 1280 px sieben Spalten, darunter vier, zwei oder eine.
+
+## Mit Beispieldaten ausprobieren
+
+Öffne [design/homebase.html](design/homebase.html). Die Demo-Woche reicht vom 30. November bis 6. Dezember 2026. Alle Namen, Guthaben und Regeln sind erfunden. Die vereinfachte Wochenrhythmus-Ansicht zeigt pro Elternteil einen Arbeitsblock und gemeinsame Kita-Zeiten. Die Umsetzung orientiert sich an den ausführlicheren Regeln pro Kind und kann mehrere Arbeitsblöcke abbilden.
+
+1. **Heute und Woche:** Am Donnerstag fehlt für Jonas Essen. Öffne sein kleines rotes Kürzel neben dem Datum und prüfe, dass das Gericht erst in den Details sichtbar wird. Wechsle zur Woche und zu einem regulären Tag. Die Kürzel stehen dort in derselben Reihenfolge. Am Freitag ist Jonas' Stand unbekannt. Dort steht „Mittagessen prüfen“.
+2. **Später zur Kita:** Wähle unter „Organisieren → Ausnahme eintragen“ den vorbelegten Mittwoch. Prüfe die Vorschau für 9 Uhr Kita, Frühstück zu Hause, Papa bringt, verfügbar ab 9:30 Uhr. Papas Arbeitsblock beginnt im Beispiel um 8 Uhr. Die Mittagsbestellung bleibt bestehen.
+3. **Krank und Betreuung geteilt:** Wähle „Krank / bleibt zu Hause“, Montag und eine Übergabe von Papa an Mama zur üblichen Abholung um 14:30 Uhr. Prüfe Kita-Ausnahme, Abbestellung und den zusätzlichen Arbeitsblock für Papa. Für Mama entsteht bei regulärer Betreuung kein zusätzlicher Block.
+4. **Wochenrhythmus:** Ändere Papas Arbeitsbeginn am Mittwoch und Mamas Arbeitsende am Freitag, speichere beide Änderungen mit einem Klick. Öffne die Regel erneut und prüfe beide Zeiten. Die Vorschau für eine Ausnahme verwendet die neuen Werte.
+5. **Ausnahme eines Elternteils:** Trage für Mama am Freitag „Länger arbeiten“ von 14:30 bis 17 Uhr ein. Die Vorschau zeigt „Abholung klären“. Kita und Essen bleiben bestehen. Ein privater Termin innerhalb der Arbeitszeit kann einen neutralen Outlook-Block auslösen. Die Demo prüft Abholkonflikte. In der Umsetzung werden zusätzlich Bring- und Betreuungszeiten berücksichtigt.
+
+Die Demo erzeugt keine echten Buchungen, Kalendereinträge, Push-Nachrichten oder Anmeldungen. Die Elternansicht simuliert nur die Navigation.
+
+## Kriterien für die erste Umsetzung
+
+- Die geplanten Abläufe funktionieren auf schmalen Handys und am Küchentablet in beiden Farbschemata, per Tastatur und ohne Überlauf.
+- Ein regulärer Tag ist ruhig. Eine Abweichung beantwortet „Was ändert sich?“, „Wer übernimmt?“ und „Was muss noch geklärt werden?“.
+- Automatisierte Tests prüfen pro Kind und Tag den Sollplan, abweichende Bringzeit, Krankheit über mehrere Tage, Wechsel und Lücke in der Betreuung, fehlendes und unbekanntes Essen sowie wiederholte Verarbeitung ohne doppelte Aktion.
+- Getrennte Testfälle prüfen Datenzugriffe des Küchentablets und der Eltern, fehlgeschlagene Abrufe, eine abgelaufene Bestellfrist und Teilfehler beim Aktualisieren mehrerer Dienste.
+- Beide Eltern können mit Beispieldaten den Status eines Essens prüfen, eine Ausnahme eintragen und die Folgen der Vorschau in ihren eigenen Worten erklären.

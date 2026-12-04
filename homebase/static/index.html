@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="de" data-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>homebase</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="app.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#inhalt">Zum Inhalt springen</a>
+  <header class="appbar" id="appbar" hidden>
+    <div class="brand">
+      <span class="brand-icon" aria-hidden="true">h</span>
+      <span>homebase</span>
+    </div>
+    <nav aria-label="Ansichten">
+      <a href="#/heute" data-nav="uebersicht">Übersicht</a>
+      <a href="#/organisieren" data-nav="organisieren">Organisieren</a>
+    </nav>
+    <div class="appbar-rechts">
+      <div class="stand-wrap" id="stand-wrap" hidden>
+        <button type="button" class="stand-knopf" id="stand-knopf" aria-expanded="false" aria-controls="stand-info" aria-describedby="stand-info">
+          <span class="stand-symbol" aria-hidden="true"></span>
+          <span class="stand-text" id="stand-text"></span>
+        </button>
+        <div class="stand-info" id="stand-info" role="group" aria-label="Datenstand">
+          <div id="stand-liste"></div>
+          <div class="stand-aktion" id="stand-aktion" hidden>
+            <div id="stand-kalender"></div>
+            <div id="stand-mensa"></div>
+          </div>
+        </div>
+      </div>
+      <a href="#/profil" class="profil-link" data-nav="profil">
+        <span class="profil-symbol" aria-hidden="true"></span>
+        <span>Profil</span>
+      </a>
+    </div>
+  </header>
+  <div class="banner" id="banner" role="status" hidden></div>
+  <main id="inhalt" tabindex="-1">
+    <p class="state">Lädt …</p>
+  </main>
+  <nav class="handy-nav" id="handy-nav" aria-label="Ansichten" hidden>
+    <a href="#/heute" data-nav="uebersicht" data-icon="termin">Übersicht</a>
+    <a href="#/organisieren" data-nav="organisieren" data-icon="organisieren">Organisieren</a>
+    <a href="#/profil" data-nav="profil" data-icon="profil">Profil</a>
+  </nav>
+
+  <dialog id="essen-dialog" aria-labelledby="essen-titel">
+    <div class="dialog-head">
+      <h2 id="essen-titel">Essen</h2>
+      <button type="button" class="ghost" data-schliessen>Schließen</button>
+    </div>
+    <div id="essen-inhalt"></div>
+  </dialog>
+</body>
+</html>

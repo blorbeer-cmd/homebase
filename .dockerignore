@@ -1,0 +1,4 @@
+# Nur der Ordner homebase/ gehört ins Image. Prototyp, Tests, Doku und lokale Daten bleiben draußen.
+*
+!homebase/
+homebase/**/__pycache__

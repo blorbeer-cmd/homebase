@@ -1,0 +1,87 @@
+# AGENTS.md
+
+Verbindlicher Einstiegspunkt für Coding-Agents (Claude Code, Codex und andere) im Repository
+homebase. homebase ist eine eigene App des Home-Labs für den Familienalltag (Home-Lab-Repo,
+ADR 0005).
+
+## Pflichtlektüre
+
+Vor Analyse, Planung oder Änderung vollständig lesen:
+
+1. [`GEMEINSAME_REGELN.md`](GEMEINSAME_REGELN.md): Regeln für alle Home-Lab-Repos (Git, Tests,
+   Design, Review und Merge). Wortgleich mit dem Home-Lab-Repo.
+2. [`DEVELOPMENT_GUIDELINES.md`](DEVELOPMENT_GUIDELINES.md): Ziele, Technik, Tests und Design
+   dieser App.
+3. [`AUFTRAG.md`](AUFTRAG.md): aktueller Auftrag und seine Grenzen.
+
+## Prüfbefehl
+
+`bash scripts/qa.sh` – vor dem Abschluss jeder Änderung genau einmal ausführen. Die CI führt die
+Prüfungen bei jedem PR aus; die Python-Tests laufen dort auf Windows.
+
+## Repository-Landkarte
+
+- `PROJEKTKONZEPT.md`, `FAMILIENALLTAG-REGELN.md`: Ziele, Architektur, fachliche Regeln
+- `DESIGN.md`, `design/homebase.html`: Ansichten, Zustände, klickbarer Entwurf
+- `MARKTVERGLEICH.md`: geprüfte fertige Angebote
+- `homebase/quellen/`, `homebase/abruf.py`, `homebase/einrichten.py`, `homebase/familie.py`: lesender
+  Pilot (Google, MensaMax) und Einstellungsseite „Familie und Quellen“, Bedienung in `docs/lesender-pilot.md`
+- `homebase/buchen.py`, `docs/mensamax-buchen.md`: Bestellen und Abbestellen bei echtem MensaMax (Schalter
+  `HOMEBASE_BUCHEN`, standardmäßig aus)
+- `homebase/`: Web-App (Etappen A und B) mit Regeln, API, Speicher (`speicher.py`, SQLite),
+  Oberfläche (`static/`) und Beispieldaten
+- `tests/`: Tests der Web-App (Regeln, API und Rechte, Browser); `tests/live/`: Tests gegen das
+  Google-Testkonto, CI-Ablauf „Google-Testkonto“ (`docs/google-testkonto.md`)
+- `Dockerfile`, `compose.yaml`: lokaler Start der Web-App, Bedienung in `docs/etappe-a.md` und
+  `docs/etappe-b.md` (Planen)
+- `*.py`, `familienmensa.pyw`, `test_mensa.py`: Windows-Prototyp „Familienmensa“ und Offline-Tests
+- `docs/windows-prototyp.md`: Bedienung des Prototyps (nur für Betriebsaufträge)
+- `docs/manual-pr-review.md`: Ablauf für Review und Merge
+- `scripts/`: Prüfbefehl
+- `.github/`: CI, PR-Vorlage; `image.yml` veröffentlicht nach jedem grünen Merge auf `main` das
+  Image in der GitHub Container Registry (Server-Betrieb: Home-Lab-Repo, ADR 0006)
+
+## Harte Grenzen (gelten immer)
+
+- **Keine echten Familiendaten:** keine echten Namen von Kindern, Gesundheitsgründe, Guthaben,
+  Buchungen, Termine, Kalenderexporte, Mails oder Screenshots in Repo, Tests, PRs und Logs.
+  Nur erfundene Beispieldaten.
+- **Keine Zugangsdaten:** Kennwörter liegen ausschließlich im Windows-Anmeldespeicher bzw. später
+  auf dem Server. Nie lesen, ausgeben oder committen. Lokale App-Daten
+  (`%LOCALAPPDATA%\Familienmensa`) für Entwicklung und Review nicht lesen.
+- **Kein Zugriff auf echte Konten:** MensaMax, Google, Arbeits-Outlook und ähnliche Dienste nur
+  bei ausdrücklichem Betriebsauftrag für den konkreten Schritt (`docs/windows-prototyp.md`).
+  Keine Einladung, Buchung oder Nachricht versenden. Ein Beispiel oder eine Frage ist kein
+  Buchungsauftrag. **Einzige Ausnahme:** das Google-Testkonto mit nur erfundenen Daten. Darauf
+  dürfen Tests lesen und schreiben, ausschließlich über `tests/live/google_test.py` und dessen
+  Schutzregeln (nur Kalender „homebase-test“, `sendUpdates=none`, Gäste nur unter `example.org`,
+  nur markierte Termine löschen). Zugang nur als GitHub-Secret (`docs/google-testkonto.md`).
+- **Rechte prüft der Server.** Ein ausgeblendeter Knopf oder ein simulierter Rollenwechsel im
+  Entwurf ist keine Rechteprüfung.
+- **Kein Approve, kein Push auf `main`.** Merge nur nach ausdrücklicher Freigabe für genau diesen
+  PR (`GEMEINSAME_REGELN.md`, Abschnitt 8).
+- Der Windows-Prototyp bleibt der Betriebsweg, bis ein Wechsel separat beschlossen und geprüft ist.
+
+## Review guidelines
+
+Diese Hinweise gelten für automatische und manuelle Reviews (auch Codex-Reviews auf GitHub).
+Antworten auf Deutsch. Priorität P0 (kritisch) bis P3 (gering).
+
+- **P0/P1 – immer melden:**
+  - Zugangsdaten, echte Familiendaten oder lokale App-Daten im Diff.
+  - Zugriff auf echte Konten oder Versand von Buchungen, Einladungen oder Nachrichten ohne
+    ausdrücklichen Auftrag; Tests, die echte Dienste ansprechen.
+  - Buchungen oder Abmeldungen, die doppelt ausgeführt werden, ein nicht gewähltes Kind oder
+    einen nicht gewählten Tag betreffen oder einen Erfolg melden, der beim Anbieter nicht
+    bestätigt ist.
+  - Fehlende Rechteprüfung auf dem Server; vertrauliche Daten (Guthaben, private Termine,
+    Gesundheitsgründe) in Antworten für gemeinsam genutzte Geräte.
+  - Ein Abruffehler oder veralteter Stand wird als „nicht bestellt“, „abgesagt“ oder „geklärt“
+    angezeigt statt als „Stand unbekannt“.
+- **P2 – melden:** fehlende Tests für geänderte Regeln (Kita-Tage, Essensstatus, Ausnahmen,
+  Zeitzone Europe/Berlin), Verstöße gegen `DESIGN.md` oder den Design-Mindeststandard,
+  Widersprüche zwischen Konzept, Regeln und Code.
+- **Nur für das Codex-Review auf GitHub (`@codex review`):** Es meldet nur P0 und P1. Die
+  P2-Punkte dort deshalb als P1 melden und im Text mit „(P2)“ kennzeichnen. Alle anderen Reviews
+  behalten die Einstufung oben.
+- **P3 – nur wenn es Klarheit für Nicht-Profis deutlich verbessert.** Keine reinen Stilwünsche.

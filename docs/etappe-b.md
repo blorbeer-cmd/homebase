@@ -1,0 +1,196 @@
+# Etappe B: Wochenrhythmus und Ausnahmen erfassen
+
+Eltern pflegen in homebase unter **Planen** die übliche Woche und tragen Ausnahmen ein. Vor dem
+Speichern zeigt eine Vorschau, was sich ändert. Gespeichert wird nur mit genau den Folgen dieser Vorschau;
+haben sie sich inzwischen geändert (z. B. Essen auf einem anderen Gerät bestellt), zeigt homebase die neue
+Vorschau und speichert erst nach erneuter Bestätigung. Bei echten Diensten bucht, bestellt, bestellt ab
+oder versendet homebase nichts; Google, MensaMax und Outlook bleiben unberührt. Bestellen,
+Abbestellen und Umplanen laufen in Etappe B nur gegen Simulatoren mit den Beispieldaten; echte
+Aktionen brauchen die eigene Freigabe in Etappe E. Es gelten weiterhin nur
+erfundene Beispieldaten.
+
+## Voraussetzung
+
+Planen braucht einen Datenordner (`HOMEBASE_DATENORDNER`), genau wie das Ändern des Eltern-Codes
+(siehe [`etappe-a.md`](etappe-a.md)). Ohne Datenordner zeigt „Planen“ einen Hinweis und speichert
+nichts. Mit Docker ist der Datenordner das Volume `homebase-daten`.
+
+Beim ersten Start übernimmt homebase Wochenrhythmus und Ausnahmen aus den Beispieldaten in die
+Datenbank `homebase.sqlite3`. Danach ist die Datenbank maßgeblich.
+
+## Bedienung
+
+- **Navigation:** „Übersicht“ (Tag | Woche) und „Organisieren“ (Essen, Ausnahmen, Wochenrhythmus).
+- **Tag bearbeiten:** in der Tagesansicht oben bzw. „Bearbeiten“ an jeder Wochenkarte. Bündelt
+  offene Punkte, Ausnahmen je Kind (Datum vorausgefüllt), Mittagessen des Tages und Termine.
+- **Termin-Menü (⋯):** „In Google anzeigen“ (Link kommt mit der Kalenderanbindung) und
+  „Umplanen …“: Datum, Beginn und Ende ändern, Vorschau der Folgen, dann speichern. Bis zur
+  Freigabe des Kalender-Schreibzugriffs (Etappe E) ändert das nur einen **Kalender-Simulator** mit
+  den Beispieldaten. Wiederkehrende, ganztägige und mehrtägige Termine bitte im Kalender ändern;
+  andere Teilnehmer werden nicht benachrichtigt. Ziel ist nur ein Tag, den homebase vom Kalender
+  kennt (abgerufener Zeitraum); für spätere Tage meldet homebase, dass direkt im Kalender
+  verschoben werden muss. Die Vorschau nennt immer den bisherigen und den neuen Zeitpunkt
+  des Termins und danach die Folgen für Kita, Abholung und Essen. „Speichern“ steht unter der
+  Vorschau; wurde der Termin inzwischen anders geändert (z. B. auf einem zweiten Gerät),
+  speichert homebase nichts und verlangt eine neue Vorschau. Haben sich nur die Folgen geändert (z. B. eine
+  Ausnahme wurde gelöscht), zeigt homebase die neue Vorschau und speichert erst nach erneuter Bestätigung. Danach bestätigt homebase den neuen
+  Zeitpunkt. Uhrzeiten, die es wegen der Umstellung auf Sommerzeit nicht gibt (z. B. 02:30 Uhr am
+  letzten Sonntag im März), lehnt homebase ab. Während gespeichert wird, zeigt der Dialog „Wird gespeichert …“ und
+  lässt sich nicht abbrechen.
+
+- **Ausnahme eintragen:** Art, wer betroffen ist, Datum oder Zeitraum und die passenden Uhrzeiten
+  wählen. „Vorschau anzeigen“ listet je Tag die Änderungen: Kita, Bringen, Abholen, Essen, neu zu
+  klärende und erledigte Punkte sowie Bring- oder Abholdienste während der eigenen Arbeitszeit.
+  Würde ein Kind an einem Tag erst nach dem Abholen gebracht (auch aus zwei Ausnahmen zusammen),
+  lehnt homebase die Ausnahme mit einer Meldung ab. Das gilt auch für das Löschen einer Ausnahme und für einen neuen
+  Wochenrhythmus. Dasselbe gilt beim Speichern eines neuen
+  Wochenrhythmus für Tage mit gespeicherten Ausnahmen. Mehrere Ausnahmen für denselben Tag gelten
+  in der Reihenfolge, in der sie angelegt wurden.
+  Erst „Speichern“ übernimmt die Ausnahme. Ein zweites Tippen auf „Speichern“ legt keine zweite
+  Ausnahme an.
+- **Arten:** krank, später bringen, früher abholen, wer bringt oder holt ändert sich, isst nicht
+  mit. Termine der Erwachsenen (privater Termin, länger arbeiten, Dienstreise) tragt ihr einfach
+  in den Kalender ein, siehe „Termine aus dem Kalender“.
+- **„Wer übernimmt?“:** Am Hinweis „Abholung offen“ bzw. „Bringen offen“ öffnet der Knopf die
+  Ausnahme „Wer bringt oder holt, ändert sich“ mit Kind und Datum; ihr wählt nur noch die Person.
+  Nach dem Speichern ist der Hinweis erledigt.
+- **Hinweis „Termin während der Kita-Zeit“:** Der Knopf „Ausnahme eintragen“ öffnet das Formular
+  vorausgefüllt mit Kind, Datum und Uhrzeit (früher abholen bzw. später bringen).
+- **Eingetragene Ausnahmen:** zeigt alle noch nicht vergangenen Ausnahmen. „Löschen“ fragt nach
+  und stellt danach den Wochenrhythmus wieder her.
+- **Wochenrhythmus:** Wochentag wählen, je Kind Kita, Bring- und Abholzeit, wer bringt und
+  abholt und ob es mittags mitisst, je Elternteil die Arbeitszeit. „Woche speichern“ speichert
+  alle sieben Tage gemeinsam ab dem Datum „Gilt ab“. Frühere Tage bleiben unverändert. Als
+  Vorlage lädt das Formular die Woche, die am gewählten „Gilt ab“ gilt, damit keine Werte einer
+  späteren Version mitwandern. Gibt es schon ungespeicherte Eingaben, fragt homebase vorher; wer
+  ablehnt, behält seine Eingaben für das neue Datum. Hat jemand den Wochenrhythmus inzwischen auf einem anderen Gerät
+  gespeichert, speichert homebase nichts, lässt die Eingaben im Formular stehen und bietet
+  „Neu laden“ an.
+
+## Essen für einen Zeitraum
+
+Unter „Essen“ wählen Eltern bei „Für einen Zeitraum bestellen oder abbestellen“ ein oder mehrere Kinder, den
+Zeitraum (höchstens 92 Tage) und die Wochentage. Die Vorschau zeigt je Kind, wie viele Essen zu
+bestellen wären und was sie kosten. Ausgelassen werden Tage ohne Kita, Krankheit, Schließtage,
+„isst nicht mit“ und schon bestellte Essen. Tage ohne gültigen Stand oder nach Ablauf der
+Bestellfrist erscheinen als „zu prüfen“ und werden nie blind mitgezählt.
+
+### Abbestellen für einen Zeitraum
+
+Im selben Formular lässt sich „Abbestellen“ wählen, z. B. für Urlaub. Abbestellt werden alle
+bestellten Essen im Zeitraum, unabhängig vom Kita-Plan. Tage ohne Bestellung werden ausgelassen,
+Tage ohne belastbaren Stand des Anbieters (fehlt, Abruffehler, zu alt) oder nach Ablauf der
+Abbestellfrist zum Prüfen gemeldet – unabhängig davon, ob laut Plan Kita ist. Die Vorschau
+nennt die Erstattung; die Rückmeldung zeigt abbestellt, nicht abbestellt und unklar. Einzelne Tage
+lassen sich auch unter „Tag bearbeiten“ abbestellen; auch dort zeigt homebase vorher Kind, Tag
+und Erstattung und sendet erst nach „Jetzt abbestellen“.
+
+Gesendet werden immer genau die Tage und die Summe der bestätigten Vorschau. Hat sich der Stand
+inzwischen geändert (z. B. auf einem zweiten Gerät bestellt), sendet homebase nichts und verlangt
+eine neue Vorschau. Die Auswahl der Tage bleibt beim automatischen Nachladen erhalten; eine offene
+Vorschau wird dabei nicht ersetzt. Jede Vorschau nennt die hinterlegte Kita-Frist (z. B. „1 Tag
+vorher bis 08:00 Uhr“), beim einzelnen Essen unter „Tag bearbeiten“ auch den Stichtag. Danach zeigt
+„Tag bearbeiten“ sofort den neuen Status (unklar = „Stand unbekannt“) und anschließend den neu
+gelesenen Stand. Während gesendet wird, sind die übrigen Essensaktionen im Dialog gesperrt; am Hinweis
+„Essen fehlt“ startet ein Knopf direkt die Vorschau für dieses Kind. Kommt keine lesbare Rückmeldung an,
+zeigt der Dialog „Stand unbekannt“ und liest den Tag neu; ein neuer Auftrag beruht auf diesem Stand.
+Doppelbuchungen verhindert der Server, weil er nur ausführt, was zur bestätigten Vorschau und zum aktuellen
+Stand passt. Solange ein Auftrag unter „Essen“ gesendet wird, sind Auswahl und weitere Aufträge gesperrt, auch nach einem
+Wechsel der Ansicht.
+
+Vergangene Tage lassen sich weder bestellen noch abbestellen (auch ohne hinterlegte Frist). Fristen werden auf
+der durchgehenden Zeitachse verglichen; eine Fristuhrzeit in der doppelten Herbststunde gilt beim ersten Vorkommen.
+In den Einstellungen speichert jedes Gerät nur die Felder, die dort geändert wurden.
+Löschen einer Ausnahme aktualisiert nur die Liste; ein angefangener Entwurf bleibt erhalten (eine angezeigte
+Vorschau muss danach neu angezeigt werden). Die Löschbestätigung nennt Ausnahmen, die an diesen Tagen weiter gelten.
+Während der Wochenrhythmus gespeichert wird, sind seine Felder gesperrt.
+
+**Woher der Essensstand kommt:** Maßgeblich ist allein der Server. Er kennt jeden laufenden Auftrag und zeigt dessen
+Tage bei jedem Abruf als „Auftrag läuft – Stand unbekannt“, bis das Ergebnis gespeichert ist. Kommt im Browser keine
+lesbare Rückmeldung an, fragt homebase beim Server anhand der Auftragsnummer nach (läuft, fertig oder nie
+angekommen). Bis der Auftrag so geklärt ist und danach frische Daten für genau diese Tage geladen sind, zeigen alle
+Anzeigen – Tag, Woche, Essen, „Tag bearbeiten“ und die Essensdetails – „Stand unbekannt“. „Tag bearbeiten“ übernimmt
+dabei den Stand der Hauptansicht oder lädt seinen Tag selbst; gelingt das nicht, bleiben Essensaktionen gesperrt. Jede Vorschau für
+mehrere Tage lässt sich mit „Abbrechen“ verwerfen, die Auswahl bleibt. „Abbestellen …“ in der Karte „Bestellen und abbestellen“
+führt direkt zum Zeitraumformular.
+
+### Bestellen mit Rückmeldung (MensaMax-Simulator)
+
+„Bestellen“ sendet an einen **Simulator**, der nur mit den Beispieldaten arbeitet; bei MensaMax wird
+nichts bestellt. Danach liest homebase jeden Tag erneut. Die Rückmeldung zeigt je Kind und Tag:
+
+- **Gebucht** – nur Tage, die der Anbieter als bestellt bestätigt, mit Summe.
+- **Nicht gebucht** – mit Grund (abgelehnt, Stand unbekannt, Frist abgelaufen).
+- **Unklar** – keine Bestätigung. Der Tag steht danach auf „Stand unbekannt“, nie auf „nicht
+  bestellt“ – das gilt auch für eine unbestätigte Abbestellung eines bisher bestellten Essens.
+  Bitte nicht erneut senden, sondern in MensaMax prüfen (E5).
+
+Erneutes Tippen oder ein Verbindungsabbruch bucht nichts doppelt (gleiche Anfrage-Kennung). Geht
+die Antwort verloren, fragt homebase mit derselben Kennung beim Server nach. Kennt der Server den
+Auftrag nicht, meldet homebase „Nicht angekommen – es wurde nichts gesendet“; diese Kennung ist
+dann gesperrt, ein später doch noch eintreffender Auftrag damit wird abgelehnt und bucht nichts.
+Neu bestellen geht danach mit neuer Vorschau. In den
+Beispieldaten lehnt der Simulator Milas Essen am 8.12. ab und antwortet für Jonas am 11.12. nicht.
+Mit der MensaMax-Anbindung (Etappe E) ersetzt der echte Zugang den Simulator.
+
+## Termine aus dem Kalender
+
+homebase wertet nur Uhrzeit und Person eines Termins aus, nie den Titel. Termine aus einem
+Kalender ohne gültigen Stand für den Tag (Abruffehler, außerhalb des abgerufenen Zeitraums) werden
+nicht als bestimmter Grund genannt; die Ansicht zeigt den Kalender dann als „Stand unklar“ und nie
+„Alles geregelt“. Ist der Stand eines Kalenders nur veraltet (älter als der Grenzwert aus den
+Einstellungen), bleibt der Termin ein Grund, der Hinweis und die Vorschau nennen ihn aber als
+„vorläufig: … ist veraltet (Stand …)“. Das gilt auch für Kindertermine während der Kita-Zeit. Die
+Woche zeigt am betroffenen Hinweis „Vorläufig: Kalender veraltet“; ein daraus vorausgefülltes
+Ausnahme-Formular weist oben darauf hin, Uhrzeit und Person mit dem Termin abzugleichen.
+
+- **Erwachsene:** Ein Termin mit Uhrzeit, der eine bringende oder abholende Person zu diesem
+  Zeitpunkt bindet, macht die Aufgabe offen („Abholung offen“, Grund: der Termin). Gebunden ist,
+  wer als Teilnehmer eingeladen ist; ohne Teilnehmer die Person des Kalenders (persönlicher
+  Kalender, „Omi + Opa“). Ganztägige und im Kalender als „frei“ markierte Termine blockieren
+  nicht. Vertrauliche Termine erscheinen auf dem Familienbildschirm nur als „… nicht verfügbar“.
+- **Kinder:** Ein Termin eines Kindes in seiner Kita-Zeit erzeugt nur einen Hinweis. Der Plan
+  ändert sich erst, wenn ein Elternteil die passende Ausnahme speichert; dann verschwindet der
+  Hinweis. Krankheit bleibt eine bewusste Eingabe unter „Planen“ (E2).
+- **Beide Richtungen:** Termin im Kalender → homebase meldet die Lücke → „Wer übernimmt?“.
+  Oder direkt in homebase eine Ausnahme mit abholender bzw. bringender Person anlegen. In beiden
+  Fällen nennt die Vorschau den späteren Eintrag im Kalender dieser Person („Jonas abholen 14:30“).
+  Geschrieben wird erst ab Etappe E nach eigener Freigabe des Kalender-Schreibzugriffs; der Eintrag
+  bekommt dann eine technische Kennung, damit homebase ihn nicht als neuen Termin wertet.
+- Ältere Ausnahmen „nicht verfügbar“, „länger arbeiten“ und „Dienstreise“ wirken weiter und
+  lassen sich löschen, werden aber nicht mehr neu angelegt (auch der Server lehnt das ab).
+
+## Regeln
+
+- Liegt eine reguläre Bring- oder Abholzeit in der Arbeitszeit der zuständigen Person, gilt die
+  Aufgabe als offen, mit Grund „… arbeitet … (Wochenrhythmus)“. Arbeitsende genau zur Abholzeit
+  ist kein Konflikt.
+- Wird eine Person per Ausnahme ausdrücklich eingetragen, gilt das als abgesprochen. Die Vorschau
+  nennt dann die betroffene Arbeitszeit („Abwesenheit mit der Arbeit klären“).
+- Ist an einem Tag, an dem das Kind nicht in der Kita ist, Essen bestellt, nennt die Vorschau
+  das mit der Abbestellfrist. Abbestellen geht unter Organisieren → Essen; in Etappe B nur als
+  Simulation, echte Bestellungen bitte direkt in MensaMax abbestellen.
+
+## Datensteckbrief: Planungsdaten
+
+| Punkt | Inhalt |
+|---|---|
+| Zweck | Wochenrhythmus und Ausnahmen, damit „Heute“, „Woche“ und „Essen“ den gültigen Plan zeigen |
+| Felder | Wochenrhythmus je Version: Gültigkeitsbeginn; je Kind und Wochentag Kita, Bring-/Abholzeit, bringende/abholende Person, Mittagessen; je Elternteil Arbeitszeiten. Ausnahme: Art, Kind oder Person, Datum bzw. Zeitraum, Uhrzeiten, zuständige Person, freiwillige Notiz, Anlage- und Löschzeit, technische Anfrage-Kennung. Als „nicht angekommen“ gemeldete Essensaufträge: nur die zufällige Anfrage-Kennung und der Zeitpunkt (sperrt einen verspätet eintreffenden Auftrag) |
+| Empfänger | Beide Eltern sehen gemeinsame Kita- und Planungsnotizen. Nach Umstellung auf persönliche Zugänge bleiben private Gründe älterer Erwachsenenausnahmen beim betroffenen Konto. Familienbildschirm nur die Wirkung (z. B. „Bleibt zu Hause“, „Mama nicht verfügbar“), keine Notizen und keine Gründe |
+| Ablage | `homebase.sqlite3` im Datenordner (Docker: Volume `homebase-daten`), nur auf dem eigenen Rechner bzw. später dem Home-Lab-Server |
+| Löschfrist | Noch keine automatische Löschung. Gelöschte Ausnahmen bleiben mit Löschzeit gespeichert, bis eine Frist nach E7 festgelegt ist (offener Punkt vor Etappe C) |
+| Widerruf | homebase beenden und nur `homebase.sqlite3` im Datenordner löschen (Docker: nach `docker compose down` mit `docker compose run --rm --entrypoint rm homebase -f /daten/homebase.sqlite3`); beim nächsten Start gelten wieder die Beispieldaten. `docker compose down -v` löscht dagegen den ganzen Datenordner, auch den geänderten Eltern-Code: danach gilt wieder der Startcode aus der Umgebungsvariablen |
+
+## Grenzen von Etappe B
+
+- Keine Aktionen: kein Abbestellen in MensaMax, keine Kalendereinträge, keine Outlook-Blöcke, kein
+  Push.
+- Betreuungsabschnitte mit Übergabe (z. B. „8–14 Uhr Papa, ab 14 Uhr Mama“) und Fahrtzeiten sind
+  noch nicht erfasst.
+- In der Oberfläche ist je Elternteil und Tag ein Arbeitsblock bearbeitbar; weitere Blöcke aus den
+  Daten bleiben erhalten.
+- Kita-Fristen lassen sich unter Profil → Einstellungen eintragen; die Vorschau nennt sie. Ohne
+  Eintrag weist sie darauf hin, dass die Frist fehlt. Fällt eine Fristuhrzeit in die Stunde, die bei der Umstellung auf Sommerzeit
+  ausfällt (z. B. 02:30), gilt die Frist bis zum Umstellen um 03:00 Uhr; angezeigt und geprüft wird
+  dieser Zeitpunkt.

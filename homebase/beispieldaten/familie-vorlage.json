@@ -1,0 +1,251 @@
+{
+  "hinweis": "Vorlage für die eigene Familiendatei im Lesebetrieb. Kopie AUSSERHALB des Repos anlegen (z. B. im Datenordner) und dort echte Namen, E-Mail-Adressen, Kalender-Kennungen und MensaMax-Benutzer eintragen. Kennwörter gehören nicht in diese Datei.",
+  "personen": [
+    {
+      "id": "mama",
+      "name": "Mama",
+      "art": "elternteil",
+      "emails": [
+        "mama@example.org"
+      ]
+    },
+    {
+      "id": "papa",
+      "name": "Papa",
+      "art": "elternteil",
+      "emails": [
+        "papa@example.org"
+      ]
+    },
+    {
+      "id": "omi-opa",
+      "name": "Omi + Opa",
+      "art": "grosseltern",
+      "emails": [
+        "omi-opa@example.org"
+      ]
+    }
+  ],
+  "kinder": [
+    {
+      "id": "mila",
+      "name": "Mila",
+      "kuerzel": "M",
+      "mensamax": {
+        "projekt": "BEISPIEL-PROJEKT",
+        "einrichtung": "BEISPIEL-KITA",
+        "benutzer": "beispiel-mila"
+      }
+    },
+    {
+      "id": "jonas",
+      "name": "Jonas",
+      "kuerzel": "J",
+      "mensamax": {
+        "projekt": "BEISPIEL-PROJEKT",
+        "einrichtung": "BEISPIEL-KITA",
+        "benutzer": "beispiel-jonas"
+      }
+    }
+  ],
+  "wochenrhythmus": [
+    {
+      "gueltig_ab": "2026-09-01",
+      "kinder": {
+        "mila": {
+          "mo": {
+            "kita": true,
+            "bringen": "07:45",
+            "bringt": "papa",
+            "abholen": "14:30",
+            "holt": "mama",
+            "essen": true
+          },
+          "di": {
+            "kita": true,
+            "bringen": "07:45",
+            "bringt": "papa",
+            "abholen": "15:00",
+            "holt": "omi-opa",
+            "essen": true
+          },
+          "mi": {
+            "kita": true,
+            "bringen": "07:45",
+            "bringt": "mama",
+            "abholen": "15:30",
+            "holt": "papa",
+            "essen": true
+          },
+          "do": {
+            "kita": true,
+            "bringen": "07:45",
+            "bringt": "mama",
+            "abholen": "16:00",
+            "holt": "papa",
+            "essen": true
+          },
+          "fr": {
+            "kita": true,
+            "bringen": "07:45",
+            "bringt": "papa",
+            "abholen": "14:30",
+            "holt": "mama",
+            "essen": true
+          },
+          "sa": {
+            "kita": false
+          },
+          "so": {
+            "kita": false
+          }
+        },
+        "jonas": {
+          "mo": {
+            "kita": true,
+            "bringen": "07:45",
+            "bringt": "papa",
+            "abholen": "14:30",
+            "holt": "mama",
+            "essen": true
+          },
+          "di": {
+            "kita": true,
+            "bringen": "07:45",
+            "bringt": "papa",
+            "abholen": "15:00",
+            "holt": "omi-opa",
+            "essen": true
+          },
+          "mi": {
+            "kita": true,
+            "bringen": "07:45",
+            "bringt": "mama",
+            "abholen": "15:30",
+            "holt": "papa",
+            "essen": true
+          },
+          "do": {
+            "kita": true,
+            "bringen": "07:45",
+            "bringt": "mama",
+            "abholen": "14:30",
+            "holt": "mama",
+            "essen": true
+          },
+          "fr": {
+            "kita": true,
+            "bringen": "07:45",
+            "bringt": "papa",
+            "abholen": "14:30",
+            "holt": "mama",
+            "essen": true
+          },
+          "sa": {
+            "kita": false
+          },
+          "so": {
+            "kita": false
+          }
+        }
+      },
+      "eltern": {
+        "mama": {
+          "mo": [
+            {
+              "von": "08:00",
+              "bis": "14:00"
+            }
+          ],
+          "di": [
+            {
+              "von": "08:00",
+              "bis": "14:00"
+            }
+          ],
+          "mi": [
+            {
+              "von": "08:00",
+              "bis": "14:00"
+            }
+          ],
+          "do": [
+            {
+              "von": "08:00",
+              "bis": "14:00"
+            }
+          ],
+          "fr": [
+            {
+              "von": "08:00",
+              "bis": "14:00"
+            }
+          ]
+        },
+        "papa": {
+          "mo": [
+            {
+              "von": "08:00",
+              "bis": "15:00"
+            }
+          ],
+          "di": [
+            {
+              "von": "08:00",
+              "bis": "15:00"
+            }
+          ],
+          "mi": [
+            {
+              "von": "08:00",
+              "bis": "15:00"
+            }
+          ],
+          "do": [
+            {
+              "von": "08:00",
+              "bis": "15:00"
+            }
+          ],
+          "fr": [
+            {
+              "von": "08:00",
+              "bis": "15:00"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "schliesstage": [],
+  "ausnahmen": [],
+  "kalender": [
+    {
+      "id": "familie",
+      "name": "Familienkalender",
+      "art": "familie",
+      "google_id": "beispiel-familie@group.calendar.google.com"
+    },
+    {
+      "id": "mama-privat",
+      "name": "Kalender Mama",
+      "art": "persoenlich",
+      "person": "mama",
+      "google_id": "mama@example.org"
+    },
+    {
+      "id": "papa-privat",
+      "name": "Kalender Papa",
+      "art": "persoenlich",
+      "person": "papa",
+      "google_id": "papa@example.org"
+    },
+    {
+      "id": "omi-opa",
+      "name": "Omi + Opa",
+      "art": "grosseltern",
+      "person": "omi-opa",
+      "google_id": "beispiel-omi-opa@group.calendar.google.com"
+    }
+  ]
+}

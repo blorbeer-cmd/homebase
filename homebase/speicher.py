@@ -1,0 +1,704 @@
+"""Dauerhafte Ablage für Wochenrhythmus und Ausnahmen (SQLite im Datenordner).
+
+Grundlage ist die Beispieldatei: Beim ersten Start werden ihr Wochenrhythmus und ihre Ausnahmen
+übernommen, danach ist die Datenbank maßgeblich. Jede Änderung wird vor dem Schreiben mit der
+vollständigen Datenprüfung (daten.pruefen) kontrolliert; ungültige Angaben werden nicht gespeichert.
+Gelöschte Ausnahmen bleiben mit Löschzeit erhalten (nachvollziehbar), erscheinen aber nicht mehr.
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import secrets
+import sqlite3
+import threading
+from contextlib import closing, contextmanager, nullcontext
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from . import daten as daten_modul, familie as familie_modul
+from .quellen import konfiguration
+
+DATEI = "homebase.sqlite3"
+SCHEMA_VERSION = 1
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (schluessel TEXT PRIMARY KEY, wert TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS rhythmus (
+    gueltig_ab TEXT PRIMARY KEY,
+    inhalt TEXT NOT NULL,
+    gespeichert TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sim_bestellungen (
+    kind TEXT NOT NULL,
+    datum TEXT NOT NULL,
+    bestellt TEXT NOT NULL,
+    anfrage_id TEXT NOT NULL,
+    PRIMARY KEY (kind, datum)
+);
+CREATE TABLE IF NOT EXISTS sim_abbestellt (
+    kind TEXT NOT NULL,
+    datum TEXT NOT NULL,
+    zeit TEXT NOT NULL,
+    PRIMARY KEY (kind, datum)
+);
+CREATE TABLE IF NOT EXISTS sim_unklar (
+    kind TEXT NOT NULL,
+    datum TEXT NOT NULL,
+    gesendet TEXT NOT NULL,
+    PRIMARY KEY (kind, datum)
+);
+CREATE TABLE IF NOT EXISTS sim_termine (
+    id TEXT PRIMARY KEY,
+    start TEXT NOT NULL,
+    ende TEXT NOT NULL,
+    geaendert TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS bestellanfragen (
+    anfrage_id TEXT PRIMARY KEY,
+    ergebnis TEXT NOT NULL,
+    erstellt TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS buchungen (
+    anfrage_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    datum TEXT NOT NULL,
+    aktion TEXT NOT NULL,
+    preis_cent INTEGER,
+    zustand TEXT NOT NULL,
+    grund TEXT,
+    konto TEXT,
+    manuell INTEGER NOT NULL DEFAULT 0,
+    geplant TEXT NOT NULL,
+    gesendet TEXT,
+    beendet TEXT,
+    PRIMARY KEY (anfrage_id, kind, datum)
+);
+CREATE TABLE IF NOT EXISTS abruf_essen (
+    kind TEXT NOT NULL,
+    datum TEXT NOT NULL,
+    abgerufen TEXT NOT NULL,
+    status TEXT,
+    gericht TEXT,
+    preis_cent INTEGER,
+    hinweis TEXT,
+    konto TEXT,
+    PRIMARY KEY (kind, datum, abgerufen)
+);
+CREATE TABLE IF NOT EXISTS abruf_guthaben (
+    kind TEXT NOT NULL,
+    abgerufen TEXT NOT NULL,
+    betrag_cent INTEGER NOT NULL,
+    konto TEXT,
+    PRIMARY KEY (kind, abgerufen)
+);
+CREATE TABLE IF NOT EXISTS abruf_kalender (
+    id TEXT PRIMARY KEY,
+    abgerufen TEXT,
+    von TEXT,
+    bis TEXT,
+    termine TEXT NOT NULL,
+    versucht TEXT NOT NULL,
+    fehler TEXT,
+    quelle TEXT,
+    unklar TEXT,
+    entfaellt TEXT
+);
+CREATE TABLE IF NOT EXISTS abruf_protokoll (
+    zeit TEXT NOT NULL,
+    quelle TEXT NOT NULL,
+    ziel TEXT NOT NULL,
+    ok INTEGER NOT NULL,
+    meldung TEXT
+);
+CREATE TABLE IF NOT EXISTS verworfene_anfragen (
+    anfrage_id TEXT PRIMARY KEY,
+    verworfen TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ausnahmen (
+    id TEXT PRIMARY KEY,
+    anfrage_id TEXT UNIQUE,
+    inhalt TEXT NOT NULL,
+    erstellt TEXT NOT NULL,
+    geloescht TEXT
+);
+"""
+
+
+def rhythmus_stand(versionen: list[dict]) -> str:
+    """Kennzeichen aller gespeicherten Wochenrhythmus-Versionen (ändert sich bei jeder Änderung)."""
+    inhalt = json.dumps(sorted(versionen, key=lambda v: v["gueltig_ab"]), sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(inhalt.encode("utf-8")).hexdigest()[:32]
+
+
+# Zustände einer Buchung bei echtem MensaMax (Aktionsprotokoll, L5). "geplant", "gesendet" und "unklar" sind offen.
+BUCHUNG_OFFEN = ("geplant", "gesendet", "unklar")
+BUCHUNG_ZUSTAENDE = BUCHUNG_OFFEN + ("bestaetigt", "nicht_gebucht")
+
+# Aufbewahrung abgerufener Stände (Entscheidung E7): ein Jahr, danach automatisch gelöscht.
+AUFBEWAHRUNG_TAGE = 365
+NIE_ABGERUFEN = "2020-01-01"
+
+
+def kalender_quelle(kal: "konfiguration.GoogleKalender", verbindung: str, emails: dict[str, str]) -> str:
+    """Kennzeichen der gelesenen Quelle eines Kalenders: Google-Zugang, dessen konkrete Verbindung, Google-Kalender und
+    die Zuordnung, mit der die Termine umgewandelt wurden (Gastadressen, Person des Kalenders). Gespeicherte Termine
+    enthalten die daraus ermittelten Personen und Kinder; ändert sich die Zuordnung, gilt der Stand bis zum nächsten
+    Abruf als unbekannt, und noch laufende Abrufe speichern nichts."""
+    zuordnung = json.dumps([sorted(emails.items()), kal.person], ensure_ascii=False, separators=(",", ":"))
+    return f"{kal.konto}#{verbindung}/{kal.google_id}#{hashlib.sha256(zuordnung.encode('utf-8')).hexdigest()[:16]}"
+
+
+class Speicher:
+    def __init__(self, ordner: Path | str, basis_roh: dict, echt: bool = False):
+        """echt=True: Lesebetrieb mit echten Quellen. Essen, Guthaben und Termine kommen dann nur aus den
+        gespeicherten Abrufen (abruf.py), nie aus der Datei und nie aus dem Simulator."""
+        self.pfad = Path(ordner) / DATEI
+        self.echt = echt
+        self.basis = copy.deepcopy(basis_roh)
+        self.sperre = threading.RLock()  # Reihenfolge überall: erst diese Sperre, dann die Datenbank (BEGIN IMMEDIATE)
+        self._offen = threading.local()  # gemeinsame Transaktion (eine_transaktion)
+        with self._verbindung() as db:
+            for befehl in filter(str.strip, SCHEMA.split(";")):
+                db.execute(befehl)
+            # Frühere Stände dieses Branches ohne Quellenangabe: Spalte ergänzen (leere Quelle passt zu nichts).
+            for tabelle, spalte in (("abruf_essen", "konto"), ("abruf_guthaben", "konto"), ("abruf_kalender", "quelle"),
+                                    ("abruf_kalender", "unklar"), ("abruf_kalender", "entfaellt")):
+                if spalte not in {z[1] for z in db.execute(f"PRAGMA table_info({tabelle})")}:
+                    db.execute(f"ALTER TABLE {tabelle} ADD COLUMN {spalte} TEXT")
+            stand = db.execute("SELECT wert FROM meta WHERE schluessel = 'schema'").fetchone()
+            if stand is None:
+                jetzt = datetime.now().isoformat(timespec="seconds")
+                for version in self.basis.get("wochenrhythmus", []):
+                    db.execute("INSERT INTO rhythmus VALUES (?, ?, ?)", (version["gueltig_ab"], json.dumps(version), jetzt))
+                for ausnahme in self.basis.get("ausnahmen", []):
+                    db.execute("INSERT INTO ausnahmen (id, inhalt, erstellt) VALUES (?, ?, ?)",
+                               (ausnahme["id"], json.dumps(ausnahme), jetzt))
+                db.execute("INSERT INTO meta VALUES ('schema', ?)", (str(SCHEMA_VERSION),))
+            elif stand[0] != str(SCHEMA_VERSION):
+                raise daten_modul.DatenFehler(f"{self.pfad}: unbekannte Version {stand[0]}")
+            # Ein Datenordner mit echten Daten (Lesebetrieb) bleibt dauerhaft als solcher gekennzeichnet. Der
+            # Beispielbetrieb darf ihn nie öffnen: Er würde die echte Familie laden und ist nicht auf lokal beschränkt.
+            pilot = db.execute("SELECT 1 FROM meta WHERE schluessel = 'lesebetrieb' OR schluessel LIKE 'google_verbindung/%' "
+                               "UNION SELECT 1 FROM abruf_protokoll LIMIT 1").fetchone() is not None
+            if echt and not pilot:
+                db.execute("INSERT OR REPLACE INTO meta VALUES ('lesebetrieb', '1')")
+            elif pilot and not echt:
+                raise daten_modul.DatenFehler(
+                    f"{self.pfad} gehört zum Lesebetrieb mit echten Daten. Für die Beispieldaten einen eigenen "
+                    "Datenordner verwenden (HOMEBASE_DATENORDNER), oder HOMEBASE_QUELLEN=echt setzen.")
+
+    def _verbindung(self):
+        offen = getattr(self._offen, "db", None)
+        if offen is not None:
+            return nullcontext(offen)
+        db = sqlite3.connect(self.pfad, timeout=10, isolation_level=None)
+        db.execute("PRAGMA foreign_keys = ON")
+        return _Transaktion(db)
+
+    @contextmanager
+    def eine_transaktion(self):
+        """Alle Lese- und Schreibvorgänge darin laufen über eine Verbindung und werden gemeinsam
+        gespeichert oder bei einem Fehler gemeinsam verworfen."""
+        if getattr(self._offen, "db", None) is not None:
+            yield
+            return
+        with self.sperre, self._verbindung() as db:  # gleiche Reihenfolge wie alle Schreibvorgänge: erst die Sperre, dann die Datenbank
+            self._offen.db = db
+            try:
+                yield
+            finally:
+                self._offen.db = None
+
+    # --- Lesen ------------------------------------------------------------------
+    def roh(self) -> dict:
+        """Beispieldaten mit Wochenrhythmus und Ausnahmen aus der Datenbank."""
+        with self._verbindung() as db:
+            rhythmus = [json.loads(z[0]) for z in db.execute("SELECT inhalt FROM rhythmus ORDER BY gueltig_ab")]
+            ausnahmen = [json.loads(z[0]) for z in db.execute(
+                "SELECT inhalt FROM ausnahmen WHERE geloescht IS NULL ORDER BY rowid")]  # Anlagereihenfolge
+            buchungen = db.execute("SELECT kind, datum, bestellt FROM sim_bestellungen").fetchall()
+            unklar = db.execute("SELECT kind, datum, gesendet FROM sim_unklar").fetchall()
+            abbestellt = db.execute("SELECT kind, datum, zeit FROM sim_abbestellt").fetchall()
+            verschoben = {z[0]: (z[1], z[2]) for z in db.execute("SELECT id, start, ende FROM sim_termine")}
+        roh = copy.deepcopy(self.basis)
+        roh["wochenrhythmus"] = rhythmus
+        roh["ausnahmen"] = ausnahmen
+        gespeichert = self.familie_laden()
+        if self.echt:
+            return self._mit_abrufen(familie_modul.anwenden(roh, gespeichert) if gespeichert else roh)
+        # Simulationsbuchungen überschreiben den Bestellstand der Beispieldaten.
+        eintraege = roh.setdefault("essen", {}).setdefault("eintraege", [])
+        for kind, datum, bestellt in buchungen:
+            eintrag = next((e for e in eintraege if e.get("kind") == kind and e.get("datum") == datum), None)
+            if eintrag is None:
+                eintrag = {"kind": kind, "datum": datum}
+                eintraege.append(eintrag)
+            eintrag.pop("abruf_fehler", None)
+            eintrag.update(status="bestellt", abgerufen=bestellt)
+        for kind, datum, zeit in abbestellt:
+            eintrag = next((e for e in eintraege if e.get("kind") == kind and e.get("datum") == datum), None)
+            if eintrag is None:  # auch ohne früheren Menüeintrag: die gespeicherte Abbestellung gilt
+                eintrag = {"kind": kind, "datum": datum}
+                eintraege.append(eintrag)
+            eintrag.pop("abruf_fehler", None)
+            eintrag.update(status="abbestellt", abgerufen=zeit)
+        # Im Kalender-Simulator umgeplante Termine: nur über die dauerhafte Kennung aus dem Kalender. Termine ohne eigene
+        # Kennung (fortlaufende Nummer aus der Reihenfolge) bekommen keine gespeicherte Verschiebung, weil sich die
+        # Reihenfolge der Quelle ändern kann.
+        for termin in roh.get("termine", []):
+            if "id" in termin and termin["id"] in verschoben:
+                termin["start"], termin["ende"] = verschoben[termin["id"]]
+                termin.pop("ende_nicht_festgelegt", None)
+        # Gesendet, aber nicht bestätigt (Bestellung oder Abbestellung): Stand unbekannt, auch wenn vorher
+        # "bestellt" galt. Erst eine bestätigte Aktion für diesen Tag löst den unklaren Stand auf.
+        for kind, datum, gesendet in unklar:
+            eintrag = next((e for e in eintraege if e.get("kind") == kind and e.get("datum") == datum), None)
+            if eintrag is None:
+                eintrag = {"kind": kind, "datum": datum}
+                eintraege.append(eintrag)
+            eintrag.update(abruf_fehler=True, abgerufen=gesendet)
+        # Geänderte Familie (Einstellungsseite) zuletzt: entfernt auch Simulatorstände entfernter Kinder.
+        return familie_modul.anwenden(roh, gespeichert) if gespeichert else roh
+
+    def _mit_abrufen(self, roh: dict) -> dict:
+        """Setzt Essen, Guthaben, Kalenderstand und Termine aus den letzten Abrufen ein.
+
+        Es zählen nur Abrufe der aktuell zugeordneten Quelle (MensaMax-Konto je Kind, Google-Kalender und -Zugang je
+        Kalender). Nach einem Wechsel oder Entfernen der Quelle ist der Stand sofort "unbekannt"; verspätete Ergebnisse
+        der alten Zuordnung bleiben unsichtbar.
+        """
+        konten, google = self._quellen_aus(roh)
+        essen, guthaben = [], []
+        with self._verbindung() as db:
+            for kind, konto in konten.items():
+                essen += db.execute("""
+                    SELECT e.kind, e.datum, e.abgerufen, e.status, e.gericht, e.preis_cent FROM abruf_essen e
+                    WHERE e.kind = ? AND e.konto = ? AND e.abgerufen = (SELECT abgerufen FROM abruf_essen
+                          WHERE kind = e.kind AND datum = e.datum AND konto = e.konto
+                          ORDER BY julianday(abgerufen) DESC LIMIT 1)
+                    ORDER BY e.datum""", (kind, konto)).fetchall()
+                # julianday rechnet den gespeicherten Offset (+01:00/+02:00) in UTC um: Nach der Zeitumstellung im
+                # Herbst ist 02:05+01:00 neuer als 02:55+02:00, als Text aber kleiner.
+                guthaben += db.execute("""
+                    SELECT kind, betrag_cent, abgerufen FROM abruf_guthaben WHERE kind = ? AND konto = ?
+                    ORDER BY julianday(abgerufen) DESC LIMIT 1""", (kind, konto)).fetchall()
+            kalender = {z[0]: z[1:] for z in db.execute(
+                "SELECT id, abgerufen, von, bis, termine, fehler, quelle, unklar, entfaellt FROM abruf_kalender")}
+        kinder = {k["id"] for k in roh.get("kinder", [])}
+        bekannt = kinder | {p["id"] for p in roh.get("personen", [])}
+        eintraege = []
+        for kind, datum, abgerufen, status, gericht, preis in essen:
+            if kind not in kinder:
+                continue
+            eintrag = {"kind": kind, "datum": datum, "abgerufen": abgerufen}
+            if status is None:
+                eintrag["abruf_fehler"] = True
+            else:
+                eintrag.update(status=status, gericht=gericht)
+                if preis is not None:
+                    eintrag["preis_cent"] = preis
+            eintraege.append(eintrag)
+        roh["essen"] = {"quelle": "MensaMax", "eintraege": eintraege,
+                        "guthaben": [{"kind": k, "betrag_cent": b, "abgerufen": a} for k, b, a in guthaben if k in kinder]}
+        termine, entfaellt = [], []
+        for kal in roh.get("kalender", []):
+            for feld in ("abgerufen", "abruf_fehler", "abgedeckt_von", "abgedeckt_bis", "unklare_wochen"):
+                kal.pop(feld, None)
+            stand = kalender.get(kal["id"])
+            # Noch nie erfolgreich gelesen, nicht mehr mit Google verbunden oder andere Quelle: Stand unbekannt.
+            if stand is None or stand[0] is None or kal["id"] not in google or stand[5] != google[kal["id"]]:
+                kal.update(abgedeckt_von=NIE_ABGERUFEN, abgedeckt_bis=NIE_ABGERUFEN)
+                continue
+            abgerufen, von, bis, inhalt, fehler, _, unklar, abgesagt = stand
+            kal.update(abgerufen=abgerufen, abgedeckt_von=von, abgedeckt_bis=bis, abruf_fehler=fehler is not None,
+                       unklare_wochen=json.loads(unklar) if unklar else [])
+            # Letzter bekannter Stand bleibt gespeichert; nach einem Fehler gilt der Kalender als "Stand unbekannt"
+            # (die Ansicht zeigt dann den Hinweis statt der Termine).
+            for termin in json.loads(inhalt):
+                termin["teilnehmer"] = [t for t in termin.get("teilnehmer", []) if t in bekannt]
+                termin["abgesagt"] = [t for t in termin.get("abgesagt", []) if t in bekannt]
+                termine.append(termin)
+            entfaellt.extend(json.loads(abgesagt) if abgesagt else [])
+        roh["termine"] = termine
+        roh["entfaellt"] = entfaellt
+        return roh
+
+    def daten(self) -> dict:
+        return daten_modul.pruefen(self.roh())
+
+    # --- Familie und Quellen (Einstellungsseite) ------------------------------------
+    def familie_laden(self) -> dict | None:
+        with self._verbindung() as db:
+            zeile = db.execute("SELECT wert FROM meta WHERE schluessel = 'familie'").fetchone()
+        return json.loads(zeile[0]) if zeile else None
+
+    def familie(self) -> dict:
+        """Aktuelle Familie (gespeichert oder aus der Datei) mit Kennzeichen des Stands."""
+        familie = self.familie_laden() or familie_modul.familie_aus(self.basis)
+        stand = hashlib.sha256(json.dumps(familie, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:32]
+        return {**familie, "stand": stand}
+
+    def familie_speichern(self, neu: dict, stand: str | None) -> dict:
+        """Speichert nach vollständiger Prüfung. Ein veralteter Stand (anderes Gerät) speichert nichts."""
+        with self.sperre:
+            if stand is not None and stand != self.familie()["stand"]:
+                raise daten_modul.DatenFehler("Die Angaben wurden inzwischen geändert. Bitte neu laden.")
+            geprueft = daten_modul.pruefen(familie_modul.anwenden(self.roh(), neu))
+            _, quellen = self._quellen_aus(neu)
+            alt_konten = {k.kind: k.geheimnis for k in konfiguration.lesen(self.familie()).mensamax}
+            neu_konten = {k.kind: k.geheimnis for k in konfiguration.lesen(neu).mensamax}
+            with self._verbindung() as db:
+                db.execute("INSERT OR REPLACE INTO meta VALUES ('familie', ?)", (json.dumps(neu, ensure_ascii=False),))
+                # Geänderte, entfernte oder neu zugeordnete MensaMax-Konten: neue Zuordnung, ältere Abrufe zählen nicht.
+                for kind in set(alt_konten) | set(neu_konten):
+                    if alt_konten.get(kind) != neu_konten.get(kind):
+                        db.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (f"mensamax_zuordnung/{kind}", secrets.token_hex(8)))
+                # Gespeicherte Termine entfernter oder umgestellter Kalender sofort löschen (nicht erst nach einem Jahr).
+                for kalender_id, quelle in db.execute("SELECT id, quelle FROM abruf_kalender").fetchall():
+                    if quellen.get(kalender_id) != quelle:
+                        db.execute("DELETE FROM abruf_kalender WHERE id = ?", (kalender_id,))
+                self._version_erhoehen(db)
+            return geprueft
+
+    # --- Abrufe echter Quellen (lesender Pilot) ----------------------------------
+    def abruf_version(self) -> str:
+        with self._verbindung() as db:
+            zeile = db.execute("SELECT wert FROM meta WHERE schluessel = 'abruf_version'").fetchone()
+        return zeile[0] if zeile else "0"
+
+    @staticmethod
+    def _version_erhoehen(db) -> None:
+        db.execute("INSERT OR REPLACE INTO meta VALUES ('abruf_version', ?)", (secrets.token_hex(8),))
+
+    # Zuordnung der Quellen (Einstellungsseite bzw. Familiendatei) und aktuelle Google-Verbindungen.
+    def google_verbindungen(self) -> dict[str, str]:
+        with self._verbindung() as db:
+            return {z[0].removeprefix("google_verbindung/"): z[1] for z in db.execute(
+                "SELECT schluessel, wert FROM meta WHERE schluessel LIKE 'google_verbindung/%'")}
+
+    def geheim_bereich(self) -> str:
+        """Kennung dieses Datenordners für seine Zugänge im gemeinsamen Anmeldespeicher (geheim.Bereich); beim ersten
+        Aufruf zufällig angelegt. Bleibt beim Widerruf erhalten."""
+        with self._verbindung() as db:  # OR IGNORE: legen zwei Prozesse gleichzeitig an, gilt die erste Kennung
+            db.execute("INSERT OR IGNORE INTO meta VALUES ('geheim_bereich', ?)", ("ordner-" + secrets.token_hex(8),))
+            return db.execute("SELECT wert FROM meta WHERE schluessel = 'geheim_bereich'").fetchone()[0]
+
+    def google_verbindung_setzen(self, konto: str, verbindung: str | None) -> None:
+        """Merkt die aktuelle Verbindung eines Google-Zugangs (keine Zugangsdaten); None beim Trennen."""
+        with self._verbindung() as db:
+            if verbindung:
+                db.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (f"google_verbindung/{konto}", verbindung))
+            else:
+                db.execute("DELETE FROM meta WHERE schluessel = ?", (f"google_verbindung/{konto}",))
+            self._version_erhoehen(db)
+
+    def mensamax_zuordnungen(self) -> dict[str, str]:
+        """Kennung der aktuellen Zuordnung je Kind; jede neue Zuordnung eines Kontos bekommt eine neue."""
+        with self._verbindung() as db:
+            return {z[0].removeprefix("mensamax_zuordnung/"): z[1] for z in db.execute(
+                "SELECT schluessel, wert FROM meta WHERE schluessel LIKE 'mensamax_zuordnung/%'")}
+
+    def mensamax_stand(self) -> tuple[tuple, dict[str, str]]:
+        """(Konten, Kennzeichen je Kind) aus demselben Datenbankstand. Der Abruf liest genau diese Konten und speichert
+        mit diesem Kennzeichen; ändert sich die Zuordnung inzwischen, passt es nicht mehr und nichts wird gespeichert."""
+        with self.eine_transaktion():
+            familie = self.familie()
+            return konfiguration.lesen(familie).mensamax, self._quellen_aus(familie)[0]
+
+    def mensamax_kennzeichen(self) -> dict[str, str]:
+        """Kennzeichen der gelesenen Quelle je Kind (Konto und Zuordnung)."""
+        return self.mensamax_stand()[1]
+
+    def _quellen_aus(self, familie: dict) -> tuple[dict[str, str], dict[str, str]]:
+        """(MensaMax-Quelle je Kind, Quelle je Kalender) der Zuordnung; Kalender ohne verbundenen Zugang fehlen.
+        Die MensaMax-Quelle enthält die Zuordnung: Nach Entfernen und erneutem Zuordnen desselben Kontos zählen nur
+        Abrufe ab der neuen Zuordnung."""
+        quellen = konfiguration.lesen(familie)
+        verbindungen = self.google_verbindungen()
+        zuordnungen = self.mensamax_zuordnungen()
+        return ({k.kind: k.geheimnis + (f"#{zuordnungen[k.kind]}" if zuordnungen.get(k.kind) else "") for k in quellen.mensamax},
+                {k.id: kalender_quelle(k, verbindungen[k.konto], quellen.emails) for k in quellen.kalender
+                 if verbindungen.get(k.konto)})
+
+    def kalender_kennzeichen(self) -> dict[str, str]:
+        """Kennzeichen der aktuellen Quelle je Kalender (kalender_quelle); Kalender ohne verbundenen Zugang fehlen."""
+        return self._quellen_aus(self.familie())[1]
+
+    def widerruf_stand(self) -> str:
+        with self._verbindung() as db:
+            zeile = db.execute("SELECT wert FROM meta WHERE schluessel = 'widerruf'").fetchone()
+        return zeile[0] if zeile else "0"
+
+    def essen_speichern(self, kind: str, tage: list[dict], guthaben_cent: int | None, jetzt: datetime, konto: str) -> bool:
+        """tage: [{"datum": date, "status": str | None (unbekannt), "gericht", "preis_cent", "hinweis"}].
+        konto: gelesenes MensaMax-Konto (MensaMaxKonto.geheimnis). Gehört es inzwischen nicht mehr zu diesem Kind
+        (Einstellungen während des Abrufs geändert), wird nichts gespeichert (False)."""
+        zeit = jetzt.isoformat(timespec="seconds")
+        with self.eine_transaktion(), self._verbindung() as db:
+            if self._quellen_aus(self.familie())[0].get(kind) != konto:
+                return False
+            for t in tage:
+                db.execute("INSERT OR REPLACE INTO abruf_essen VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                           (kind, t["datum"].isoformat(), zeit, t.get("status"), t.get("gericht"), t.get("preis_cent"),
+                            t.get("hinweis"), konto))
+            if guthaben_cent is not None:
+                db.execute("INSERT OR REPLACE INTO abruf_guthaben VALUES (?, ?, ?, ?)", (kind, zeit, guthaben_cent, konto))
+            self._version_erhoehen(db)
+        return True
+
+    def kalender_speichern(self, kalender_id: str, jetzt: datetime, termine: list[dict] | None = None,
+                           von=None, bis=None, fehler: str | None = None, quelle: str | None = None,
+                           unklare_wochen: list | None = None, entfaellt: list | None = None) -> bool:
+        """Erfolg: Termine ersetzen den letzten Stand. unklare_wochen: Montage der Wochen mit einem unlesbaren Termin; entfaellt: abgesagte Serienvorkommen (nie Termine);
+        deren Stand gilt als unbekannt, der übrige Zeitraum bleibt gültig. Fehler: letzter Stand bleibt, gilt aber als unbekannt.
+        quelle: gelesene Verbindung und Kalender (kalender_quelle). Passt sie nicht mehr zur aktuellen Zuordnung
+        (Kalender entfernt, umgestellt, getrennt oder neu verbunden), wird in derselben Transaktion nichts gespeichert."""
+        zeit = jetzt.isoformat(timespec="seconds")
+        with self.eine_transaktion(), self._verbindung() as db:
+            if self._quellen_aus(self.familie())[1].get(kalender_id) != quelle:
+                return False
+            if fehler is None:
+                db.execute("INSERT OR REPLACE INTO abruf_kalender VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)",
+                           (kalender_id, zeit, von.isoformat(), bis.isoformat(), json.dumps(termine, ensure_ascii=False), zeit, quelle,
+                            json.dumps(sorted(w.isoformat() for w in unklare_wochen or [])),
+                            json.dumps(entfaellt or [], ensure_ascii=False)))
+            else:
+                db.execute("DELETE FROM abruf_kalender WHERE id = ? AND quelle IS NOT ?", (kalender_id, quelle))
+                db.execute("INSERT OR IGNORE INTO abruf_kalender VALUES (?, NULL, NULL, NULL, '[]', ?, ?, ?, NULL, NULL)",
+                           (kalender_id, zeit, fehler, quelle))
+                db.execute("UPDATE abruf_kalender SET versucht = ?, fehler = ? WHERE id = ?", (zeit, fehler, kalender_id))
+            self._version_erhoehen(db)
+        return True
+
+    def protokollieren(self, quelle: str, ziel: str, ok: bool, meldung: str | None, jetzt: datetime) -> None:
+        with self._verbindung() as db:
+            db.execute("INSERT INTO abruf_protokoll VALUES (?, ?, ?, ?, ?)",
+                       (jetzt.isoformat(timespec="seconds"), quelle, ziel, int(ok), meldung))
+
+    def protokoll(self, anzahl: int = 50) -> list[dict]:
+        with self._verbindung() as db:
+            zeilen = db.execute("SELECT zeit, quelle, ziel, ok, meldung FROM abruf_protokoll ORDER BY zeit DESC, rowid DESC LIMIT ?",
+                                (anzahl,)).fetchall()
+        return [{"zeit": z[0], "quelle": z[1], "ziel": z[2], "ok": bool(z[3]), "meldung": z[4]} for z in zeilen]
+
+    def aufraeumen(self, jetzt: datetime) -> int:
+        """Löscht abgerufene Stände und Protokoll, die älter als ein Jahr sind (E7)."""
+        grenze = (jetzt - timedelta(days=AUFBEWAHRUNG_TAGE)).isoformat(timespec="seconds")
+        with self._verbindung() as db:
+            geloescht = sum(db.execute(f"DELETE FROM {tabelle} WHERE julianday({feld}) < julianday(?)", (grenze,)).rowcount
+                            for tabelle, feld in (("abruf_essen", "abgerufen"), ("abruf_guthaben", "abgerufen"),
+                                                  ("abruf_protokoll", "zeit")))
+            # Aktionsprotokoll der Buchungen (und ihre gespeicherten Ergebnisse) ebenfalls nach einem Jahr; offene nie.
+            geloescht += db.execute("DELETE FROM buchungen WHERE zustand NOT IN ('geplant', 'gesendet', 'unklar') "
+                                    "AND julianday(geplant) < julianday(?)", (grenze,)).rowcount
+            db.execute("DELETE FROM bestellanfragen WHERE julianday(erstellt) < julianday(?) AND anfrage_id NOT IN "
+                       "(SELECT anfrage_id FROM buchungen)", (grenze,))
+            # Gespeicherte Termine: letzter erfolgreicher Abruf älter als ein Jahr (z. B. nur noch Fehler).
+            geloescht += db.execute("DELETE FROM abruf_kalender WHERE julianday(COALESCE(abgerufen, versucht)) < julianday(?)",
+                                    (grenze,)).rowcount
+            if geloescht:
+                self._version_erhoehen(db)
+        return geloescht
+
+    def abrufe_loeschen(self) -> None:
+        """Widerruf (E7): alle abgerufenen echten Daten und das Abrufprotokoll löschen. Der neue Widerrufsstand sagt einer
+        gerade laufenden Google-Anmeldung im Webserver, dass sie ihren Zugang nicht behalten darf."""
+        with self._verbindung() as db:
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('widerruf', ?)", (secrets.token_hex(8),))
+            db.execute("DELETE FROM meta WHERE schluessel LIKE 'google_verbindung/%'")
+            for tabelle in ("abruf_essen", "abruf_guthaben", "abruf_kalender", "abruf_protokoll", "buchungen"):
+                db.execute(f"DELETE FROM {tabelle}")
+            db.execute("DELETE FROM bestellanfragen WHERE ergebnis LIKE '%\"simulation\": false%'")
+            self._version_erhoehen(db)
+        with closing(sqlite3.connect(self.pfad)) as db:
+            db.execute("VACUUM")  # gelöschte Inhalte auch aus der Datei entfernen
+
+    # --- Schreiben ------------------------------------------------------------
+    def rhythmus_speichern(self, version: dict, jetzt: datetime, zusatz_pruefung=None) -> dict:
+        """Speichert eine Version (ersetzt eine Version mit gleichem Gültigkeitsbeginn) nach Prüfung.
+        zusatz_pruefung(geprueft) darf ValueError auslösen; dann wird nichts gespeichert."""
+        with self.sperre:
+            roh = self.roh()
+            roh["wochenrhythmus"] = [v for v in roh["wochenrhythmus"] if v["gueltig_ab"] != version["gueltig_ab"]] + [version]
+            geprueft = daten_modul.pruefen(roh)
+            if zusatz_pruefung is not None:
+                zusatz_pruefung(geprueft)
+            with self._verbindung() as db:
+                db.execute("INSERT OR REPLACE INTO rhythmus VALUES (?, ?, ?)",
+                           (version["gueltig_ab"], json.dumps(version), jetzt.isoformat(timespec="seconds")))
+            return geprueft
+
+    def ausnahme_zu_anfrage(self, anfrage_id: str) -> str | None:
+        """Kennung der Ausnahme, die mit dieser Anfrage-Kennung schon angelegt wurde (oder None)."""
+        with self._verbindung() as db:
+            zeile = db.execute("SELECT id FROM ausnahmen WHERE anfrage_id = ?", (anfrage_id,)).fetchone()
+        return zeile[0] if zeile else None
+
+    def ausnahme_anlegen(self, ausnahme: dict, anfrage_id: str, jetzt: datetime) -> tuple[str, bool, dict]:
+        """Legt eine Ausnahme an. Dieselbe Anfrage-Kennung erzeugt nie eine zweite Ausnahme."""
+        with self.sperre:
+            with self._verbindung() as db:
+                vorhanden = db.execute("SELECT id FROM ausnahmen WHERE anfrage_id = ?", (anfrage_id,)).fetchone()
+            if vorhanden:
+                return vorhanden[0], False, self.daten()
+            neue_id = f"x{secrets.token_hex(6)}"
+            eintrag = {**ausnahme, "id": neue_id}
+            roh = self.roh()
+            roh["ausnahmen"].append(eintrag)
+            geprueft = daten_modul.pruefen(roh)
+            with self._verbindung() as db:
+                db.execute("INSERT INTO ausnahmen (id, anfrage_id, inhalt, erstellt) VALUES (?, ?, ?, ?)",
+                           (neue_id, anfrage_id, json.dumps(eintrag), jetzt.isoformat(timespec="seconds")))
+            return neue_id, True, geprueft
+
+    def sim_buchen(self, kind: str, datum: str, anfrage_id: str, jetzt: datetime) -> None:
+        """Simulationsbuchung; eine zweite Buchung desselben Tages ändert nichts."""
+        with self._verbindung() as db:
+            db.execute("DELETE FROM sim_unklar WHERE kind = ? AND datum = ?", (kind, datum))
+            db.execute("DELETE FROM sim_abbestellt WHERE kind = ? AND datum = ?", (kind, datum))
+            db.execute("INSERT OR IGNORE INTO sim_bestellungen VALUES (?, ?, ?, ?)",
+                       (kind, datum, jetzt.isoformat(timespec="seconds"), anfrage_id))
+
+    def sim_abbestellen(self, kind: str, datum: str, jetzt: datetime) -> None:
+        """Simulations-Abbestellung; eine zweite Abbestellung desselben Tages ändert nichts."""
+        with self._verbindung() as db:
+            db.execute("DELETE FROM sim_unklar WHERE kind = ? AND datum = ?", (kind, datum))
+            db.execute("DELETE FROM sim_bestellungen WHERE kind = ? AND datum = ?", (kind, datum))
+            db.execute("INSERT OR IGNORE INTO sim_abbestellt VALUES (?, ?, ?)", (kind, datum, jetzt.isoformat(timespec="seconds")))
+
+    def termin_umplanen(self, termin_id: str, start: str, ende: str, jetzt: datetime) -> dict:
+        """Kalender-Simulator: verschiebt einen Termin nach vollständiger Prüfung der Daten."""
+        with self.sperre:
+            roh = self.roh()
+            termin = next(t for t in roh["termine"] if t.get("id") == termin_id)
+            termin["start"], termin["ende"] = start, ende
+            geprueft = daten_modul.pruefen(roh)
+            with self._verbindung() as db:
+                db.execute("INSERT OR REPLACE INTO sim_termine VALUES (?, ?, ?, ?)",
+                           (termin_id, start, ende, jetzt.isoformat(timespec="seconds")))
+            return geprueft
+
+    def sim_unklar(self, kind: str, datum: str, jetzt: datetime) -> None:
+        with self._verbindung() as db:
+            db.execute("INSERT OR IGNORE INTO sim_unklar VALUES (?, ?, ?)", (kind, datum, jetzt.isoformat(timespec="seconds")))
+
+    def bestellanfrage_laden(self, anfrage_id: str) -> dict | None:
+        with self._verbindung() as db:
+            zeile = db.execute("SELECT ergebnis FROM bestellanfragen WHERE anfrage_id = ?", (anfrage_id,)).fetchone()
+        return json.loads(zeile[0]) if zeile else None
+
+    # --- Buchungen bei echtem MensaMax (Aktionsprotokoll) ----------------------------
+    def buchung_planen(self, anfrage_id: str, aktion: str, zeilen: list[tuple[str, str, int | None]], jetzt: datetime,
+                       konten: dict[str, str] | None = None) -> str | None:
+        """Legt je Kind und Tag einen Eintrag "geplant" an (alles oder nichts). Gibt einen Grund zurück, wenn nichts geplant wurde:
+        Für ein Kind und einen Tag ist noch eine andere Aktion offen. Dieselbe Kennung legt nie zweimal an (sie führt nie ein
+        zweites Mal aus)."""
+        zeit = jetzt.isoformat(timespec="seconds")
+        with self.sperre, self._verbindung() as db:
+            if db.execute("SELECT 1 FROM buchungen WHERE anfrage_id = ?", (anfrage_id,)).fetchone():
+                return "Diese Kennung wurde schon verwendet."
+            for kind, datum, _ in zeilen:
+                offen = db.execute("SELECT 1 FROM buchungen WHERE kind = ? AND datum = ? AND zustand IN ('geplant', 'gesendet', 'unklar')",
+                                   (kind, datum)).fetchone()
+                if offen:
+                    return (f"Für {datum} ist noch eine Bestellung oder Abbestellung offen. Bitte zuerst warten, bis homebase sie "
+                            "bei MensaMax geklärt hat (Abruf), oder in MensaMax prüfen.")
+            for kind, datum, preis in zeilen:
+                db.execute("INSERT INTO buchungen (anfrage_id, kind, datum, aktion, preis_cent, zustand, konto, geplant) "
+                           "VALUES (?, ?, ?, ?, ?, 'geplant', ?, ?)", (anfrage_id, kind, datum, aktion, preis, (konten or {}).get(kind), zeit))
+        return None
+
+    def buchung_senden(self, anfrage_id: str, kind: str, datum: str, jetzt: datetime) -> None:
+        """"geplant" -> "gesendet", unmittelbar bevor der Klick ausgelöst wird. Ohne diesen Zustand wird nie gesendet."""
+        with self.sperre, self._verbindung() as db:
+            geaendert = db.execute("UPDATE buchungen SET zustand = 'gesendet', gesendet = ? WHERE anfrage_id = ? AND kind = ? AND datum = ? "
+                                   "AND zustand = 'geplant'", (jetzt.isoformat(timespec="seconds"), anfrage_id, kind, datum)).rowcount
+        if geaendert != 1:
+            raise RuntimeError("Buchung nicht im Zustand 'geplant'.")
+
+    def buchung_setzen(self, anfrage_id: str, kind: str, datum: str, zustand: str, grund: str | None, jetzt: datetime,
+                       nur_aus: tuple[str, ...] = BUCHUNG_OFFEN, manuell: bool = False) -> bool:
+        """Setzt den Zustand eines offenen Eintrags (nur aus den angegebenen Zuständen). manuell: Der Ausgang ist nur in MensaMax
+        selbst zu klären (z. B. weitere Tage geändert); das Nachlesen bestätigt ihn nie als Erfolg."""
+        if zustand not in BUCHUNG_ZUSTAENDE:
+            raise ValueError(zustand)
+        platz = ", ".join("?" * len(nur_aus))
+        beendet = jetzt.isoformat(timespec="seconds") if zustand not in BUCHUNG_OFFEN else None
+        with self.sperre, self._verbindung() as db:
+            return db.execute(f"UPDATE buchungen SET zustand = ?, grund = ?, beendet = ?, manuell = ? WHERE anfrage_id = ? AND kind = ? "
+                              f"AND datum = ? AND zustand IN ({platz})",
+                              (zustand, grund, beendet, int(manuell), anfrage_id, kind, datum, *nur_aus)).rowcount == 1
+
+    def buchungen(self, anfrage_id: str | None = None, nur_offen: bool = False) -> list[dict]:
+        bedingung, werte = [], []
+        if anfrage_id is not None:
+            bedingung.append("anfrage_id = ?")
+            werte.append(anfrage_id)
+        if nur_offen:
+            bedingung.append("zustand IN ('geplant', 'gesendet', 'unklar')")
+        with self._verbindung() as db:
+            zeilen = db.execute("SELECT anfrage_id, kind, datum, aktion, preis_cent, zustand, grund, konto, manuell, geplant, gesendet, beendet FROM buchungen"
+                                + (" WHERE " + " AND ".join(bedingung) if bedingung else "") + " ORDER BY geplant, kind, datum", werte).fetchall()
+        felder = ("anfrage_id", "kind", "datum", "aktion", "preis_cent", "zustand", "grund", "konto", "manuell", "geplant", "gesendet", "beendet")
+        return [dict(zip(felder, z)) for z in zeilen]
+
+    def bestellanfrage_ersetzen(self, anfrage_id: str, ergebnis: dict, jetzt: datetime) -> None:
+        with self._verbindung() as db:
+            db.execute("INSERT OR REPLACE INTO bestellanfragen VALUES (?, ?, ?)",
+                       (anfrage_id, json.dumps(ergebnis), jetzt.isoformat(timespec="seconds")))
+
+    def bestellanfrage_speichern(self, anfrage_id: str, ergebnis: dict, jetzt: datetime) -> None:
+        with self._verbindung() as db:
+            db.execute("INSERT OR IGNORE INTO bestellanfragen VALUES (?, ?, ?)",
+                       (anfrage_id, json.dumps(ergebnis), jetzt.isoformat(timespec="seconds")))
+
+    def anfrage_klaeren(self, anfrage_id: str, jetzt: datetime) -> dict | None:
+        """Gespeichertes Ergebnis eines Auftrags oder, falls es keines gibt, die Kennung dauerhaft verwerfen
+        (Rückgabe None). Beides in einer Schreibtransaktion, damit keine Buchung dazwischen speichert."""
+        with self._verbindung() as db:
+            zeile = db.execute("SELECT ergebnis FROM bestellanfragen WHERE anfrage_id = ?", (anfrage_id,)).fetchone()
+            if zeile:
+                return json.loads(zeile[0])
+            db.execute("INSERT OR IGNORE INTO verworfene_anfragen VALUES (?, ?)", (anfrage_id, jetzt.isoformat(timespec="seconds")))
+        return None
+
+    def anfrage_verworfen(self, anfrage_id: str) -> bool:
+        with self._verbindung() as db:
+            return db.execute("SELECT 1 FROM verworfene_anfragen WHERE anfrage_id = ?", (anfrage_id,)).fetchone() is not None
+
+    def einstellungen_laden(self) -> dict | None:
+        with self._verbindung() as db:
+            zeile = db.execute("SELECT wert FROM meta WHERE schluessel = 'einstellungen'").fetchone()
+        return json.loads(zeile[0]) if zeile else None
+
+    def einstellungen_speichern(self, werte: dict) -> None:
+        with self.sperre, self._verbindung() as db:
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('einstellungen', ?)", (json.dumps(werte),))
+
+    def ausnahme_loeschen(self, ausnahme_id: str, jetzt: datetime) -> bool:
+        with self.sperre, self._verbindung() as db:
+            geaendert = db.execute("UPDATE ausnahmen SET geloescht = ? WHERE id = ? AND geloescht IS NULL",
+                                   (jetzt.isoformat(timespec="seconds"), ausnahme_id)).rowcount
+            return geaendert == 1
+
+
+class _Transaktion:
+    """Eine Verbindung je Vorgang; alles darin wird gemeinsam gespeichert oder verworfen."""
+
+    def __init__(self, db: sqlite3.Connection):
+        self.db = db
+
+    def __enter__(self) -> sqlite3.Connection:
+        self.db.execute("BEGIN IMMEDIATE")
+        return self.db
+
+    def __exit__(self, typ, wert, spur):
+        with closing(self.db):
+            if typ is None:
+                self.db.execute("COMMIT")
+            else:
+                self.db.execute("ROLLBACK")
+        return False

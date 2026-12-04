@@ -1,0 +1,4 @@
+playwright==1.65.2
+pywin32==312
+recurring-ical-events==3.8.2
+tzdata==2026.6

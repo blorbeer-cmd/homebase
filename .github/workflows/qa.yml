@@ -1,0 +1,150 @@
+name: QA
+
+# Actions-Minuten sparen (Windows zählt doppelt): Der günstige Ubuntu-Job „QA“ (Lint, Regeln, API,
+# Secret-Scan) läuft immer. Windows-Tests (Browser, Prototyp) und Docker laufen danach nur, wenn
+# QA grün ist und Code geändert wurde, und bei PRs erst, wenn der PR nicht mehr Entwurf ist
+# („Ready for review“). Auf main nach dem Merge laufen QA und Docker; Windows nur auf Knopfdruck
+# (Actions → QA → Run workflow), denn der PR-Lauf hat den gemergten Stand schon geprüft.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# PRs: ein neuer Push bricht den alten Lauf ab. main: je Commit eine eigene Gruppe, damit kein
+# Lauf (auch kein wiederholter älterer) den wartenden Lauf eines neueren Merges verdrängt; nach
+# grüner QA veröffentlicht image.yml das Image, und der Home-Lab-Server übernimmt es.
+concurrency:
+  group: ${{ github.ref == 'refs/heads/main' && format('qa-main-{0}', github.sha) || format('qa-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  qa:
+    name: QA
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      code: ${{ steps.aenderungen.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Code geändert?
+        id: aenderungen
+        env:
+          BASIS: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # Nur Doku (Markdown, docs/, design/, Agenten-Anleitungen) geändert: Windows und Docker sparen.
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! dateien="$(git diff --name-only "$BASIS" HEAD)"; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          code="$(printf '%s\n' "$dateien" | grep -vE '\.md$|^docs/|^design/|^\.claude/|^\.agents/|^\.codex/' || true)"
+          if [ -n "$code" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Nur Dokumentation geändert; Windows-Tests und Docker-Prüfung entfallen."
+          fi
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38  # v6
+        with:
+          node-version-file: .nvmrc
+      - name: Markdown, YAML, Skills, Secrets
+        run: bash scripts/qa.sh
+        env:
+          CI: "true"
+
+  tests:
+    name: Tests (Windows)
+    needs: qa
+    if: >-
+      needs.qa.outputs.code == 'true' && (github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'pull_request' && !github.event.pull_request.draft))
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Offline tests (Microsoft Edge, no provider access)
+        run: python -m unittest test_mensa -v
+      - name: homebase tests (rules, API, browser with Microsoft Edge)
+        run: python -m unittest discover -s tests -t . -v
+        env:
+          HOMEBASE_UI_PFLICHT: "1"
+
+  docker:
+    name: Docker image (build and smoke test)
+    needs: qa
+    if: needs.qa.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+      - name: Build image
+        run: docker build -t homebase:ci .
+      - name: Start container and check access rules
+        run: |
+          docker run -d --name homebase -p 127.0.0.1:8080:8080 --read-only --cap-drop ALL \
+            -e HOMEBASE_CODE_ELTERN=ci-eltern-code-01 -e HOMEBASE_CODE_FAMILIE=ci-familie-code-01 homebase:ci
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8080/ >/dev/null && break; sleep 1; done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/tag)" = "401"
+          curl -fsS -c cookies.txt -H 'Content-Type: application/json' \
+            --data '{"code":"ci-familie-code-01"}' http://127.0.0.1:8080/api/anmelden
+          curl -fsS -b cookies.txt http://127.0.0.1:8080/api/woche | grep -q '"rolle": "familie"'
+      - name: Change parent code with data volume and keep it after restart
+        run: |
+          docker volume create homebase-daten-ci
+          starten() {
+            docker run -d --name homebase-daten -p 127.0.0.1:8081:8080 --read-only --cap-drop ALL \
+              --security-opt no-new-privileges:true -v homebase-daten-ci:/daten -e HOMEBASE_DATENORDNER=/daten \
+              -e HOMEBASE_CODE_ELTERN=ci-eltern-code-01 -e HOMEBASE_CODE_FAMILIE=ci-familie-code-01 homebase:ci
+            for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8081/ >/dev/null && break; sleep 1; done
+          }
+          anmelden() {
+            curl -s -o /dev/null -w '%{http_code}' -c "$2" -H 'Content-Type: application/json' \
+              --data "{\"code\":\"$1\"}" http://127.0.0.1:8081/api/anmelden
+          }
+          starten
+          test "$(anmelden ci-eltern-code-01 eltern.txt)" = "200"
+          curl -fsS -b eltern.txt -X PUT -H 'Content-Type: application/json' \
+            --data '{"aktuell":"ci-eltern-code-01","neu":"ci-neuer-code-02"}' http://127.0.0.1:8081/api/zugangscode
+          docker rm -f homebase-daten
+          starten
+          test "$(anmelden ci-neuer-code-02 neu.txt)" = "200"
+          test "$(anmelden ci-eltern-code-01 alt.txt)" = "401"
+          docker run --rm -v homebase-daten-ci:/daten --entrypoint sh homebase:ci -c '! grep -q ci-neuer-code-02 /daten/zugang.json'
+      - name: Reset forgotten parent code without losing planning data
+        run: |
+          # Weg aus docs/etappe-a.md: nur zugang.json löschen, homebase.sqlite3 bleibt erhalten.
+          docker rm -f homebase-daten
+          docker run --rm -v homebase-daten-ci:/daten --entrypoint rm homebase:ci -f /daten/zugang.json
+          docker run --rm -v homebase-daten-ci:/daten --entrypoint sh homebase:ci -c 'test -f /daten/homebase.sqlite3'
+          docker run -d --name homebase-daten -p 127.0.0.1:8081:8080 --read-only --cap-drop ALL \
+            --security-opt no-new-privileges:true -v homebase-daten-ci:/daten -e HOMEBASE_DATENORDNER=/daten \
+            -e HOMEBASE_CODE_ELTERN=ci-eltern-code-01 -e HOMEBASE_CODE_FAMILIE=ci-familie-code-01 homebase:ci
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8081/ >/dev/null && break; sleep 1; done
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+            --data '{"code":"ci-eltern-code-01"}' http://127.0.0.1:8081/api/anmelden)" = "200"
+      - name: Container log
+        if: always()
+        run: |
+          docker logs homebase || true
+          docker logs homebase-daten || true

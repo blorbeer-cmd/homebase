@@ -1,0 +1,13 @@
+{
+  // Lange Zeilen und Tabellen sind in der deutschen Doku üblich.
+  "config": {
+    "default": true,
+    "MD013": false,
+    "MD024": { "siblings_only": true },
+    "MD033": false,
+    "MD041": false,
+    "MD029": false,
+    "MD060": false
+  },
+  "ignores": ["node_modules/**", ".qa-tools/**", ".venv/**"]
+}
