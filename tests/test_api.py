@@ -353,6 +353,28 @@ class OhneAnmeldungA5(ServerTest):
         antwort, _ = self.anfrage("GET", "/api/tag", keks=keks)
         self.assertEqual(antwort.status, 401)
 
+    def test_abgelehnte_anfrage_mit_inhalt_endet_ohne_verbindungsabbruch(self):
+        # CI PR #17 (Windows, WinError 10053): http.client sendet Kopf und Inhalt getrennt. Antwortet der Server schon
+        # nach dem Kopf und schließt, trifft der Inhalt auf eine geschlossene Verbindung; das Betriebssystem bricht sie
+        # hart ab und verwirft die bereits empfangene Antwort. Der Test erzwingt diese Reihenfolge.
+        import socket
+        familie = self.anmelden(FAMILIE)
+        roh = json.dumps({"gueltig_ab": "2026-12-07", "fuellung": "x" * 2000}).encode()
+        for keks, status in ((None, b" 401 "), (familie, b" 403 ")):
+            for _ in range(3):
+                zeilen = ["PUT /api/wochenrhythmus HTTP/1.1", "Host: 127.0.0.1", "Content-Type: application/json",
+                          f"Content-Length: {len(roh)}"] + ([f"Cookie: {server.COOKIE}={keks}"] if keks else [])
+                kopf = "\r\n".join(zeilen) + "\r\n\r\n"
+                with socket.create_connection(("127.0.0.1", self.port), timeout=10) as s:
+                    s.sendall(kopf.encode())
+                    time.sleep(0.3)
+                    s.sendall(roh)
+                    time.sleep(0.3)
+                    antwort = b""
+                    while chunk := s.recv(65536):
+                        antwort += chunk
+                self.assertIn(status, antwort.split(b"\r\n", 1)[0])
+
     def test_einstellungen_aendern_ohne_anmeldung_abgelehnt(self):
         antwort, _ = self.anfrage("PUT", "/api/einstellungen", {"kalender_max_alter_minuten": 60})
         self.assertEqual(antwort.status, 401)

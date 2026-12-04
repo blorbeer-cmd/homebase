@@ -752,18 +752,56 @@ input.datum-wahl { width: 10rem; }
 .datum-nav { min-height: var(--touch); align-items: center; }
 .datum-nav > * { height: var(--touch); }
 
-/* Familie und Quellen */
-.familie-raster { display: grid; gap: var(--space-4); margin-bottom: var(--space-4); }
-@media (min-width: 900px) { .familie-raster { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
-.familie-raster > .panel { display: grid; gap: var(--space-3); }
-.familie-eintrag .abschnitt { margin-top: var(--space-2); }
+/* Profil: Familie (Liste und Eintrag), Quellen, Einstellungen */
+.familie-layout { display: grid; gap: var(--space-4); align-items: start; }
+@media (min-width: 900px) { .familie-layout { grid-template-columns: minmax(280px, 2fr) minmax(0, 3fr); } }
+@media (max-width: 899px) {
+  .familie-layout.mit-detail .familie-liste { display: none; }  /* Handy: Eintrag ersetzt die Liste, „Zurück“ führt zurück */
+  .familie-leer { display: none; }
+}
+@media (min-width: 900px) { .familie-zurueck { display: none; } }
+.familie-liste, .familie-detail, .familie-felder { display: grid; gap: var(--space-3); }
+fieldset.familie-felder, fieldset.familie-aktionen { border: 0; margin: 0; padding: 0; min-width: 0; }
+fieldset.familie-aktionen { border-top: 1px solid var(--edge); padding-top: var(--space-3); }
+.familie-gruppe { font-size: var(--text-m); margin-top: var(--space-2); }
+.familie-gruppe:first-of-type { margin-top: 0; }
+.familie-liste-eintraege { list-style: none; margin: 0; padding: 0; display: grid; }
+.familie-liste-eintraege > li + li { border-top: 1px solid var(--edge); }
+.familie-zeile {
+  display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: var(--space-3);
+  min-height: var(--touch); padding: var(--space-2); border-radius: var(--radius-s); color: var(--ink); text-decoration: none;
+}
+.familie-zeile:hover, .familie-zeile[aria-current="true"] { background: var(--lilac); }
+.familie-zeile[aria-current="true"] { box-shadow: inset 3px 0 0 var(--plum); }
+.familie-zeichen {
+  width: 36px; height: 36px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--lilac); color: var(--plum); font-weight: 700; font-size: var(--text-s);
+}
+.familie-zeichen .icon { width: 20px; height: 20px; }
+.familie-text { display: grid; min-width: 0; }
+.familie-text > * { overflow-wrap: anywhere; }
+.chip { font-size: var(--text-s); font-weight: 600; padding: 2px var(--space-2); border-radius: var(--radius-s); white-space: nowrap; }
+.chip.ok { background: var(--mint); color: var(--pine); }
+.chip.offen { background: var(--apricot); color: var(--alert); }
+.chip.neutral { background: transparent; color: var(--muted-ink); border: 1px solid var(--edge); }
+@media (max-width: 379px) { .familie-zeile { grid-template-columns: 36px minmax(0, 1fr); } .familie-zeile .chip { grid-column: 2; justify-self: start; } }
+.familie-neu { justify-self: start; }
+.familie-zurueck { justify-self: start; }
+.familie-detail-kopf h2 { margin: 0; }
+.familie-aktionen { border-top: 1px solid var(--edge); padding-top: var(--space-3); }
+.familie-aktionen .entfernen { margin-left: auto; color: var(--berry); }
+.familie-detail .form-meldung:empty, .familie-detail .ok-text:empty { display: none; }
+.gruppe { border: 1px solid var(--edge); border-radius: var(--radius-m); padding: var(--space-3); margin: 0; min-width: 0; display: grid; gap: var(--space-2); }
+.gruppe legend { font-weight: 650; padding: 0 var(--space-1); }
+.einstellungen-panel { max-width: 720px; }
+.einstellungen-gruppen { gap: var(--space-3); }
+.fristen { display: grid; gap: var(--space-2) var(--space-3); }
+@media (min-width: 560px) { .fristen { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .familie-google { display: grid; gap: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--edge); }
 .familie-details summary { min-height: var(--touch); display: flex; align-items: center; cursor: pointer; font-weight: 600; }
 .familie-details { display: grid; gap: var(--space-2); }
-.familie-speichern { display: grid; gap: var(--space-2); }
 textarea {
   width: 100%; padding: var(--space-2) var(--space-3); font: inherit; color: inherit;
   border: 1px solid var(--edge); border-radius: var(--radius-s); background: var(--paper); resize: vertical;
 }
 input[type="file"] { max-width: 100%; min-height: var(--touch); }
-.familie-speichern .form-meldung:empty, .familie-speichern .ok-text:empty { min-height: 0; }

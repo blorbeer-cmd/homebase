@@ -316,16 +316,20 @@ function aktuelleRoute() {
   const datum = /^\d{4}-\d{2}-\d{2}$/.test(teile[1] || "") ? teile[1] : null;
   if (teile[0] === "woche") return { ansicht: "woche", datum };
   if (teile[0] === "essen") return { ansicht: "essen", datum };
-  if (teile[0] === "profil" && teile[1] === "familie") return { ansicht: "familie", datum: null };
-  if (teile[0] === "profil") return { ansicht: "profil", datum: null };
+  if (teile[0] === "profil") {
+    // Profil: Zugang, Familie (Liste, Eintrag #/profil/familie/<kind|person|kalender>/<id>), Quellen, Einstellungen
+    const bereich = ["familie", "quellen", "einstellungen"].includes(teile[1]) ? teile[1] : "zugang";
+    const eintrag = bereich === "familie" && ["kind", "person", "kalender"].includes(teile[2]) && teile[3]
+      ? { typ: teile[2], id: decodeURIComponent(teile[3]) } : null;
+    return { ansicht: "profil", bereich, eintrag, datum: null };
+  }
   if (teile[0] === "planen") return { ansicht: "planen", bereich: "ausnahmen", datum: null, vorgabe };
   if (teile[0] === "tag" && datum) return { ansicht: "tag", datum };
   return { ansicht: "heute", datum: null };
 }
 
 function navMarkieren(r) {
-  const aktiv = { heute: "uebersicht", tag: "uebersicht", woche: "uebersicht", essen: "organisieren", planen: "organisieren",
-    familie: "profil" }[r.ansicht] || r.ansicht;
+  const aktiv = { heute: "uebersicht", tag: "uebersicht", woche: "uebersicht", essen: "organisieren", planen: "organisieren" }[r.ansicht] || r.ansicht;
   for (const link of document.querySelectorAll("[data-nav]")) {
     if (link.dataset.nav === aktiv) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
   }
@@ -354,13 +358,7 @@ async function routeZeichnen({ hintergrund = false } = {}) {
   if (r.ansicht === "profil") {
     standSetzen(null);
     bannerSetzen(null);
-    await zeichneProfil();
-    return true;
-  }
-  if (r.ansicht === "familie") {
-    standSetzen(null);
-    bannerSetzen(null);
-    await zeichneFamilie();
+    await zeichneProfil(r);
     return true;
   }
   if (r.ansicht === "planen") {
@@ -2325,8 +2323,29 @@ function terminUmplanen(t, ausloeser = null) {
   dialog.showModal();
 }
 
-// ---------- Profil ----------
-function zeichneProfil() {
+// ---------- Profil: Reiter Zugang, Familie, Quellen und Einstellungen ----------
+// Das Küchentablet sieht nur „Zugang“ (Anmeldung, Darstellung). Familie, Quellen und Einstellungen sind nur für Eltern;
+// das prüft der Server, die Oberfläche blendet sie nur aus.
+const PROFIL_REITER = [["zugang", "Zugang", "#/profil"], ["familie", "Familie", "#/profil/familie"],
+  ["quellen", "Quellen", "#/profil/quellen"], ["einstellungen", "Einstellungen", "#/profil/einstellungen"]];
+
+function profilKopf(bereich, titel, untertitel, id) {
+  return [zustand.rolle === "eltern" ? unterReiter("Profil", PROFIL_REITER, bereich) : null,
+    el("div", { class: "view-head" }, el("div", {}, el("h1", { id }, titel), el("p", { class: "sub" }, untertitel)))].filter(Boolean);
+}
+
+function zeichneProfil(r) {
+  const bereich = zustand.rolle === "eltern" ? r.bereich : "zugang";
+  if (bereich === "familie") return zeichneFamilie(r);
+  if (bereich === "quellen") return zeichneQuellen();
+  if (bereich === "einstellungen") {
+    return inhalt.replaceChildren(...profilKopf("einstellungen", "Einstellungen", "Gelten für beide Eltern und das Küchentablet",
+      "einstellungen-titel"), einstellungenKarte());
+  }
+  return zeichneZugang();
+}
+
+function zeichneZugang() {
   const eltern = zustand.rolle === "eltern";
   const schema = schemaLesen();
   const optionen = [["system", "Systemdesign"], ["light", "Hell"], ["dark", "Dunkel"]];
@@ -2352,17 +2371,8 @@ function zeichneProfil() {
     el("h2", { id: "zugang-titel" }, "Zugangscode"),
     el("p", { class: "small" }, "Den Code des Familienbildschirms legen die Eltern beim Start von homebase fest."));
 
-  const teile = [konto, darstellung, zugang];
-  if (eltern) {
-    teile.push(el("section", { class: "panel", "aria-labelledby": "familie-titel" },
-      el("h2", { id: "familie-titel" }, "Familie und Quellen"),
-      el("p", { class: "small" }, "Kinder, Personen, Kalender und MensaMax-Konten verwalten, Google verbinden."),
-      el("div", { class: "actions links" }, el("a", { class: "nav-btn ghost", href: "#/profil/familie" }, "Öffnen"))));
-    teile.push(einstellungenKarte());
-  }
-  inhalt.replaceChildren(
-    el("div", { class: "view-head" }, el("div", {}, el("h1", {}, "Profil"), el("p", { class: "sub" }, "Konto, Darstellung und Einstellungen"))),
-    el("div", { class: "profil-raster" }, teile));
+  inhalt.replaceChildren(...profilKopf("zugang", "Profil", "Dein Zugang und die Darstellung auf diesem Gerät"),
+    el("div", { class: "profil-raster" }, konto, darstellung, zugang));
 }
 
 // Der Server prüft den bisherigen Code und speichert nur einen Hash.
@@ -2427,30 +2437,34 @@ function einstellungenKarte() {
   const meldung = el("p", { class: "form-meldung", role: "alert" });
   const status = el("p", { class: "small ok-text", role: "status" });
   const feld = (id, name, typ, attrs) => el("input", { id, name, type: typ, required: true, ...attrs });
-  const form = el("form", { class: "einstellungen", novalidate: true, "aria-labelledby": "einstellungen-titel" },
-    el("h2", { id: "einstellungen-titel" }, "Einstellungen"),
-    el("p", { class: "muted small" }, "Ab wann ein Stand als zu alt gilt. Gilt für beide Eltern und den Familienbildschirm."),
-    el("label", { for: "e-mensamax" }, "Essensstatus zu alt nach (Stunden)"),
-    feld("e-mensamax", "mensamax_max_alter_stunden", "number", { min: 1, max: 168, step: 1, inputmode: "numeric" }),
-    el("label", { for: "e-kalender" }, "Kalender zu alt nach (Minuten)"),
-    feld("e-kalender", "kalender_max_alter_minuten", "number", { min: 1, max: 1440, step: 1, inputmode: "numeric" }),
-    zustand.lesebetrieb ? el("label", { for: "e-zeitraum" }, "Kalender abrufen für den Zeitraum ab dieser Woche") : null,
-    zustand.lesebetrieb ? el("select", { id: "e-zeitraum", name: "kalender_zeitraum" },
-      ZEITRAEUME.map(([wert, text]) => el("option", { value: wert }, text))) : null,
-    zustand.lesebetrieb ? el("p", { class: "small muted" }, "Je länger der Zeitraum, desto mehr Termine speichert homebase auf diesem PC (auch Titel persönlicher Kalender). Die Änderung gilt ab dem nächsten Abruf (z. B. „Jetzt abrufen“ beim Datenstand).") : null,
-    el("label", { for: "e-erinnerung" }, "Erinnerung am Vortag um"),
-    feld("e-erinnerung", "erinnerung_vortag", "time", {}),
-    el("h3", { class: "abschnitt" }, "Kita-Fristen fürs Mittagessen"),
-    el("p", { class: "small muted" }, "Leer lassen, solange die Frist nicht bekannt ist. Die Vorschau beim Planen nennt sie dann."),
-    el("label", { for: "e-best-tage" }, "Bestellen: Tage vorher"),
-    el("input", { id: "e-best-tage", name: "bestellen_tage_vorher", type: "number", min: 0, max: 14, step: 1, inputmode: "numeric" }),
-    el("label", { for: "e-best-bis" }, "Bestellen: bis Uhrzeit"),
-    el("input", { id: "e-best-bis", name: "bestellen_bis", type: "time" }),
-    el("label", { for: "e-abb-tage" }, "Abbestellen: Tage vorher"),
-    el("input", { id: "e-abb-tage", name: "abbestellen_tage_vorher", type: "number", min: 0, max: 14, step: 1, inputmode: "numeric" }),
-    el("label", { for: "e-abb-bis" }, "Abbestellen: bis Uhrzeit"),
-    el("input", { id: "e-abb-bis", name: "abbestellen_bis", type: "time" }),
-    el("p", { class: "small muted" }, "Erinnerungen werden erst in einer späteren Etappe verschickt. Mit Datenordner bleiben die Werte nach einem Neustart erhalten."),
+  const gruppe = (titel, ...teile) => el("fieldset", { class: "gruppe" }, el("legend", {}, titel), ...teile);
+  const form = el("form", { class: "einstellungen einstellungen-gruppen", novalidate: true, "aria-labelledby": "einstellungen-titel" },
+    gruppe("Aktualität",
+      el("p", { class: "muted small" }, "Ab wann ein Stand als zu alt gilt."),
+      el("label", { for: "e-mensamax" }, "Essensstatus zu alt nach (Stunden)"),
+      feld("e-mensamax", "mensamax_max_alter_stunden", "number", { min: 1, max: 168, step: 1, inputmode: "numeric" }),
+      el("label", { for: "e-kalender" }, "Kalender zu alt nach (Minuten)"),
+      feld("e-kalender", "kalender_max_alter_minuten", "number", { min: 1, max: 1440, step: 1, inputmode: "numeric" })),
+    zustand.lesebetrieb ? gruppe("Kalender-Abruf",
+      el("label", { for: "e-zeitraum" }, "Kalender abrufen für den Zeitraum ab dieser Woche"),
+      el("select", { id: "e-zeitraum", name: "kalender_zeitraum" }, ZEITRAEUME.map(([wert, text]) => el("option", { value: wert }, text))),
+      el("p", { class: "small muted" }, "Je länger der Zeitraum, desto mehr Termine speichert homebase auf diesem PC (auch Titel persönlicher Kalender). Die Änderung gilt ab dem nächsten Abruf (z. B. „Kalender abrufen“ beim Datenstand).")) : null,
+    gruppe("Erinnerung",
+      el("label", { for: "e-erinnerung" }, "Erinnerung am Vortag um"),
+      feld("e-erinnerung", "erinnerung_vortag", "time", {}),
+      el("p", { class: "small muted" }, "Erinnerungen werden erst in einer späteren Etappe verschickt.")),
+    gruppe("Kita-Fristen fürs Mittagessen",
+      el("p", { class: "small muted" }, "Leer lassen, solange die Frist nicht bekannt ist. Die Vorschau beim Planen nennt sie dann."),
+      el("div", { class: "fristen" },
+        el("div", { class: "feld" }, el("label", { for: "e-best-tage" }, "Bestellen: Tage vorher"),
+          el("input", { id: "e-best-tage", name: "bestellen_tage_vorher", type: "number", min: 0, max: 14, step: 1, inputmode: "numeric" })),
+        el("div", { class: "feld" }, el("label", { for: "e-best-bis" }, "Bestellen: bis Uhrzeit"),
+          el("input", { id: "e-best-bis", name: "bestellen_bis", type: "time" })),
+        el("div", { class: "feld" }, el("label", { for: "e-abb-tage" }, "Abbestellen: Tage vorher"),
+          el("input", { id: "e-abb-tage", name: "abbestellen_tage_vorher", type: "number", min: 0, max: 14, step: 1, inputmode: "numeric" })),
+        el("div", { class: "feld" }, el("label", { for: "e-abb-bis" }, "Abbestellen: bis Uhrzeit"),
+          el("input", { id: "e-abb-bis", name: "abbestellen_bis", type: "time" })))),
+    el("p", { class: "small muted" }, "Mit Datenordner bleiben die Werte nach einem Neustart erhalten."),
     meldung, status,
     el("div", { class: "actions links" }, el("button", { type: "submit", class: "primary" }, "Speichern")));
   const sitzung = zustand.sitzung;
@@ -2495,212 +2509,585 @@ function einstellungenKarte() {
       meldung.textContent = fehler.message;
     }
   });
-  return el("section", { class: "panel" }, form);
+  return el("section", { class: "panel einstellungen-panel" }, form);
 }
 
-// ---------- Familie und Quellen (nur Eltern; Zugänge nur am PC selbst, das prüft der Server) ----------
-const KALENDER_ARTEN = [["familie", "Familienkalender"], ["persoenlich", "Persönlicher Kalender"], ["grosseltern", "Großeltern"]];
+// ---------- Familie und Quellen (nur Eltern; Kennwörter und Google nur am PC selbst, das prüft der Server) ----------
 const PERSONEN_ARTEN = [["elternteil", "Elternteil"], ["grosseltern", "Großeltern"]];
+const EIGENE_KALENDER_ARTEN = [["persoenlich", "Persönlicher Kalender"], ["grosseltern", "Großeltern-Kalender"]];
+// Ungespeicherte Änderungen je Eintrag ("kind:<id>", "person:<id>", "kalender:<id>", neu: "<typ>:neu"). Sie bleiben beim
+// Wechsel zwischen Liste und Einträgen erhalten, bis „Speichern“ oder „Verwerfen“. basis: der Eintrag beim Beginn der
+// Bearbeitung; hat ihn inzwischen jemand anders geändert, wird nicht gespeichert.
+const familieEntwuerfe = { sitzung: null, eintraege: new Map() };
+const googleListen = { sitzung: null, konten: new Map() };  // Google-Zugang -> { kalender } oder { laedt } / { fehler }
 let familieNummer = 0;
+let familieRueckmeldung = null;  // Text, der nach dem Speichern auf der nächsten Seite erscheint
+// Laufende Speicherungen je Eintrag: Solange sie laufen, ist der Eintrag nur lesbar, damit keine Eingabe entsteht,
+// die beim Abschluss mit dem gespeicherten Entwurf verworfen würde. Gebunden an die Sitzung: Die Antwort einer
+// Anfrage der alten Sitzung kommt nach dem Abmelden nie an, ihre Sperre darf deshalb nicht bleiben.
+const familieSpeichert = { sitzung: null, eintraege: new Map() };
 
-async function zeichneFamilie() {
+function familieSperren() {
+  if (familieSpeichert.sitzung !== zustand.sitzung) {
+    familieSpeichert.sitzung = zustand.sitzung;
+    familieSpeichert.eintraege.clear();
+  }
+  return familieSpeichert.eintraege;
+}
+
+function familieEntwurfsliste() {
+  if (familieEntwuerfe.sitzung !== zustand.sitzung) {
+    familieEntwuerfe.sitzung = zustand.sitzung;
+    familieEntwuerfe.eintraege.clear();
+  }
+  return familieEntwuerfe.eintraege;
+}
+
+function googleListenFuer() {
+  if (googleListen.sitzung !== zustand.sitzung) {
+    googleListen.sitzung = zustand.sitzung;
+    googleListen.konten.clear();
+  }
+  return googleListen.konten;
+}
+
+const ohneKennwort = ({ kennwort, ...rest }) => rest;
+const gleich = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+function googleStatus(geladen, konto) {
+  return (geladen.google || []).find((g) => g.konto === (konto || "standard"));
+}
+
+// Ein Eintrag der Liste: Name, eine Zeile Erklärung und ein Status als Text (nie nur Farbe).
+function eintragStatus(geladen, typ, eintrag) {
+  const entwurf = familieEntwurfsliste().has(`${typ}:${eintrag.id}`);
+  let status;
+  if (typ === "kind") {
+    const mm = eintrag.mensamax;
+    if (!mm) status = { text: "Ohne MensaMax", art: "neutral", info: `Kürzel ${eintrag.kuerzel} · Essen: kein MensaMax-Konto` };
+    else {
+      const kennwort = { gespeichert: ["Bereit", "ok", "Kennwort gespeichert"], fehlt: ["Kennwort fehlt", "offen", "Kennwort fehlt"],
+        unbekannt: ["Stand unbekannt", "offen", "Kennwort: Ablage nicht verfügbar"] }[eintrag.kennwort]
+        || ["Eingetragen", "neutral", "MensaMax eingetragen"];
+      status = { text: kennwort[0], art: kennwort[1], info: `Kürzel ${eintrag.kuerzel} · MensaMax: ${kennwort[2]}` };
+    }
+  } else {
+    const kalender = typ === "person" ? geladen.kalender.filter((k) => k.person === eintrag.id) : [eintrag];
+    // Beispieldaten haben keine Verbindung zu Google: dort ist eine fehlende Zuordnung kein offener Punkt.
+    const ohneGoogle = geladen.lesebetrieb ? kalender.filter((k) => !k.google_id).length : 0;
+    // Ist der Anmeldespeicher nicht lesbar, ist der Google-Stand unbekannt, nicht „nicht verbunden“ (sonst verbände man unnötig neu).
+    const googleStaende = geladen.lesebetrieb ? kalender.filter((k) => k.google_id).map((k) => googleStatus(geladen, k.google_konto)?.status) : [];
+    const getrennt = googleStaende.some((st) => st !== "verbunden" && st !== "unbekannt");
+    const googleUnbekannt = googleStaende.includes("unbekannt");
+    const anzahl = kalender.length === 1 ? "1 Kalender" : `${kalender.length} Kalender`;
+    const info = typ === "person"
+      ? `${PERSONEN_ARTEN.find(([w]) => w === eintrag.art)?.[1] || eintrag.art} · ${kalender.length ? anzahl : "kein eigener Kalender"}`
+      : eintrag.google_id ? "Google-Kalender zugeordnet" : geladen.lesebetrieb ? "Noch kein Google-Kalender zugeordnet" : "Beispielkalender";
+    if (ohneGoogle) status = { text: typ === "person" ? "Kalender ohne Google" : "Nicht zugeordnet", art: "offen", info };
+    else if (getrennt) status = { text: "Google nicht verbunden", art: "offen", info };
+    else if (googleUnbekannt) status = { text: "Google: Stand unbekannt", art: "offen", info };
+    else if (!kalender.length) status = { text: "Ohne Kalender", art: "neutral", info };
+    else status = { text: "Bereit", art: "ok", info };
+  }
+  return entwurf ? { ...status, text: "Nicht gespeichert", art: "offen" } : status;
+}
+
+function kurzzeichen(eintrag, typ) {
+  if (typ === "kind" && eintrag.kuerzel) return eintrag.kuerzel.toUpperCase();
+  if (typ === "kalender") return icon("termin");
+  return (eintrag.name || "?").trim().slice(0, 2).toUpperCase();
+}
+
+async function familieLaden(kopf, aktuell) {
+  inhalt.replaceChildren(...kopf, el("p", { class: "state", role: "status" }, "Lädt …"));
+  try {
+    const geladen = await api("/api/familie");
+    if (!aktuell()) return null;
+    if (zustand.person && !geladen.lokal) {
+      inhalt.replaceChildren(...kopf, el("p", { class: "state" }, "Familie und Quellen lassen sich direkt am homebase-PC verwalten."));
+      return null;
+    }
+    return geladen;
+  } catch (fehler) {
+    if (!aktuell()) return null;
+    if (fehler instanceof NichtAngemeldet) { zeigeAnmeldung("Bitte erneut anmelden."); return null; }
+    inhalt.replaceChildren(...kopf, el("div", { class: "state fehler", role: "alert" }, el("p", {}, `Stand unbekannt: ${fehler.message}`),
+      el("button", { type: "button", class: "primary", onclick: () => route() }, "Erneut versuchen")));
+    return null;
+  }
+}
+
+function familieListe(geladen, auswahl) {
+  const zeile = (typ, eintrag) => {
+    const s = eintragStatus(geladen, typ, eintrag);
+    const aktiv = auswahl && auswahl.typ === typ && auswahl.id === eintrag.id;
+    return el("li", {}, el("a", { class: "familie-zeile", href: `#/profil/familie/${typ}/${encodeURIComponent(eintrag.id)}`,
+      "aria-current": aktiv ? "true" : null },
+      el("span", { class: "familie-zeichen", "aria-hidden": "true" }, kurzzeichen(eintrag, typ)),
+      el("span", { class: "familie-text" }, el("strong", {}, eintrag.name), el("span", { class: "small muted" }, s.info)),
+      el("span", { class: `chip ${s.art}` }, s.text)));
+  };
+  const gruppe = (titel, typ, eintraege, neuText) => [
+    el("h2", { class: "familie-gruppe" }, titel),
+    eintraege.length ? el("ul", { class: "familie-liste-eintraege" }, eintraege.map((e) => zeile(typ, e)))
+      : el("p", { class: "small muted" }, "Noch keine Einträge."),
+    el("a", { class: "nav-btn ghost klein familie-neu", href: `#/profil/familie/${typ}/neu` }, neuText)];
+  return el("section", { class: "panel familie-liste", "aria-label": "Familie" },
+    geladen.lesebetrieb ? null : el("p", { class: "small muted" }, "Beispieldaten: Änderungen gelten nur für diese Demo-Familie."),
+    gruppe("Kinder", "kind", geladen.kinder, "Kind hinzufügen"),
+    gruppe("Erwachsene", "person", geladen.personen, "Person hinzufügen"),
+    gruppe("Gemeinsame Kalender", "kalender", geladen.kalender.filter((k) => k.art === "familie"), "Familienkalender hinzufügen"));
+}
+
+async function zeichneFamilie(r) {
   const sitzung = zustand.sitzung;
   const nr = ++familieNummer;
-  const aktuell = () => sitzung === zustand.sitzung && nr === familieNummer && aktuelleRoute().ansicht === "familie";
-  const kopf = el("div", { class: "view-head" }, el("div", {}, el("h1", {}, "Familie und Quellen"),
-    el("p", { class: "sub" }, "Wer zur Familie gehört und woher homebase Termine und Essen liest")),
-    el("a", { class: "nav-btn ghost", href: "#/profil" }, "Zurück zum Profil"));
-  if (zustand.rolle !== "eltern") {
-    inhalt.replaceChildren(kopf, el("p", { class: "state" }, "Nur für Eltern."));
-    return;
+  const hash = location.hash;
+  const aktuell = () => sitzung === zustand.sitzung && nr === familieNummer && location.hash === hash;
+  const kopf = profilKopf("familie", "Familie", "Kinder, Erwachsene und ihre Kalender");
+  const geladen = await familieLaden(kopf, aktuell);
+  if (!geladen) return;
+  const rueckmeldung = familieRueckmeldung;
+  familieRueckmeldung = null;
+  const auswahl = r.eintrag;
+  let detail;
+  if (!auswahl) {
+    detail = el("section", { class: "panel familie-detail familie-leer" },
+      el("p", { class: "muted" }, "Wähle ein Kind, eine Person oder einen Kalender, um Angaben zu ändern."),
+      el("p", { class: "small muted" }, "Neue Kinder haben zunächst an keinem Tag Kita; den Wochenrhythmus unter Organisieren pflegen. Termine erscheinen nach „Kalender abrufen“ beim Datenstand, das Essen nach „MensaMax abrufen“."));
+  } else {
+    detail = familieDetail(geladen, auswahl, aktuell, rueckmeldung);
   }
-  inhalt.replaceChildren(kopf, el("p", { class: "state", role: "status" }, "Lädt …"));
-  let geladen;
-  try {
-    geladen = await api("/api/familie");
-  } catch (fehler) {
-    if (!aktuell()) return;
-    if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
-    inhalt.replaceChildren(kopf, el("div", { class: "state fehler", role: "alert" }, el("p", {}, `Stand unbekannt: ${fehler.message}`),
-      el("button", { type: "button", class: "primary", onclick: zeichneFamilie }, "Erneut versuchen")));
-    return;
-  }
-  if (!aktuell()) return;
-  if (zustand.person && !geladen.lokal) {
-    inhalt.replaceChildren(kopf, el("p", { class: "state" }, "Familie und Quellen lassen sich direkt am homebase-PC verwalten."));
-    return;
-  }
-  const f = structuredClone({ personen: geladen.personen, kinder: geladen.kinder, kalender: geladen.kalender });
-  const listen = {};  // Google-Zugang -> Kalenderliste von Google
-  let fokusNach = null;
-  let googleOffen = null;  // Google-Zugang, dessen Bereich „Verbinden …“ nach dem Neuzeichnen offen bleibt
-  let neuNummer = 0;
-  const neueId = () => `neu-${++neuNummer}`;  // nur in der Oberfläche; der Server vergibt die echte Kennung
-  const meldung = el("p", { class: "form-meldung", role: "alert" });
-  const status = el("p", { class: "small ok-text", role: "status" });
-  const bestaetigung = el("div", { "aria-live": "polite" });
+  inhalt.replaceChildren(...[...kopf,
+    !auswahl && rueckmeldung ? el("p", { class: rueckmeldung.hinweis ? "small" : "small ok-text", role: "status" }, rueckmeldung.hinweis || rueckmeldung) : null,
+    el("div", { class: `familie-layout${auswahl ? " mit-detail" : ""}` }, familieListe(geladen, auswahl), detail)].filter(Boolean));
+  // Geöffneter Eintrag: Tastatur und Vorleseprogramm landen gleich bei ihm, nicht am Anfang des Hauptbereichs.
+  if (auswahl && [inhalt, document.body].includes(document.activeElement)) detail.querySelector("#detail-titel")?.focus();
+}
 
-  const textFeld = (id, beschriftung, wert, setzen, attrs = {}) => {
-    const eingabe = el("input", { id, type: "text", value: wert ?? "", maxlength: 200, ...attrs });
-    eingabe.addEventListener("input", () => { setzen(eingabe.value); bestaetigung.replaceChildren(); });
-    return el("div", { class: "feld" }, el("label", { for: id }, beschriftung), eingabe);
+// Detailseite eines Eintrags mit eigenem „Speichern“. Gespeichert wird die ganze Familie mit genau diesem geänderten Eintrag.
+function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
+  const { typ, id } = auswahl;
+  const entwuerfe = familieEntwurfsliste();
+  const schluessel = `${typ}:${id}`;
+  const neu = id === "neu";
+  const gespeichert = () => {  // Stand des Eintrags beim Server (ohne Kennwortstand), bei „neu“ null
+    if (neu) return null;
+    if (typ === "kind") { const k = geladen.kinder.find((x) => x.id === id); return k ? ohneKennwort(k) : undefined; }
+    if (typ === "person") {
+      const p = geladen.personen.find((x) => x.id === id);
+      return p ? { person: p, kalender: geladen.kalender.filter((k) => k.person === id) } : undefined;
+    }
+    return geladen.kalender.find((x) => x.id === id && x.art === "familie");
   };
-  const auswahl = (id, beschriftung, optionen, wert, setzen) => {
-    const feld = el("select", { id }, optionen.map(([w, t]) => el("option", { value: w, selected: w === wert }, t)));
-    feld.addEventListener("change", () => { setzen(feld.value); bestaetigung.replaceChildren(); zeichnenInnen(`#${id}`); });
-    return el("div", { class: "feld" }, el("label", { for: id }, beschriftung), feld);
+  const basis = gespeichert();
+  const zurueck = el("a", { class: "nav-btn ghost klein familie-zurueck", href: "#/profil/familie" }, "‹ Zurück zur Familie");
+  if (basis === undefined) {
+    entwuerfe.delete(schluessel);
+    return el("section", { class: "panel familie-detail" }, zurueck,
+      el("p", { class: "state" }, "Diesen Eintrag gibt es nicht mehr. Er wurde vermutlich an einem anderen Gerät entfernt."));
+  }
+  const vorlage = () => {
+    if (typ === "kind") return { id: "neu-1", name: "", kuerzel: "", emails: [] };
+    if (typ === "person") return { person: { id: "neu-1", name: "", art: "elternteil", emails: [] }, kalender: [] };
+    return { id: "neu-1", name: "", art: "familie", person: null, google_id: null };
+  };
+  let eintrag = entwuerfe.get(schluessel);
+  // Ein Entwurf, dessen Eintrag inzwischen anders gespeichert ist, darf ihn nicht überschreiben.
+  const veraltet = Boolean(eintrag) && !neu && !gleich(eintrag.basis, basis);
+  let w = eintrag ? eintrag.wert : structuredClone(basis ?? vorlage());
+  let nummer = 1;
+  const neueId = () => { do nummer += 1; while (JSON.stringify(w).includes(`"neu-${nummer}"`)); return `neu-${nummer}`; };
+  const meldung = el("p", { class: "form-meldung", role: "alert", tabindex: "-1" });
+  // Rückmeldung der vorigen Seite: „Gespeichert.“ (Text) oder ein Hinweis ({ hinweis }), der nicht als Erfolg aussieht.
+  const status = el("p", { id: "familie-status", class: rueckmeldung?.hinweis ? "small" : "small ok-text", role: "status", tabindex: "-1" },
+    rueckmeldung?.hinweis || rueckmeldung || "");
+  const bestaetigung = el("div", { "aria-live": "polite" });
+  const huelle = el("section", { class: "panel familie-detail", "aria-labelledby": "detail-titel" });
+  const sitzung = zustand.sitzung;
+  const wartetAuf = new Set();  // Google-Zugänge, auf deren Kalenderliste diese Seite wartet
+  let zeigerUnten = false;  // Maus oder Finger gerade gedrückt (siehe googleWahl)
+  huelle.addEventListener("pointerdown", () => {
+    zeigerUnten = true;
+    document.addEventListener("pointerup", () => { zeigerUnten = false; }, { once: true, capture: true });
+  });
+
+  const geaendert = () => {
+    if (!eintrag) { eintrag = { basis, wert: w }; entwuerfe.set(schluessel, eintrag); }
+    bestaetigung.replaceChildren();
+    status.textContent = "";
+  };
+  const textFeld = (fid, beschriftung, wert, setzen, attrs = {}) => {
+    const eingabe = el("input", { id: fid, type: "text", value: wert ?? "", maxlength: 200, ...attrs });
+    eingabe.addEventListener("input", () => { setzen(eingabe.value); geaendert(); });
+    return el("div", { class: "feld" }, el("label", { for: fid }, beschriftung), eingabe);
+  };
+  const auswahlFeld = (fid, beschriftung, optionen, wert, setzen) => {
+    const feld = el("select", { id: fid }, optionen.map(([o, t]) => el("option", { value: o, selected: o === wert }, t)));
+    feld.addEventListener("change", () => { setzen(feld.value); geaendert(); zeichnen(`#${fid}`); });
+    return el("div", { class: "feld" }, el("label", { for: fid }, beschriftung), feld);
   };
   const emailsText = (liste) => (liste || []).join(", ");
   const emailsListe = (text) => text.split(/[\s,;]+/).filter(Boolean);
-  const gespeichertesKind = (id) => geladen.kinder.find((k) => k.id === id);
-  const gleichesKonto = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null);
 
-  function kindKarte(k, i) {
-    const p = `fk-${i}`;
-    const mm = k.mensamax || { projekt: "", einrichtung: "", benutzer: "" };
+  function kennwortTeil(k) {
+    const alt = neu ? null : geladen.kinder.find((x) => x.id === id);
     let kennwortSperren = () => {};
-    const mmSetzen = (feld) => (wert) => { k.mensamax = { ...mm, ...(k.mensamax || {}), [feld]: wert.trim() }; kennwortSperren(); };
-    const alt = gespeichertesKind(k.id);
-    const kontoGespeichert = alt && alt.mensamax && gleichesKonto(alt.mensamax, k.mensamax);
-    let kennwortTeil;
     if (!k.mensamax || !Object.values(k.mensamax).some(Boolean)) {
-      kennwortTeil = el("p", { class: "small muted" }, "Ohne MensaMax-Konto zeigt homebase für dieses Kind beim Essen „Stand unbekannt“.");
-    } else if (!kontoGespeichert) {
-      kennwortTeil = el("p", { class: "small muted" }, "Kennwort: erst speichern, dann hier eingeben.");
-    } else {
-      const zustandText = { gespeichert: "Kennwort gespeichert", fehlt: "Kennwort fehlt", unbekannt: "Kennwort: Ablage nicht verfügbar" }[alt.kennwort] || "";
-      const pw = el("input", { id: `${p}-pw`, type: "password", autocomplete: "off", maxlength: 200 });
-      const rueck = el("span", { class: "small", role: "status" });
-      const speichern = el("button", { type: "button", class: "ghost klein" }, "Kennwort speichern");
-      // Kontofelder geändert, aber noch nicht gespeichert: Das Kennwort gehörte sonst zum falschen Konto.
-      kennwortSperren = () => {
-        const geaendert = !gleichesKonto(alt.mensamax, k.mensamax);
-        speichern.disabled = geaendert;
-        pw.disabled = geaendert;
-        rueck.textContent = geaendert ? "Konto geändert: erst „Speichern“, dann das Kennwort eingeben." : "";
-      };
-      speichern.addEventListener("click", async () => {
-        if (!pw.value) { rueck.textContent = "Bitte das Kennwort eingeben."; return pw.focus(); }
-        speichern.disabled = true;
-        try {
-          await api(`/api/quellen/mensamax/${encodeURIComponent(k.id)}`, { method: "PUT",
-            body: JSON.stringify({ kennwort: pw.value, konto: alt.mensamax }) });
-          pw.value = "";
-          alt.kennwort = "gespeichert";
-          rueck.textContent = "Kennwort im Windows-Anmeldespeicher gespeichert.";
-        } catch (fehler) {
-          if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
-          rueck.textContent = fehler.message;
-        } finally { speichern.disabled = !gleichesKonto(alt.mensamax, k.mensamax); }
-      });
-      kennwortTeil = !geladen.lesebetrieb
-        ? el("p", { class: "small muted" }, "Kennwörter nur im Lesebetrieb mit echten Daten, nicht in den Beispieldaten.")
-        : geladen.lokal
-        ? el("div", { class: "feld" }, el("label", { for: `${p}-pw` }, `MensaMax-Kennwort (${zustandText})`), pw,
-          el("div", { class: "actions links" }, speichern), rueck)
-        : el("p", { class: "small" }, `${zustandText}. Eingeben nur direkt am PC (http://localhost).`);
+      return [el("p", { class: "small muted" }, "Ohne MensaMax-Konto zeigt homebase für dieses Kind beim Essen „Stand unbekannt“."), () => {}];
     }
-    return el("fieldset", { class: "rhythmus-kind familie-eintrag" },
-      el("legend", {}, k.name || "Neues Kind"),
-      textFeld(`${p}-name`, "Name", k.name, (w) => { k.name = w; }),
-      textFeld(`${p}-kuerzel`, "Kürzel (bis 3 Zeichen)", k.kuerzel, (w) => { k.kuerzel = w; }, { maxlength: 3 }),
-      textFeld(`${p}-emails`, "E-Mail-Adressen für Einladungen (optional)", emailsText(k.emails), (w) => { k.emails = emailsListe(w); }),
-      el("p", { class: "small muted abschnitt" }, "MensaMax-Konto (wie bei der Anmeldung in MensaMax)"),
-      textFeld(`${p}-projekt`, "Projekt", mm.projekt, mmSetzen("projekt")),
-      textFeld(`${p}-einrichtung`, "Einrichtung", mm.einrichtung, mmSetzen("einrichtung")),
-      textFeld(`${p}-benutzer`, "Benutzer", mm.benutzer, mmSetzen("benutzer"), { autocomplete: "off" }),
-      kennwortTeil,
-      el("div", { class: "actions links" }, el("button", { type: "button", class: "ghost klein",
-        onclick: () => { f.kinder.splice(i, 1); zeichnenInnen("#fk-neu"); } }, `${k.name || "Kind"} entfernen`)));
+    if (!alt || !alt.mensamax || !gleich(alt.mensamax, k.mensamax)) {
+      return [el("p", { class: "small muted" }, "Kennwort: erst speichern, dann hier eingeben."), () => {}];
+    }
+    const zustandText = { gespeichert: "Kennwort gespeichert", fehlt: "Kennwort fehlt", unbekannt: "Kennwort: Ablage nicht verfügbar" }[alt.kennwort] || "";
+    if (!geladen.lesebetrieb) return [el("p", { class: "small muted" }, "Kennwörter nur im Lesebetrieb mit echten Daten, nicht in den Beispieldaten."), () => {}];
+    if (!geladen.lokal) return [el("p", { class: "small" }, `${zustandText}. Eingeben nur direkt am PC (http://localhost).`), () => {}];
+    const pw = el("input", { id: "fd-pw", type: "password", autocomplete: "off", maxlength: 200 });
+    const rueck = el("span", { class: "small", role: "status" });
+    const speichernKnopf = el("button", { type: "button", class: "ghost klein" }, "Kennwort speichern");
+    // Kontofelder geändert, aber noch nicht gespeichert: Das Kennwort gehörte sonst zum falschen Konto.
+    kennwortSperren = () => {
+      const anders = !gleich(alt.mensamax, k.mensamax);
+      speichernKnopf.disabled = anders;
+      pw.disabled = anders;
+      rueck.textContent = anders ? "Konto geändert: erst „Speichern“, dann das Kennwort eingeben." : "";
+    };
+    speichernKnopf.addEventListener("click", async () => {
+      if (!pw.value) { rueck.textContent = "Bitte das Kennwort eingeben."; return pw.focus(); }
+      speichernKnopf.disabled = true;
+      try {
+        await api(`/api/quellen/mensamax/${encodeURIComponent(alt.id)}`, { method: "PUT",
+          body: JSON.stringify({ kennwort: pw.value, konto: alt.mensamax }) });
+        pw.value = "";
+        alt.kennwort = "gespeichert";
+        rueck.textContent = "Kennwort im Windows-Anmeldespeicher gespeichert.";
+      } catch (fehler) {
+        if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
+        rueck.textContent = fehler.message;
+      } finally { speichernKnopf.disabled = !gleich(alt.mensamax, k.mensamax); }
+    });
+    return [el("div", { class: "feld" }, el("label", { for: "fd-pw" }, `MensaMax-Kennwort (${zustandText})`), pw,
+      el("div", { class: "actions links" }, speichernKnopf), rueck), kennwortSperren];
   }
 
-  function personKarte(person, i) {
-    const p = `fp-${i}`;
-    return el("fieldset", { class: "rhythmus-kind familie-eintrag" },
-      el("legend", {}, person.name || "Neue Person"),
-      textFeld(`${p}-name`, "Name", person.name, (w) => { person.name = w; }),
-      auswahl(`${p}-art`, "Rolle", PERSONEN_ARTEN, person.art, (w) => { person.art = w; }),
-      textFeld(`${p}-emails`, "E-Mail-Adressen (Google-Konto, Einladungen)", emailsText(person.emails), (w) => { person.emails = emailsListe(w); }),
-      el("div", { class: "actions links" }, el("button", { type: "button", class: "ghost klein",
-        onclick: () => { f.personen.splice(i, 1); zeichnenInnen("#fp-neu"); } }, `${person.name || "Person"} entfernen`)));
+  // Google-Kalender eines Eintrags: Auswahl aus der Liste von Google, sobald der Zugang verbunden ist; sonst die Kennung.
+  // Wechselt der Google-Zugang, zeigt die Auswahl sofort die Kalender des neuen Zugangs (nicht die des bisherigen).
+  // Nur dieser Teil wird neu gezeichnet. Verlässt ein Mausklick auf einen Knopf das Feld, erst nach dem Klick:
+  // Die Seite verschöbe sich sonst unter dem Mauszeiger, und der Klick (z. B. auf „Speichern“) ginge verloren.
+  function googleWahl(k, p) {
+    const bereich = el("div", { class: "google-wahl" });
+    let gezeichnetFuer;
+    const fuellen = () => {
+      if ((k.google_konto || "standard") === gezeichnetFuer || !aktuell()) return;
+      gezeichnetFuer = k.google_konto || "standard";
+      bereich.replaceChildren(...googleAuswahl(k, p));
+    };
+    fuellen();
+    const kontoFeld = textFeld(`${p}-konto`, "Google-Zugang (nur bei mehreren Google-Konten ändern)", k.google_konto || "standard",
+      (v) => { k.google_konto = v.trim() || "standard"; });
+    kontoFeld.querySelector("input").addEventListener("focusout", (e) => {
+      if (zeigerUnten && e.relatedTarget?.tagName === "BUTTON") {
+        // Der Klick folgt im selben Ablauf wie „pointerup“; danach erst neu zeichnen.
+        document.addEventListener("pointerup", () => setTimeout(fuellen, 0), { once: true });
+      } else fuellen();
+    });
+    return [bereich, el("details", { class: "familie-details", open: (k.google_konto || "standard") !== "standard" },
+      el("summary", {}, "Erweitert"), kontoFeld)];
   }
 
-  function kalenderKarte(k, i) {
-    const p = `fc-${i}`;
+  function googleAuswahl(k, p) {
     const konto = k.google_konto || "standard";
-    const liste = listen[konto];
-    let googleFeld;
-    if (liste) {
-      const optionen = [["", "Nicht mit Google verbunden"], ...liste.map((g) => [g.google_id, g.primaer ? `${g.name} (Hauptkalender)` : g.name])];
-      if (k.google_id && !liste.some((g) => g.google_id === k.google_id)) optionen.push([k.google_id, `${k.google_id} (nicht in der Liste)`]);
-      googleFeld = auswahl(`${p}-google`, "Google-Kalender", optionen, k.google_id || "", (w) => { k.google_id = w || null; });
-    } else {
-      googleFeld = textFeld(`${p}-google`, "Google-Kalender-ID (oder unten „Kalender von Google laden“)", k.google_id,
-        (w) => { k.google_id = w.trim() || null; });
+    const g = googleStatus(geladen, konto);
+    const kannLaden = geladen.lesebetrieb && geladen.lokal && !geladen.ablage_fehler && g?.status === "verbunden" && g?.verbindung !== "wartet";
+    const listen = googleListenFuer();
+    // Eine fertige Liste gilt nur für den Stand, mit dem sie geladen wurde: Beim nächsten Öffnen kann der Zugang (auch
+    // in einem anderen Tab) neu verbunden sein, mit anderen Kalendern. Eine noch ladende Liste wird mitgenutzt und gilt
+    // dann auch für diesen Stand.
+    const vorhanden = listen.get(konto);
+    if (kannLaden && vorhanden?.laedt) vorhanden.fuer.add(geladen);
+    else if (kannLaden && !vorhanden?.fuer.has(geladen)) listeLaden(konto);
+    const liste = kannLaden ? listen.get(konto) : null;
+    // Die Liste lädt einmal je Zugang, auch für mehrere Kalender und nach einem Wechsel der Ansicht: jede offene
+    // Seite zeichnet sich nach dem Abschluss selbst neu.
+    if (liste?.laedt && !wartetAuf.has(konto)) {
+      wartetAuf.add(konto);
+      liste.fertig.then(() => {
+        wartetAuf.delete(konto);
+        if (aktuell()) zeichnen(document.activeElement?.id && huelle.contains(document.activeElement) ? `#${CSS.escape(document.activeElement.id)}` : null);
+      });
     }
-    const personen = [["", "Bitte wählen"], ...f.personen.filter((x) => x.id).map((x) => [x.id, x.name])];
-    return el("fieldset", { class: "rhythmus-kind familie-eintrag" },
-      el("legend", {}, k.name || "Neuer Kalender"),
-      textFeld(`${p}-name`, "Name in homebase", k.name, (w) => { k.name = w; }),
-      auswahl(`${p}-art`, "Art", KALENDER_ARTEN, k.art, (w) => { k.art = w; if (w === "familie") k.person = null; }),
-      k.art === "familie"
-        ? el("p", { class: "small muted" }, "Termine gehören den eingeladenen Personen und Kindern.")
-        : auswahl(`${p}-person`, "Gehört zu", personen, k.person || "", (w) => { k.person = w || null; }),
-      googleFeld,
-      textFeld(`${p}-konto`, "Google-Zugang (nur bei mehreren Google-Konten ändern)", konto,
-        (w) => { k.google_konto = w.trim() || "standard"; }),
-      el("div", { class: "actions links" }, el("button", { type: "button", class: "ghost klein",
-        onclick: () => { f.kalender.splice(i, 1); zeichnenInnen("#fc-neu"); } }, `${k.name || "Kalender"} entfernen`)));
+    const teile = [];
+    if (liste?.kalender) {
+      const optionen = [["", "Nicht mit Google verbunden"], ...liste.kalender.map((x) => [x.google_id, x.primaer ? `${x.name} (Hauptkalender)` : x.name])];
+      if (k.google_id && !liste.kalender.some((x) => x.google_id === k.google_id)) optionen.push([k.google_id, `${k.google_id} (nicht in der Liste)`]);
+      teile.push(auswahlFeld(`${p}-google`, "Google-Kalender", optionen, k.google_id || "", (v) => { k.google_id = v || null; }));
+    } else {
+      teile.push(textFeld(`${p}-google`, "Google-Kalender-ID", k.google_id, (v) => { k.google_id = v.trim() || null; }));
+      const hinweis = liste?.laedt ? "Lädt die Kalenderliste von Google …"
+        : liste?.fehler ? `Kalenderliste nicht geladen: ${liste.fehler}`
+        : !geladen.lesebetrieb ? "Beispieldaten: keine Verbindung zu Google."
+        : !geladen.lokal ? "Die Auswahl aus der Liste von Google gibt es nur direkt am PC (http://localhost)."
+        : "Für eine Auswahl aus der Liste zuerst unter „Quellen“ mit Google verbinden.";
+      teile.push(el("p", { class: "small muted", role: "status" }, hinweis,
+        !liste?.laedt && geladen.lesebetrieb && geladen.lokal && !kannLaden ? [" ", el("a", { href: "#/profil/quellen" }, "Zu den Quellen")] : null));
+    }
+    if (liste?.kalender || liste?.fehler) {
+      teile.push(el("div", { class: "actions links" }, el("button", { type: "button", class: "ghost klein", id: `${p}-neu-laden`,
+        onclick: () => { listen.delete(konto); zeichnen(`#${p}-neu-laden`); } }, "Kalenderliste neu laden")));
+    }
+    return teile;
   }
 
-  // Nur die Google-Zugänge neu laden: ungespeicherte Eingaben in f und der geladene Stand bleiben erhalten.
-  async function googleNeuLaden(fokus) {
+  function listeLaden(konto) {
+    const listen = googleListenFuer();
+    const eintragListe = { laedt: true, fuer: new Set([geladen]) };  // fuer: Stände, für die die Liste gilt
+    eintragListe.fertig = (async () => {
+      try {
+        const antwort = await api(`/api/quellen/google/kalender?konto=${encodeURIComponent(konto)}`);
+        if (listen.get(konto) === eintragListe) listen.set(konto, { kalender: antwort.kalender, fuer: eintragListe.fuer });
+      } catch (fehler) {
+        if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
+        if (listen.get(konto) === eintragListe) listen.set(konto, { fehler: fehler.message, fuer: eintragListe.fuer });
+      }
+    })();
+    listen.set(konto, eintragListe);
+  }
+
+  function kindFelder() {
+    const k = w;
+    const mm = k.mensamax || { projekt: "", einrichtung: "", benutzer: "" };
+    let sperren = () => {};
+    const mmSetzen = (feld) => (wert) => { k.mensamax = { ...mm, ...(k.mensamax || {}), [feld]: wert.trim() }; sperren(); };
+    const [kennwort, kennwortSperren] = kennwortTeil(k);
+    sperren = kennwortSperren;
+    return [
+      textFeld("fd-name", "Name", k.name, (v) => { k.name = v; }),
+      textFeld("fd-kuerzel", "Kürzel (bis 3 Zeichen)", k.kuerzel, (v) => { k.kuerzel = v; }, { maxlength: 3 }),
+      textFeld("fd-emails", "E-Mail-Adressen für Einladungen (optional)", emailsText(k.emails), (v) => { k.emails = emailsListe(v); }),
+      el("h3", { class: "abschnitt" }, "Essen (MensaMax)"),
+      el("p", { class: "small muted" }, "Wie bei der Anmeldung in MensaMax."),
+      textFeld("fd-projekt", "Projekt", mm.projekt, mmSetzen("projekt")),
+      textFeld("fd-einrichtung", "Einrichtung", mm.einrichtung, mmSetzen("einrichtung")),
+      textFeld("fd-benutzer", "Benutzer", mm.benutzer, mmSetzen("benutzer"), { autocomplete: "off" }),
+      kennwort];
+  }
+
+  function personFelder() {
+    const { person } = w;
+    const kalenderArt = () => (person.art === "grosseltern" ? "grosseltern" : "persoenlich");
+    return [
+      textFeld("fd-name", "Name", person.name, (v) => { person.name = v; }),
+      auswahlFeld("fd-art", "Rolle", PERSONEN_ARTEN, person.art, (v) => { person.art = v; }),
+      textFeld("fd-emails", "E-Mail-Adressen (Google-Konto, Einladungen)", emailsText(person.emails), (v) => { person.emails = emailsListe(v); }),
+      el("p", { class: "small muted" }, "Über die E-Mail-Adressen ordnet homebase Einladungen im Kalender zu."),
+      el("h3", { class: "abschnitt" }, `Kalender von ${person.name || "dieser Person"}`),
+      w.kalender.length ? null : el("p", { class: "small muted" }, "Noch kein eigener Kalender. homebase liest nur Kalender, die hier oder bei „Gemeinsame Kalender“ zugeordnet sind."),
+      w.kalender.map((k, i) => {
+        const p = `fd-k${i}`;
+        return el("fieldset", { class: "gruppe" }, el("legend", {}, k.name || "Neuer Kalender"),
+          textFeld(`${p}-name`, "Name in homebase", k.name, (v) => { k.name = v; }),
+          auswahlFeld(`${p}-art`, "Art", EIGENE_KALENDER_ARTEN, k.art, (v) => { k.art = v; }),
+          googleWahl(k, p),
+          el("div", { class: "actions links" }, el("button", { type: "button", class: "ghost klein",
+            onclick: () => { w.kalender.splice(i, 1); geaendert(); zeichnen("#fd-k-neu"); } }, `${k.name || "Kalender"} entfernen`)));
+      }),
+      el("button", { type: "button", class: "ghost", id: "fd-k-neu", onclick: () => {
+        w.kalender.push({ id: neueId(), name: person.name ? `${person.name} privat` : "", art: kalenderArt(), person: person.id, google_id: null });
+        geaendert();
+        zeichnen(`#fd-k${w.kalender.length - 1}-name`);
+      } }, "Kalender zuordnen")];
+  }
+
+  function kalenderFelder() {
+    return [
+      el("p", { class: "small muted" }, "Termine eines Familienkalenders gehören den eingeladenen Personen und Kindern."),
+      textFeld("fd-name", "Name in homebase", w.name, (v) => { w.name = v; }),
+      googleWahl(w, "fd")];
+  }
+
+  // Ganze Familie mit genau diesem Eintrag: geändert, neu oder (entfernen) weggelassen.
+  function koerper(entfernen) {
+    const f = { personen: structuredClone(geladen.personen), kinder: geladen.kinder.map(ohneKennwort), kalender: structuredClone(geladen.kalender) };
+    const ersetzen = (liste, wert) => {
+      const i = liste.findIndex((x) => x.id === id);
+      if (entfernen) { if (i >= 0) liste.splice(i, 1); } else if (i >= 0) liste[i] = wert; else liste.push(wert);
+    };
+    if (typ === "kind") ersetzen(f.kinder, w);
+    else if (typ === "kalender") ersetzen(f.kalender, w);
+    else {
+      ersetzen(f.personen, w.person);
+      // Eigene Kalender gehören zur Person: beim Entfernen der Person entfallen sie mit.
+      f.kalender = f.kalender.filter((k) => k.person !== id);
+      if (!entfernen) f.kalender.push(...w.kalender.map((k) => ({ ...k, person: w.person.id })));
+    }
+    return { stand: geladen.stand, ...f };
+  }
+
+  // Vorschau vor dem Speichern: Folgen als Liste, „So speichern/entfernen“ oder „Abbrechen“.
+  function vorschau(texte, knopf, weiter) {
+    bestaetigung.replaceChildren(el("div", { class: "vorschau-box", role: "alert" },
+      el("p", {}, el("strong", {}, "Bitte prüfen, bevor gespeichert wird:")),
+      el("ul", { class: "vorschau-liste" }, texte.map((t) => el("li", {}, t))),
+      el("div", { class: "actions links" },
+        el("button", { type: "button", class: "primary", onclick: weiter }, knopf),
+        el("button", { type: "button", class: "ghost", onclick: () => bestaetigung.replaceChildren() }, "Abbrechen"))));
+    bestaetigung.querySelector("button").focus();
+  }
+
+  async function speichern({ entfernen = false, bestaetigt = null, kalenderBestaetigt = false } = {}) {
+    meldung.textContent = "";
+    status.textContent = "";
+    if (veraltet && !entfernen) {
+      meldung.textContent = "Dieser Eintrag wurde inzwischen an einem anderen Gerät geändert. „Verwerfen“ lädt den aktuellen Stand.";
+      return meldung.focus();
+    }
+    // Entfernte eigene Kalender einer Person haben beim Server keine Folgen-Prüfung: die Wirkung steht deshalb hier.
+    const wegKalender = typ === "person" && !entfernen && basis ? basis.kalender.filter((k) => !w.kalender.some((x) => x.id === k.id)) : [];
+    if (wegKalender.length && !kalenderBestaetigt) {
+      return vorschau(wegKalender.map((k) => `${k.name} wird entfernt: homebase liest seine Termine nicht mehr.`), "So speichern",
+        () => speichern({ bestaetigt, kalenderBestaetigt: true }));
+    }
+    // Auch hier während des Speicherns nur lesen: Eingaben danach gälten sonst als gespeichert.
+    const knoepfe = [...huelle.querySelectorAll("fieldset.familie-felder, fieldset.familie-aktionen, .vorschau-box button")];
+    knoepfe.forEach((k) => { k.disabled = true; });
+    const vorher = new Set([...geladen.kinder, ...geladen.personen, ...geladen.kalender].map((x) => x.id));
+    let fertig;
+    const laeuft = new Promise((aufloesen) => { fertig = aufloesen; });
+    const sperren = familieSperren();
+    sperren.set(schluessel, laeuft);
+    // Gleich nach der Antwort freigeben, noch bevor neu gezeichnet wird (sonst sähe die Seite sich selbst als gesperrt).
+    const beenden = () => { if (sperren.get(schluessel) === laeuft) sperren.delete(schluessel); fertig(); };
+    try {
+      const antwort = await api("/api/familie", { method: "PUT", body: JSON.stringify({ ...koerper(entfernen), bestaetigt }) })
+        .finally(beenden);
+      // Gespeichert ist gespeichert, auch wenn inzwischen eine andere Ansicht offen ist: Der Entwurf darf nicht
+      // liegen bleiben (sonst gälte der Eintrag als fremd geändert, und eine neue Person entstünde doppelt).
+      if (sitzung === zustand.sitzung && entwuerfe.get(schluessel) === eintrag) entwuerfe.delete(schluessel);
+      zustand.letzteDaten = null;  // Ansichten laden mit der neuen Familie neu
+      if (!aktuell()) return;
+      const name = typ === "person" ? w.person.name : w.name;
+      familieRueckmeldung = entfernen ? `${name || "Eintrag"} entfernt.` : "Gespeichert.";
+      let ziel = location.hash;
+      if (entfernen) ziel = "#/profil/familie";
+      else if (neu) {
+        const liste = typ === "kind" ? antwort.kinder : typ === "person" ? antwort.personen : antwort.kalender;
+        const neuer = liste.find((x) => !vorher.has(x.id));
+        ziel = neuer ? `#/profil/familie/${typ}/${encodeURIComponent(neuer.id)}` : "#/profil/familie";
+      }
+      if (ziel === location.hash) await route(); else location.hash = ziel;
+      document.getElementById("familie-status")?.focus();
+    } catch (fehler) {
+      if (!aktuell()) return;
+      if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
+      if (fehler.status === 409 && fehler.daten?.stand_veraltet) {
+        // Ein anderes Gerät hat inzwischen gespeichert (auch einen anderen Eintrag): neu laden, Entwurf behalten. Wurde dieser
+        // Eintrag selbst geändert, zeigt die neue Seite das und speichert nicht darüber.
+        familieRueckmeldung = { hinweis: "Inzwischen wurde an einem anderen Gerät etwas gespeichert. homebase hat den aktuellen Stand geladen; deine Eingaben sind erhalten. Bitte prüfen und erneut „Speichern“." };
+        await route();
+        document.getElementById("familie-status")?.focus();
+        return;
+      }
+      if (fehler.daten && Array.isArray(fehler.daten.wirkung)) {
+        // Mit der Person entfallen ihre gespeicherten Kalender, auch wenn der Entwurf sie schon nicht mehr zeigt.
+        const eigene = typ === "person" && entfernen && basis
+          ? basis.kalender.map((k) => `${k.name} wird entfernt: homebase liest seine Termine nicht mehr.`) : [];
+        // Der Server speichert nur, wenn sich die Folgen seit dieser Vorschau nicht geändert haben.
+        vorschau([...fehler.daten.wirkung, ...eigene], entfernen ? "So entfernen" : "So speichern",
+          () => speichern({ entfernen, bestaetigt: fehler.daten.wirkung, kalenderBestaetigt }));
+      } else {
+        meldung.textContent = fehler.message;
+        meldung.focus();
+      }
+    } finally {
+      beenden();
+      knoepfe.forEach((k) => { k.disabled = false; });
+      // Während des Speicherns neu gezeichnete Teile (z. B. nach dem Laden der Kalenderliste) wieder freigeben.
+      huelle.querySelectorAll("fieldset.familie-felder, fieldset.familie-aktionen").forEach((k) => { k.disabled = false; });
+      huelle.querySelector(".familie-sperrhinweis")?.remove();
+    }
+  }
+
+  // Familienkalender haben keine Folgen beim Server; die Wirkung steht deshalb hier vor dem Entfernen.
+  function entfernenFragen() {
+    if (typ !== "kalender") return speichern({ entfernen: true });
+    vorschau([`${w.name || "Der Kalender"} wird entfernt: homebase liest seine Termine nicht mehr.`], "So entfernen",
+      () => speichern({ entfernen: true }));
+  }
+
+  // Wird dieser Eintrag gerade (aus einer anderen Ansicht) gespeichert: nur lesen, danach den gespeicherten Stand laden.
+  const laufend = familieSperren().get(schluessel);
+  if (laufend) laufend.then(() => { if (aktuell()) route(); });
+
+  function zeichnen(fokus) {
+    if (!aktuell()) return;
+    const titel = (typ === "person" ? w.person.name : w.name) || { kind: "Neues Kind", person: "Neue Person", kalender: "Neuer Familienkalender" }[typ];
+    const art = { kind: "Kind", person: "Erwachsene Person", kalender: "Gemeinsamer Kalender" }[typ];
+    const felder = typ === "kind" ? kindFelder() : typ === "person" ? personFelder() : kalenderFelder();
+    // Gesperrt, solange dieser Eintrag gespeichert wird, auch wenn die Seite währenddessen neu gezeichnet wird.
+    const gesperrt = familieSperren().has(schluessel);
+    huelle.replaceChildren(...[zurueck,
+      el("div", { class: "familie-detail-kopf" }, el("h2", { id: "detail-titel", tabindex: "-1" }, titel), el("p", { class: "small muted" }, art)),
+      veraltet ? el("p", { class: "form-meldung" }, "Dieser Eintrag wurde inzwischen an einem anderen Gerät geändert. „Verwerfen“ lädt den aktuellen Stand.") : null,
+      gesperrt ? el("p", { class: "small familie-sperrhinweis", role: "status" }, "Wird gerade gespeichert … Danach lassen sich die Angaben wieder ändern.") : null,
+      el("fieldset", { class: "familie-felder", disabled: gesperrt }, ...felder),
+      meldung, bestaetigung, status,
+      el("fieldset", { class: "actions links familie-aktionen", disabled: gesperrt },
+        el("button", { type: "button", class: "primary", id: "familie-speichern", onclick: () => speichern() }, "Speichern"),
+        el("button", { type: "button", class: "ghost", onclick: () => { entwuerfe.delete(schluessel); route(); } }, "Verwerfen"),
+        neu ? null : el("button", { type: "button", class: "ghost entfernen", onclick: entfernenFragen },
+          `${{ kind: "Kind", person: "Person", kalender: "Kalender" }[typ]} entfernen`))].filter(Boolean));
+    const ziel = fokus && huelle.querySelector(fokus);
+    if (ziel) ziel.focus();
+  }
+
+  zeichnen(null);
+  return huelle;
+}
+
+// ---------- Quellen: Google-Zugänge und Überblick MensaMax ----------
+async function zeichneQuellen() {
+  const sitzung = zustand.sitzung;
+  const nr = ++familieNummer;
+  const hash = location.hash;
+  const aktuell = () => sitzung === zustand.sitzung && nr === familieNummer && location.hash === hash;
+  const kopf = profilKopf("quellen", "Quellen", "Woher homebase Termine und Essen liest");
+  const geladen = await familieLaden(kopf, aktuell);
+  if (!geladen) return;
+  let googleOffen = null;  // Google-Zugang, dessen Bereich „Verbinden …“ nach dem Neuzeichnen offen bleibt
+
+  async function neuLaden(fokus) {
     try {
       const neu = await api("/api/familie");
       if (!aktuell()) return;
-      geladen.google = neu.google;
+      Object.assign(geladen, neu);
       // Eine Kalenderliste gilt nur für die Verbindung, mit der sie geladen wurde: nach Trennen, beim Neu-Verbinden
       // und bei "bitte neu verbinden" verwerfen, damit kein Kalender eines vorigen Kontos wählbar bleibt.
-      for (const g of neu.google) if (g.status !== "verbunden" || g.verbindung === "wartet") delete listen[g.konto];
-      zeichnenInnen(fokus);
+      for (const g of neu.google) if (g.status !== "verbunden" || g.verbindung === "wartet") googleListenFuer().delete(g.konto);
+      zeichnen(fokus);
       googleOffen = null;
     } catch (fehler) {
       if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
-      meldung.textContent = fehler.message;
+      const ziel = document.getElementById("quellen-meldung");
+      if (ziel) ziel.textContent = fehler.message;
     }
   }
 
   function googleKarte() {
-    const teile = [el("h2", { id: "google-titel" }, "Google-Zugänge"),
-      el("p", { class: "small muted" }, "homebase bekommt nur zwei Leserechte: Termine lesen und die Liste der Kalender lesen. Im Kalender wird nichts geändert.")];
+    const teile = [el("h2", { id: "google-titel" }, "Google Kalender"),
+      el("p", { class: "small muted" }, "homebase bekommt nur zwei Leserechte: Termine lesen und die Liste der Kalender lesen. Im Kalender wird nichts geändert. Welche Kalender gelesen werden, legst du unter „Familie“ bei der jeweiligen Person fest.")];
     if (!geladen.lesebetrieb) {
       // Beispielbetrieb: keine echten Zugänge (eigener Datenordner, darf ins Heimnetz).
       teile.push(el("p", { class: "small" }, "Google verbinden geht nur im Lesebetrieb mit echten Daten (HOMEBASE_QUELLEN=echt), nicht mit den Beispieldaten."));
       return el("section", { class: "panel", "aria-labelledby": "google-titel" }, teile);
     }
     if (geladen.ablage_fehler) teile.push(el("p", { class: "small" }, `Ablage für Zugänge nicht verfügbar: ${geladen.ablage_fehler}`));
-    if (!geladen.lokal) teile.push(el("p", { class: "small" }, "Verbinden, Trennen und die Kalenderliste gehen nur direkt am PC, auf dem homebase läuft (http://localhost)."));
+    if (!geladen.lokal) teile.push(el("p", { class: "small" }, "Verbinden und Trennen gehen nur direkt am PC, auf dem homebase läuft (http://localhost)."));
     for (const g of geladen.google) {
       const rueck = el("p", { class: "small", role: "status" }, g.meldung || "");
       const text = { verbunden: "verbunden", fehlt: "nicht verbunden", unbekannt: "Stand unbekannt",
         neu_verbinden: "bitte neu verbinden (gehört nicht zu dieser Datenbank)" }[g.status] || g.status;
       const zeilen = [el("h3", { class: "abschnitt" }, `Zugang „${g.konto}“: ${g.verbindung === "wartet" ? "Anmeldung läuft" : text}`), rueck];
       if (geladen.lokal && !geladen.ablage_fehler) {
-        const laden = el("button", { type: "button", class: "ghost klein", disabled: g.status !== "verbunden" }, "Kalender von Google laden");
-        laden.addEventListener("click", async () => {
-          laden.disabled = true;
-          rueck.textContent = "Lädt die Kalenderliste …";
-          try {
-            const antwort = await api(`/api/quellen/google/kalender?konto=${encodeURIComponent(g.konto)}`);
-            if (!aktuell()) return;
-            listen[g.konto] = antwort.kalender;
-            rueck.textContent = `${antwort.kalender.length} Kalender gefunden. Unter „Kalender“ auswählen und speichern.`;
-            zeichnenInnen(null);
-          } catch (fehler) {
-            if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
-            rueck.textContent = fehler.message;
-          } finally { laden.disabled = g.status !== "verbunden"; }
-        });
         const client = el("textarea", { id: `g-${g.konto}-client`, rows: 3, spellcheck: "false", autocomplete: "off" });
         const datei = el("input", { id: `g-${g.konto}-datei`, type: "file", accept: ".json,application/json" });
         datei.addEventListener("change", async () => { if (datei.files[0]) client.value = await datei.files[0].text(); });
@@ -2717,9 +3104,9 @@ async function zeichneFamilie() {
             await api("/api/quellen/google/verbinden", { method: "POST", body: JSON.stringify({ konto: g.konto, client: client.value }) });
             client.value = "";
             // Neu vom Server zeichnen: Anmeldelink, Wartemeldung und „Trennen“ (Abbruch) sofort; alte Kalenderliste weg.
-            delete listen[g.konto];
+            googleListenFuer().delete(g.konto);
             googleOffen = g.konto;
-            await googleNeuLaden(`#g-${g.konto}-link`);
+            await neuLaden(`#g-${g.konto}-link`);
           } catch (fehler) {
             if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
             rueck.textContent = fehler.message;
@@ -2730,19 +3117,21 @@ async function zeichneFamilie() {
           if (!confirm(`Google-Zugang „${g.konto}“ aus dem Anmeldespeicher entfernen? Termine werden dann nicht mehr gelesen.`)) return;
           try {
             await api(`/api/quellen/google/${encodeURIComponent(g.konto)}`, { method: "DELETE" });
-            await googleNeuLaden(null);
+            googleListenFuer().delete(g.konto);
+            await neuLaden(null);
           } catch (fehler) {
             if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
             rueck.textContent = fehler.message;
           }
         });
-        zeilen.push(el("div", { class: "actions links" }, laden, trennen),
-          el("details", { class: "familie-details", open: googleOffen === g.konto || Boolean(g.verbindung === "wartet" && g.adresse) }, el("summary", {}, g.status === "verbunden" ? "Neu verbinden …" : "Verbinden …"),
+        zeilen.push(el("div", { class: "actions links" }, trennen),
+          el("details", { class: "familie-details", open: googleOffen === g.konto || Boolean(g.verbindung === "wartet" && g.adresse) },
+            el("summary", {}, g.status === "verbunden" ? "Neu verbinden …" : "Verbinden …"),
             el("p", { class: "small muted" }, "Client-Datei: in der Google Cloud Console eine OAuth-Client-ID vom Typ „Desktop-App“ anlegen und die JSON-Datei herunterladen (Anleitung: docs/lesender-pilot.md)."),
             el("div", { class: "feld" }, el("label", { for: `g-${g.konto}-datei` }, "Client-Datei auswählen"), datei),
             el("div", { class: "feld" }, el("label", { for: `g-${g.konto}-client` }, "oder Inhalt einfügen"), client),
             el("div", { class: "actions links" }, verbinden,
-              el("button", { type: "button", class: "ghost klein", id: `g-${g.konto}-status`, onclick: () => { googleOffen = g.konto; googleNeuLaden(`#g-${g.konto}-status`); } }, "Status aktualisieren")),
+              el("button", { type: "button", class: "ghost klein", id: `g-${g.konto}-status`, onclick: () => { googleOffen = g.konto; neuLaden(`#g-${g.konto}-status`); } }, "Status aktualisieren")),
             link));
       }
       teile.push(el("div", { class: "familie-google" }, zeilen));
@@ -2750,76 +3139,28 @@ async function zeichneFamilie() {
     return el("section", { class: "panel", "aria-labelledby": "google-titel" }, teile);
   }
 
-  async function speichern(bestaetigt = null) {
-    meldung.textContent = "";
-    status.textContent = "";
-    const knopf = document.getElementById("familie-speichern");
-    // Neue Einträge tragen vorläufige Kennungen ("neu-1"); der Server vergibt die endgültigen und löst Verweise auf.
-    const koerper = { stand: geladen.stand, bestaetigt, personen: f.personen, kinder: f.kinder.map(({ kennwort, ...k }) => k),
-      kalender: f.kalender };
-    if (knopf) knopf.disabled = true;
-    try {
-      await api("/api/familie", { method: "PUT", body: JSON.stringify(koerper) });
-      if (!aktuell()) return;
-      zustand.letzteDaten = null;  // Ansichten laden mit der neuen Familie neu
-      await zeichneFamilie();
-      const neuStatus = document.getElementById("familie-status");
-      if (neuStatus) { neuStatus.textContent = "Gespeichert."; neuStatus.focus(); }
-    } catch (fehler) {
-      if (!aktuell()) return;
-      if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
-      if (fehler.daten && Array.isArray(fehler.daten.wirkung)) {
-        bestaetigung.replaceChildren(el("div", { class: "vorschau-box", role: "alert" },
-          el("p", {}, el("strong", {}, "Bitte prüfen, bevor gespeichert wird:")),
-          el("ul", { class: "vorschau-liste" }, fehler.daten.wirkung.map((t) => el("li", {}, t))),
-          el("div", { class: "actions links" },
-            // Der Server speichert nur, wenn sich die Folgen seit dieser Vorschau nicht geändert haben.
-            el("button", { type: "button", class: "primary", onclick: () => speichern(fehler.daten.wirkung) }, "So speichern"),
-            el("button", { type: "button", class: "ghost", onclick: () => bestaetigung.replaceChildren() }, "Abbrechen"))));
-        bestaetigung.querySelector("button").focus();
-      } else {
-        meldung.textContent = fehler.message;
-        meldung.focus?.();
-      }
-    } finally {
-      const k = document.getElementById("familie-speichern");
-      if (k) k.disabled = false;
-    }
+  function mensamaxKarte() {
+    return el("section", { class: "panel", "aria-labelledby": "mensamax-titel" },
+      el("h2", { id: "mensamax-titel" }, "MensaMax"),
+      el("p", { class: "small muted" }, "Konto und Kennwort trägst du beim jeweiligen Kind unter „Familie“ ein."),
+      el("ul", { class: "familie-liste-eintraege" }, geladen.kinder.map((k) => {
+        const s = eintragStatus(geladen, "kind", k);
+        return el("li", {}, el("a", { class: "familie-zeile", href: `#/profil/familie/kind/${encodeURIComponent(k.id)}` },
+          el("span", { class: "familie-zeichen", "aria-hidden": "true" }, kurzzeichen(k, "kind")),
+          el("span", { class: "familie-text" }, el("strong", {}, k.name), el("span", { class: "small muted" }, s.info)),
+          el("span", { class: `chip ${s.art}` }, s.text)));
+      })));
   }
 
-  function zeichnenInnen(fokus) {
+  function zeichnen(fokus) {
     if (!aktuell()) return;
-    bestaetigung.replaceChildren();  // Jede Änderung verwirft eine angezeigte Bestätigung.
-    fokusNach = fokus;
-    const hinzufuegen = (id, text, liste, vorlage) => el("button", { type: "button", class: "ghost", id,
-      onclick: () => { liste.push(vorlage()); zeichnenInnen(`#${id.replace("-neu", "")}-${liste.length - 1}-name`); } }, text);
-    inhalt.replaceChildren(...[kopf,
-      geladen.lesebetrieb ? null : el("p", { class: "small muted" }, "Beispieldaten: Änderungen gelten nur für diese Demo-Familie."),
-      el("div", { class: "familie-raster" },
-        el("section", { class: "panel", "aria-labelledby": "fk-titel" }, el("h2", { id: "fk-titel" }, "Kinder"),
-          f.kinder.map(kindKarte), hinzufuegen("fk-neu", "Kind hinzufügen", f.kinder,
-            () => ({ id: neueId(), name: "", kuerzel: "", emails: [] }))),
-        el("section", { class: "panel", "aria-labelledby": "fp-titel" }, el("h2", { id: "fp-titel" }, "Personen"),
-          el("p", { class: "small muted" }, "Über die E-Mail-Adressen ordnet homebase Einladungen im Kalender zu."),
-          f.personen.map(personKarte), hinzufuegen("fp-neu", "Person hinzufügen", f.personen,
-            () => ({ id: neueId(), name: "", art: "elternteil", emails: [] }))),
-        el("section", { class: "panel", "aria-labelledby": "fc-titel" }, el("h2", { id: "fc-titel" }, "Kalender"),
-          el("p", { class: "small muted" }, "homebase liest nur die Kalender, die hier mit Google verbunden sind."),
-          f.kalender.map(kalenderKarte), hinzufuegen("fc-neu", "Kalender hinzufügen", f.kalender,
-            () => ({ id: neueId(), name: "", art: "familie", person: null, google_id: null }))),
-        googleKarte()),
-      el("div", { class: "panel familie-speichern" }, meldung, bestaetigung,
-        el("p", { id: "familie-status", class: "small ok-text", role: "status", tabindex: "-1" }),
-        el("div", { class: "actions links" }, el("button", { type: "button", class: "primary", id: "familie-speichern",
-          onclick: () => speichern(false) }, "Speichern"),
-          el("button", { type: "button", class: "ghost", onclick: () => zeichneFamilie() }, "Verwerfen")),
-        el("p", { class: "small muted" }, "Neue Kinder haben zunächst an keinem Tag Kita; den Wochenrhythmus unter Organisieren pflegen. Termine erscheinen nach „Jetzt abrufen“ beim Datenstand, das Essen nach „MensaMax abrufen“ unter Organisieren → Essen."))].filter(Boolean));
-    status.remove();
-    const ziel = fokusNach && document.querySelector(fokusNach);
+    inhalt.replaceChildren(...kopf, el("p", { id: "quellen-meldung", class: "form-meldung", role: "alert" }),
+      el("div", { class: "profil-raster" }, googleKarte(), mensamaxKarte()));
+    const ziel = fokus && document.querySelector(fokus);
     if (ziel) ziel.focus();
   }
 
-  zeichnenInnen(null);
+  zeichnen(null);
 }
 
 // ---------- Essensstand: Server ist die einzige Quelle ----------

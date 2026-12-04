@@ -573,7 +573,9 @@ class Speicher:
         """Kalender-Simulator: verschiebt einen Termin nach vollständiger Prüfung der Daten."""
         with self.sperre:
             roh = self.roh()
-            termin = next(t for t in roh["termine"] if t.get("id") == termin_id)
+            termin = next((t for t in roh["termine"] if t.get("id") == termin_id), None)
+            if termin is None:
+                raise daten_modul.DatenFehler(f"Termin '{termin_id}' nicht gefunden")
             termin["start"], termin["ende"] = start, ende
             geprueft = daten_modul.pruefen(roh)
             with self._verbindung() as db:

@@ -402,6 +402,11 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("link", name="Profil").click()
         seite.get_by_role("heading", name="Darstellung").wait_for()
         self.assertEqual(seite.get_by_role("heading", name="Einstellungen").count(), 0)
+        self.assertEqual(seite.get_by_role("navigation", name="Profil").count(), 0)  # keine Reiter fürs Küchentablet
+        for pfad in ("familie", "quellen", "einstellungen"):  # direkte Adressen zeigen nur den Zugang
+            seite.goto(f"{self.basis}/#/profil/{pfad}")
+            seite.get_by_role("heading", name="Darstellung").wait_for()
+            self.assertEqual(seite.get_by_role("heading", name="Einstellungen").count(), 0)
 
     def test_essen_zeigt_eltern_guthaben_und_vorschau_ohne_bestellung(self):
         seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
@@ -482,6 +487,8 @@ class OberflaecheA6(unittest.TestCase):
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
         self.addCleanup(lambda: setattr(self.zustand, "einstellungen", type(self.zustand.einstellungen)()))
         seite.get_by_role("link", name="Profil").click()
+        seite.get_by_role("navigation", name="Profil").get_by_role("link", name="Einstellungen").click()
+        seite.get_by_role("group", name="Kita-Fristen fürs Mittagessen").wait_for()  # Einstellungen in Gruppen
         feld = seite.get_by_label("Kalender zu alt nach (Minuten)")
         seite.wait_for_function("() => document.getElementById('e-kalender').value === '15'")
         feld.fill("60")
@@ -2028,7 +2035,7 @@ class OberflaecheA6(unittest.TestCase):
         seite_a = self.seite(ELTERN, *GROESSEN["pc"], "light")
         seite_b = self.seite(ELTERN, *GROESSEN["pc"], "light")
         for seite in (seite_a, seite_b):
-            ansicht_oeffnen(seite, "#/profil")
+            ansicht_oeffnen(seite, "#/profil/einstellungen")
             seite.locator("#bestellen_tage_vorher, [name=bestellen_tage_vorher]").first.wait_for()
             seite.wait_for_timeout(300)  # Einstellungen geladen
         seite_a.locator("[name=bestellen_tage_vorher]").fill("8")
