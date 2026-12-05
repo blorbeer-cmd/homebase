@@ -282,6 +282,24 @@ class OberflaecheA6(unittest.TestCase):
                 self.assertEqual(seite.locator("ul.ausnahmen > li").count(), vorher + 1)
                 self.assertIn("9.12.–11.12. · Mila · Krank", seite.locator("ul.ausnahmen").inner_text().replace("\n", " "))
 
+    def test_ausnahme_am_handy_vorausgefuellt_speichern_zeigt_liste(self):
+        seite = self.persoenliche_handyseite()
+        seite.evaluate("location.hash = '#/organisieren/ausnahmen?art=krank&kind=mila&datum=2026-12-08'")
+        seite.get_by_role("heading", name="Neue Ausnahme", level=1).wait_for()
+        zeitraum = seite.get_by_role("group", name="Zeitraum", exact=True)
+        # Auswahl und Monat folgen der Vorgabe (Codex-Review PR #7): 8.12. im Dezember, nicht „heute“ im November.
+        self.assertEqual(zeitraum.locator("h3").inner_text(), "Dezember 2026")
+        self.assertEqual(zeitraum.locator("[data-ausgewaehlt]").get_attribute("data-datum"), "2026-12-08")
+        self.assertIn("8. Dez.", zeitraum.get_by_role("status").inner_text())
+        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        speichern = seite.get_by_role("button", name="Speichern", exact=True)
+        self.warte_bis(seite, lambda: not speichern.is_disabled(), "Vorschau da")
+        speichern.click()
+        # Nach dem Speichern wieder die Liste, auch wenn die Adresse vorher Vorgaben trug.
+        seite.get_by_role("heading", name="Ausnahmen", level=1).wait_for()
+        self.assertTrue(seite.url.endswith("#/organisieren/ausnahmen"))
+        seite.get_by_text("Gespeichert.", exact=False).wait_for()
+
     def test_essen_am_handy_guthabenstand_und_tastatur(self):
         seite = self.persoenliche_handyseite()
 

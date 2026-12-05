@@ -1739,7 +1739,8 @@ function monatsZeitraum(von, bis, heute, { schluessel = "essen", einzeln = () =>
       ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].map((name) => el("span", {}, name))),
     raster, hinweis, von, bis);
   // Die Art der Ausnahme kann zwischen einem Tag und einem Zeitraum wechseln: Beschriftung und Auswahl nachziehen.
-  feldmenge.aktualisieren = (name) => {
+  feldmenge.aktualisieren = (name, springen = false) => {
+    if (springen && von.value) monatsanfang = von.value.slice(0, 7) + "-01";
     if (einzeln() && bis.value !== von.value) setzen(bis, von.value);
     if (einzeln()) wartetAufEnde = false;
     legende.textContent = name || (einzeln() ? "Tag" : "Zeitraum");
@@ -3991,7 +3992,9 @@ function ausnahmeFormular(planung, vorgabe, { handy = false } = {}) {
       const antwort = await api("/api/ausnahmen", { method: "POST",
         body: JSON.stringify({ ausnahme: gepruefte, anfrage_id: anfrageId, vorschau_stand: geprueftStand }) });
       if (!form.isConnected) return;
-      if (location.hash.includes("?")) history.replaceState(null, "", "#/organisieren/ausnahmen");
+      // Die Adresse verliert die Vorgaben, damit ein Neuladen nichts erneut vorausfüllt. Am Handy bleibt es die Formularseite,
+      // damit „Zurück zur Liste“ und das Speichern danach ein hashchange auslösen.
+      if (location.hash.includes("?")) history.replaceState(null, "", handy ? "#/organisieren/ausnahmen/neu" : "#/organisieren/ausnahmen");
       if (gesendet !== gepruefte || gesendetStand !== eingabeStand) {
         // Entwurf inzwischen weiterbearbeitet: nur Liste und Rückmeldung aktualisieren, den Entwurf behalten.
         status.textContent = antwort.angelegt ? "✓ Die vorherige Ausnahme ist gespeichert. Dein neuer Entwurf bleibt erhalten." : "";
@@ -4040,7 +4043,10 @@ function ausnahmeFormular(planung, vorgabe, { handy = false } = {}) {
     art.value = vorgabe.art;
     anpassen();
     if (planung.kinder.some((k) => k.id === vorgabe.kind)) wer.value = vorgabe.kind;
-    if (/^\d{4}-\d{2}-\d{2}$/.test(vorgabe.datum || "")) datum.value = datumBis.value = vorgabe.datum;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(vorgabe.datum || "")) {
+      datum.value = datumBis.value = vorgabe.datum;
+      kalender?.aktualisieren(AUSNAHME_ARTEN[art.value].zeitraum ? "Zeitraum" : "Tag", true);  // Auswahl und Monat folgen der Vorgabe
+    }
     if (/^\d{2}:\d{2}$/.test(vorgabe.uhrzeit || "")) uhrzeit.value = vorgabe.uhrzeit;
     status.textContent = vorgabe.art === "zustaendigkeit"
       ? `Aus dem Hinweis vorausgefüllt. Bitte wählen, wer ${vorgabe.feld === "bringt" ? "bringt" : "abholt"}, und die Vorschau ansehen.`
