@@ -19,8 +19,11 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
   Eine Raute kennzeichnet eigene Änderungen bei Bringen oder Abholen. Ein Fragezeichen
   mit einer Textlegende markiert Tage mit unklarem Änderungsstand, auch wenn bereits eine
   Änderung bekannt ist. Vertikales Scrollen und die Zurück-Geste am Bildschirmrand bleiben beim Browser.
-- Feste Plätze in allen kompakten Handyansichten: oben der Datumsknopf, der den Monatskalender
-  öffnet, unten (über der Navigation) die Leiste zum Blättern.
+- Feste Plätze in den kompakten Handyansichten: oben der Datumsknopf, der den Monatskalender
+  öffnet (Übersicht Tag und Woche, Essen, Formulare mit Monatskalender). Unten (über der Navigation) steht
+  nur dort eine Leiste, wo sie etwas blättert: im Tag die Leiste mit fünf Tagen, im Wochenrhythmus die
+  Leiste Mo–So. Woche und Essen wechseln die Woche durch Wischen über die Liste; kleine Pfeile neben dem
+  Datum bleiben für Tastatur und Screenreader.
 - Bei geschlossenem Kalender steht unten im Tag eine Leiste mit fünf Tagen. Wischen und
   Pfeile blättern die Leiste. Ein Tipp wählt den Tag. Bei einem Abruffehler oder offline
   steht der Status im Monatskalender und in der Datumsleiste als Text.
@@ -79,7 +82,7 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
 - Die Ansichten teilen sich dieselbe Schrift, Linienführung, Icons und Abstände. Der helle Entwurf kombiniert warmen Hintergrund, dunkle Schrift und gedecktes Violett für Navigation und primäre Aktionen. Im dunklen Entwurf liegt die Schrift auf gedämpften dunklen Flächen. „Systemdesign“, „Hell“ und „Dunkel“ stehen als Auswahl zur Verfügung.
 - Je Kind gibt es ein kleines Kürzel in fester Haushaltsreihenfolge. Bei gleichen Anfangsbuchstaben können die Eltern unterschiedliche Kürzel vergeben. Grün bedeutet bestellt, Rot mit Unterstreichung bedeutet bestätigt nicht bestellt, ein neutraler Kreis bedeutet kein Essen geplant und eine gestrichelte Umrandung steht für einen unbekannten Stand. Auf dem Handy bleibt trotz kleiner Darstellung die Berührungsfläche groß. Jedes Kürzel hat einen Namen und Status für Screenreader. Tippen oder Tastatur öffnet Details. „Essen fehlt“ und „Mittagessen prüfen“ bleiben als hervorgehobene Textmeldungen sichtbar, wenn Handlungsbedarf besteht. Zeigt MensaMax noch kein Gericht an, ist das kein Handlungsbedarf (Text „Noch kein Gericht angezeigt“, neutrales Kürzel).
 - Amber kennzeichnet etwas zu Klärendes. Abholungen, bestehende Termine und normale Tagesabläufe bekommen eine ruhige Darstellung. Der Entwurf verwendet keine großen Finanzzahlen im Familienüberblick.
-- Auf dem Handy stehen Tage und Formulare untereinander. Am Tablet können Tagesablauf und offene Punkte nebeneinander stehen. Die Woche nutzt auf ausreichend breiten Geräten sieben Spalten. Fokus, lesbare Kontraste und berührbare Schaltflächen sind Teil der Abnahme.
+- Auf dem Handy stehen Tage und Formulare untereinander. Am Tablet können Tagesablauf und offene Punkte nebeneinander stehen. Die Woche nutzt auf ausreichend breiten Geräten bis zu sieben Spalten (mit fester Kalenderspalte am persönlichen PC höchstens vier). Fokus, lesbare Kontraste und berührbare Schaltflächen sind Teil der Abnahme.
 - Alle Status müssen vorkommen können, auch offline, veraltet, keine Bestellungen, Termin ausgefallen, Aktion geplant, fehlgeschlagen oder bestätigt. Kalender, Push und MensaMax haben jeweils einen eigenen Ergebnisstatus. Auf einem gemeinsam genutzten Gerät bleibt der Anlass privater Termine neutral.
 
 ## Gestaltungswerte
@@ -116,7 +119,7 @@ angegeben. Alle Textpaare erreichen mindestens 5:1 Kontrast (Prüfung 30.11.2026
 **Essenskürzel:** Buchstabe des Kindes plus Zeichen, damit der Status nicht nur an der Farbe
 hängt: ✓ bestellt (grün), ✕ nicht bestellt (rot, unterstrichen), – kein Essen geplant,
 abbestellt oder noch kein Gericht angezeigt (neutral; amber, wenn zu klären), ? Stand unbekannt (gestrichelt).
-Die Woche nutzt ab 1280 px sieben Spalten, darunter vier, zwei oder eine.
+Die Woche nutzt ab 1280 px sieben Spalten, darunter vier, zwei oder eine. Mit der festen Kalenderspalte (persönlicher Zugang am PC, ab 1000 px) bleiben es drei Spalten, ab 1400 px vier. Kopfzeile von Tag, Woche und Essen: ab 1280 px einzeilig, darunter in allen drei Ansichten gleich umgebrochen (Reiter, Datumsleiste, Titel).
 
 ## Mit Beispieldaten ausprobieren
 

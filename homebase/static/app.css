@@ -230,6 +230,38 @@ input.datum-wahl { width: auto; background: var(--sheet); }
 .aufgabe-zeit { font-weight: 650; font-variant-numeric: tabular-nums; }
 .meine-aufgaben p, .mein-tag .hinweise { margin-bottom: 0; }
 
+/* Monatskalender: gemeinsame Bausteine für Handy, feste PC-Spalte und Formulare (Zeitraum, Ausnahme) */
+:is(.handy-datumwahl, .handy-pfeil, .handy-datum) {
+  min-height: var(--touch); padding: 0; border: 0; border-radius: var(--radius-s);
+  background: transparent; color: var(--ink); cursor: pointer; text-decoration: none;
+}
+.handy-monatskopf { display: flex; align-items: center; padding-inline-start: var(--space-2); }
+.handy-monatskopf h2 { flex: 1; margin: 0; font-size: 0.9375rem; }
+.handy-pfeil { display: grid; place-items: center; min-width: var(--touch); color: var(--plum); font-size: var(--text-s); }
+.handy-pfeil:disabled, .handy-datum:disabled { opacity: 0.45; cursor: default; }
+.handy-monat-heute { padding-inline: var(--space-2); font-size: var(--text-s); }
+.handy-monatswochentage, .handy-monatstage { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.handy-monatswochentage { color: var(--muted-ink); text-align: center; font-size: 0.75rem; }
+.handy-datum {
+  position: relative; display: grid; align-content: center; justify-items: center; line-height: 1.15;
+  font-size: 0.875rem; font-variant-numeric: tabular-nums;
+}
+.handy-datum span { font-size: 0.6875rem; }
+.handy-datum[data-nachbarmonat] { color: var(--muted-ink); }
+:is(.handy-datumwahl, .handy-pfeil, .handy-datum):hover:not(:disabled) { background: var(--lilac); }
+.handy-datum[data-ausgewaehlt], .handy-datum[data-ausgewaehlt]:hover { background: var(--plum); color: var(--on-plum); }
+.handy-datum[aria-current="date"] strong { text-decoration: underline; text-underline-offset: 2px; }
+.handy-datum:focus-visible, .handy-pfeil:focus-visible { outline: 3px solid var(--plum); outline-offset: 2px; }
+.handy-datum[data-aenderung]::after, .handy-rautenlegende::before {
+  content: ""; display: inline-block; width: 5px; height: 5px; background: var(--alert); transform: rotate(45deg);
+}
+.handy-datum[data-aenderung]::after { position: absolute; inset: auto calc(50% - 2px) 5px auto; }
+.handy-datum[data-ausgewaehlt][data-aenderung]::after { background: currentColor; }
+.handy-datum[data-stand-unklar]::before { content: "?"; position: absolute; inset: 5px auto auto 5px; font-size: 0.6875rem; font-weight: 650; }
+.handy-rautenlegende, .handy-markierstatus { margin: var(--space-1) 0 0; padding-inline: var(--space-2); color: var(--muted-ink); font-size: 0.75rem; }
+.handy-rautenlegende::before { margin-inline-end: var(--space-2); vertical-align: 2px; }
+.handy-markierstatus:empty { display: none; }
+
 /* Persönliche Übersicht auf schmalen Geräten */
 .handy-nav { display: none; }
 @media (max-width: 759px) {
@@ -265,10 +297,6 @@ input.datum-wahl { width: auto; background: var(--sheet); }
     position: relative; display: flex; align-items: center; justify-content: space-between;
     gap: var(--space-1); min-height: 52px;
   }
-  :is(.handy-datumwahl, .handy-pfeil, .handy-datum) {
-    min-height: var(--touch); padding: 0; border: 0; border-radius: var(--radius-s);
-    background: transparent; color: var(--ink); cursor: pointer; text-decoration: none;
-  }
   .handy-datumwahl {
     display: flex; align-items: center; gap: var(--space-1); min-width: 0; text-align: left;
     font-weight: 650; font-size: 0.9375rem;
@@ -293,37 +321,12 @@ input.datum-wahl { width: auto; background: var(--sheet); }
     padding: 0 5px var(--space-2); margin: 0 calc(-1 * var(--space-3)) var(--space-3);
     background: var(--paper); border-block: 1px solid var(--edge);
   }
-  .handy-monatskopf { display: flex; align-items: center; padding-inline-start: var(--space-2); }
-  .handy-monatskopf h2 { flex: 1; font-size: 0.9375rem; }
-  .handy-pfeil { display: grid; place-items: center; min-width: var(--touch); color: var(--plum); }
-  .handy-pfeil:disabled, .handy-datum:disabled { opacity: 0.45; cursor: default; }
-  .handy-monat-heute { padding-inline: var(--space-2); font-size: var(--text-s); }
-  .handy-monatswochentage, .handy-monatstage { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
-  .handy-monatswochentage { color: var(--muted-ink); text-align: center; font-size: 0.75rem; }
   :is(.handy-monatstage, .handy-streifentage, .handy-woche) { touch-action: pan-y pinch-zoom; }
   :is(.handy-monatstage, .handy-streifentage) { user-select: none; }
-  .handy-datum {
-    position: relative; display: grid; align-content: center; justify-items: center; line-height: 1.15;
-    font-size: 0.875rem; font-variant-numeric: tabular-nums;
-  }
-  .handy-datum span { font-size: 0.6875rem; }
-  .handy-datum[data-nachbarmonat] { color: var(--muted-ink); }
-  :is(.handy-datumwahl, .handy-pfeil, .handy-datum):hover:not(:disabled) { background: var(--lilac); }
-  .handy-datum[data-ausgewaehlt], .handy-datum[data-ausgewaehlt]:hover { background: var(--plum); color: var(--on-plum); }
-  .handy-datum[aria-current="date"] strong { text-decoration: underline; text-underline-offset: 2px; }
-  .handy-datum[data-aenderung]::after, .handy-rautenlegende::before {
-    content: ""; display: inline-block; width: 5px; height: 5px;
-    background: var(--alert); transform: rotate(45deg);
-  }
-  .handy-datum[data-aenderung]::after { position: absolute; inset: auto calc(50% - 2px) 5px auto; }
   .handy-streifentage .handy-datum[data-aenderung]::after { inset: 8px 7px auto auto; }
-  .handy-datum[data-ausgewaehlt][data-aenderung]::after { background: currentColor; }
   .handy-datum[data-stand-unklar]::before {
     content: "?"; position: absolute; inset: 5px auto auto 5px; font-size: 0.6875rem; font-weight: 650;
   }
-  .handy-rautenlegende, .handy-markierstatus { padding-inline: var(--space-2); color: var(--muted-ink); font-size: 0.75rem; }
-  .handy-rautenlegende::before { margin-inline-end: var(--space-2); vertical-align: 2px; }
-  .handy-markierstatus:empty { display: none; }
   .handy-datumsleiste {
     position: fixed; inset: auto 0 var(--handy-nav-hoehe); z-index: 14;
     background: var(--sheet); border-top: 1px solid var(--edge); padding: 3px var(--space-1);
@@ -860,7 +863,8 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
   .handy-zeilenlink .icon { grid-column: 2; grid-row: 1 / span 2; color: var(--muted-ink); }
   .handy-zeilenlink:hover { background: var(--lilac); }
   .handy-essen-bestellen { margin-top: var(--space-3); }
-  .zeitraum-monat { margin: 0; padding: 0; border: 0; }
+  /* Auf 320 px bleiben die Tage mit 308 px Raster mindestens 44 px breit (Seitenrand 12 px, Raster darf 6 px hinein). */
+  .zeitraum-monat { margin: 0 -6px; padding: 0; border: 0; }
   .zeitraum-monat .handy-monatskopf h3 { flex: 1; margin: 0; font-size: 0.9375rem; }
   .zeitraum-anzeige { margin: 0 0 var(--space-1); font-weight: 600; }
   .zeitraum-monat .handy-monatstage { touch-action: pan-y pinch-zoom; user-select: none; }
@@ -918,34 +922,11 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
   .mit-kalender { grid-template-columns: 326px minmax(0, 1fr); }  /* 7 × 44 px Tagesknöpfe + Polster und Rahmen */
   .kalender-spalte { display: block; position: sticky; top: var(--space-3); }
 }
+.kalender-spalte .handy-datum { min-width: var(--touch); }
+.kalender-spalte .handy-monatskopf { padding-inline-start: 0; }
 .kalender-spalte .handy-monat {
   margin: 0; padding: var(--space-2); background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m);
 }
-.kalender-spalte .handy-monatskopf { display: flex; align-items: center; }
-.kalender-spalte .handy-monatskopf h2 { flex: 1; margin: 0; font-size: 0.9375rem; }
-.kalender-spalte :is(.handy-pfeil, .handy-datum) {
-  min-height: var(--touch); padding: 0; border: 0; border-radius: var(--radius-s); background: transparent; color: var(--ink); cursor: pointer;
-}
-.kalender-spalte .handy-pfeil { display: grid; place-items: center; min-width: var(--touch); color: var(--plum); font-size: var(--text-s); }
-.kalender-spalte .handy-monat-heute { padding-inline: var(--space-2); }
-.kalender-spalte :is(.handy-monatswochentage, .handy-monatstage) { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
-.kalender-spalte .handy-monatswochentage { color: var(--muted-ink); text-align: center; font-size: 0.75rem; }
-.kalender-spalte .handy-datum { position: relative; display: grid; place-items: center; min-width: var(--touch); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
-.kalender-spalte .handy-datum[data-nachbarmonat] { color: var(--muted-ink); }
-.kalender-spalte :is(.handy-pfeil, .handy-datum):hover:not(:disabled) { background: var(--lilac); }
-.kalender-spalte :is(.handy-pfeil, .handy-datum):disabled { opacity: 0.45; cursor: default; }
-.kalender-spalte .handy-datum[data-ausgewaehlt], .kalender-spalte .handy-datum[data-ausgewaehlt]:hover { background: var(--plum); color: var(--on-plum); }
-.kalender-spalte .handy-datum[aria-current="date"] strong { text-decoration: underline; text-underline-offset: 2px; }
-.kalender-spalte .handy-datum:focus-visible, .kalender-spalte .handy-pfeil:focus-visible { outline: 3px solid var(--plum); outline-offset: 2px; }
-.kalender-spalte .handy-datum[data-aenderung]::after, .kalender-spalte .handy-rautenlegende::before {
-  content: ""; display: inline-block; width: 5px; height: 5px; background: var(--alert); transform: rotate(45deg);
-}
-.kalender-spalte .handy-datum[data-aenderung]::after { position: absolute; inset: auto calc(50% - 2px) 5px auto; }
-.kalender-spalte .handy-datum[data-ausgewaehlt][data-aenderung]::after { background: currentColor; }
-.kalender-spalte .handy-datum[data-stand-unklar]::before { content: "?"; position: absolute; inset: 4px auto auto 4px; font-size: 0.6875rem; font-weight: 650; }
-.kalender-spalte :is(.handy-rautenlegende, .handy-markierstatus) { margin: var(--space-1) 0 0; color: var(--muted-ink); font-size: 0.75rem; }
-.kalender-spalte .handy-rautenlegende::before { margin-inline-end: var(--space-2); vertical-align: 2px; }
-.kalender-spalte .handy-markierstatus:empty { display: none; }
 .etikett-achse .t-zeit { display: grid; align-content: start; justify-items: end; }
 .etikett-achse .t-ende { color: var(--muted-ink); font-size: 0.75rem; font-weight: 400; }
 .etikett-achse .t-quelle {
@@ -965,3 +946,9 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
 .kopfzeile > .unter-reiter .umschalter-option { flex: 1 1 0; justify-content: center; }
 .kopfzeile > .unter-reiter { box-sizing: border-box; height: 3.25rem; }
 .kopfzeile > .view-head { min-height: 3.25rem; }
+/* Unter 1280 px brechen Mein Tag, Woche und Essen gleich um: Reiter, dann Datumsleiste, dann Titel über Untertitel
+   (ein Umbruchpunkt für alle drei Ansichten, kein Springen bei 1000 px). */
+@media (max-width: 1279px) {
+  .kopfzeile > .view-head > .view-nav { flex: 1 0 100%; }
+  .kopfzeile > .view-head > div:first-child { flex-direction: column; align-items: flex-start; gap: 0; }
+}

@@ -1,6 +1,6 @@
 # Etappe B: Wochenrhythmus und Ausnahmen erfassen
 
-Eltern pflegen in homebase unter **Planen** die übliche Woche und tragen Ausnahmen ein. Vor dem
+Eltern pflegen in homebase unter **Organisieren → Ausnahmen** Ausnahmen und unter **Profil → Einstellungen → Wochenrhythmus** die übliche Woche. Vor dem
 Speichern zeigt eine Vorschau, was sich ändert. Gespeichert wird nur mit genau den Folgen dieser Vorschau;
 haben sie sich inzwischen geändert (z. B. Essen auf einem anderen Gerät bestellt), zeigt homebase die neue
 Vorschau und speichert erst nach erneuter Bestätigung. Bei echten Diensten bucht, bestellt, bestellt ab
@@ -11,8 +11,8 @@ erfundene Beispieldaten.
 
 ## Voraussetzung
 
-Planen braucht einen Datenordner (`HOMEBASE_DATENORDNER`), genau wie das Ändern des Eltern-Codes
-(siehe [`etappe-a.md`](etappe-a.md)). Ohne Datenordner zeigt „Planen“ einen Hinweis und speichert
+Das Planen (Ausnahmen und Wochenrhythmus) braucht einen Datenordner (`HOMEBASE_DATENORDNER`), genau wie das Ändern des Eltern-Codes
+(siehe [`etappe-a.md`](etappe-a.md)). Ohne Datenordner zeigen diese Bereiche einen Hinweis und speichern
 nichts. Mit Docker ist der Datenordner das Volume `homebase-daten`.
 
 Beim ersten Start übernimmt homebase Wochenrhythmus und Ausnahmen aus den Beispieldaten in die
@@ -151,7 +151,7 @@ Ausnahme-Formular weist oben darauf hin, Uhrzeit und Person mit dem Termin abzug
   nicht. Vertrauliche Termine erscheinen auf dem Familienbildschirm nur als „… nicht verfügbar“.
 - **Kinder:** Ein Termin eines Kindes in seiner Kita-Zeit erzeugt nur einen Hinweis. Der Plan
   ändert sich erst, wenn ein Elternteil die passende Ausnahme speichert; dann verschwindet der
-  Hinweis. Krankheit bleibt eine bewusste Eingabe unter „Planen“ (E2).
+  Hinweis. Krankheit bleibt eine bewusste Eingabe unter „Ausnahmen“ (E2).
 - **Beide Richtungen:** Termin im Kalender → homebase meldet die Lücke → „Wer übernimmt?“.
   Oder direkt in homebase eine Ausnahme mit abholender bzw. bringender Person anlegen. In beiden
   Fällen nennt die Vorschau den späteren Eintrag im Kalender dieser Person („Jonas abholen 14:30“).
