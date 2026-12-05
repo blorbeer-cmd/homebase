@@ -813,3 +813,44 @@ textarea {
   border: 1px solid var(--edge); border-radius: var(--radius-s); background: var(--paper); resize: vertical;
 }
 input[type="file"] { max-width: 100%; min-height: var(--touch); }
+
+/* Organisieren in der kompakten Handyansicht (persönliche Zugänge): Kopf wie in der Übersicht, flache Zeilen */
+@media (max-width: 759px) {
+  .persoenlicher-zugang main > .unter-reiter {
+    display: flex; width: 100%; margin: 0; padding: var(--space-1) 0; border: 0; border-bottom: 1px solid var(--edge);
+    border-radius: 0; background: transparent;
+  }
+  .persoenlicher-zugang main > .unter-reiter .umschalter-option { flex: 1 1 auto; padding-inline: var(--space-2); white-space: nowrap; }
+  .persoenlicher-zugang main > .unter-reiter .umschalter-option[aria-current="page"] { background: var(--lilac); color: var(--plum); }
+  .persoenlicher-zugang main:has(> .unter-reiter + .handy-kopf) { padding-top: var(--space-1); }
+  .handy-zurueck {
+    display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--touch); padding-inline: var(--space-1);
+    border-radius: var(--radius-s); text-decoration: none; font-weight: 600;
+  }
+  .handy-zurueck:hover { background: var(--lilac); }
+  .handy-seitentitel { flex: 1; margin: 0; font-size: 1rem; }
+  .handy-essen-aufruf {
+    display: flex; align-items: center; gap: var(--space-2); margin: var(--space-1) 0; padding: var(--space-2) var(--space-3);
+  }
+  .handy-essen-aufruf > div { display: grid; flex: 1; font-size: 0.875rem; }
+  .handy-woche .handy-wochentag > span:last-child { display: grid; }
+  .handy-gericht { font-weight: 600; }
+  .handy-woche .handy-wochentag > span:last-child small { color: var(--muted-ink); font-size: 0.75rem; }
+  .handy-woche .handy-wochentag > span:last-child small.handy-wochen-aenderung { color: var(--alert); }
+  .handy-zeile {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-2); align-items: center;
+    margin: 0; padding: var(--space-2) 0; border-top: 1px solid var(--edge); font-size: 0.875rem;
+  }
+  .handy-zeile > span { grid-column: 1; color: var(--muted-ink); }
+  .handy-zeilenlink { min-height: var(--touch); color: var(--ink); text-decoration: none; }
+  .handy-zeilenlink strong { color: var(--plum); }
+  .handy-zeilenlink .icon { grid-column: 2; grid-row: 1 / span 2; color: var(--muted-ink); }
+  .handy-zeilenlink:hover { background: var(--lilac); }
+  .handy-essen-bestellen { margin-top: var(--space-3); }
+  .zeitraum-monat { margin: 0; padding: 0; border: 0; }
+  .zeitraum-monat .handy-monatskopf h3 { flex: 1; margin: 0; font-size: 0.9375rem; }
+  .zeitraum-anzeige { margin: 0 0 var(--space-1); font-weight: 600; }
+  .zeitraum-monat .handy-monatstage { touch-action: pan-y pinch-zoom; user-select: none; }
+  .zeitraum-monat .handy-datum[data-im-zeitraum] { background: var(--lilac); color: var(--plum); border-radius: 0; }
+  .persoenlicher-zugang main > .panel.zeitraum { padding: 0; border: 0; background: transparent; }
+}

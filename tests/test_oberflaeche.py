@@ -136,6 +136,90 @@ class OberflaecheA6(unittest.TestCase):
                     self.assertIn("Stand unbekannt", bereich.inner_text())
                     self.assertEqual(seite.get_by_role("button", name="Tag bearbeiten").count(), 0)
 
+    def persoenliche_handyseite(self, breite=320, hoehe=640, schema="light"):
+        """Eigener Server mit persönlichen Zugängen (Beispieldaten, Datenordner); angemeldet als Mama am Handy."""
+        ordner = self.enterContext(tempfile.TemporaryDirectory())
+        roh = daten.roh_laden()
+        d = daten.pruefen(roh)
+        codes = {"mama": "ui-persoenlich-mama", "papa": "ui-persoenlich-papa"}
+        z = server.Zustand(d, {FAMILIE: CODES[FAMILIE]}, d["demo_jetzt"], ordner,
+                            iterationen=1000, basis_roh=roh, personen_codes=codes)
+        sv = server.erzeugen(z, "127.0.0.1", 0, protokoll=False)
+        threading.Thread(target=sv.serve_forever, daemon=True).start()
+        self.addCleanup(sv.server_close)
+        self.addCleanup(sv.shutdown)
+        kontext = self.browser.new_context(viewport={"width": breite, "height": hoehe}, color_scheme=schema,
+                                           locale="de-DE", has_touch=True, is_mobile=True)
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        fehler = []
+        seite.on("pageerror", lambda e: fehler.append(str(e)))
+        self.addCleanup(lambda: self.assertEqual(fehler, [], "JavaScript-Fehler auf der Seite"))
+        seite.goto(f"http://127.0.0.1:{sv.server_address[1]}/")
+        seite.get_by_label("Zugangscode").fill(codes["mama"])
+        seite.get_by_role("button", name="Anmelden").tap()
+        seite.get_by_role("heading", name="Mein Tag", exact=True, level=1).wait_for()
+        return seite
+
+    def test_essen_am_handy_wie_die_uebersicht(self):
+        for schema in ("light", "dark"):
+            with self.subTest(schema=schema):
+                seite = self.persoenliche_handyseite(schema=schema)
+                seite.locator("#handy-nav").get_by_role("link", name="Organisieren").tap()
+                liste = seite.get_by_role("list", name="Mittagessen der Woche")
+                liste.wait_for()
+                datumswahl = seite.locator(".handy-datumwahl")
+                self.assertIn("30.11.", datumswahl.inner_text())
+                # Gleicher Kopf wie die Übersicht, aber ohne Tag/Woche; heller Unter-Reiter; Kürzel je Tag.
+                self.assertEqual(seite.locator(".handy-umschalter").count(), 0)
+                self.assertEqual(seite.get_by_role("link", name="Essen", exact=True).get_attribute("aria-current"), "page")
+                self.assertEqual(liste.locator(".kuerzel").count(), 14)
+                self.assertEqual(seite.get_by_role("heading", name="Essen", level=1).count(), 1)
+                aufruf = seite.locator(".handy-essen-aufruf")
+                self.assertIn("1 Essen fehlt", aufruf.inner_text())
+                self.assertIn("Jonas · Do 3.12.", aufruf.inner_text())
+                self.assertLess(aufruf.bounding_box()["y"] + aufruf.bounding_box()["height"], 640)
+                self.pruefe_ohne_ueberlauf(seite, f"Essen am Handy {schema}")
+                # „Bestellen …“ führt zur bestehenden Auswahl mit Vorschau.
+                aufruf.get_by_role("button", name="Bestellen …").tap()
+                auswahl = seite.get_by_label("Jonas · Donnerstag, 3. Dezember", exact=False)
+                self.assertTrue(auswahl.evaluate("e => e === document.activeElement"))
+                self.assertTrue(auswahl.is_checked())
+                # Monatskalender wählt die Woche, Wischen wechselt sie.
+                datumswahl.tap()
+                seite.get_by_role("region", name="November 2026").get_by_role("button", name="Nächster Monat").tap()
+                seite.get_by_role("region", name="Dezember 2026").locator("[data-datum='2026-12-09']").tap()
+                self.warte_bis(seite, lambda: "7.12." in datumswahl.inner_text(), "gewählte Woche im Essen")
+                self.assertIn("#/organisieren/essen/2026-12-09", seite.url)
+                self.wischen(seite, seite.get_by_role("list", name="Mittagessen der Woche").locator("li").nth(3), 84)
+                self.warte_bis(seite, lambda: "30.11." in datumswahl.inner_text(), "vorige Woche nach Wischen")
+                # Zeitraum auf eigener Seite mit Monatskalender statt Datumsfeldern.
+                seite.get_by_role("link", name="Für einen Zeitraum bestellen oder abbestellen", exact=False).click()
+                zeitraum = seite.get_by_role("group", name="Zeitraum", exact=True)
+                zeitraum.wait_for()
+                self.assertFalse(seite.locator("#z-von").is_visible())
+                zeitraum.get_by_role("button", name="Nächster Monat").click()
+                zeitraum.locator("[data-datum='2026-12-07']").click()
+                self.assertIn("Ende antippen", zeitraum.get_by_role("status").inner_text())
+                zeitraum.locator("[data-datum='2026-12-11']").click()
+                self.assertEqual((seite.locator("#z-von").input_value(), seite.locator("#z-bis").input_value()),
+                                 ("2026-12-07", "2026-12-11"))
+                self.assertEqual(zeitraum.locator("[data-im-zeitraum]").count(), 3)
+                # Ein früherer Tag beginnt einen neuen Zeitraum.
+                zeitraum.locator("[data-datum='2026-12-08']").click()
+                zeitraum.locator("[data-datum='2026-12-02']").click()
+                self.assertEqual(seite.locator("#z-von").input_value(), "2026-12-02")
+                zeitraum.locator("[data-datum='2026-12-04']").click()
+                self.pruefe_ohne_ueberlauf(seite, f"Zeitraum am Handy {schema}")
+                seite.get_by_role("button", name="Vorschau berechnen").click()
+                seite.locator(".zeitraum-ergebnis").get_by_role("button", name="Essen bestellen").wait_for()
+                # Zurück zur Woche; „Abbestellen …“ öffnet den Zeitraum mit gewählter Aktion.
+                seite.get_by_role("link", name="Essen", exact=True).last.click()
+                seite.get_by_role("list", name="Mittagessen der Woche").wait_for()
+                seite.get_by_role("button", name="Abbestellen …").click()
+                seite.get_by_role("group", name="Zeitraum", exact=True).wait_for()
+                self.assertTrue(seite.locator("#z-aktion-abbestellen").is_checked())
+
     def pruefe_persoenliche_handyansicht(self, seite, ist_mama):
         self.assertEqual(seite.locator("#morgen-titel").count(), 0)
         self.assertFalse(seite.locator(".brand").is_visible())
