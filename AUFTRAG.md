@@ -11,9 +11,14 @@ den Vorschlag freigegeben:
   „Gemeinsame Kalender“. Den Google-Kalender wählt man aus der Liste von Google, sobald verbunden.
 - **Quellen:** Google verbinden und trennen, Überblick MensaMax. **Einstellungen** in Gruppen.
 
-Der Server bleibt unverändert (gespeichert wird weiter die ganze Familie mit Prüfung des Stands);
+Der Server bleibt im Kern unverändert (gespeichert wird weiter die ganze Familie mit Prüfung des Stands);
 neu ist die Oberfläche, im Server nur Hinweistexte und die Kennzeichnung `stand_veraltet` beim
-Konflikt durch eine fremde Änderung (die Oberfläche lädt dann neu und behält die Eingaben). Das saubere Beenden abgelehnter Anfragen
+Konflikt durch eine fremde Änderung (die Oberfläche lädt dann neu und behält die Eingaben). Dazu kommt
+eine Prüfung der Google-Verbindung (Codex-Review): `/api/familie` und die Kalenderliste nennen je Google-Zugang eine
+abgeleitete Kennung der Verbindung (nie die Verbindung selbst). Wird ein Kalender aus der Liste gewählt, sendet die
+Oberfläche diese Kennung mit (`google_verbindungen`); der Server prüft sie in derselben Datenbanktransaktion, in der er
+speichert, und lehnt bei einem inzwischen neu verbundenen Zugang mit 409 (`stand_veraltet`, `google_neu`) ab. Eine von Hand
+eingetippte Kalender-ID wird nicht geprüft. Das saubere Beenden abgelehnter Anfragen
 (zunächst hier für eine grüne CI ergänzt) kommt inzwischen mit der Basis (PR #20); dieser PR behält
 nur den Regressionstest dazu. Baut auf PR #15 auf. Abschluss als Draft-PR.
 

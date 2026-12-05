@@ -2698,6 +2698,20 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
   const gespeicherterName = () => (typ === "person" ? basis?.person.name : basis?.name);
   const zurueck = el("a", { class: "nav-btn ghost klein familie-zurueck", href: "#/profil/familie" }, "‹ Zurück zur Familie");
   if (basis === undefined) {
+    // Codex-Review PR #1 (Runde 6): Ein gemeinsamer Kalender, der inzwischen (anderes Gerät) einer Person gehört, ist nicht
+    // entfernt: zu ihm verlinken und die ungespeicherten Eingaben zum Prüfen zeigen, statt sie zu verwerfen.
+    const verschoben = typ === "kalender" ? geladen.kalender.find((x) => x.id === id) : null;
+    const besitzer = verschoben && geladen.personen.find((x) => x.id === verschoben.person);
+    if (besitzer) {
+      const entwurf = entwuerfe.get(schluessel)?.wert;
+      const eingaben = entwurf ? [entwurf.name !== verschoben.name ? `Name „${entwurf.name}“` : null,
+        (entwurf.google_id || null) !== (verschoben.google_id || null) ? `Google-Kalender „${entwurf.google_id || "keiner"}“` : null].filter(Boolean) : [];
+      return el("section", { class: "panel familie-detail" }, zurueck,
+        el("p", { class: "state", role: "status" }, `„${verschoben.name}“ gehört inzwischen zu ${besitzer.name} (an einem anderen Gerät geändert).`),
+        eingaben.length ? el("p", { class: "form-meldung" }, `Deine Eingaben sind noch nicht gespeichert: ${eingaben.join(", ")}. Bitte bei ${besitzer.name} prüfen und dort eintragen.`) : null,
+        el("div", { class: "actions links" }, el("a", { class: "nav-btn primary", href: `#/profil/familie/person/${encodeURIComponent(besitzer.id)}` },
+          `Zu ${besitzer.name}`)));
+    }
     entwuerfe.delete(schluessel);
     return el("section", { class: "panel familie-detail" }, zurueck,
       el("p", { class: "state" }, "Diesen Eintrag gibt es nicht mehr. Er wurde vermutlich an einem anderen Gerät entfernt."));
@@ -2727,14 +2741,23 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
     document.addEventListener("pointerup", () => { zeigerUnten = false; }, { once: true, capture: true });
   });
 
+  // Codex-Review PR #1: Am PC steht die Liste daneben. Ihre Zeile zeigt den aktuellen Stand (Entwurf, Kennwort) sofort,
+  // ohne neu zu zeichnen (der Fokus bleibt im Eingabefeld).
+  const zeileAktualisieren = () => {
+    const chip = !neu && document.querySelector(".familie-liste .familie-zeile[aria-current='true'] .chip");
+    const gespeicherterEintrag = typ === "person" ? basis?.person : typ === "kind" ? geladen.kinder.find((x) => x.id === id) : basis;
+    if (!chip || !gespeicherterEintrag) return;
+    const s = eintragStatus(geladen, typ, gespeicherterEintrag);
+    chip.className = `chip ${s.art}`;
+    chip.textContent = s.text;
+    const info = chip.parentElement.querySelector(".familie-text .muted");
+    if (info) info.textContent = s.info;
+  };
   const geaendert = () => {
     if (!eintrag) {
       eintrag = { basis, wert: w };
       entwuerfe.set(schluessel, eintrag);
-      // Codex-Review PR #1: Am PC steht die Liste daneben. Ihre Zeile zeigt den Entwurf sofort, ohne neu zu zeichnen
-      // (der Fokus bleibt im Eingabefeld).
-      const chip = !neu && document.querySelector(".familie-liste .familie-zeile[aria-current='true'] .chip");
-      if (chip) { chip.className = "chip offen"; chip.textContent = "Nicht gespeichert"; }
+      zeileAktualisieren();
     }
     bestaetigung.replaceChildren();
     status.textContent = "";
@@ -2783,12 +2806,16 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
         pw.value = "";
         alt.kennwort = "gespeichert";
         rueck.textContent = "Kennwort im Windows-Anmeldespeicher gespeichert.";
+        // Beschriftung und die Zeile der Liste daneben zeigen den neuen Stand sofort (Codex-Review PR #1, Runde 6).
+        beschriftung.textContent = "MensaMax-Kennwort (Kennwort gespeichert)";
+        zeileAktualisieren();
       } catch (fehler) {
         if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
         rueck.textContent = fehler.message;
       } finally { speichernKnopf.disabled = !gleich(alt.mensamax, k.mensamax); }
     });
-    return [el("div", { class: "feld" }, el("label", { for: "fd-pw" }, `MensaMax-Kennwort (${zustandText})`), pw,
+    const beschriftung = el("label", { for: "fd-pw" }, `MensaMax-Kennwort (${zustandText})`);
+    return [el("div", { class: "feld" }, beschriftung, pw,
       el("div", { class: "actions links" }, speichernKnopf), rueck), kennwortSperren];
   }
 
@@ -2858,6 +2885,11 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
       teile.push(auswahlFeld(`${p}-google`, "Google-Kalender", neuWaehlen ? optionen.filter(([o], i) => i === 0 || o) : optionen,
         neuWaehlen ? "" : k.google_id || "", (v) => { k.google_id = v || null; googleWahlKennung.set(k, liste.kennung ?? null); }));
       if (neuWaehlen) teile.push(el("p", { class: "form-meldung" }, "Der Google-Zugang wurde neu verbunden. Bitte den Google-Kalender aus der neuen Liste wählen."));
+    } else if (liste?.laedt) {
+      // Codex-Review PR #1 (Runde 6): Während die Liste lädt, kein Eingabefeld: Die eintreffende Liste ersetzte es mitten in
+      // der Eingabe und übernähme den Teiltext als Kalender.
+      teile.push(el("p", { class: "small muted", role: "status" }, "Lädt die Kalenderliste von Google …",
+        k.google_id ? ` Bisher zugeordnet: ${k.google_id}` : ""));
     } else {
       teile.push(textFeld(`${p}-google`, "Google-Kalender-ID", k.google_id, (v) => { k.google_id = v.trim() || null; googleWahlKennung.delete(k); }));
       const hinweis = liste?.laedt ? "Lädt die Kalenderliste von Google …"

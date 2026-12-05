@@ -757,6 +757,39 @@ class FamilieImBrowser(unittest.TestCase):
         seite.keyboard.press("X")
         self.assertEqual(name.input_value(), "AbXef")
 
+    def test_waehrend_die_kalenderliste_laedt_gibt_es_kein_eingabefeld(self):
+        # Codex-Review PR #1 (Runde 6): Die eintreffende Liste ersetzte das Textfeld mitten in der Eingabe und übernahm den
+        # Teiltext als Kalender.
+        self.verbinden()
+        seite = self.seite(1366)
+        gehalten = []
+        seite.route("**/api/quellen/google/kalender*", lambda route: gehalten.append(route))
+        self.oeffnen(seite, "Familienkalender")
+        while not gehalten:
+            seite.wait_for_timeout(50)
+        seite.get_by_text("Lädt die Kalenderliste von Google", exact=False).wait_for()
+        self.assertEqual(seite.locator("#fd-google").count(), 0)
+        gehalten.pop().continue_()
+        seite.get_by_role("combobox", name="Google-Kalender").wait_for()
+
+    def test_kalender_einer_person_zugeordnet_entwurf_bleibt_sichtbar(self):
+        # Codex-Review PR #1 (Runde 6): Ein anderes Gerät ordnete den gemeinsamen Kalender einer Person zu. Der offene
+        # Entwurf wurde gelöscht und der Kalender als entfernt gemeldet.
+        seite = self.seite(1366)
+        self.oeffnen(seite, "Familienkalender")
+        seite.locator("#fd-name").fill("Ferien und Schule")
+        f = self.api.lesen()
+        k = next(k for k in f["kalender"] if k["id"] == "familie")
+        k.update(art="persoenlich", person="papa")
+        self.assertEqual(self.api.speichern(f)[0].status, 200)
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("gehört inzwischen zu Papa", exact=False).wait_for()
+        self.assertIn("Ferien und Schule", seite.locator(".familie-detail").inner_text())
+        self.assertEqual(seite.get_by_text("gibt es nicht mehr", exact=False).count(), 0)
+        seite.get_by_role("link", name="Zu Papa").click()
+        seite.locator("#detail-titel").filter(has_text="Papa").wait_for()
+        self.assertEqual(next(k for k in self.api.lesen()["kalender"] if k["id"] == "familie")["name"], "Familienkalender")
+
     def test_entfernen_mit_veraltetem_entwurf_ist_gesperrt(self):
         # Codex-Review PR #1 (Runde 2): Die Vorschau nannte den Entwurf, entfernt wurde der inzwischen geänderte Kalender.
         seite = self.seite(1366)
@@ -1059,11 +1092,15 @@ class FamilieImBrowser(unittest.TestCase):
         seite = self.seite(1366, "dark")
         self.ohne_waagerechtes_scrollen(seite)
         self.oeffnen(seite, "Anna")
-        feld = seite.get_by_label("MensaMax-Kennwort (Kennwort fehlt)")
+        seite.get_by_label("MensaMax-Kennwort (Kennwort fehlt)").wait_for()
+        feld = seite.locator("#fd-pw")
         feld.fill("erfunden-123")
         seite.get_by_role("button", name="Kennwort speichern").click()
         seite.get_by_text("Kennwort im Windows-Anmeldespeicher gespeichert.").wait_for()
         self.assertEqual(feld.input_value(), "")
+        # Codex-Review PR #1 (Runde 6): Beschriftung und Zeile der Liste daneben zeigen den neuen Stand sofort.
+        seite.get_by_label("MensaMax-Kennwort (Kennwort gespeichert)").wait_for()
+        self.assertIn("Bereit", self.zeile(seite, "Anna").inner_text())
         self.zur_liste(seite)
         self.assertIn("Bereit", self.zeile(seite, "Anna").inner_text())
 
