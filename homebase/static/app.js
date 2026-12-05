@@ -2380,10 +2380,11 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
     if (knopf) essenEinstieg[k.id] = { knopf, wort: aktion === "bestellen" ? "bestellen" : "abbestellen" };
     const bestaetigung = el("div", { class: "einzel-bestaetigung", "data-kind": k.id });
     // Nach einem Neuzeichnen (offline) steht die Vorschau im neuen Dialog; ihre Rückmeldung gehört dann zur neuen Zeile.
-    const rueck = () => bestaetigung.rueckmeldungsziel ?? rueckmeldung;
-    const aktionsknopf = () => bestaetigung.knopfziel ?? knopf;
-    // Ist an die Stelle dieser Zeile eine erhaltene Vorschau gerückt, zeigt auch dieser Knopf seine Vorschau dort an.
+    // Ist an die Stelle dieser Zeile eine erhaltene Vorschau gerückt, zeigt auch dieser Knopf seine Vorschau dort an. Rückmeldung
+    // und Aktionsknopf gehören immer zur Zeile, in der dieser Platz gerade steht (auch nach mehreren Offline-/Online-Wechseln).
     const bestaetigungsPlatz = () => bestaetigung.ersetztDurch ?? bestaetigung;
+    const rueck = () => bestaetigungsPlatz().rueckmeldungsziel ?? rueckmeldung;
+    const aktionsknopf = () => bestaetigungsPlatz().knopfziel ?? knopf;
     if (knopf) {
       const anfrage = { aktion, tage: [{ kind: k.id, datum: tag.datum }] };
       const paar = [{ kind: k.id, datum: tag.datum }];

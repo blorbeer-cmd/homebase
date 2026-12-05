@@ -593,6 +593,17 @@ class OberflaecheA6(unittest.TestCase):
         knopf.click()
         self.warte_bis(seite, lambda: jetzt.count() == 1 and jetzt.is_visible(), "neue Vorschau sichtbar im Dialog")
         self.assertIn("Jonas · Donnerstag, 3. Dezember · 3,80", dialog.inner_text())
+        # Codex-Review Runde 4: ein zweiter Offline-/Online-Wechsel mit der neu geöffneten Vorschau; „Abbrechen“ zeigt den aktuellen Knopf.
+        seite.context.set_offline(True)
+        seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
+        self.warte_bis(seite, lambda: jetzt.is_disabled(), "zweites Mal offline gesperrt")
+        seite.context.set_offline(False)
+        seite.evaluate("() => window.dispatchEvent(new Event('online'))")
+        self.warte_bis(seite, lambda: jetzt.is_enabled() and "Nicht bestellt" in dialog.inner_text(), "zweites Mal frei")
+        dialog.locator(".einzel-bestaetigung").get_by_role("button", name="Abbrechen").click()
+        self.warte_bis(seite, lambda: knopf.is_visible(), "aktueller Bestellknopf wieder sichtbar")
+        knopf.click()
+        self.warte_bis(seite, lambda: jetzt.count() == 1 and jetzt.is_visible(), "dritte Vorschau sichtbar im Dialog")
 
     def test_offener_handykalender_behaelt_monat_und_fokus_bei_jedem_neuzeichnen(self):
         seite = self.persoenliche_handyseite()
