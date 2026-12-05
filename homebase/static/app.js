@@ -2617,6 +2617,10 @@ async function familieLaden(kopf, aktuell) {
   }
 }
 
+// Adresse für einen neuen Eintrag. „_neu“ ist keine gültige Kennung (familie.py: nur a-z, 0-9 und „-“), kann also nie
+// die Adresse eines gespeicherten Eintrags sein (Codex-Review PR #1: ein Kalender mit der Kennung „neu“ wurde ersetzt).
+const NEUER_EINTRAG = "_neu";
+
 function familieListe(geladen, auswahl) {
   const zeile = (typ, eintrag) => {
     const s = eintragStatus(geladen, typ, eintrag);
@@ -2631,7 +2635,7 @@ function familieListe(geladen, auswahl) {
     el("h2", { class: "familie-gruppe" }, titel),
     eintraege.length ? el("ul", { class: "familie-liste-eintraege" }, eintraege.map((e) => zeile(typ, e)))
       : el("p", { class: "small muted" }, "Noch keine Einträge."),
-    el("a", { class: "nav-btn ghost klein familie-neu", href: `#/profil/familie/${typ}/neu` }, neuText)];
+    el("a", { class: "nav-btn ghost klein familie-neu", href: `#/profil/familie/${typ}/${NEUER_EINTRAG}` }, neuText)];
   return el("section", { class: "panel familie-liste", "aria-label": "Familie" },
     geladen.lesebetrieb ? null : el("p", { class: "small muted" }, "Beispieldaten: Änderungen gelten nur für diese Demo-Familie."),
     gruppe("Kinder", "kind", geladen.kinder, "Kind hinzufügen"),
@@ -2670,7 +2674,7 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
   const { typ, id } = auswahl;
   const entwuerfe = familieEntwurfsliste();
   const schluessel = `${typ}:${id}`;
-  const neu = id === "neu";
+  const neu = id === NEUER_EINTRAG;
   const gespeichert = () => {  // Stand des Eintrags beim Server (ohne Kennwortstand), bei „neu“ null
     if (neu) return null;
     if (typ === "kind") { const k = geladen.kinder.find((x) => x.id === id); return k ? ohneKennwort(k) : undefined; }
@@ -2705,7 +2709,7 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
   const bestaetigung = el("div", { "aria-live": "polite" });
   const huelle = el("section", { class: "panel familie-detail", "aria-labelledby": "detail-titel" });
   const sitzung = zustand.sitzung;
-  const wartetAuf = new Set();  // Google-Zugänge, auf deren Kalenderliste diese Seite wartet
+  const wartetAuf = new Map();  // ladende Kalenderliste → Bereiche dieser Seite, die nach dem Laden neu zeichnen
   let zeigerUnten = false;  // Maus oder Finger gerade gedrückt (siehe googleWahl)
   huelle.addEventListener("pointerdown", () => {
     zeigerUnten = true;
@@ -2777,10 +2781,18 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
   function googleWahl(k, p) {
     const bereich = el("div", { class: "google-wahl" });
     let gezeichnetFuer;
+    // Nur diesen Bereich neu zeichnen (auch wenn die Kalenderliste fertig ist): Ein Neuzeichnen der ganzen Seite
+    // setzte Cursor und Markierung im gerade bearbeiteten Feld zurück (Codex-Review PR #1).
+    const neuZeichnen = () => {
+      if (!aktuell() || !huelle.contains(bereich)) return;
+      const fokus = bereich.contains(document.activeElement) ? document.activeElement.id : null;
+      bereich.replaceChildren(...googleAuswahl(k, p, neuZeichnen));
+      if (fokus) document.getElementById(fokus)?.focus();
+    };
     const fuellen = () => {
       if ((k.google_konto || "standard") === gezeichnetFuer || !aktuell()) return;
       gezeichnetFuer = k.google_konto || "standard";
-      bereich.replaceChildren(...googleAuswahl(k, p));
+      bereich.replaceChildren(...googleAuswahl(k, p, neuZeichnen));
     };
     fuellen();
     const kontoFeld = textFeld(`${p}-konto`, "Google-Zugang (nur bei mehreren Google-Konten ändern)", k.google_konto || "standard",
@@ -2795,26 +2807,27 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
       el("summary", {}, "Erweitert"), kontoFeld)];
   }
 
-  function googleAuswahl(k, p) {
+  function googleAuswahl(k, p, neuZeichnen) {
     const konto = k.google_konto || "standard";
     const g = googleStatus(geladen, konto);
     const kannLaden = geladen.lesebetrieb && geladen.lokal && !geladen.ablage_fehler && g?.status === "verbunden" && g?.verbindung !== "wartet";
     const listen = googleListenFuer();
     // Eine fertige Liste gilt nur für den Stand, mit dem sie geladen wurde: Beim nächsten Öffnen kann der Zugang (auch
-    // in einem anderen Tab) neu verbunden sein, mit anderen Kalendern. Eine noch ladende Liste wird mitgenutzt und gilt
-    // dann auch für diesen Stand.
+    // in einem anderen Tab) neu verbunden sein, mit anderen Kalendern. Eine noch ladende Liste wird nur mitgenutzt, wenn
+    // sie für dieselbe Verbindung gestartet wurde (Kennung aus der API), und gilt dann auch für diesen Stand.
     const vorhanden = listen.get(konto);
-    if (kannLaden && vorhanden?.laedt) vorhanden.fuer.add(geladen);
-    else if (kannLaden && !vorhanden?.fuer.has(geladen)) listeLaden(konto);
+    const passend = vorhanden && vorhanden.kennung === (g?.kennung ?? null);
+    if (kannLaden && passend && vorhanden.laedt) vorhanden.fuer.add(geladen);
+    else if (kannLaden && !(passend && vorhanden.fuer.has(geladen))) listeLaden(konto, g?.kennung ?? null);
     const liste = kannLaden ? listen.get(konto) : null;
-    // Die Liste lädt einmal je Zugang, auch für mehrere Kalender und nach einem Wechsel der Ansicht: jede offene
-    // Seite zeichnet sich nach dem Abschluss selbst neu.
-    if (liste?.laedt && !wartetAuf.has(konto)) {
-      wartetAuf.add(konto);
-      liste.fertig.then(() => {
-        wartetAuf.delete(konto);
-        if (aktuell()) zeichnen(document.activeElement?.id && huelle.contains(document.activeElement) ? `#${CSS.escape(document.activeElement.id)}` : null);
-      });
+    // Die Liste lädt einmal je Zugang, auch für mehrere Kalender und nach einem Wechsel der Ansicht: jeder wartende
+    // Bereich zeichnet sich nach dem Abschluss selbst neu, nicht die ganze Seite.
+    if (liste?.laedt) {
+      if (!wartetAuf.has(liste)) {
+        wartetAuf.set(liste, new Set());
+        liste.fertig.then(() => { const bereiche = wartetAuf.get(liste); wartetAuf.delete(liste); bereiche.forEach((f) => f()); });
+      }
+      wartetAuf.get(liste).add(neuZeichnen);
     }
     const teile = [];
     if (liste?.kalender) {
@@ -2833,21 +2846,32 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
     }
     if (liste?.kalender || liste?.fehler) {
       teile.push(el("div", { class: "actions links" }, el("button", { type: "button", class: "ghost klein", id: `${p}-neu-laden`,
-        onclick: () => { listen.delete(konto); zeichnen(`#${p}-neu-laden`); } }, "Kalenderliste neu laden")));
+        onclick: () => {
+          listen.delete(konto);
+          // Neu verbunden: erst den Stand der Familie (mit der neuen Verbindung) laden; geänderte Eingaben bleiben als Entwurf.
+          if (liste.veraltet) { route().then(() => document.getElementById(`${p}-neu-laden`)?.focus()); }
+          else zeichnen(`#${p}-neu-laden`);
+        } }, "Kalenderliste neu laden")));
     }
     return teile;
   }
 
-  function listeLaden(konto) {
+  // kennung: Verbindung, für die die Liste gelten soll. Gehört die Antwort zu einer anderen Verbindung (inzwischen neu
+  // verbunden), wird sie nicht angeboten.
+  function listeLaden(konto, kennung) {
     const listen = googleListenFuer();
-    const eintragListe = { laedt: true, fuer: new Set([geladen]) };  // fuer: Stände, für die die Liste gilt
+    const eintragListe = { laedt: true, kennung, fuer: new Set([geladen]) };  // fuer: Stände, für die die Liste gilt
     eintragListe.fertig = (async () => {
       try {
         const antwort = await api(`/api/quellen/google/kalender?konto=${encodeURIComponent(konto)}`);
-        if (listen.get(konto) === eintragListe) listen.set(konto, { kalender: antwort.kalender, fuer: eintragListe.fuer });
+        if (listen.get(konto) !== eintragListe) return;
+        listen.set(konto, (antwort.kennung ?? null) === kennung
+          ? { kalender: antwort.kalender, kennung, fuer: eintragListe.fuer }
+          : { fehler: "Der Google-Zugang wurde inzwischen neu verbunden. Bitte die Kalenderliste neu laden.", kennung,
+            fuer: eintragListe.fuer, veraltet: true });
       } catch (fehler) {
         if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
-        if (listen.get(konto) === eintragListe) listen.set(konto, { fehler: fehler.message, fuer: eintragListe.fuer });
+        if (listen.get(konto) === eintragListe) listen.set(konto, { fehler: fehler.message, kennung, fuer: eintragListe.fuer });
       }
     })();
     listen.set(konto, eintragListe);
@@ -2872,6 +2896,20 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
       kennwort];
   }
 
+  // „Gehört zu“: Ein Kalender lässt sich einer anderen Person zuordnen oder zum gemeinsamen Kalender machen, ohne ihn zu
+  // entfernen (Kennung und Terminstand bleiben). Codex-Review PR #1. eigene: Kennung und Name der Person dieser Seite.
+  function zuordnungFeld(k, fid, eigene) {
+    const personen = geladen.personen.filter((x) => x.id !== eigene?.id).map((x) => [x.id, x.name]);
+    if (eigene) personen.unshift([eigene.id, eigene.name || "Diese Person"]);
+    const wert = k.art === "familie" ? "" : (k.person || eigene?.id || "");
+    return auswahlFeld(fid, "Gehört zu", [["", "Gemeinsam (Familienkalender)"], ...personen], wert, (v) => {
+      if (!v) { k.art = "familie"; k.person = null; return; }
+      const ziel = geladen.personen.find((x) => x.id === v) || (eigene?.id === v ? eigene : null);
+      if (k.art === "familie") k.art = ziel?.art === "grosseltern" ? "grosseltern" : "persoenlich";
+      k.person = v;
+    });
+  }
+
   function personFelder() {
     const { person } = w;
     const kalenderArt = () => (person.art === "grosseltern" ? "grosseltern" : "persoenlich");
@@ -2886,7 +2924,11 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
         const p = `fd-k${i}`;
         return el("fieldset", { class: "gruppe" }, el("legend", {}, k.name || "Neuer Kalender"),
           textFeld(`${p}-name`, "Name in homebase", k.name, (v) => { k.name = v; }),
-          auswahlFeld(`${p}-art`, "Art", EIGENE_KALENDER_ARTEN, k.art, (v) => { k.art = v; }),
+          zuordnungFeld(k, `${p}-person`, person),
+          k.art === "familie" ? el("p", { class: "small" }, "Wird beim Speichern ein gemeinsamer Kalender (unter „Gemeinsame Kalender“).")
+            : k.person && k.person !== person.id
+              ? el("p", { class: "small" }, `Wird beim Speichern ${geladen.personen.find((x) => x.id === k.person)?.name || "der gewählten Person"} zugeordnet.`)
+              : auswahlFeld(`${p}-art`, "Art", EIGENE_KALENDER_ARTEN, k.art, (v) => { k.art = v; }),
           googleWahl(k, p),
           el("div", { class: "actions links" }, el("button", { type: "button", class: "ghost klein",
             onclick: () => { w.kalender.splice(i, 1); geaendert(); zeichnen("#fd-k-neu"); } }, `${k.name || "Kalender"} entfernen`)));
@@ -2902,15 +2944,21 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
     return [
       el("p", { class: "small muted" }, "Termine eines Familienkalenders gehören den eingeladenen Personen und Kindern."),
       textFeld("fd-name", "Name in homebase", w.name, (v) => { w.name = v; }),
+      zuordnungFeld(w, "fd-person", null),
+      w.art === "familie" ? null : [
+        auswahlFeld("fd-art", "Art", EIGENE_KALENDER_ARTEN, w.art, (v) => { w.art = v; }),
+        el("p", { class: "small" }, `Wird beim Speichern ein Kalender von ${geladen.personen.find((x) => x.id === w.person)?.name || "der gewählten Person"} und steht dann bei ihr.`)],
       googleWahl(w, "fd")];
   }
 
   // Ganze Familie mit genau diesem Eintrag: geändert, neu oder (entfernen) weggelassen.
   function koerper(entfernen) {
     const f = { personen: structuredClone(geladen.personen), kinder: geladen.kinder.map(ohneKennwort), kalender: structuredClone(geladen.kalender) };
+    // Anlegen hängt immer an, nur Bearbeiten und Entfernen suchen den gespeicherten Eintrag.
     const ersetzen = (liste, wert) => {
+      if (neu) { if (!entfernen) liste.push(wert); return; }
       const i = liste.findIndex((x) => x.id === id);
-      if (entfernen) { if (i >= 0) liste.splice(i, 1); } else if (i >= 0) liste[i] = wert; else liste.push(wert);
+      if (entfernen) { if (i >= 0) liste.splice(i, 1); } else if (i >= 0) liste[i] = wert;
     };
     if (typ === "kind") ersetzen(f.kinder, w);
     else if (typ === "kalender") ersetzen(f.kalender, w);
@@ -2918,7 +2966,8 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
       ersetzen(f.personen, w.person);
       // Eigene Kalender gehören zur Person: beim Entfernen der Person entfallen sie mit.
       f.kalender = f.kalender.filter((k) => k.person !== id);
-      if (!entfernen) f.kalender.push(...w.kalender.map((k) => ({ ...k, person: w.person.id })));
+      // Ein Kalender kann dabei einer anderen Person oder allen (Familienkalender) zugeordnet worden sein.
+      if (!entfernen) f.kalender.push(...w.kalender.map((k) => ({ ...k, person: k.art === "familie" ? null : (k.person || w.person.id) })));
     }
     return { stand: geladen.stand, ...f };
   }
@@ -2969,7 +3018,11 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
       familieRueckmeldung = entfernen ? `${name || "Eintrag"} entfernt.` : "Gespeichert.";
       let ziel = location.hash;
       if (entfernen) ziel = "#/profil/familie";
-      else if (neu) {
+      else if (typ === "kalender" && w.art !== "familie") {
+        // Zum persönlichen Kalender gemacht: Er steht jetzt bei seiner Person.
+        const person = antwort.personen.some((x) => x.id === w.person) ? w.person : null;
+        ziel = person ? `#/profil/familie/person/${encodeURIComponent(person)}` : "#/profil/familie";
+      } else if (neu) {
         const liste = typ === "kind" ? antwort.kinder : typ === "person" ? antwort.personen : antwort.kalender;
         const neuer = liste.find((x) => !vorher.has(x.id));
         ziel = neuer ? `#/profil/familie/${typ}/${encodeURIComponent(neuer.id)}` : "#/profil/familie";

@@ -50,6 +50,11 @@ class AuftragVerworfen(Exception):
     """Ein Auftrag mit dieser Kennung wurde schon als "unbekannt" gemeldet und darf nicht mehr laufen."""
 
 
+def verbindungs_kennung(verbindung: str | None) -> str | None:
+    """Kurze, abgeleitete Kennung einer Google-Verbindung für die Oberfläche (nicht die gespeicherte Verbindung selbst)."""
+    return hashlib.sha256(verbindung.encode()).hexdigest()[:16] if verbindung else None
+
+
 class Zustand:
     """Laufzeitdaten des Servers: Daten, Einstellungen, Zugangscodes und Sitzungen."""
 
@@ -1547,7 +1552,9 @@ class Anfrage(BaseHTTPRequestHandler):
             laufend = z.google_status.get(konto, {})
             status = google_zustand(konto)
             eintrag = {"konto": konto, "status": "verbunden" if status == "gespeichert" else status,
-                       "verbindung": laufend.get("status"), "meldung": laufend.get("meldung")}
+                       "verbindung": laufend.get("status"), "meldung": laufend.get("meldung"),
+                       # Kennung der aktuellen Verbindung: Eine Kalenderliste gilt nur für sie (Codex-Review PR #1).
+                       "kennung": verbindungs_kennung(verbindungen.get(konto)) if status == "gespeichert" else None}
             if laufend.get("status") == "wartet" and laufend.get("adresse") and self._lokal():
                 eintrag["adresse"] = laufend["adresse"]  # Anmeldelink nur direkt am PC, wie das Verbinden selbst
             google.append(eintrag)
@@ -1743,7 +1750,7 @@ class Anfrage(BaseHTTPRequestHandler):
             liste = google_kalender.kalenderliste(google_kalender.zugriffstoken(zugang, urls["token"]), urls["api"])
         except (google_kalender.KalenderFehler, geheim_modul.GeheimFehler) as f:
             return self._fehler(HTTPStatus.BAD_GATEWAY, str(f))
-        return self._json(HTTPStatus.OK, {"konto": konto, "kalender": liste})
+        return self._json(HTTPStatus.OK, {"konto": konto, "kalender": liste, "kennung": verbindungs_kennung(zugang.verbindung)})
 
     def _code_aendern(self, rolle: str, token: str):
         if rolle != ELTERN:

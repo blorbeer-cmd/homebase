@@ -204,7 +204,10 @@ eigene Seite mit eigenem „Speichern“. Unter Profil → „Quellen“ steht d
 - **Erwachsene:** Name, Rolle (Elternteil oder Großeltern), E-Mail-Adressen. Mindestens ein
   Elternteil. Bei jeder Person stehen ihre eigenen Kalender („Kalender zuordnen“): Name, Art und
   welcher Google-Kalender gelesen wird. Wird eine Person entfernt, entfallen ihre Kalender mit.
-- **Gemeinsame Kalender:** Familienkalender, deren Termine den eingeladenen Personen gehören.
+  „Gehört zu“ ordnet einen Kalender einer anderen Person zu oder macht ihn zum gemeinsamen Kalender;
+  er behält dabei seine Kennung in homebase.
+- **Gemeinsame Kalender:** Familienkalender, deren Termine den eingeladenen Personen gehören. Auch
+  hier lässt sich über „Gehört zu“ eine Person wählen; der Kalender steht danach bei ihr.
 - **Google-Kalender wählen:** Ist Google verbunden, lädt die Seite die Liste aller Kalender, die
   das Google-Konto sieht, und bietet sie zur Auswahl an; homebase liest trotzdem nur die
   zugeordneten. Ohne Verbindung lässt sich die Kalender-ID eintragen.
