@@ -316,6 +316,18 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual((seite.locator("#a-datum").input_value(), seite.locator("#a-bis").input_value()),
                          ("2026-12-10", "2026-12-10"))
 
+    def test_ausnahme_entwurf_ueberlebt_breitenwechsel(self):
+        seite = self.persoenliche_handyseite()
+        seite.evaluate("location.hash = '#/organisieren/ausnahmen/neu'")
+        seite.locator("#a-notiz").fill("Notiz (erfunden)")
+        # Codex-Review PR #7: Drehen ins Querformat verwirft keine Eingaben.
+        seite.set_viewport_size({"width": 800, "height": 400})
+        seite.wait_for_timeout(300)
+        self.assertEqual(seite.locator("#a-notiz").input_value(), "Notiz (erfunden)")
+        seite.set_viewport_size({"width": 320, "height": 640})
+        seite.wait_for_timeout(300)
+        self.assertEqual(seite.locator("#a-notiz").input_value(), "Notiz (erfunden)")
+
     def test_essen_am_handy_guthabenstand_und_tastatur(self):
         seite = self.persoenliche_handyseite()
 

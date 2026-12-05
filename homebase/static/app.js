@@ -3687,7 +3687,8 @@ handyBreite.addEventListener("change", () => {
       && Boolean(zuletzt.route.zeitraum) === Boolean(route.zeitraum)
       && ["heute", "tag", "woche", "essen"].includes(route.ansicht)) {
     zeichnen(zuletzt.route, zuletzt.daten, zustand.offlineAnzeige);
-  } else if (zustand.person && route.ansicht === "planen" && route.bereich === "ausnahmen") {
+  } else if (zustand.person && route.ansicht === "planen" && route.bereich === "ausnahmen"
+      && !document.querySelector("form[data-entwurf]")) {  // ein begonnener Entwurf wird nie durch eine Layoutänderung verworfen
     zeichnePlanen(route.vorgabe, route.bereich);  // Handy: Liste und Formular getrennt, PC: beides zusammen
   }
 });
@@ -3954,9 +3955,10 @@ function ausnahmeFormular(planung, vorgabe, { handy = false } = {}) {
     el("div", { class: "actions links" }, speichernKnopf, el("button", { type: "reset", class: "ghost" }, "Zurücksetzen")),
     status);
   art.addEventListener("change", anpassen);
-  form.addEventListener("input", (e) => { if (e.target !== art) ungueltig(); });
-  form.addEventListener("change", (e) => { if (e.target !== art) ungueltig(); });
-  form.addEventListener("reset", () => { ungueltig(); setTimeout(() => {
+  const entwurf = () => { form.dataset.entwurf = ""; };
+  form.addEventListener("input", (e) => { entwurf(); if (e.target !== art) ungueltig(); });
+  form.addEventListener("change", (e) => { entwurf(); if (e.target !== art) ungueltig(); });
+  form.addEventListener("reset", () => { delete form.dataset.entwurf; ungueltig(); setTimeout(() => {
     anpassen(); kalender?.aktualisieren(AUSNAHME_ARTEN[art.value].zeitraum ? "Zeitraum" : "Tag", true, true); status.textContent = ""; vorlaeufigHinweis.hidden = true; }); });
 
   form.addEventListener("submit", async (ereignis) => {
