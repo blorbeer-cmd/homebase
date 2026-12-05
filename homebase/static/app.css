@@ -6,6 +6,9 @@
   --ink: light-dark(#22243a, #f1efff);
   --muted-ink: light-dark(#575a70, #b9bbcf);
   --edge: light-dark(#e1e0e9, #3e4052);
+  --field-edge: light-dark(#7d8097, #7a7d96);  /* Rand von Eingabefeldern: mindestens 3:1 zur Fläche */
+  --shadow: light-dark(rgb(20 20 30 / 18%), rgb(0 0 0 / 45%));
+  --scrim: rgb(20 20 30 / 45%);
   --plum: light-dark(#493a8b, #c7b8ff);
   --on-plum: light-dark(#ffffff, #221642);
   --lilac: light-dark(#ede8fa, #352b54);
@@ -26,7 +29,7 @@
   --text-s: 0.8125rem;
   --text-m: 1rem;
   --text-l: 1.125rem;
-  --text-xl: clamp(1.6rem, 4vw, 2.4rem);
+  --text-xl: 1.5rem;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -50,7 +53,7 @@ body {
   overflow-wrap: anywhere;
 }
 h1, h2, h3, p { margin: 0; }
-h1 { font-size: var(--text-xl); line-height: 1.1; letter-spacing: -0.03em; font-weight: 700; }
+h1 { font-size: var(--text-xl); line-height: 1.15; letter-spacing: -0.02em; font-weight: 700; }
 h2 { font-size: var(--text-l); font-weight: 650; line-height: 1.25; }
 h3 { font-size: var(--text-m); font-weight: 650; }
 button, input, select { font: inherit; color: inherit; max-width: 100%; }
@@ -103,7 +106,9 @@ a { color: var(--plum); }
 }
 .nav-btn { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--ink); text-decoration: none; font-weight: 600; }
 .ghost:hover, .nav-btn:hover { background: var(--lilac); border-color: var(--plum); }
+.ghost:active, .nav-btn:active { background: var(--lilac); border-color: var(--plum); box-shadow: inset 0 2px 4px var(--shadow); }
 .primary { background: var(--plum); color: var(--on-plum); border-color: var(--plum); font-weight: 600; padding: 0 var(--space-5); }
+.primary:active:not(:disabled) { box-shadow: inset 0 2px 4px var(--shadow); }
 .primary:disabled { background: var(--edge); border-color: var(--edge); color: var(--muted-ink); cursor: not-allowed; }
 @media (min-width: 760px) {
   .appbar { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
@@ -112,7 +117,7 @@ a { color: var(--plum); }
   .appbar-rechts { grid-column: 3; }
 }
 
-/* Datenstand: unauffälliges Symbol; rot und mit Text, wenn der Stand veraltet oder unklar ist */
+/* Datenstand: unauffälliges Symbol; amber und mit Text, wenn der Stand veraltet oder unklar ist */
 .stand-wrap { position: relative; }
 .stand-knopf {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1);
@@ -123,13 +128,13 @@ a { color: var(--plum); }
 .stand-knopf:hover { background: var(--lilac); }
 .stand-symbol { display: inline-flex; }
 .stand-wrap[data-stand="veraltet"] .stand-knopf,
-.stand-wrap[data-stand="unbekannt"] .stand-knopf { color: var(--berry); background: var(--rose); }
+.stand-wrap[data-stand="unbekannt"] .stand-knopf { color: var(--alert); background: var(--apricot); }
 .stand-info {
   display: none; position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: 20;
   width: max-content; max-width: min(340px, calc(100vw - 2 * var(--space-3)));
   padding: var(--space-3) var(--space-4); border-radius: var(--radius-m);
   background: var(--sheet); color: var(--ink); border: 1px solid var(--edge);
-  box-shadow: 0 8px 24px rgb(20 20 30 / 18%); font-size: var(--text-s);
+  box-shadow: 0 8px 24px var(--shadow); font-size: var(--text-s);
 }
 .stand-info ul { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: grid; gap: var(--space-1); }
 .stand-info .label { color: var(--muted-ink); }
@@ -180,7 +185,7 @@ main:focus { outline: none; }
 label { font-weight: 600; }
 input[type="password"], input[type="number"], input[type="time"], input[type="date"] {
   width: 100%; min-height: var(--touch); padding: 0 var(--space-3);
-  border: 1px solid var(--edge); border-radius: var(--radius-s); background: var(--paper);
+  border: 1px solid var(--field-edge); border-radius: var(--radius-s); background: var(--paper);
 }
 .form-meldung { color: var(--berry); font-weight: 600; min-height: 1.5em; }
 .ok-text { color: var(--pine); font-weight: 600; min-height: 1.2em; }
@@ -216,6 +221,10 @@ input.datum-wahl { width: auto; background: var(--sheet); }
 }
 .abhol-uebersicht .essen-kinder { grid-template-columns: minmax(0, 1fr); }
 .abhol-uebersicht .essen-kinder li { overflow-wrap: anywhere; }
+/* Küchentablet: wird aus einigem Abstand gelesen, deshalb größere Schrift; Hinweise bleiben als schmale Zeilen */
+.abhol-uebersicht { font-size: var(--text-l); }
+.abhol-uebersicht .small, .abhol-uebersicht .t-meta { font-size: var(--text-m); }
+.abhol-uebersicht .hinweis { padding: var(--space-2) var(--space-3); font-size: var(--text-m); }
 .tagesablauf-kopf {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
   gap: var(--space-2); margin-bottom: var(--space-3);
@@ -240,7 +249,7 @@ input.datum-wahl { width: auto; background: var(--sheet); }
 .handy-monatskopf { display: flex; align-items: center; padding-inline-start: var(--space-2); }
 .handy-monatskopf h2 { flex: 1; margin: 0; font-size: 0.9375rem; }
 .handy-pfeil { display: grid; place-items: center; min-width: var(--touch); color: var(--plum); font-size: var(--text-s); }
-.handy-pfeil:disabled, .handy-datum:disabled { opacity: 0.45; cursor: default; }
+.handy-pfeil:disabled, .handy-datum:disabled { opacity: 0.45; cursor: not-allowed; color: var(--muted-ink); background: var(--paper); }
 .handy-monat-heute { padding-inline: var(--space-2); font-size: var(--text-s); }
 .handy-monatswochentage, .handy-monatstage { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .handy-monatswochentage { color: var(--muted-ink); text-align: center; font-size: 0.75rem; }
@@ -361,6 +370,7 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   .handy-wochenstatus { margin: 0 0 var(--space-1); color: var(--alert); font-size: 0.75rem; }
   .handy-wischhinweis { margin: var(--space-2) 0 0; color: var(--muted-ink); font-size: 0.75rem; text-align: center; }
   .handy-wochen-aenderung { color: var(--alert); }
+  .handy-wochen-ruhig { font-weight: 600; }  /* eine bekannte Änderung ist keine offene Frage: neutral, nur kräftiger */
   .handy-wochenhinweis { margin-top: var(--space-2); }
   .handy-tag { display: grid; gap: var(--space-3); font-size: 0.9375rem; }
   .handy-tag > .panel { padding: 0; border: 0; }
@@ -439,6 +449,8 @@ input.datum-wahl { width: auto; background: var(--sheet); }
 .timeline > li:only-child .t-achse::before { display: none; }
 .t-karte { margin: var(--space-1) 0 var(--space-2); }
 .timeline > li.offen .t-karte { background: var(--apricot); border-color: var(--alert); }
+/* Im Panel liegt der Tagesablauf auf der Fläche selbst: eine Linie je Eintrag statt Kasten im Kasten (offene bleiben amber) */
+.panel .timeline > li:not(.offen) .t-karte, .panel .ganztags-karte:not(.offen) { border-color: transparent; background: transparent; }
 .timeline > li.offen .t-achse::after { border-color: var(--alert); background: var(--apricot); }
 .timeline > li.offen .t-zeit, .offen .t-titel { color: var(--alert); }
 .t-icon {
@@ -568,11 +580,11 @@ a.tag-link:hover { background: var(--lilac); color: var(--plum); }
 
 /* Dialoge */
 dialog {
-  width: min(520px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto;
+  width: min(520px, calc(100% - 24px)); max-height: calc(100vh - 24px); overflow: auto;
   border: 1px solid var(--edge); border-radius: var(--radius-m); padding: var(--space-4) var(--space-5);
   background: var(--sheet); color: var(--ink);
 }
-dialog::backdrop { background: rgb(20 20 30 / 45%); }
+dialog::backdrop { background: var(--scrim); }
 .dialog-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); }
 dialog dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2) var(--space-4); margin: 0; }
 dialog dt { color: var(--muted-ink); }
@@ -615,11 +627,11 @@ dialog dd { margin: 0; font-weight: 600; }
 .feld { display: grid; gap: var(--space-1); }
 select {
   width: 100%; min-height: var(--touch); padding: 0 var(--space-3);
-  border: 1px solid var(--edge); border-radius: var(--radius-s); background: var(--paper);
+  border: 1px solid var(--field-edge); border-radius: var(--radius-s); background: var(--paper);
 }
 input[type="text"] {
   width: 100%; min-height: var(--touch); padding: 0 var(--space-3);
-  border: 1px solid var(--edge); border-radius: var(--radius-s); background: var(--paper);
+  border: 1px solid var(--field-edge); border-radius: var(--radius-s); background: var(--paper);
 }
 .vorschau-box:empty { display: none; }
 .vorschau-box { padding: var(--space-3); border-radius: var(--radius-m); background: var(--lilac); }
@@ -693,17 +705,18 @@ input[type="text"] {
 .umschalter-option {
   display: inline-flex; align-items: center; justify-content: center; min-height: var(--touch); min-width: var(--touch);
   padding: 0 var(--space-4); border-radius: calc(var(--radius-m) - 3px); color: var(--ink); text-decoration: none; font-weight: 600;
+  white-space: nowrap;
 }
 .umschalter-option:hover { background: var(--lilac); color: var(--plum); }
-.umschalter-option[aria-current="page"] { background: var(--plum); color: var(--on-plum); }
+.umschalter-option[aria-current="page"] { background: var(--lilac); color: var(--plum); }
 
 /* Tag bearbeiten */
 .tag-bearbeiten {
-  margin-top: auto; min-height: var(--touch); border: 1px dashed var(--edge); border-radius: var(--radius-s);
+  margin-top: auto; min-height: var(--touch); border: 0; border-top: 1px solid var(--edge); border-radius: 0;
   background: transparent; color: var(--plum); font-weight: 600; cursor: pointer;
 }
-.tag-bearbeiten:hover { background: var(--lilac); border-style: solid; }
-#tag-dialog { width: min(640px, calc(100vw - 24px)); }
+.tag-bearbeiten:hover { background: var(--lilac); }
+#tag-dialog { width: min(640px, calc(100% - 24px)); }
 .dialog-abschnitt { display: grid; gap: var(--space-2); padding: var(--space-3) 0; border-top: 1px solid var(--edge); }
 .dialog-abschnitt h3 { font-size: var(--text-m); }
 .dialog-abschnitt .hinweise { margin: 0; }
@@ -722,7 +735,7 @@ input[type="text"] {
 .menue-knopf:hover, .menue-knopf[aria-expanded="true"] { background: var(--lilac); color: var(--plum); }
 .menue {
   position: absolute; right: 0; top: calc(100% + 2px); z-index: 30; min-width: min(230px, calc(100vw - 32px)); display: grid; padding: var(--space-1);
-  background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m); box-shadow: 0 8px 24px rgb(20 20 30 / 18%);
+  background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m); box-shadow: 0 8px 24px var(--shadow);
 }
 .menue > * {
   display: flex; align-items: center; min-height: var(--touch); padding: 0 var(--space-3); border: 0; border-radius: var(--radius-s);
@@ -822,7 +835,7 @@ fieldset.familie-aktionen { border-top: 1px solid var(--edge); padding-top: var(
 .familie-details { display: grid; gap: var(--space-2); }
 textarea {
   width: 100%; padding: var(--space-2) var(--space-3); font: inherit; color: inherit;
-  border: 1px solid var(--edge); border-radius: var(--radius-s); background: var(--paper); resize: vertical;
+  border: 1px solid var(--field-edge); border-radius: var(--radius-s); background: var(--paper); resize: vertical;
 }
 input[type="file"] { max-width: 100%; min-height: var(--touch); }
 
@@ -852,7 +865,6 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
     border-radius: 0; background: transparent;
   }
   .persoenlicher-zugang main > .unter-reiter .umschalter-option { flex: 1 1 auto; padding-inline: var(--space-2); white-space: nowrap; }
-  .persoenlicher-zugang main > .unter-reiter .umschalter-option[aria-current="page"] { background: var(--lilac); color: var(--plum); }
   .persoenlicher-zugang main:has(> .unter-reiter + .handy-kopf) { padding-top: var(--space-1); }
   .handy-seitentitel { flex: 1; margin: 0; font-size: 1rem; }
   .handy-essen-aufruf {
@@ -922,7 +934,6 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
 .kopfzeile { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin-bottom: var(--space-4); }
 .kopfzeile > .view-head { flex: 1 1 28rem; flex-direction: row; flex-wrap: wrap; align-items: center; margin: 0; gap: var(--space-2) var(--space-4); }
 .kopfzeile > .view-head > div:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
-.kopfzeile .view-head h1 { font-size: 1.5rem; }
 .kopfzeile .view-head .sub { margin: 0; }
 .kopfzeile > .view-head > .view-nav { order: -1; width: auto; }
 .mit-kalender { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); align-items: start; }
@@ -952,8 +963,8 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
 @media (min-width: 1000px) { .mit-kalender .woche { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); } }
 @media (min-width: 1400px) { .mit-kalender .woche { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 /* Tag/Woche und die Reiter von Organisieren sind gleich breit, damit die Datumsleiste daneben überall an derselben Stelle steht */
-.kopfzeile > .unter-reiter { flex: none; width: 12rem; }
-.kopfzeile > .unter-reiter .umschalter-option { flex: 1 1 0; justify-content: center; }
+.kopfzeile > .unter-reiter { flex: none; width: fit-content; min-width: 12rem; }
+.kopfzeile > .unter-reiter .umschalter-option { flex: 1 1 auto; justify-content: center; }
 .kopfzeile > .unter-reiter { box-sizing: border-box; height: 3.25rem; }
 .kopfzeile > .view-head { min-height: 3.25rem; }
 /* Unter 1360 px brechen Mein Tag, Woche und Essen gleich um: Reiter, dann Datumsleiste, dann Titel über Untertitel
@@ -963,3 +974,5 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
   .kopfzeile > .view-head > .view-nav { flex: 1 0 100%; }
   .kopfzeile > .view-head > div:first-child { flex-direction: column; align-items: flex-start; gap: 0; }
 }
+/* Am Handy steht die Liste allein; die Aufforderung „Wähle …“ ergibt nur neben der Liste einen Sinn */
+@media (max-width: 759px) { .nur-pc { display: none; } }

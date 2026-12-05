@@ -111,7 +111,7 @@ angegeben. Alle Textpaare erreichen mindestens 5:1 Kontrast (Prüfung 30.11.2026
 |---|---|---|
 | Schrift | Systemschrift (`Segoe UI`, `system-ui`) | keine Schriftdateien, keine fremden Server |
 | `text-s` / `text-m` / `text-l` | 13 / 16 / 18 px | Nebentext / Text / Abschnittstitel |
-| `text-xl` | 26–38 px (mit Bildschirmbreite) | Titel der Ansicht |
+| `text-xl` | 24 px | Titel jeder Ansicht (überall gleich) |
 | `space-1` … `space-5` | 4 / 8 / 12 / 16 / 24 px | Abstände |
 | `radius-s` / `radius-m` | 8 / 14 px | Bedienelemente / Karten |
 | `touch` | 44 px | Mindestgröße jeder Berührungsfläche, auch der Essenskürzel |
