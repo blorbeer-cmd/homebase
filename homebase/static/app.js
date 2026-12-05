@@ -1670,7 +1670,9 @@ function essenHandy(daten, offline, { guthaben, bestellen, zeitraum }) {
   }));
   handyWischen(liste, datum.wochenWechsel);
   const guthabenZeile = guthaben?.length ? el("p", { class: "handy-zeile" }, el("strong", {}, "Guthaben"),
-    el("span", {}, guthaben.map((g) => `${g.name} ${euro(g.betrag_cent)}`).join(" · "), ` · Stand ${standText(guthaben[0].abgerufen)}`)) : null;
+    el("span", {}, new Set(guthaben.map((g) => g.abgerufen)).size === 1
+      ? `${guthaben.map((g) => `${g.name} ${euro(g.betrag_cent)}`).join(" · ")} · Stand ${standText(guthaben[0].abgerufen)}`
+      : guthaben.map((g) => `${g.name} ${euro(g.betrag_cent)} (Stand ${standText(g.abgerufen)})`).join(" · "))) : null;
   const zeitraumZeile = zeitraum ? el("a", { class: "handy-zeile handy-zeilenlink", href: ZEITRAUM_PFAD },
     el("strong", {}, "Für einen Zeitraum bestellen oder abbestellen"), el("span", {}, "Urlaub, längere Abwesenheit"), icon("rechts")) : null;
   inhalt.replaceChildren(...[organisierenTabs("essen"), datum.kopf, datum.monat,
@@ -1702,6 +1704,7 @@ function monatsZeitraum(von, bis, heute) {
     zeigen();
   }
   function zeigen() {
+    const fokus = raster.contains(document.activeElement) ? document.activeElement.dataset.datum : null;
     zustand.zeitraumKalender = { von: von.value, bis: bis.value, monatsanfang, wartetAufEnde };
     titel.textContent = handyMonatFormat.format(datumUTC(monatsanfang));
     const start = montagVon(monatsanfang);
@@ -1718,6 +1721,7 @@ function monatsZeitraum(von, bis, heute) {
       el("strong", {}, Number(tag.slice(8)))));
     }
     raster.replaceChildren(...tage);
+    if (fokus) raster.querySelector(`[data-datum="${fokus}"]`)?.focus({ preventScroll: true });
     anzeige.textContent = von.value && bis.value
       ? `${handyDatumFormat.format(datumUTC(von.value))} – ${handyDatumFormat.format(datumUTC(bis.value))}${wartetAufEnde ? " · Ende antippen" : ""}`
       : "Anfang antippen";

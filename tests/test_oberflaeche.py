@@ -240,6 +240,33 @@ class OberflaecheA6(unittest.TestCase):
                 seite.get_by_role("group", name="Zeitraum", exact=True).wait_for()
                 self.assertTrue(seite.locator("#z-aktion-abbestellen").is_checked())
 
+    def test_essen_am_handy_guthabenstand_und_tastatur(self):
+        seite = self.persoenliche_handyseite()
+
+        def zweiter_stand_aelter(route):
+            antwort = route.fetch()
+            daten_json = antwort.json()
+            if len(daten_json.get("guthaben", [])) > 1:
+                daten_json["guthaben"][1]["abgerufen"] = "2026-11-20T07:00:00+01:00"
+            route.fulfill(response=antwort, json=daten_json)
+
+        seite.route("**/api/woche*", zweiter_stand_aelter)
+        seite.locator("#handy-nav").get_by_role("link", name="Organisieren").tap()
+        zeile = seite.locator(".handy-zeile").filter(has_text="Guthaben")
+        zeile.wait_for()
+        # Unterschiedliche Abrufzeiten: jedes Guthaben nennt seinen eigenen Stand (Codex-Review PR #6).
+        self.assertEqual(zeile.inner_text().count("Stand"), 2)
+        self.assertIn("20.11.", zeile.inner_text())
+        # Tastatur: Nach der Wahl des Anfangs bleibt der Fokus auf dem gewählten Tag.
+        seite.get_by_role("link", name="Für einen Zeitraum bestellen oder abbestellen", exact=False).click()
+        zeitraum = seite.get_by_role("group", name="Zeitraum", exact=True)
+        zeitraum.get_by_role("button", name="Nächster Monat").click()
+        zeitraum.locator("[data-datum='2026-12-07']").focus()
+        seite.keyboard.press("Enter")
+        self.assertEqual(seite.evaluate("document.activeElement.dataset.datum"), "2026-12-07")
+        seite.keyboard.press("Tab")
+        self.assertEqual(seite.evaluate("document.activeElement.dataset.datum"), "2026-12-08")
+
     def pruefe_persoenliche_handyansicht(self, seite, ist_mama):
         self.assertEqual(seite.locator("#morgen-titel").count(), 0)
         self.assertFalse(seite.locator(".brand").is_visible())
