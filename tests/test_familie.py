@@ -757,6 +757,76 @@ class FamilieImBrowser(unittest.TestCase):
         seite.keyboard.press("X")
         self.assertEqual(name.input_value(), "AbXef")
 
+    def test_entfernen_mit_veraltetem_entwurf_ist_gesperrt(self):
+        # Codex-Review PR #1 (Runde 2): Die Vorschau nannte den Entwurf, entfernt wurde der inzwischen geänderte Kalender.
+        seite = self.seite(1366)
+        self.oeffnen(seite, "Familienkalender")
+        seite.locator("#fd-name").fill("Entwurf")
+        f = self.api.lesen()
+        next(k for k in f["kalender"] if k["id"] == "familie")["name"] = "Umbenannt"
+        self.assertEqual(self.api.speichern(f)[0].status, 200)
+        self.zur_liste(seite)
+        self.oeffnen(seite, "Umbenannt", "Entwurf")
+        seite.get_by_role("button", name="Kalender entfernen").click()
+        seite.get_by_text("danach lässt er sich entfernen", exact=False).wait_for()
+        self.assertEqual(seite.get_by_role("button", name="So entfernen").count(), 0)
+        self.assertIn("familie", [k["id"] for k in self.api.lesen()["kalender"]])
+
+    def test_verlorene_antwort_beim_anlegen_legt_nicht_doppelt_an(self):
+        # Codex-Review PR #1 (Runde 2): Gespeichert, aber die Antwort ging verloren. Der nächste Versuch lud neu, der
+        # übernächste legte denselben Kalender ein zweites Mal an.
+        seite = self.seite(1366)
+        verloren = []
+
+        def antwort(route):
+            if route.request.method == "PUT" and not verloren:
+                verloren.append(route.fetch())  # beim Server gespeichert …
+                return route.abort()  # … aber die Antwort kommt nicht an
+            route.continue_()
+        seite.route("**/api/familie", antwort)
+        seite.get_by_role("link", name="Familienkalender hinzufügen").click()
+        seite.locator("#detail-titel").filter(has_text="Neuer Familienkalender").wait_for()
+        seite.locator("#fd-name").fill("Ferien")
+        speichern = seite.get_by_role("button", name="Speichern", exact=True)
+        speichern.click()
+        seite.locator(".form-meldung").filter(has_text=re.compile(".+")).wait_for()
+        speichern.click()  # alter Stand: homebase lädt neu und behält die Eingaben
+        seite.get_by_text("Inzwischen wurde an einem anderen Gerät etwas gespeichert", exact=False).wait_for()
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("„Ferien“ ist schon gespeichert").wait_for()
+        namen = [k["name"] for k in self.api.lesen()["kalender"]]
+        self.assertEqual(namen.count("Ferien"), 1)
+        seite.get_by_role("link", name="Gespeicherten Eintrag öffnen").click()
+        seite.get_by_role("button", name="Kalender entfernen").wait_for()  # die Seite des gespeicherten Eintrags
+        self.assertRegex(seite.url, r"#/profil/familie/kalender/c-[0-9a-f]+$")
+        self.assertNotIn("Nicht gespeichert", seite.locator(".familie-liste").inner_text())  # kein Entwurf mehr
+        self.assertEqual([k["name"] for k in self.api.lesen()["kalender"]].count("Ferien"), 1)
+
+    def test_kalenderwahl_aus_der_liste_einer_alten_verbindung_wird_nicht_gespeichert(self):
+        # Codex-Review PR #1 (Runde 2): Die Liste kam noch über die alte Verbindung, dann wurde neu verbunden; „Speichern“
+        # übernahm eine Kalender-ID der alten Liste unter der neuen Verbindung.
+        f = self.api.lesen()
+        next(k for k in f["kalender"] if k["id"] == "familie")["google_id"] = "alt@group.calendar.google.com"
+        self.assertEqual(self.api.speichern(f)[0].status, 200)
+        self.verbinden()
+        seite = self.seite(1366)
+        self.oeffnen(seite, "Familienkalender")
+        auswahl = seite.get_by_role("combobox", name="Google-Kalender")
+        auswahl.wait_for()
+        self.api.zustand.speicher.google_verbindung_setzen("standard", "v2")  # anderes Gerät verbindet neu
+        self.api.bereich.schreiben("google/standard", google_kalender.Zugang("id", "geheim", "erneuern", "v2").als_text())
+        auswahl.select_option("familie@group.calendar.google.com")
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("Der Google-Zugang wurde inzwischen neu verbunden", exact=False).first.wait_for()
+        gespeichert = {k["id"]: k for k in self.api.lesen()["kalender"]}
+        self.assertEqual(gespeichert["familie"]["google_id"], "alt@group.calendar.google.com")
+        # Neu geladen mit der neuen Verbindung: Jetzt gilt die Auswahl und wird gespeichert.
+        seite.get_by_role("combobox", name="Google-Kalender").wait_for()
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("Gespeichert.").wait_for()
+        gespeichert = {k["id"]: k for k in self.api.lesen()["kalender"]}
+        self.assertEqual(gespeichert["familie"]["google_id"], "familie@group.calendar.google.com")
+
     def test_sperre_endet_mit_der_sitzung(self):
         # Codex-Review PR #17 (584eab1): Abmelden während des Speicherns ließ den Eintrag nach der nächsten Anmeldung
         # gesperrt, weil die Antwort der alten Sitzung nie ausgewertet wird.

@@ -2969,7 +2969,19 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
       // Ein Kalender kann dabei einer anderen Person oder allen (Familienkalender) zugeordnet worden sein.
       if (!entfernen) f.kalender.push(...w.kalender.map((k) => ({ ...k, person: k.art === "familie" ? null : (k.person || w.person.id) })));
     }
-    return { stand: geladen.stand, ...f };
+    // Google-Zugänge, deren Kalender hier neu gewählt wurde, mit der Verbindung, aus deren Liste er stammt.
+    const google_verbindungen = {};
+    if (!entfernen) {
+      const vorher = new Map(geladen.kalender.map((k) => [k.id, k]));
+      for (const k of typ === "person" ? w.kalender : typ === "kalender" ? [w] : []) {
+        const alt = vorher.get(k.id);
+        const konto = k.google_konto || "standard";
+        if (k.google_id && (!alt || alt.google_id !== k.google_id || (alt.google_konto || "standard") !== konto)) {
+          google_verbindungen[konto] = googleStatus(geladen, konto)?.kennung ?? null;
+        }
+      }
+    }
+    return { stand: geladen.stand, ...f, ...(Object.keys(google_verbindungen).length ? { google_verbindungen } : {}) };
   }
 
   // Vorschau vor dem Speichern: Folgen als Liste, „So speichern/entfernen“ oder „Abbrechen“.
@@ -2983,10 +2995,31 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
     bestaetigung.querySelector("button").focus();
   }
 
-  async function speichern({ entfernen = false, bestaetigt = null, kalenderBestaetigt = false } = {}) {
+  // Codex-Review PR #1: Ging die Antwort auf „Anlegen“ verloren, ist der Eintrag vielleicht schon gespeichert. Gesucht wird
+  // unter den Einträgen, die seit dem ersten Versuch dazugekommen sind, einer mit demselben Namen.
+  function schonAngelegt() {
+    if (!neu || !eintrag?.vorher) return null;
+    const name = (typ === "person" ? w.person.name : w.name)?.trim();
+    const liste = typ === "kind" ? geladen.kinder : typ === "person" ? geladen.personen : geladen.kalender.filter((k) => k.art === "familie");
+    return liste.find((x) => !eintrag.vorher.includes(x.id) && x.name === name) || null;
+  }
+
+  async function speichern({ entfernen = false, bestaetigt = null, kalenderBestaetigt = false, doppeltBestaetigt = false } = {}) {
     meldung.textContent = "";
     status.textContent = "";
-    if (veraltet && !entfernen) {
+    const vorhanden = doppeltBestaetigt ? null : schonAngelegt();
+    if (vorhanden) {
+      const adresse = `#/profil/familie/${typ}/${encodeURIComponent(vorhanden.id)}`;
+      bestaetigung.replaceChildren(el("div", { class: "vorschau-box", role: "alert" },
+        el("p", {}, el("strong", {}, `„${vorhanden.name}“ ist schon gespeichert`),
+          " – vermutlich beim letzten Versuch, dessen Antwort nicht ankam. Bitte zuerst prüfen."),
+        el("div", { class: "actions links" },
+          el("a", { class: "nav-btn primary", href: adresse, onclick: () => entwuerfe.delete(schluessel) }, "Gespeicherten Eintrag öffnen"),
+          el("button", { type: "button", class: "ghost", onclick: () => speichern({ bestaetigt, kalenderBestaetigt, doppeltBestaetigt: true }) },
+            "Trotzdem ein zweites Mal anlegen"))));
+      return bestaetigung.querySelector("a").focus();
+    }
+    if (veraltet) {
       meldung.textContent = "Dieser Eintrag wurde inzwischen an einem anderen Gerät geändert. „Verwerfen“ lädt den aktuellen Stand.";
       return meldung.focus();
     }
@@ -3000,6 +3033,7 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
     const knoepfe = [...huelle.querySelectorAll("fieldset.familie-felder, fieldset.familie-aktionen, .vorschau-box button")];
     knoepfe.forEach((k) => { k.disabled = true; });
     const vorher = new Set([...geladen.kinder, ...geladen.personen, ...geladen.kalender].map((x) => x.id));
+    if (neu && eintrag && !eintrag.vorher) eintrag.vorher = [...vorher];
     let fertig;
     const laeuft = new Promise((aufloesen) => { fertig = aufloesen; });
     const sperren = familieSperren();
@@ -3035,7 +3069,9 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
       if (fehler.status === 409 && fehler.daten?.stand_veraltet) {
         // Ein anderes Gerät hat inzwischen gespeichert (auch einen anderen Eintrag): neu laden, Entwurf behalten. Wurde dieser
         // Eintrag selbst geändert, zeigt die neue Seite das und speichert nicht darüber.
-        familieRueckmeldung = { hinweis: "Inzwischen wurde an einem anderen Gerät etwas gespeichert. homebase hat den aktuellen Stand geladen; deine Eingaben sind erhalten. Bitte prüfen und erneut „Speichern“." };
+        familieRueckmeldung = { hinweis: fehler.daten.google_neu
+          ? "Der Google-Zugang wurde inzwischen neu verbunden. homebase hat den aktuellen Stand und die Kalenderliste neu geladen; deine Eingaben sind erhalten. Bitte den Google-Kalender prüfen und erneut „Speichern“."
+          : "Inzwischen wurde an einem anderen Gerät etwas gespeichert. homebase hat den aktuellen Stand geladen; deine Eingaben sind erhalten. Bitte prüfen und erneut „Speichern“." };
         await route();
         document.getElementById("familie-status")?.focus();
         return;
@@ -3062,6 +3098,11 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
 
   // Familienkalender haben keine Folgen beim Server; die Wirkung steht deshalb hier vor dem Entfernen.
   function entfernenFragen() {
+    // Codex-Review PR #1: Die Vorschau nennt den Entwurf, entfernt würde der inzwischen geänderte Eintrag.
+    if (veraltet) {
+      meldung.textContent = "Dieser Eintrag wurde inzwischen an einem anderen Gerät geändert. „Verwerfen“ lädt den aktuellen Stand; danach lässt er sich entfernen.";
+      return meldung.focus();
+    }
     if (typ !== "kalender") return speichern({ entfernen: true });
     vorschau([`${w.name || "Der Kalender"} wird entfernt: homebase liest seine Termine nicht mehr.`], "So entfernen",
       () => speichern({ entfernen: true }));

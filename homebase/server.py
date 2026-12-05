@@ -1580,6 +1580,18 @@ class Anfrage(BaseHTTPRequestHandler):
                 # stand_veraltet: Die Oberfläche lädt dann neu und behält ungespeicherte Eingaben (Entwürfe je Eintrag).
                 return self._json(HTTPStatus.CONFLICT, {"fehler": "Die Angaben wurden inzwischen geändert (anderes Gerät?). Bitte neu laden.",
                                                         "stand_veraltet": True})
+            # Codex-Review PR #1: Ein neu gewählter Google-Kalender stammt aus der Liste einer bestimmten Verbindung. Wurde der
+            # Zugang inzwischen neu verbunden (anderes Konto möglich), wird nichts gespeichert; die Oberfläche lädt neu.
+            google = eingabe.get("google_verbindungen")
+            if google is not None:
+                if not isinstance(google, dict) or len(google) > 10 or not all(
+                        isinstance(k, str) and konfiguration._KONTO.match(k) and (v is None or isinstance(v, str)) for k, v in google.items()):
+                    return self._fehler(HTTPStatus.BAD_REQUEST, "Ungültige Angabe zur Google-Verbindung.")
+                aktuell = z.speicher.google_verbindungen()
+                if any(verbindungs_kennung(aktuell.get(k)) != v for k, v in google.items()):
+                    return self._json(HTTPStatus.CONFLICT, {"fehler": "Der Google-Zugang wurde inzwischen neu verbunden. Bitte den "
+                                                            "Google-Kalender prüfen und erneut speichern.", "stand_veraltet": True,
+                                                            "google_neu": True})
             try:
                 neu = familie_modul.eingabe_pruefen(eingabe, alt)
                 eltern = {PERSONEN_ZUGANG + p["id"] for p in neu["personen"] if p["art"] == "elternteil"}
