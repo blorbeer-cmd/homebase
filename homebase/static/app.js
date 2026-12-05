@@ -396,6 +396,12 @@ function kalenderFokusZurueck(merker) {
   ziel?.focus({ preventScroll: true });
 }
 
+// Mindestaufbau einer Tages- bzw. Wochenantwort; alles andere (null, HTML, fremdes JSON) ist unlesbar.
+function ansichtLesbar(daten, woche) {
+  if (!daten || typeof daten !== "object") return false;
+  return woche ? Array.isArray(daten.tage) : Boolean(daten.tag && typeof daten.tag === "object");
+}
+
 async function routeZeichnen({ hintergrund = false } = {}) {
   if (!zustand.rolle) return;
   if (!hintergrund) kalenderEinzelGestartet = false;  // wer die Ansicht wechselt, sieht die Rückmeldung dieses Abrufs nicht mehr
@@ -427,6 +433,8 @@ async function routeZeichnen({ hintergrund = false } = {}) {
   const stoerung = zustand.stoerNummer;
   try {
     const daten = await api(pfad);
+    // Eine unlesbare Antwort (z. B. HTML-Seite mit 200) ersetzt nie den letzten brauchbaren Stand: Sie gilt als Serverfehler.
+    if (!ansichtLesbar(daten, wochenDaten)) throw new Error("Antwort des Servers nicht lesbar");
     offeneAuftraegeAbgleichen(daten, abrufBeginn);
     if (!istAktuell()) return;
     // Eine Antwort auf einen Abruf, der vor einer Störung (Offline, Serverfehler) begann, kann überholt sein: Sie gibt nichts frei
@@ -481,7 +489,14 @@ async function routeZeichnen({ hintergrund = false } = {}) {
       tagDialogAuffrischen({ offeneBestaetigungBehalten: true, sofortVeraltet: true });
       return true;
     }
+    // Auch ohne Stand zum Zurückfallen ist der Essensstand jetzt ungeprüft: Offene Essensvorschauen (auch im Tagesdialog) werden
+    // gesperrt und der Dialog zeigt sofort „Stand unbekannt“, bis ein Abruf erfolgreich war.
+    zustand.stoerNummer++;
+    zustand.standUngeprueft = true;
+    zustand.offlineGrund = e instanceof Verbindungsfehler ? "offline" : "server";
     verbindungsfehlerZeigen(e instanceof Verbindungsfehler, e.message);
+    bestaetigungenSperren();
+    tagDialogAuffrischen({ offeneBestaetigungBehalten: true, sofortVeraltet: true });
     return true;
   } finally {
     zustand.abrufeBeendet++;  // beobachtbarer Abschluss jeder Antwort (auch einer verworfenen), z. B. für Tests
@@ -2469,12 +2484,20 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
         // Platzhalter: Solange die Vorschau lädt, gilt sie als offene Bestätigung. Das regelmäßige Nachladen zeichnet
         // den Dialog dann nicht neu (sonst käme die Antwort in einer entfernten Zeile an).
         bestaetigungsPlatz().replaceChildren(el("span", { class: "small muted einzel-laedt" }, "Vorschau wird geladen …"));
+        const stoerungVorher = zustand.stoerNummer;
         try {
           const v = await api("/api/essen/vorschau", { method: "POST", body: JSON.stringify(anfrage) });
           if (veraltet()) return;
           bestaetigungsPlatz().replaceChildren();
           const t = v.kinder[0]?.tage[0];
-          if (!v.anzahl) { rueck().textContent = `Nicht möglich: ${t?.text || "–"}`; aktionsknopf().disabled = Boolean(zustand.essenAuftragLaeuft); return; }
+          if (!v.anzahl) {
+            // Kam die Antwort nach einer Störung an oder ist der Stand ungeprüft, ist ihr Grund (z. B. „schon bestellt“) überholt.
+            rueck().textContent = zustand.standUngeprueft || stoerungVorher !== zustand.stoerNummer
+              ? "Stand unbekannt – die Verbindung war gestört. Bitte nach dem Wiederverbinden erneut prüfen."
+              : `Nicht möglich: ${t?.text || "–"}`;
+            aktionsknopf().disabled = Boolean(zustand.essenAuftragLaeuft);
+            return;
+          }
           const preis = v.ohne_preis ? "Preis unbekannt" : euro(v.summe_cent);
           const ja = el("button", { type: "button", class: "primary klein essen-aktion", disabled: zustand.essenAuftragLaeuft }, `Jetzt ${wort}`);
           const nein = el("button", { type: "button", class: "ghost klein essen-aktion", disabled: zustand.essenAuftragLaeuft }, "Abbrechen");
@@ -2633,6 +2656,7 @@ async function tagDialogAuffrischen({ offeneBestaetigungBehalten = false, daten 
   const stoerung = zustand.stoerNummer;
   try {
     const neu = await api(`/api/tag?datum=${encodeURIComponent(datum)}`);
+    if (!ansichtLesbar(neu, false)) { anwenden(tagDialogAnsicht.tag, true); return; }
     offeneAuftraegeAbgleichen(neu, abrufBeginn);
     // Wie in der Hauptansicht: Eine Antwort auf einen Abruf von vor einer Störung zählt nicht als geprüfter Stand.
     if (stoerung !== zustand.stoerNummer) { anwenden(tagDialogAnsicht.tag, true); return; }

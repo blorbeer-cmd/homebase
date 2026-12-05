@@ -1147,6 +1147,62 @@ class OberflaecheA6(unittest.TestCase):
             self.assertIn("Stand unbekannt", zeile.text_content())
         seite.context.set_offline(False)
 
+    def test_unlesbare_wochenantwort_ersetzt_den_stand_nicht(self):
+        # Letztes Review PR #10 (P1): Eine HTML-Seite mit 200 im Hintergrundabruf ist ein Serverfehler, kein neuer Stand.
+        seite, anfrage, senden = self.essen_vorschau_mit_gehaltenem_abruf()
+        vorher = seite.evaluate("() => zustand.abrufeBeendet")
+        anfrage.fulfill(status=200, content_type="text/html", body="<html><body>Wartung</body></html>")
+        seite.wait_for_function("n => zustand.abrufeBeendet > n", arg=vorher)
+        self.warte_bis(seite, lambda: senden.is_disabled(), "Bestätigung gesperrt")
+        self.assertIn("Stand unbekannt", seite.locator(".vorschau-box").inner_text())
+        self.assertIn("fehlgeschlagen", seite.locator("#banner").inner_text())
+        self.assertTrue(seite.evaluate("Array.isArray(zustand.letzteDaten.daten.tage)"))  # der letzte brauchbare Stand bleibt
+        seite.unroute("**/api/woche*")
+
+    def tagesdialog_mit_vorschau(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Donnerstag, 3. Dezember")
+        return seite, dialog
+
+    def test_tagesdialog_sperrt_die_vorschau_nach_einem_serverfehler_beim_neuladen(self):
+        # Letztes Review PR #10 (P1): Auch ein Serverfehler ohne Rückfall auf den letzten Stand sperrt die Essensvorschau im Dialog.
+        seite, dialog = self.tagesdialog_mit_vorschau()
+        dialog.get_by_role("button", name="Bestellen", exact=True).click()
+        jetzt = dialog.locator(".einzel-bestaetigung .actions .primary")
+        jetzt.wait_for()
+        tage = []
+        seite.route("**/api/tag*", lambda r: tage.append(r))
+        seite.evaluate("() => { route(); }")
+        self.warte_bis(seite, lambda: bool(tage), "Tagesabruf unterwegs")
+        vorher = seite.evaluate("() => zustand.abrufeBeendet")
+        tage[0].fulfill(status=503, json={"fehler": "Wartung"})
+        seite.wait_for_function("n => zustand.abrufeBeendet > n", arg=vorher)
+        self.warte_bis(seite, lambda: jetzt.is_disabled(), "Bestätigung im Dialog gesperrt")
+        self.assertIn("Stand unbekannt", dialog.inner_text())
+        self.assertNotIn("Nicht bestellt", dialog.inner_text())
+        seite.unroute("**/api/tag*")
+
+    def test_verspaetete_einzelvorschau_ohne_aktion_nennt_keinen_alten_grund(self):
+        # Letztes Review PR #10 (P1): Eine Antwort von vor der Störung behauptet nicht „schon bestellt“.
+        seite, dialog = self.tagesdialog_mit_vorschau()
+        gehalten = []
+        seite.route("**/api/essen/vorschau", lambda r: gehalten.append(r))
+        dialog.get_by_role("button", name="Bestellen", exact=True).click()
+        self.warte_bis(seite, lambda: bool(gehalten), "Vorschauanfrage unterwegs")
+        seite.context.set_offline(True)
+        seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
+        antwort = gehalten[0].fetch().json()
+        antwort["anzahl"] = 0
+        antwort["kinder"][0]["tage"][0]["text"] = "schon bestellt"
+        gehalten[0].fulfill(status=200, json=antwort)
+        self.warte_bis(seite, lambda: "Stand unbekannt – die Verbindung war gestört" in dialog.inner_text(), "Rückmeldung als ungeprüft")
+        self.assertNotIn("schon bestellt", dialog.inner_text())
+        seite.unroute("**/api/essen/vorschau")
+        seite.context.set_offline(False)
+
     def test_kalenderstand_wird_bei_offener_vorschau_und_gleichem_essen_uebernommen(self):
         # Skill-Review PR #10 Runde 2 (P2): Ein geänderter Kalenderstand steht im Datenstand, die Vorschau bleibt.
         seite, anfrage, senden = self.essen_vorschau_mit_gehaltenem_abruf()
