@@ -2688,6 +2688,7 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
     return geladen.kalender.find((x) => x.id === id && x.art === "familie");
   };
   const basis = gespeichert();
+  const gespeicherterName = () => (typ === "person" ? basis?.person.name : basis?.name);
   const zurueck = el("a", { class: "nav-btn ghost klein familie-zurueck", href: "#/profil/familie" }, "‹ Zurück zur Familie");
   if (basis === undefined) {
     entwuerfe.delete(schluessel);
@@ -2720,7 +2721,14 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
   });
 
   const geaendert = () => {
-    if (!eintrag) { eintrag = { basis, wert: w }; entwuerfe.set(schluessel, eintrag); }
+    if (!eintrag) {
+      eintrag = { basis, wert: w };
+      entwuerfe.set(schluessel, eintrag);
+      // Codex-Review PR #1: Am PC steht die Liste daneben. Ihre Zeile zeigt den Entwurf sofort, ohne neu zu zeichnen
+      // (der Fokus bleibt im Eingabefeld).
+      const chip = !neu && document.querySelector(".familie-liste .familie-zeile[aria-current='true'] .chip");
+      if (chip) { chip.className = "chip offen"; chip.textContent = "Nicht gespeichert"; }
+    }
     bestaetigung.replaceChildren();
     status.textContent = "";
   };
@@ -3073,8 +3081,7 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
       if (sitzung === zustand.sitzung && entwuerfe.get(schluessel) === eintrag) entwuerfe.delete(schluessel);
       zustand.letzteDaten = null;  // Ansichten laden mit der neuen Familie neu
       if (!aktuell()) return;
-      const name = typ === "person" ? w.person.name : w.name;
-      familieRueckmeldung = entfernen ? `${name || "Eintrag"} entfernt.` : "Gespeichert.";
+      familieRueckmeldung = entfernen ? `${gespeicherterName() || "Eintrag"} entfernt.` : "Gespeichert.";
       let ziel = location.hash;
       if (entfernen) ziel = "#/profil/familie";
       else if (typ === "kalender" && w.art !== "familie") {
@@ -3129,7 +3136,8 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
       return meldung.focus();
     }
     if (typ !== "kalender") return speichern({ entfernen: true });
-    vorschau([`${w.name || "Der Kalender"} wird entfernt: homebase liest seine Termine nicht mehr.`], "So entfernen",
+    // Entfernt wird der gespeicherte Kalender: Vorschau und Rückmeldung nennen seinen gespeicherten Namen, nicht den Entwurf.
+    vorschau([`${gespeicherterName() || "Der Kalender"} wird entfernt: homebase liest seine Termine nicht mehr.`], "So entfernen",
       () => speichern({ entfernen: true }));
   }
 

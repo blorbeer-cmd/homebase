@@ -50,9 +50,7 @@ class AuftragVerworfen(Exception):
     """Ein Auftrag mit dieser Kennung wurde schon als "unbekannt" gemeldet und darf nicht mehr laufen."""
 
 
-def verbindungs_kennung(verbindung: str | None) -> str | None:
-    """Kurze, abgeleitete Kennung einer Google-Verbindung für die Oberfläche (nicht die gespeicherte Verbindung selbst)."""
-    return hashlib.sha256(verbindung.encode()).hexdigest()[:16] if verbindung else None
+verbindungs_kennung = speicher_modul.verbindungs_kennung
 
 
 class Zustand:
@@ -1581,17 +1579,12 @@ class Anfrage(BaseHTTPRequestHandler):
                 return self._json(HTTPStatus.CONFLICT, {"fehler": "Die Angaben wurden inzwischen geändert (anderes Gerät?). Bitte neu laden.",
                                                         "stand_veraltet": True})
             # Codex-Review PR #1: Ein neu gewählter Google-Kalender stammt aus der Liste einer bestimmten Verbindung. Wurde der
-            # Zugang inzwischen neu verbunden (anderes Konto möglich), wird nichts gespeichert; die Oberfläche lädt neu.
+            # Zugang inzwischen neu verbunden (anderes Konto möglich), wird nichts gespeichert; die Oberfläche lädt neu. Geprüft
+            # wird beim Schreiben in derselben Datenbanktransaktion (Speicher.familie_speichern), nicht vorher.
             google = eingabe.get("google_verbindungen")
-            if google is not None:
-                if not isinstance(google, dict) or len(google) > 10 or not all(
-                        isinstance(k, str) and konfiguration._KONTO.match(k) and (v is None or isinstance(v, str)) for k, v in google.items()):
-                    return self._fehler(HTTPStatus.BAD_REQUEST, "Ungültige Angabe zur Google-Verbindung.")
-                aktuell = z.speicher.google_verbindungen()
-                if any(verbindungs_kennung(aktuell.get(k)) != v for k, v in google.items()):
-                    return self._json(HTTPStatus.CONFLICT, {"fehler": "Der Google-Zugang wurde inzwischen neu verbunden. Bitte den "
-                                                            "Google-Kalender prüfen und erneut speichern.", "stand_veraltet": True,
-                                                            "google_neu": True})
+            if google is not None and (not isinstance(google, dict) or len(google) > 10 or not all(
+                    isinstance(k, str) and konfiguration._KONTO.match(k) and (v is None or isinstance(v, str)) for k, v in google.items())):
+                return self._fehler(HTTPStatus.BAD_REQUEST, "Ungültige Angabe zur Google-Verbindung.")
             try:
                 neu = familie_modul.eingabe_pruefen(eingabe, alt)
                 eltern = {PERSONEN_ZUGANG + p["id"] for p in neu["personen"] if p["art"] == "elternteil"}
@@ -1606,7 +1599,11 @@ class Anfrage(BaseHTTPRequestHandler):
                     # Ein laufender Bestellauftrag hält sein MensaMax-Konto bis zum Klick fest: Die Zuordnung ändert sich erst danach.
                     return self._fehler(HTTPStatus.CONFLICT, "Gerade läuft eine Bestellung bei MensaMax. Die MensaMax-Zuordnung kann "
                                         "erst danach geändert werden. Bitte in einer Minute erneut speichern.")
-                z.daten = z.speicher.familie_speichern(neu, alt["stand"])
+                z.daten = z.speicher.familie_speichern(neu, alt["stand"], google)
+            except speicher_modul.GoogleVerbindungGeaendert:
+                return self._json(HTTPStatus.CONFLICT, {"fehler": "Der Google-Zugang wurde inzwischen neu verbunden. Bitte den "
+                                                        "Google-Kalender prüfen und erneut speichern.", "stand_veraltet": True,
+                                                        "google_neu": True})
             except daten_modul.DatenFehler as fehler:
                 return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
         return self._familie_lesen()

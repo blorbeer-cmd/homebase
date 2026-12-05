@@ -772,6 +772,24 @@ class FamilieImBrowser(unittest.TestCase):
         self.assertEqual(seite.get_by_role("button", name="So entfernen").count(), 0)
         self.assertIn("familie", [k["id"] for k in self.api.lesen()["kalender"]])
 
+    def test_entfernen_nennt_den_gespeicherten_kalender(self):
+        # Codex-Review PR #1 (Runde 4): Nach einer Umbenennung im offenen Formular nannten Vorschau und Rückmeldung den
+        # ungespeicherten Namen; entfernt wird der gespeicherte Kalender. Dazu (P3): Die Zeile der Liste daneben zeigt den
+        # Entwurf sofort, und der Fokus bleibt im Eingabefeld.
+        seite = self.seite(1366)
+        self.oeffnen(seite, "Familienkalender")
+        seite.locator("#fd-name").press_sequentially("x")
+        self.assertEqual(self.zeile(seite, "Familienkalender").locator(".chip").inner_text(), "Nicht gespeichert")
+        self.assertEqual(seite.evaluate("document.activeElement.id"), "fd-name")
+        seite.locator("#fd-name").fill("Entwurf")
+        seite.get_by_role("button", name="Kalender entfernen").click()
+        vorschau = seite.locator(".vorschau-box")
+        vorschau.get_by_text("Familienkalender wird entfernt", exact=False).wait_for()
+        self.assertNotIn("Entwurf", vorschau.inner_text())
+        seite.get_by_role("button", name="So entfernen").click()
+        seite.get_by_text("Familienkalender entfernt.").wait_for()
+        self.assertNotIn("familie", [k["id"] for k in self.api.lesen()["kalender"]])
+
     def test_verlorene_antwort_beim_anlegen_legt_nicht_doppelt_an(self):
         # Codex-Review PR #1 (Runde 2): Gespeichert, aber die Antwort ging verloren. Der nächste Versuch lud neu, der
         # übernächste legte denselben Kalender ein zweites Mal an.
@@ -1374,6 +1392,30 @@ class ReviewBefunde(FamilieApi):
         self.assertEqual(self.lesen()["google"][0]["kennung"], kennung)
         self.zustand.speicher.google_verbindung_setzen("standard", "v2")
         self.assertNotEqual(self.lesen()["google"][0]["kennung"], kennung)
+
+    def test_neu_verbinden_zwischen_pruefung_und_schreiben_speichert_nichts(self):
+        # Codex-Review PR #1 (Runde 4): Die Verbindung wird in derselben Transaktion geprüft, in der geschrieben wird.
+        from unittest.mock import patch
+        self.abruf_speicher()  # Verbindung "v1"
+        f = self.lesen()
+        f["kalender"][0].update(google_id="neu@example.org", google_konto="standard")
+        original = server.familie_modul.wirkung
+
+        def neu_verbinden_dazwischen(*argumente):
+            self.zustand.speicher.google_verbindung_setzen("standard", "v2")  # anderes Konto, nach der Eingabeprüfung
+            return original(*argumente)
+
+        with patch.object(server.familie_modul, "wirkung", neu_verbinden_dazwischen):
+            antwort, inhalt = self.speichern(f, google_verbindungen={"standard": server.verbindungs_kennung("v1")})
+        self.assertEqual(antwort.status, 409, inhalt)
+        self.assertTrue(json.loads(inhalt)["google_neu"])
+        self.assertNotIn("neu@example.org", {k.get("google_id") for k in self.lesen()["kalender"]})
+        # Gegenprobe: Mit der Kennung der aktuellen Verbindung wird gespeichert.
+        f = self.lesen()
+        f["kalender"][0].update(google_id="neu@example.org", google_konto="standard")
+        antwort, inhalt = self.speichern(f, google_verbindungen={"standard": server.verbindungs_kennung("v2")})
+        self.assertEqual(antwort.status, 200, inhalt)
+        self.assertIn("neu@example.org", {k.get("google_id") for k in self.lesen()["kalender"]})
 
     def test_widerruf_waehrend_der_kennworteingabe_speichert_nichts(self):
         # Codex-Review PR #7 (nach Runde 4): Der Widerruf überholt eine bereits laufende Kennwortspeicherung.
