@@ -755,7 +755,7 @@ class AbrufenImBrowser(AbrufenBasis):
         for groesse in ("handy", "pc"):
             with self.subTest(groesse=groesse):
                 seite = self.seite(test_api.ELTERN, groesse)
-                ansicht_oeffnen(seite, "#/profil")
+                ansicht_oeffnen(seite, "#/profil/einstellungen")
                 auswahl = seite.get_by_label("Kalender abrufen für den Zeitraum ab dieser Woche")
                 auswahl.wait_for()
                 seite.locator("form[aria-labelledby=einstellungen-titel]:not([aria-busy])").wait_for()  # Werte geladen

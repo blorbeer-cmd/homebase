@@ -115,7 +115,7 @@ def google_abrufen(speicher, quellen: konfiguration.Quellen, geheim, jetzt: date
                     if not zugang.verbindung or zugang.verbindung != speicher.google_verbindungen().get(kal.konto):
                         # Zugang aus einer älteren Version oder zu einer anderen Datenbank: Termine würden nie angezeigt.
                         raise google_kalender.KalenderFehler(
-                            "Google-Zugang passt nicht zu dieser Datenbank. Bitte unter „Familie und Quellen“ neu verbinden.")
+                            "Google-Zugang passt nicht zu dieser Datenbank. Bitte unter Profil → Quellen neu verbinden.")
                     tokens[kal.konto] = (google_kalender.zugriffstoken(zugang, token_url), zugang.verbindung)
                 except google_kalender.KalenderFehler as fehler:
                     tokens[kal.konto] = fehler

@@ -1,4 +1,32 @@
-# Aktueller Auftrag: Kompakte persönliche Handyansicht
+# Aktueller Auftrag: Profil aufräumen nachtragen
+
+**Auftrag vom 03.12.2026:** Der Bereich „Profil“ war unübersichtlich: alle Formulare von Kindern,
+Personen und Kalendern standen gleichzeitig offen, mit einem „Speichern“ ganz unten. Der Nutzer hat
+den Vorschlag freigegeben:
+
+- Unter-Reiter „Zugang / Familie / Quellen / Einstellungen“ wie in den anderen Bereichen
+  (Küchentablet: nur Zugang).
+- **Familie** als Liste mit Status als Text; jeder Eintrag hat eine eigene Seite mit eigenem
+  „Speichern“. Kalender stehen bei der Person, der sie gehören; der Familienkalender unter
+  „Gemeinsame Kalender“. Den Google-Kalender wählt man aus der Liste von Google, sobald verbunden.
+- **Quellen:** Google verbinden und trennen, Überblick MensaMax. **Einstellungen** in Gruppen.
+
+Der Server bleibt im Kern unverändert (gespeichert wird weiter die ganze Familie mit Prüfung des Stands);
+neu ist die Oberfläche, im Server nur Hinweistexte und die Kennzeichnung `stand_veraltet` beim
+Konflikt durch eine fremde Änderung (die Oberfläche lädt dann neu und behält die Eingaben). Dazu kommt
+eine Prüfung der Google-Verbindung (Codex-Review): `/api/familie` und die Kalenderliste nennen je Google-Zugang eine
+abgeleitete Kennung der Verbindung (nie die Verbindung selbst). Wird ein Kalender aus der Liste gewählt, sendet die
+Oberfläche diese Kennung mit (`google_verbindungen`); der Server prüft sie in derselben Datenbanktransaktion, in der er
+speichert, und lehnt bei einem inzwischen neu verbundenen Zugang mit 409 (`stand_veraltet`, `google_neu`) ab. Eine von Hand
+eingetippte Kalender-ID wird nicht geprüft. Das saubere Beenden abgelehnter Anfragen
+(zunächst hier für eine grüne CI ergänzt) kommt inzwischen mit der Basis (PR #20); dieser PR behält
+nur den Regressionstest dazu. Baut auf PR #15 auf. Abschluss als Draft-PR.
+
+**Nachtrag 04.12.2026:** PR #17 wurde in den Branch von PR #15 gemergt, nachdem PR #15 schon auf
+`main` war; die Änderungen fehlten deshalb auf `main` und kommen mit diesem PR nach. Dazu der
+liegengebliebene Fix aus Etappe B: Umplanen eines nicht vorhandenen Termins meldet einen Fehler.
+
+## Vorheriger Auftrag: Kompakte persönliche Handyansicht
 
 **Freigegebener Entwurf:** Persönliche Zugänge zeigen auf schmalen Geräten eigene Aufgaben
 vor dem Tagesablauf, ohne zusätzliche Karte für morgen. Übersicht, Organisieren und Profil

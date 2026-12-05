@@ -151,6 +151,16 @@ def kalender_quelle(kal: "konfiguration.GoogleKalender", verbindung: str, emails
     return f"{kal.konto}#{verbindung}/{kal.google_id}#{hashlib.sha256(zuordnung.encode('utf-8')).hexdigest()[:16]}"
 
 
+
+def verbindungs_kennung(verbindung: str | None) -> str | None:
+    """Kurze, abgeleitete Kennung einer Google-Verbindung für die Oberfläche (nicht die gespeicherte Verbindung selbst)."""
+    return hashlib.sha256(verbindung.encode()).hexdigest()[:16] if verbindung else None
+
+
+class GoogleVerbindungGeaendert(daten_modul.DatenFehler):
+    """Ein neu gewählter Google-Kalender stammt aus der Liste einer inzwischen ersetzten Verbindung."""
+
+
 class Speicher:
     def __init__(self, ordner: Path | str, basis_roh: dict, echt: bool = False):
         """echt=True: Lesebetrieb mit echten Quellen. Essen, Guthaben und Termine kommen dann nur aus den
@@ -341,8 +351,12 @@ class Speicher:
         stand = hashlib.sha256(json.dumps(familie, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:32]
         return {**familie, "stand": stand}
 
-    def familie_speichern(self, neu: dict, stand: str | None) -> dict:
-        """Speichert nach vollständiger Prüfung. Ein veralteter Stand (anderes Gerät) speichert nichts."""
+    def familie_speichern(self, neu: dict, stand: str | None, google: dict[str, str | None] | None = None) -> dict:
+        """Speichert nach vollständiger Prüfung. Ein veralteter Stand (anderes Gerät) speichert nichts.
+
+        google: erwartete Kennung der Verbindung je Google-Zugang (verbindungs_kennung), aus dessen Liste neu gewählte
+        Kalender stammen. Geprüft wird in derselben Datenbanktransaktion wie das Schreiben: Ein Neuverbinden
+        dazwischen (anderer Thread oder Prozess) lässt nichts speichern (GoogleVerbindungGeaendert)."""
         with self.sperre:
             if stand is not None and stand != self.familie()["stand"]:
                 raise daten_modul.DatenFehler("Die Angaben wurden inzwischen geändert. Bitte neu laden.")
@@ -351,6 +365,11 @@ class Speicher:
             alt_konten = {k.kind: k.geheimnis for k in konfiguration.lesen(self.familie()).mensamax}
             neu_konten = {k.kind: k.geheimnis for k in konfiguration.lesen(neu).mensamax}
             with self._verbindung() as db:
+                if google:
+                    aktuell = {z[0].removeprefix("google_verbindung/"): z[1] for z in db.execute(
+                        "SELECT schluessel, wert FROM meta WHERE schluessel LIKE 'google_verbindung/%'")}
+                    if any(verbindungs_kennung(aktuell.get(k)) != v for k, v in google.items()):
+                        raise GoogleVerbindungGeaendert("Der Google-Zugang wurde inzwischen neu verbunden.")
                 db.execute("INSERT OR REPLACE INTO meta VALUES ('familie', ?)", (json.dumps(neu, ensure_ascii=False),))
                 # Geänderte, entfernte oder neu zugeordnete MensaMax-Konten: neue Zuordnung, ältere Abrufe zählen nicht.
                 for kind in set(alt_konten) | set(neu_konten):
@@ -573,7 +592,9 @@ class Speicher:
         """Kalender-Simulator: verschiebt einen Termin nach vollständiger Prüfung der Daten."""
         with self.sperre:
             roh = self.roh()
-            termin = next(t for t in roh["termine"] if t.get("id") == termin_id)
+            termin = next((t for t in roh["termine"] if t.get("id") == termin_id), None)
+            if termin is None:
+                raise daten_modul.DatenFehler(f"Termin '{termin_id}' nicht gefunden")
             termin["start"], termin["ende"] = start, ende
             geprueft = daten_modul.pruefen(roh)
             with self._verbindung() as db:

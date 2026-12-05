@@ -944,6 +944,11 @@ class PlanenApi(ServerTest):
         hinweis = next(h for h in tag["hinweise"] if h["kind"] == "jonas" and h["text"] == "Mittagessen prüfen")
         self.assertIn("Kita-Zeit geändert", hinweis["detail"])
 
+    def test_umplanen_im_speicher_ohne_termin_ist_ein_datenfehler(self):
+        z = self.zustand
+        with self.assertRaises(daten.DatenFehler):
+            z.speicher.termin_umplanen("gibt-es-nicht", "2026-12-03T15:00:00", "2026-12-03T16:00:00", z.jetzt())
+
     def test_termin_umplanen_vorschau_speichern_und_neustart(self):
         tag = self.json("GET", "/api/tag?datum=2026-12-03")["tag"]
         zahnarzt = next(t for t in tag["termine"] if t["titel"].startswith("Zahnarzt"))

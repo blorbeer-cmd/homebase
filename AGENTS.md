@@ -17,8 +17,8 @@ Vor Analyse, Planung oder Änderung vollständig lesen:
 ## Prüfbefehl
 
 `bash scripts/qa.sh` – vor dem Abschluss jeder Änderung genau einmal ausführen. Die CI führt die
-Prüfungen bei jedem PR unter Linux aus (Browsertests ab „Ready for review“); Windows läuft nachts
-und bei Änderungen am Prototyp oder Lesedienst (`DEVELOPMENT_GUIDELINES.md`, Abschnitt 4).
+Prüfungen bei jedem PR unter Linux aus (Browsertests ab „Ready for review“); Windows läuft nur
+nachts und auf Knopfdruck (`DEVELOPMENT_GUIDELINES.md`, Abschnitt 4).
 
 ## Repository-Landkarte
 
@@ -26,7 +26,7 @@ und bei Änderungen am Prototyp oder Lesedienst (`DEVELOPMENT_GUIDELINES.md`, Ab
 - `DESIGN.md`, `design/homebase.html`: Ansichten, Zustände, klickbarer Entwurf
 - `MARKTVERGLEICH.md`: geprüfte fertige Angebote
 - `homebase/quellen/`, `homebase/abruf.py`, `homebase/einrichten.py`, `homebase/familie.py`: lesender
-  Pilot (Google, MensaMax) und Einstellungsseite „Familie und Quellen“, Bedienung in `docs/lesender-pilot.md`
+  Pilot (Google, MensaMax) und Profil-Reiter „Familie“ und „Quellen“, Bedienung in `docs/lesender-pilot.md`
 - `homebase/buchen.py`, `docs/mensamax-buchen.md`: Bestellen und Abbestellen bei echtem MensaMax (Schalter
   `HOMEBASE_BUCHEN`, standardmäßig aus)
 - `homebase/`: Web-App (Etappen A und B) mit Regeln, API, Speicher (`speicher.py`, SQLite),
