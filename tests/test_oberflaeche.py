@@ -240,6 +240,143 @@ class OberflaecheA6(unittest.TestCase):
                 seite.get_by_role("group", name="Zeitraum", exact=True).wait_for()
                 self.assertTrue(seite.locator("#z-aktion-abbestellen").is_checked())
 
+    def test_ausnahmen_am_handy_liste_zuerst_dann_formular(self):
+        for schema in ("light", "dark"):
+            with self.subTest(schema=schema):
+                seite = self.persoenliche_handyseite(schema=schema)
+                seite.evaluate("location.hash = '#/organisieren/ausnahmen'")
+                seite.get_by_role("heading", name="Ausnahmen", level=1).wait_for()
+                # Liste zuerst: kein Formular, dafür ein Knopf; Kopf und Reiter wie bei Essen.
+                self.assertEqual(seite.get_by_role("heading", name="Ausnahme eintragen").count(), 0)
+                self.assertEqual(seite.locator("#a-art").count(), 0)
+                self.assertEqual(seite.get_by_role("link", name="Ausnahmen", exact=True).first.get_attribute("aria-current"), "page")
+                self.pruefe_ohne_ueberlauf(seite, f"Ausnahmen-Liste am Handy {schema}")
+                vorher = seite.locator("ul.ausnahmen > li").count()
+                seite.get_by_role("link", name="Neue Ausnahme eintragen").click()
+                seite.get_by_role("heading", name="Neue Ausnahme", level=1).wait_for()
+                self.assertIn("#/organisieren/ausnahmen/neu", seite.url)
+                # Datum nur über den Monatskalender; Einzeltag, nach Artwechsel Zeitraum.
+                seite.locator("#a-art").select_option("spaeter_bringen")
+                tag = seite.get_by_role("group", name="Tag", exact=True)
+                self.assertFalse(seite.locator("#a-datum").is_visible())
+                tag.get_by_role("button", name="Nächster Monat").click()
+                tag.locator("[data-datum='2026-12-08']").click()
+                self.assertEqual((seite.locator("#a-datum").input_value(), seite.locator("#a-bis").input_value()),
+                                 ("2026-12-08", "2026-12-08"))
+                seite.locator("#a-art").select_option("krank")
+                zeitraum = seite.get_by_role("group", name="Zeitraum", exact=True)
+                zeitraum.locator("[data-datum='2026-12-09']").click()
+                zeitraum.locator("[data-datum='2026-12-11']").click()
+                self.assertEqual((seite.locator("#a-datum").input_value(), seite.locator("#a-bis").input_value()),
+                                 ("2026-12-09", "2026-12-11"))
+                self.pruefe_ohne_ueberlauf(seite, f"Ausnahme-Formular am Handy {schema}")
+                # Vorschau vor dem Speichern, danach zurück in die Liste mit Rückmeldung.
+                seite.get_by_role("button", name="Vorschau anzeigen").click()
+                speichern = seite.get_by_role("button", name="Speichern", exact=True)
+                self.warte_bis(seite, lambda: not speichern.is_disabled(), "Vorschau da")
+                self.assertIn("das ändert sich", seite.locator(".vorschau-box").inner_text())
+                speichern.click()
+                seite.get_by_role("heading", name="Ausnahmen", level=1).wait_for()
+                self.assertTrue(seite.url.endswith("#/organisieren/ausnahmen"))
+                seite.get_by_text("Gespeichert.", exact=False).wait_for()
+                self.assertEqual(seite.locator("ul.ausnahmen > li").count(), vorher + 1)
+                self.assertIn("9.12.–11.12. · Mila · Krank", seite.locator("ul.ausnahmen").inner_text().replace("\n", " "))
+
+    def test_ausnahme_am_handy_vorausgefuellt_speichern_zeigt_liste(self):
+        seite = self.persoenliche_handyseite()
+        seite.evaluate("location.hash = '#/organisieren/ausnahmen?art=krank&kind=mila&datum=2026-12-08'")
+        seite.get_by_role("heading", name="Neue Ausnahme", level=1).wait_for()
+        zeitraum = seite.get_by_role("group", name="Zeitraum", exact=True)
+        # Auswahl und Monat folgen der Vorgabe (Codex-Review PR #7): 8.12. im Dezember, nicht „heute“ im November.
+        self.assertEqual(zeitraum.locator("h3").inner_text(), "Dezember 2026")
+        self.assertEqual(zeitraum.locator("[data-ausgewaehlt]").get_attribute("data-datum"), "2026-12-08")
+        self.assertIn("8. Dez.", zeitraum.get_by_role("status").inner_text())
+        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        speichern = seite.get_by_role("button", name="Speichern", exact=True)
+        self.warte_bis(seite, lambda: not speichern.is_disabled(), "Vorschau da")
+        speichern.click()
+        # Nach dem Speichern wieder die Liste, auch wenn die Adresse vorher Vorgaben trug.
+        seite.get_by_role("heading", name="Ausnahmen", level=1).wait_for()
+        self.assertTrue(seite.url.endswith("#/organisieren/ausnahmen"))
+        seite.get_by_text("Gespeichert.", exact=False).wait_for()
+
+    def test_ausnahme_am_handy_zuruecksetzen_beginnt_neu(self):
+        seite = self.persoenliche_handyseite()
+        seite.evaluate("location.hash = '#/organisieren/ausnahmen/neu'")
+        zeitraum = seite.get_by_role("group", name="Zeitraum", exact=True)
+        zeitraum.get_by_role("button", name="Nächster Monat").click()
+        zeitraum.locator("[data-datum='2026-12-08']").click()
+        self.assertIn("Ende antippen", zeitraum.get_by_role("status").inner_text())
+        seite.get_by_role("button", name="Zurücksetzen").click()
+        # Codex-Review PR #7: Nach dem Zurücksetzen ist der nächste Tipp wieder ein Anfang, der Monat der zurückgesetzte.
+        self.warte_bis(seite, lambda: zeitraum.locator("h3").inner_text() == "November 2026", "Monat zurückgesetzt")
+        self.assertEqual(seite.locator("#a-datum").input_value(), "2026-11-30")
+        zeitraum.get_by_role("button", name="Nächster Monat").click()
+        zeitraum.locator("[data-datum='2026-12-10']").click()
+        self.assertEqual((seite.locator("#a-datum").input_value(), seite.locator("#a-bis").input_value()),
+                         ("2026-12-10", "2026-12-10"))
+
+    def test_ausnahme_entwurf_ueberlebt_breitenwechsel(self):
+        seite = self.persoenliche_handyseite()
+        seite.evaluate("location.hash = '#/organisieren/ausnahmen/neu'")
+        seite.locator("#a-notiz").fill("Notiz (erfunden)")
+        # Codex-Review PR #7: Drehen ins Querformat verwirft keine Eingaben.
+        seite.set_viewport_size({"width": 800, "height": 400})
+        seite.wait_for_timeout(300)
+        self.assertEqual(seite.locator("#a-notiz").input_value(), "Notiz (erfunden)")
+        seite.set_viewport_size({"width": 320, "height": 640})
+        seite.wait_for_timeout(300)
+        self.assertEqual(seite.locator("#a-notiz").input_value(), "Notiz (erfunden)")
+
+    def test_ausnahme_speichern_nach_breitenwechsel_nennt_ergebnis(self):
+        # Codex-Review PR #7: Das Layout beim Speichern entscheidet, wo die Rückmeldung steht.
+        for start_schmal in (True, False):
+            with self.subTest(start_schmal=start_schmal):
+                seite = self.persoenliche_handyseite(breite=320 if start_schmal else 1000, hoehe=640 if start_schmal else 800)
+                seite.evaluate("location.hash = '#/organisieren/ausnahmen" + ("/neu" if start_schmal else "") + "'")
+                seite.locator("#a-art").wait_for()
+                if start_schmal:
+                    seite.get_by_role("group", name="Zeitraum", exact=True).locator("[data-datum='2026-11-30']").click()
+                else:
+                    seite.locator("#a-datum").fill("2026-12-08")
+                    seite.locator("#a-bis").fill("2026-12-08")
+                seite.locator("#a-notiz").fill("Notiz (erfunden)")
+                seite.get_by_role("button", name="Vorschau anzeigen").click()
+                speichern = seite.get_by_role("button", name="Speichern", exact=True)
+                self.warte_bis(seite, lambda: not speichern.is_disabled(), "Vorschau da")
+                seite.set_viewport_size({"width": 1000, "height": 800} if start_schmal else {"width": 320, "height": 640})
+                seite.wait_for_timeout(300)
+                speichern.click()
+                seite.get_by_text("Gespeichert.", exact=False).wait_for()
+                self.assertTrue(seite.locator("ul.ausnahmen").is_visible())
+
+    def test_essen_am_handy_guthabenstand_und_tastatur(self):
+        seite = self.persoenliche_handyseite()
+
+        def zweiter_stand_aelter(route):
+            antwort = route.fetch()
+            daten_json = antwort.json()
+            if len(daten_json.get("guthaben", [])) > 1:
+                daten_json["guthaben"][1]["abgerufen"] = "2026-11-20T07:00:00+01:00"
+            route.fulfill(response=antwort, json=daten_json)
+
+        seite.route("**/api/woche*", zweiter_stand_aelter)
+        seite.locator("#handy-nav").get_by_role("link", name="Organisieren").tap()
+        zeile = seite.locator(".handy-zeile").filter(has_text="Guthaben")
+        zeile.wait_for()
+        # Unterschiedliche Abrufzeiten: jedes Guthaben nennt seinen eigenen Stand (Codex-Review PR #6).
+        self.assertEqual(zeile.inner_text().count("Stand"), 2)
+        self.assertIn("20.11.", zeile.inner_text())
+        # Tastatur: Nach der Wahl des Anfangs bleibt der Fokus auf dem gewählten Tag.
+        seite.get_by_role("link", name="Für einen Zeitraum bestellen oder abbestellen", exact=False).click()
+        zeitraum = seite.get_by_role("group", name="Zeitraum", exact=True)
+        zeitraum.get_by_role("button", name="Nächster Monat").click()
+        zeitraum.locator("[data-datum='2026-12-07']").focus()
+        seite.keyboard.press("Enter")
+        self.assertEqual(seite.evaluate("document.activeElement.dataset.datum"), "2026-12-07")
+        seite.keyboard.press("Tab")
+        self.assertEqual(seite.evaluate("document.activeElement.dataset.datum"), "2026-12-08")
+
     def pruefe_persoenliche_handyansicht(self, seite, ist_mama):
         self.assertEqual(seite.locator("#morgen-titel").count(), 0)
         self.assertFalse(seite.locator(".brand").is_visible())
