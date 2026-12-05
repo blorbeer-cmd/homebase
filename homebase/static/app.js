@@ -1076,11 +1076,14 @@ async function handyAenderungen(tage, status, offline) {
   }
 }
 
-function handyDatum(datum, heute, woche, offline) {
-  const springen = (d) => woche ? `#/woche/${d}` : tagPfad(d, heute);
+// Gemeinsamer Kopf der kompakten Handyansichten: Datumsknopf mit Monatskalender, Tag/Woche-Umschalter und Datenstand,
+// unten die Tagesleiste (nur Tage). pfad: Ziel eines gewählten Tages (Standard: Tag bzw. Woche der Übersicht);
+// umschalter: Tag/Woche anzeigen. wochenWechsel(±1) wechselt die Woche (für Wischen über eine Wochenliste).
+function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mitUmschalter = true } = {}) {
+  const springen = pfad || ((d) => woche ? `#/woche/${d}` : tagPfad(d, heute));
   const wochenstart = montagVon(datum);
   const titel = woche
-    ? `${handyDatumKurz.format(datumUTC(wochenstart))} – ${handyDatumKurz.format(datumUTC(plusTage(wochenstart, 6)))}`
+    ? `${datumKurz(wochenstart)} – ${datumKurz(plusTage(wochenstart, 6))}`
     : datum === heute ? `Heute · ${handyDatumKurz.format(datumUTC(datum))}` : handyDatumFormat.format(datumUTC(datum));
   const oeffnen = el("button", {
     class: "handy-datumwahl", type: "button", "aria-expanded": "false", "aria-controls": "handy-monat",
@@ -1093,8 +1096,24 @@ function handyDatum(datum, heute, woche, offline) {
       "data-fokus": istWoche ? "handy-woche" : "handy-tag",
       onchange: () => { location.hash = istWoche ? `#/woche/${datum}` : tagPfad(datum, heute); },
     }), el("span", {}, istWoche ? "Woche" : "Tag"))));
+  // Woche: Wechsel durch Wischen über die Liste (wochenWechsel), dazu kleine Pfeile neben dem Datum für Tastatur
+  // und Screenreader. Eine untere Leiste gibt es nur für Tage.
+  const wochenZiel = (richtung) => {
+    const start = plusTage(wochenstart, richtung * 7);
+    if (start > LETZTES_DATUM || plusTage(start, 6) < ERSTES_DATUM) return null;
+    const tag = plusTage(datum, richtung * 7);
+    return tag < ERSTES_DATUM ? ERSTES_DATUM : tag > LETZTES_DATUM ? LETZTES_DATUM : tag;
+  };
+  const wochenPfeil = (richtung, name) => {
+    const d = wochenZiel(richtung);
+    return d
+      ? el("a", { class: "handy-pfeil handy-wochenpfeil", href: springen(d), "aria-label": name }, icon(richtung < 0 ? "links" : "rechts"))
+      : el("span", { class: "handy-pfeil handy-wochenpfeil", "aria-hidden": "true" });
+  };
   const kopf = el("header", { class: "handy-kopf" },
-    el("h1", { class: "visually-hidden" }, woche ? "Woche" : "Mein Tag"), oeffnen, umschalter,
+    el("h1", { class: "visually-hidden" }, woche ? "Woche" : "Mein Tag"),
+    woche ? wochenPfeil(-1, "Vorige Woche") : null, oeffnen, woche ? wochenPfeil(1, "Nächste Woche") : null,
+    mitUmschalter ? umschalter : null,
     el("span", { id: "handy-datum-hilfe", hidden: true }, "Monatskalender"));
   standPlatzieren(kopf);
 
@@ -1105,10 +1124,9 @@ function handyDatum(datum, heute, woche, offline) {
   const monatTitel = el("h2", { id: "handy-monat-titel", "aria-live": "polite" });
   const monatStatus = el("p", { class: "handy-markierstatus", role: "status" });
   const monat = el("section", { class: "handy-monat", id: "handy-monat", hidden: true, "aria-labelledby": "handy-monat-titel" });
-  const tageLeiste = el("div", { class: woche ? "handy-wochenwahl" : "handy-tagauswahl" });
+  const tageLeiste = el("div", { class: "handy-tagauswahl" });
   const leistenStatus = el("p", { class: "handy-markierstatus", role: "status" });
-  const leiste = el("nav", { class: "handy-datumsleiste", "aria-label": woche ? "Wochen wechseln" : "Datumsleiste" },
-    leistenStatus, tageLeiste);
+  const leiste = woche ? null : el("nav", { class: "handy-datumsleiste", "aria-label": "Datumsleiste" }, leistenStatus, tageLeiste);
   let monatsanfang = datum.slice(0, 7) + "-01";
   const monatVersetzt = (richtung) => {
     const d = datumUTC(monatsanfang);
@@ -1132,7 +1150,7 @@ function handyDatum(datum, heute, woche, offline) {
 
   function umklappen(offen) {
     monat.hidden = !offen;
-    leiste.hidden = offen;
+    if (leiste) leiste.hidden = offen;
     oeffnen.setAttribute("aria-expanded", String(offen));
     if (offen) {
       monatsanfang = datum.slice(0, 7) + "-01";
@@ -1179,25 +1197,11 @@ function handyDatum(datum, heute, woche, offline) {
   }
   handyWischen(tageRaster, monatWechseln);
 
-  if (woche) {
-    const ziel = (richtung) => {
-      const start = plusTage(wochenstart, richtung * 7);
-      if (start > LETZTES_DATUM || plusTage(start, 6) < ERSTES_DATUM) return null;
-      const tag = plusTage(datum, richtung * 7);
-      return tag < ERSTES_DATUM ? ERSTES_DATUM : tag > LETZTES_DATUM ? LETZTES_DATUM : tag;
-    };
-    const wochenPfeil = (richtung, name) => {
-      const d = ziel(richtung);
-      return d
-        ? el("a", { class: "handy-wochenwechsel", href: springen(d) }, icon(richtung < 0 ? "links" : "rechts"), name)
-        : el("span", { class: "handy-wochenwechsel muted" }, name);
-    };
-    tageLeiste.append(wochenPfeil(-1, "Vorige Woche"), wochenPfeil(1, "Nächste Woche"));
-    handyWischen(tageLeiste, (richtung) => {
-      const tag = ziel(richtung);
-      if (tag) location.hash = springen(tag);
-    });
-  } else {
+  const wochenWechsel = (richtung) => {
+    const tag = wochenZiel(richtung);
+    if (tag) location.hash = springen(tag);
+  };
+  if (!woche) {
     const letzterStart = plusTage(LETZTES_DATUM, -4);
     const begrenzterStart = (d) => d < ERSTES_DATUM ? ERSTES_DATUM : d > letzterStart ? letzterStart : d;
     let start = begrenzterStart(plusTage(datum, -2));
@@ -1219,23 +1223,30 @@ function handyDatum(datum, heute, woche, offline) {
     handyWischen(raster, weiter);
     zeigeTage();
   }
-  return { kopf, monat, leiste };
+  return { kopf, monat, leiste, wochenWechsel };
 }
 
+// Eine Tageszeile der Woche: Datum und Änderungen als Link zum Tag, daneben die Essenskürzel (eigene Knöpfe).
+// Ein unklarer Stand steht als „?“ am Datum (wie im Monatskalender) und einmal als Text über der Liste. Eine Zeile ohne
+// bekannte Änderung behauptet dann nicht „Kita wie geplant“, sondern nennt den unklaren Stand.
 function handyWochenTag(tag, offline) {
   const aenderung = tag.meine_aufgaben?.find((a) => a.aenderung);
   const offen = tag.hinweise.length;
+  const unklar = offline || tagStandUnklar(tag);
   const beschreibung = [
     aenderung ? `${aenderung.text} · ${aenderung.kind}` : null,
     offen ? `${offen} ${offen === 1 ? "Punkt" : "Punkte"} zu klären` : null,
-    offline || tagStandUnklar(tag) ? "Stand teilweise unklar" : null,
-  ].filter(Boolean).join(" · ") || (tag.kinder.some((k) => k.kita) ? "Kita wie geplant" : "Keine Kita");
+  ].filter(Boolean).join(" · ") || (unklar ? "Stand unklar" : tag.kinder.some((k) => k.kita) ? "Kita wie geplant" : "Keine Kita");
   const erreichbar = erlaubtesDatum(tag.datum);
-  return el("li", {}, el(erreichbar ? "a" : "span", { class: "handy-wochentag", href: erreichbar ? `#/tag/${tag.datum}` : null,
-    "aria-current": tag.ist_heute ? "date" : null },
-  el("span", {}, wochentagKurz(tag.datum), " ", datumKurz(tag.datum)),
-  el("span", { class: aenderung || offen ? "handy-wochen-aenderung" : null }, beschreibung,
-    tag.ist_heute ? el("small", {}, "Heute") : null), erreichbar ? icon("rechts") : null));
+  return el("li", { class: "handy-wochenzeile", "data-stand-unklar": unklar ? "" : null },
+    el(erreichbar ? "a" : "span", { class: "handy-wochentag", href: erreichbar ? `#/tag/${tag.datum}` : null,
+      "aria-current": tag.ist_heute ? "date" : null,
+      "aria-label": [tag.titel, beschreibung, unklar && (aenderung || offen) ? "Stand unklar" : null,
+        tag.ist_heute ? "Heute" : null].filter(Boolean).join(", ") },
+    el("span", { class: "handy-wochendatum" }, wochentagKurz(tag.datum), " ", datumKurz(tag.datum),
+      tag.ist_heute ? el("small", {}, "Heute") : null),
+    el("span", { class: aenderung || offen ? "handy-wochen-aenderung" : unklar ? "muted" : null }, beschreibung)),
+    kuerzelReihe(tag));
 }
 
 // Ablauf eines Tages: Abwesenheit, Bringen und Abholen (Kinder mit gleichem Plan zusammengefasst)
@@ -1471,9 +1482,13 @@ function zeichneWoche(route, daten, offline) {
   const kalenderHinweis = offline ? null : kalenderEinzel(kalenderUnklarWoche);
   if (persoenlichesHandy()) {
     const datum = handyDatum(route.datum || tagImUmschalter, daten.heute, true, offline);
+    const liste = el("ol", { class: "handy-woche", "aria-label": "Tage der Woche" }, daten.tage.map((t) => handyWochenTag(t, offline)));
+    handyWischen(liste, datum.wochenWechsel);
+    const unklar = offline ? "? Offline: Stand unbekannt" : standUnklar ? "? Stand für einzelne Tage unklar" : null;
     inhalt.replaceChildren(...[datum.kopf, datum.monat,
-      el("ol", { class: "handy-woche", "aria-label": "Tage der Woche" }, daten.tage.map((t) => handyWochenTag(t, offline))),
-      kalenderHinweis ? el("div", { class: "handy-wochenhinweis" }, kalenderHinweis) : null, datum.leiste].filter(Boolean));
+      unklar ? el("p", { class: "handy-wochenstatus" }, unklar) : null, liste,
+      kalenderHinweis ? el("div", { class: "handy-wochenhinweis" }, kalenderHinweis) : null,
+      el("p", { class: "handy-wischhinweis", "aria-hidden": "true" }, "← Wischen für andere Wochen →")].filter(Boolean));
     return;
   }
   inhalt.replaceChildren(...[ansichtUmschalter("woche", tagImUmschalter, daten.heute), wochenKopf("Woche", daten, zusammenfassung, "woche"),

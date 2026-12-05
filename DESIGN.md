@@ -19,11 +19,17 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
   Eine Raute kennzeichnet eigene Änderungen bei Bringen oder Abholen. Ein Fragezeichen
   mit einer Textlegende markiert Tage mit unklarem Änderungsstand, auch wenn bereits eine
   Änderung bekannt ist. Vertikales Scrollen und die Zurück-Geste am Bildschirmrand bleiben beim Browser.
+- Feste Plätze in allen kompakten Handyansichten: oben der Datumsknopf, der den Monatskalender
+  öffnet, unten (über der Navigation) die Leiste zum Blättern.
 - Bei geschlossenem Kalender steht unten im Tag eine Leiste mit fünf Tagen. Wischen und
   Pfeile blättern die Leiste. Ein Tipp wählt den Tag. Bei einem Abruffehler oder offline
-  steht der Status im Monatskalender und in der Datumsleiste als Text. Die Woche zeigt
-  sieben antippbare Tageszeilen mit Änderungen und offenen Punkten. Pfeile oder horizontales Wischen in der
-  unteren Leiste wechseln die Woche.
+  steht der Status im Monatskalender und in der Datumsleiste als Text.
+- Die Woche zeigt sieben Tageszeilen: Datum und Änderungen oder offene Punkte öffnen den Tag,
+  rechts stehen die Essenskürzel der Kinder. Waagerechtes Wischen über die Liste wechselt die
+  Woche; ab 360 px Breite stehen dafür zusätzlich kleine Pfeile neben dem Datum (darunter
+  bleiben Wischen und Monatskalender). Ein unklarer Stand steht einmal als Text über der Liste
+  und als „?“ am Datum des Tages; eine Zeile ohne bekannte Änderung nennt dann „Stand unklar“
+  statt „Kita wie geplant“.
 - Essenskürzel stehen neben **Tagesablauf**, die Bearbeitung bleibt beim Tagesablauf
   erreichbar. Die Endzeit eines Termins steht bei vorhandener Uhrzeit kleiner unter der
   Startzeit. Der Kalendername ist als farbiges Etikett sichtbar. Die immer gleiche

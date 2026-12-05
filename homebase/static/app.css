@@ -273,6 +273,7 @@ input.datum-wahl { width: auto; background: var(--sheet); }
     display: flex; align-items: center; gap: var(--space-1); min-width: 0; text-align: left;
     font-weight: 650; font-size: 0.9375rem;
   }
+  .handy-datumwahl > span { white-space: nowrap; }
   .handy-datumwahl .icon { width: 14px; height: 14px; color: var(--plum); }
   .handy-datumwahl[aria-expanded="true"] .icon { transform: rotate(180deg); }
   .handy-kopf .stand-knopf {
@@ -299,7 +300,8 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   .handy-monat-heute { padding-inline: var(--space-2); font-size: var(--text-s); }
   .handy-monatswochentage, .handy-monatstage { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
   .handy-monatswochentage { color: var(--muted-ink); text-align: center; font-size: 0.75rem; }
-  :is(.handy-monatstage, .handy-streifentage, .handy-wochenwahl) { touch-action: pan-y pinch-zoom; user-select: none; }
+  :is(.handy-monatstage, .handy-streifentage, .handy-woche) { touch-action: pan-y pinch-zoom; }
+  :is(.handy-monatstage, .handy-streifentage) { user-select: none; }
   .handy-datum {
     position: relative; display: grid; align-content: center; justify-items: center; line-height: 1.15;
     font-size: 0.875rem; font-variant-numeric: tabular-nums;
@@ -329,22 +331,26 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   .handy-datumsleiste > .handy-markierstatus { color: var(--alert); }
   .handy-tagauswahl { display: grid; grid-template-columns: var(--touch) minmax(0, 1fr) var(--touch); }
   .handy-streifentage { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  .handy-wochenwahl { display: flex; justify-content: space-between; }
-  .handy-wochenwechsel {
-    display: flex; align-items: center; gap: var(--space-1); min-height: var(--touch); padding: 0 var(--space-2);
-    text-decoration: none; font-size: var(--text-s);
-  }
-  .handy-wochenwechsel:last-child { flex-direction: row-reverse; text-align: right; }
+  /* Wochenpfeile neben dem Datum: erst ab 360 px, darunter bleiben Wischen und Monatskalender. */
+  .handy-wochenpfeil { min-width: 36px; }
+  @media (max-width: 359px) { .handy-wochenpfeil { display: none; } }
   .handy-woche { list-style: none; margin: 0; padding: 0; font-size: 0.875rem; }
   .handy-woche > li + li { border-top: 1px solid var(--edge); }
+  .handy-wochenzeile { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .handy-wochenzeile .kuerzel-reihe { flex-wrap: nowrap; }
   .handy-wochentag {
-    display: grid; grid-template-columns: 67px minmax(0, 1fr) 18px; align-items: center; gap: var(--space-1);
-    min-height: var(--touch); padding: var(--space-1); color: var(--ink); text-decoration: none;
+    position: relative; display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: var(--space-1);
+    min-height: var(--touch); padding: var(--space-1) var(--space-1) var(--space-1) 14px; color: var(--ink); text-decoration: none;
   }
-  .handy-wochentag > span:first-child, .handy-wochentag small { color: var(--muted-ink); }
-  .handy-wochentag[aria-current="date"] > span:first-child { color: var(--plum); font-weight: 700; }
-  .handy-wochentag small { display: block; }
+  .handy-wochendatum { font-weight: 600; }
+  .handy-wochentag small { display: block; color: var(--muted-ink); font-weight: 400; }
+  .handy-wochentag[aria-current="date"] .handy-wochendatum { color: var(--plum); font-weight: 700; }
   .handy-wochentag:hover { background: var(--lilac); }
+  .handy-wochenzeile[data-stand-unklar] .handy-wochentag::before {
+    content: "?"; position: absolute; inset: var(--space-1) auto auto 2px; font-size: 0.6875rem; font-weight: 650;
+  }
+  .handy-wochenstatus { margin: 0 0 var(--space-1); color: var(--alert); font-size: 0.75rem; }
+  .handy-wischhinweis { margin: var(--space-2) 0 0; color: var(--muted-ink); font-size: 0.75rem; text-align: center; }
   .handy-wochen-aenderung { color: var(--alert); }
   .handy-wochenhinweis { margin-top: var(--space-2); }
   .handy-tag { display: grid; gap: var(--space-3); font-size: 0.9375rem; }

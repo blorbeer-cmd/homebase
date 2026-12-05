@@ -206,24 +206,36 @@ class OberflaecheA6(unittest.TestCase):
         datumswahl.tap()
         dezember.locator("[data-datum='2026-12-08']").tap()
         self.assertTrue(seite.get_by_role("radio", name="Woche").is_checked())
-        self.warte_bis(seite, lambda: "7. Dez." in datumswahl.inner_text(), "gewählte Woche im Kopf")
+        self.warte_bis(seite, lambda: "7.12." in datumswahl.inner_text(), "gewählte Woche im Kopf")
         woche.get_by_role("link").nth(1).tap()
         self.warte_bis(seite, lambda: "8. Dez." in datumswahl.inner_text(), "gewählter Tag im Kopf")
 
         # Wischen verschiebt die Leiste. Erst ein Tipp auf einen Tag ändert die Ansicht.
         streifen = seite.locator(".handy-streifentage")
-        box = streifen.bounding_box()
-        x, y = box["x"] + box["width"] * .75, box["y"] + box["height"] * .5
-        cdp = seite.context.new_cdp_session(seite)
-        cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
-        for i in range(1, 8):
-            cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x - i * 12, "y": y}]})
-        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
-        cdp.detach()
+        self.wischen(seite, streifen, -84)
         streifen.locator("[data-datum='2026-12-11']").wait_for()
         self.assertIn("8. Dez.", datumswahl.inner_text())
         seite.get_by_role("button", name="Frühere Tage").click()
         streifen.locator("[data-datum='2026-12-08']").wait_for()
+
+        # Woche am Handy (nach den Berührungen oben mit Klick weiter).
+        seite.get_by_role("radio", name="Tag").focus()
+        seite.keyboard.press("ArrowRight")
+        seite.get_by_role("list", name="Tage der Woche").wait_for()
+        # Jede Tageszeile zeigt die Essenskürzel; der unklare Stand steht einmal über der Liste, nicht in jeder Zeile.
+        self.assertEqual(seite.get_by_role("list", name="Tage der Woche").locator(".kuerzel").count(), 14)
+        self.assertEqual(seite.locator(".handy-wochenstatus").count(), 1)
+        self.assertEqual(seite.get_by_text("Stand teilweise unklar").count(), 0)
+        self.assertEqual(seite.get_by_role("navigation", name="Wochen wechseln").count(), 0)
+        self.pruefe_ohne_ueberlauf(seite, "Handy-Woche")
+        # Wischen über die Liste wechselt die Woche.
+        self.wischen(seite, seite.get_by_role("list", name="Tage der Woche").locator("li").nth(3), -84)
+        self.warte_bis(seite, lambda: "14.12." in datumswahl.inner_text(), "nächste Woche nach Wischen")
+        self.wischen(seite, seite.get_by_role("list", name="Tage der Woche").locator("li").nth(3), 84)
+        self.warte_bis(seite, lambda: "7.12." in datumswahl.inner_text(), "vorige Woche nach Wischen")
+        seite.get_by_role("radio", name="Woche").focus()
+        seite.keyboard.press("ArrowLeft")
+        seite.locator(".handy-streifentage [data-datum='2026-12-08']").wait_for()
 
         leiste = seite.get_by_role("navigation", name="Datumsleiste")
         mitteilung = leiste.get_by_role("status")
@@ -243,6 +255,17 @@ class OberflaecheA6(unittest.TestCase):
             seite.context.set_offline(True)
             leiste.get_by_text("Änderungen offline unbekannt.", exact=True).wait_for(state="attached")
             self.assertGreaterEqual(mitteilung.bounding_box()["height"], 14)
+
+    def wischen(self, seite, ziel, dx):
+        """Waagerechtes Wischen mit dem Finger über ein Element (dx < 0: nach links)."""
+        box = ziel.bounding_box()
+        x, y = box["x"] + box["width"] * (.75 if dx < 0 else .25), box["y"] + box["height"] * .5
+        cdp = seite.context.new_cdp_session(seite)
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+        for i in range(1, 8):
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x + i * dx / 7, "y": y}]})
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        cdp.detach()
 
     def pruefe_ansicht(self, seite, name):
         breite = seite.evaluate("() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]")
