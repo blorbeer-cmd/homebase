@@ -30,6 +30,13 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
   voller Berührungsfläche neben dem Datum (sonst bleiben Wischen und Monatskalender). Ein unklarer Stand steht einmal als Text über der Liste
   und als „?“ am Datum des Tages; eine Zeile ohne bekannte Änderung nennt dann „Stand unklar“
   statt „Kita wie geplant“.
+- **Organisieren → Essen** folgt am Handy derselben Vorlage: Unter-Reiter hell wie „Tag / Woche“,
+  darunter der Datumsknopf (Woche, Monatskalender) mit Datenstand, ohne großen Titel. Fehlt ein
+  bestätigtes Essen, steht oben „N Essen fehlt/fehlen“ mit „Bestellen …“, das zur Auswahl mit
+  Vorschau springt. Je Tag eine Zeile mit Gericht, Status je Kind (Hinweise in Amber) und den
+  Kürzeln; Wischen über die Liste wechselt die Woche. Darunter Guthaben als Zeile und
+  „Für einen Zeitraum bestellen oder abbestellen“ als eigene Seite: Den Zeitraum wählt man im
+  Monatskalender (erster Tipp Anfang, zweiter Ende), statt in zwei Datumsfeldern.
 - Essenskürzel stehen neben **Tagesablauf**, die Bearbeitung bleibt beim Tagesablauf
   erreichbar. Die Endzeit eines Termins steht bei vorhandener Uhrzeit kleiner unter der
   Startzeit. Der Kalendername ist als farbiges Etikett sichtbar. Die immer gleiche
