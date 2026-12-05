@@ -240,6 +240,43 @@ class OberflaecheA6(unittest.TestCase):
                 seite.get_by_role("group", name="Zeitraum", exact=True).wait_for()
                 self.assertTrue(seite.locator("#z-aktion-abbestellen").is_checked())
 
+    def test_pc_tag_einzeilige_kopfzeile_kalenderspalte_und_etiketten(self):
+        seite = self.persoenliche_handyseite(breite=1366, hoehe=900)
+        seite.get_by_role("heading", name="Mein Tag", exact=True, level=1).wait_for()
+        # Einzeilige Kopfzeile: Tag/Woche, Datum und Titel auf einer Höhe.
+        titel = seite.get_by_role("heading", name="Mein Tag", exact=True, level=1).bounding_box()
+        umschalter = seite.get_by_role("navigation", name="Tag oder Woche").bounding_box()
+        self.assertLess(abs((titel["y"] + titel["height"] / 2) - (umschalter["y"] + umschalter["height"] / 2)), 40)
+        # Fester Monatskalender in einer Spalte links, immer offen; Tippen auf einen Tag wechselt den Tag.
+        spalte = seite.get_by_role("complementary", name="Monatskalender")
+        spalte.wait_for()
+        self.assertEqual(spalte.locator(".handy-datumwahl").count(), 0)
+        self.assertEqual(seite.locator(".handy-datumsleiste").count(), 0)
+        tagesablauf = seite.get_by_role("region", name="Tagesablauf")
+        # Kalender als Etikett und Endzeit unter der Startzeit, wie am Handy.
+        termin = tagesablauf.locator("li.termin").filter(has_text="Bibliothek")
+        self.assertEqual(termin.locator(".t-zeit time").all_inner_texts(), ["17:30"])
+        self.assertNotIn("bis ", termin.locator(".t-zeit").inner_text())
+        self.assertEqual(termin.locator(".t-quelle").inner_text(), "Familienkalender")
+        spalte.locator("[data-datum='2026-12-02']").click()
+        seite.get_by_text("Mittwoch, 2. Dezember", exact=True).wait_for()
+        self.assertEqual(spalte.locator("[data-ausgewaehlt]").get_attribute("data-datum"), "2026-12-02")
+        # Die Woche nutzt dieselbe Spalte.
+        seite.get_by_role("navigation", name="Tag oder Woche").get_by_role("link", name="Woche").click()
+        seite.get_by_role("list", name="Tage der Woche").wait_for()
+        self.assertTrue(seite.get_by_role("complementary", name="Monatskalender").is_visible())
+        self.pruefe_ohne_ueberlauf(seite, "PC Woche mit Kalenderspalte")
+
+    def test_kuechentablet_einzeilige_kopfzeile_ohne_kalenderspalte(self):
+        seite = self.seite(FAMILIE, 1100, 900, "light")
+        titel = seite.get_by_role("heading", name="Heute", exact=True, level=1).bounding_box()
+        umschalter = seite.get_by_role("navigation", name="Tag oder Woche").bounding_box()
+        self.assertLess(abs((titel["y"] + titel["height"] / 2) - (umschalter["y"] + umschalter["height"] / 2)), 40)
+        # Gemeinsames Gerät: kein Monatskalender mit Änderungsmarken für eine Person.
+        self.assertEqual(seite.get_by_role("complementary", name="Monatskalender").count(), 0)
+        self.assertEqual(seite.locator("[data-aenderung]").count(), 0)
+        self.pruefe_ohne_ueberlauf(seite, "Küchentablet Tag")
+
     def test_ausnahmen_am_handy_liste_zuerst_dann_formular(self):
         for schema in ("light", "dark"):
             with self.subTest(schema=schema):
@@ -862,8 +899,13 @@ class OberflaecheA6(unittest.TestCase):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["pc"], "dark")
         seite.get_by_role("link", name="Organisieren").click()
-        seite.get_by_role("link", name="Wochenrhythmus", exact=True).click()
+        # Der Wochenrhythmus ist kein Reiter von Organisieren mehr, sondern eine Seite unter Profil → Einstellungen.
+        self.assertEqual(seite.get_by_role("link", name="Wochenrhythmus", exact=True).count(), 0)
+        seite.get_by_role("link", name="Profil").first.click()
+        seite.get_by_role("link", name="Einstellungen", exact=True).click()
+        seite.get_by_role("link", name="Wochenrhythmus", exact=False).click()
         seite.get_by_role("heading", name="Wochenrhythmus", exact=True).wait_for()
+        self.assertIn("#/profil/einstellungen/wochenrhythmus", seite.url)
         seite.get_by_label("Gilt ab").fill("2026-12-07")
         seite.get_by_label("Do", exact=True).check()
         seite.locator("#r-mama-bis").fill("16:00")
@@ -874,6 +916,39 @@ class OberflaecheA6(unittest.TestCase):
         ansicht_oeffnen(seite, "#/tag/2026-12-10")
         seite.get_by_role("heading", name="Donnerstag").wait_for()
         self.assertIn("Mama arbeitet 08:00–16:00 (Wochenrhythmus)", seite.locator("main").inner_text())
+
+    def test_wochenrhythmus_und_profil_am_handy(self):
+        seite = self.persoenliche_handyseite(breite=360, hoehe=740)
+        # Profil: kompakter Kopf (nur Titel, keine Unterzeile), Reiter wie bei Organisieren.
+        seite.locator("#handy-nav").get_by_role("link", name="Profil").tap()
+        seite.get_by_role("heading", name="Profil", exact=True, level=1).wait_for()
+        self.assertEqual(seite.locator(".view-head").count(), 0)
+        self.assertEqual(seite.get_by_text("Dein Zugang und die Darstellung auf diesem Gerät").count(), 0)
+        seite.get_by_role("link", name="Einstellungen", exact=True).tap()
+        seite.get_by_role("link", name="Wochenrhythmus", exact=False).tap()
+        seite.get_by_role("heading", name="Wochenrhythmus", exact=True, level=1).wait_for()
+        self.assertEqual(seite.locator("#handy-nav").get_by_role("link", name="Profil").get_attribute("aria-current"), "page")
+        # Mo–So als feste Leiste unten über der Navigation, Speichern darüber.
+        tage = seite.get_by_role("group", name="Wochentag")
+        nav = seite.locator("#handy-nav").bounding_box()
+        leiste = tage.bounding_box()
+        self.assertLessEqual(abs(leiste["y"] + leiste["height"] - nav["y"]), 2)
+        self.assertEqual(tage.locator("input[type=radio]").count(), 7)
+        for name in ("Mo", "So"):
+            self.assertGreaterEqual(tage.get_by_text(name, exact=True).bounding_box()["height"], 44)
+        speichern = seite.get_by_role("button", name="Woche speichern")
+        self.assertLessEqual(speichern.bounding_box()["y"] + speichern.bounding_box()["height"], leiste["y"] + 2)
+        seite.locator("#rt-do").tap()  # das Eingabefeld liegt unsichtbar über dem Etikett
+        self.assertTrue(seite.locator("#rt-do").is_checked())
+        self.pruefe_ohne_ueberlauf(seite, "Wochenrhythmus am Handy")
+
+    def test_alte_rhythmus_adresse_leitet_um(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        seite.evaluate("location.hash = '#/organisieren/rhythmus'")
+        seite.get_by_role("heading", name="Wochenrhythmus", exact=True).wait_for()
+        self.assertTrue(seite.url.endswith("#/profil/einstellungen/wochenrhythmus"))
+        self.assertEqual(seite.get_by_role("link", name="Profil").first.get_attribute("aria-current"), "page")
 
     def test_kindertermin_oeffnet_vorausgefuellte_ausnahme(self):
         self.planen_einrichten()
@@ -1136,7 +1211,7 @@ class OberflaecheA6(unittest.TestCase):
     def test_kita_umschalten_behaelt_tastaturfokus(self):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
-        ansicht_oeffnen(seite, "#/organisieren/rhythmus")
+        ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
         seite.get_by_role("heading", name="Wochenrhythmus", exact=True).wait_for()
         seite.locator("#r-mila-kita").focus()
         seite.keyboard.press("Space")
@@ -1235,7 +1310,7 @@ class OberflaecheA6(unittest.TestCase):
         seite.route("**/api/planung", lambda route: angehalten.append(route) if not angehalten else route.continue_())
         seite.goto(self.basis + "/#/organisieren/ausnahmen")  # Antwort wird absichtlich angehalten: nicht auf das Zeichnen warten
         self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
-        ansicht_oeffnen(seite, "#/organisieren/rhythmus")
+        ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
         seite.get_by_role("heading", name="Wochenrhythmus", exact=True).wait_for()
         angehalten[0].continue_()
         seite.wait_for_load_state("networkidle")
@@ -1536,7 +1611,7 @@ class OberflaecheA6(unittest.TestCase):
         version["eltern"]["mama"]["fr"] = [{"von": "08:00", "bis": "16:00"}]
         z.daten = z.speicher.rhythmus_speichern(version, z.jetzt())
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
-        ansicht_oeffnen(seite, "#/organisieren/rhythmus")
+        ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
         seite.get_by_role("heading", name="Wochenrhythmus", exact=True).wait_for()
         seite.get_by_role("radio", name="Fr", exact=True).check()
         seite.locator("#r-mama-von").fill("09:10")
@@ -2265,7 +2340,7 @@ class OberflaecheA6(unittest.TestCase):
     def test_wochenrhythmus_speichern_sperrt_felder_und_pruefung_veraendert_nichts(self):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
-        ansicht_oeffnen(seite, "#/organisieren/rhythmus")
+        ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
         seite.get_by_role("heading", name="Wochenrhythmus", exact=True).wait_for()
         # Prüfung ohne Veränderung: Kita aus, Arbeitsende gelöscht, Speichern meldet den Fehler, Kita wieder an.
         kita = seite.locator("#r-mila-kita")
@@ -2471,7 +2546,7 @@ class OberflaecheA6(unittest.TestCase):
         version["eltern"]["mama"]["fr"] = [{"von": "08:00", "bis": "16:00"}]
         z.daten = z.speicher.rhythmus_speichern(version, z.jetzt())
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
-        ansicht_oeffnen(seite, "#/organisieren/rhythmus")
+        ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
         seite.get_by_role("heading", name="Wochenrhythmus", exact=True).wait_for()
         seite.get_by_role("radio", name="Fr", exact=True).check()
         self.assertEqual(seite.locator("#r-mama-bis").input_value(), "16:00")

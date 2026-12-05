@@ -198,7 +198,7 @@ eigene Seite mit eigenem „Speichern“. Unter Profil → „Quellen“ steht d
 
 - **Kinder:** Name, Kürzel, E-Mail-Adressen, MensaMax-Konto (Projekt, Einrichtung, Benutzer) und
   am PC das MensaMax-Kennwort. Ein, zwei oder bis zu sechs Kinder sind möglich. Ein neues Kind hat
-  zunächst an keinem Tag Kita; den Wochenrhythmus unter „Organisieren“ pflegen. Ein MensaMax-Konto
+  zunächst an keinem Tag Kita; den Wochenrhythmus unter „Profil → Einstellungen“ pflegen. Ein MensaMax-Konto
   gehört genau einem Kind. Wird ein Konto entfernt und wieder zugeordnet, zeigt homebase „Stand
   unbekannt“, bis es neu gelesen wurde.
 - **Erwachsene:** Name, Rolle (Elternteil oder Großeltern), E-Mail-Adressen. Mindestens ein

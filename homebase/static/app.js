@@ -311,12 +311,17 @@ function aktuelleRoute() {
   // Organisieren: Essen, Ausnahmen, Wochenrhythmus. Alte Adressen (#/essen, #/planen) gelten weiter.
   if (teile[0] === "organisieren") {
     const bereich = teile[1] || "essen";
-    if (bereich === "ausnahmen" || bereich === "rhythmus") return { ansicht: "planen", bereich, datum: null, vorgabe, neu: teile[2] === "neu" };
+    if (bereich === "ausnahmen") return { ansicht: "planen", bereich, datum: null, vorgabe, neu: teile[2] === "neu" };
+    // Der Wochenrhythmus wohnt seit der Angleichung unter Profil → Einstellungen; die alte Adresse gilt weiter.
+    if (bereich === "rhythmus") return { ansicht: "planen", bereich, datum: null, vorgabe: {}, alteAdresse: true };
     teile = ["essen", ...teile.slice(2)];
   }
   const datum = /^\d{4}-\d{2}-\d{2}$/.test(teile[1] || "") ? teile[1] : null;
   if (teile[0] === "woche") return { ansicht: "woche", datum };
   if (teile[0] === "essen") return { ansicht: "essen", datum, zeitraum: teile[1] === "zeitraum" };
+  if (teile[0] === "profil" && teile[1] === "einstellungen" && teile[2] === "wochenrhythmus") {
+    return { ansicht: "planen", bereich: "rhythmus", datum: null, vorgabe: {} };
+  }
   if (teile[0] === "profil") {
     // Profil: Zugang, Familie (Liste, Eintrag #/profil/familie/<kind|person|kalender>/<id>), Quellen, Einstellungen
     const bereich = ["familie", "quellen", "einstellungen"].includes(teile[1]) ? teile[1] : "zugang";
@@ -330,7 +335,8 @@ function aktuelleRoute() {
 }
 
 function navMarkieren(r) {
-  const aktiv = { heute: "uebersicht", tag: "uebersicht", woche: "uebersicht", essen: "organisieren", planen: "organisieren" }[r.ansicht] || r.ansicht;
+  const aktiv = r.ansicht === "planen" && r.bereich === "rhythmus" ? "profil"
+    : { heute: "uebersicht", tag: "uebersicht", woche: "uebersicht", essen: "organisieren", planen: "organisieren" }[r.ansicht] || r.ansicht;
   for (const link of document.querySelectorAll("[data-nav]")) {
     if (link.dataset.nav === aktiv) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
   }
@@ -345,6 +351,7 @@ const vorschauOffen = () => Boolean(inhalt.querySelector(".vorschau-box, .vorsch
 // Browsertest), erkennt, wann die neue Ansicht fertig ist, statt noch in die alte zu tippen. Markiert wird nur, wenn dieser
 // Aufruf die Ansicht (oder ihren Fehlerzustand) tatsächlich gezeichnet hat, nicht bei einer verworfenen, älteren Antwort.
 async function route(optionen = {}) {
+  if (aktuelleRoute().alteAdresse) history.replaceState(null, "", RHYTHMUS_PFAD);  // alte Adresse (#/organisieren/rhythmus) auf die neue umstellen
   const ziel = location.hash;
   if (await routeZeichnen(optionen) === true && location.hash === ziel) inhalt.dataset.route = ziel;
 }
@@ -998,11 +1005,10 @@ function ansichtUmschalter(aktiv, datum, heute) {
   ], aktiv);
 }
 
+const RHYTHMUS_PFAD = "#/profil/einstellungen/wochenrhythmus";
 function organisierenTabs(aktiv) {
   const reiter = [["essen", "Essen", "#/organisieren/essen"]];
-  if (zustand.rolle === "eltern") {
-    reiter.push(["ausnahmen", "Ausnahmen", "#/organisieren/ausnahmen"], ["rhythmus", "Wochenrhythmus", "#/organisieren/rhythmus"]);
-  }
+  if (zustand.rolle === "eltern") reiter.push(["ausnahmen", "Ausnahmen", "#/organisieren/ausnahmen"]);
   return unterReiter("Organisieren", reiter, aktiv);
 }
 
@@ -1080,7 +1086,8 @@ async function handyAenderungen(tage, status, offline) {
 // Gemeinsamer Kopf der kompakten Handyansichten: Datumsknopf mit Monatskalender, Tag/Woche-Umschalter und Datenstand,
 // unten die Tagesleiste (nur Tage). pfad: Ziel eines gewählten Tages (Standard: Tag bzw. Woche der Übersicht);
 // umschalter: Tag/Woche anzeigen. wochenWechsel(±1) wechselt die Woche (für Wischen über eine Wochenliste).
-function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mitUmschalter = true } = {}) {
+// fest: PC-Variante – der Monatskalender steht dauerhaft offen in einer Spalte (kein Datumsknopf, keine Tagesleiste, Datenstand bleibt oben).
+function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mitUmschalter = true, fest = false } = {}) {
   const springen = pfad || ((d) => woche ? `#/woche/${d}` : tagPfad(d, heute));
   const wochenstart = montagVon(datum);
   const titel = woche
@@ -1116,8 +1123,8 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
     woche ? wochenPfeil(-1, "Vorige Woche") : null, oeffnen, woche ? wochenPfeil(1, "Nächste Woche") : null,
     mitUmschalter ? umschalter : null,
     el("span", { id: "handy-datum-hilfe", hidden: true }, "Monatskalender"));
-  standPlatzieren(kopf);
-  if (woche) {
+  if (!fest) standPlatzieren(kopf);
+  if (woche && !fest) {
     // Die Pfeile erscheinen nur, wenn der Wochentitel daneben ganz hineinpasst (Schrift und Titellänge schwanken);
     // sonst bleiben Wischen und Monatskalender. Die Pfeile behalten immer ihre volle Berührungsfläche.
     const platzPruefen = () => {
@@ -1168,11 +1175,12 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
     }
   }
   function waehlen(tag) {
-    umklappen(false);
+    if (!fest) umklappen(false);
     if (location.hash === springen(tag)) oeffnen.focus();
     else location.hash = springen(tag);
   }
   oeffnen.addEventListener("click", () => umklappen(monat.hidden));
+  if (fest) { monat.classList.add("fest"); umklappen(true); }
   monat.addEventListener("keydown", (e) => {
     if (e.key === "Escape") { umklappen(false); oeffnen.focus(); }
   });
@@ -1211,7 +1219,7 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
     const tag = wochenZiel(richtung);
     if (tag) location.hash = springen(tag);
   };
-  if (!woche) {
+  if (!woche && !fest) {
     const letzterStart = plusTage(LETZTES_DATUM, -4);
     const begrenzterStart = (d) => d < ERSTES_DATUM ? ERSTES_DATUM : d > letzterStart ? letzterStart : d;
     let start = begrenzterStart(plusTage(datum, -2));
@@ -1233,7 +1241,7 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
     handyWischen(raster, weiter);
     zeigeTage();
   }
-  return { kopf, monat, leiste, wochenWechsel };
+  return { kopf, monat, leiste: fest ? null : leiste, wochenWechsel };
 }
 
 // Eine Tageszeile der Woche: Datum und Änderungen als Link zum Tag, daneben die Essenskürzel (eigene Knöpfe).
@@ -1261,7 +1269,9 @@ function handyWochenTag(tag, offline) {
 
 // Ablauf eines Tages: Abwesenheit, Bringen und Abholen (Kinder mit gleichem Plan zusammengefasst)
 // und Termine, zeitlich sortiert.
-function ablaufEintraege(tag, kompakt, handy = false) {
+// etiketten: wie am Handy der Kalender als Etikett und die Endzeit unter der Startzeit (PC und Tablet, nicht in der Wochenkarte)
+function ablaufEintraege(tag, kompakt, handy = false, etiketten = false) {
+  handy = handy || etiketten;  // gleiche Aufteilung der Angaben; Layout-Unterschiede stehen in der CSS
   const farben = handy ? new Map(tag.kalender.map((k, index) => [k.id, index % 5])) : null;
   const gruppen = new Map();
   const hinzu = (schluessel, eintrag, name) => {
@@ -1337,10 +1347,10 @@ function eintragInhalt(e) {
 }
 
 // Zeitachse für "Heute"/"Tag" und – kompakt – für jede Tageskarte der Woche.
-function zeitachse(eintraege, kompakt, handy = false) {
+function zeitachse(eintraege, kompakt, handy = false, etiketten = false) {
   const ganztags = eintraege.filter((e) => e.ganztags);
   const zeitlich = eintraege.filter((e) => !e.ganztags);
-  return el("div", { class: kompakt ? "ablauf kompakt-achse" : handy ? "ablauf handy-achse" : "ablauf" },
+  return el("div", { class: kompakt ? "ablauf kompakt-achse" : handy ? "ablauf handy-achse" : etiketten ? "ablauf etikett-achse" : "ablauf" },
     ganztags.length ? el("ul", { class: "ganztags", "aria-label": "Ganztägig" },
       ganztags.map((e) => el("li", { class: `ganztags-karte ${zeilenKlasse(e)}` }, eintragInhalt(e)))) : null,
     zeitlich.length ? el("ol", { class: "timeline", "aria-label": "Nach Uhrzeit" },
@@ -1355,13 +1365,13 @@ function zeitachse(eintraege, kompakt, handy = false) {
 }
 
 function tagesablauf(tag, offline, handy = false) {
-  const eintraege = ablaufEintraege(tag, false, handy);
+  const eintraege = ablaufEintraege(tag, false, handy, !handy);
   if (!eintraege.length) {
     return offline || tagStandUnklar(tag)
       ? el("p", { class: "muted small" }, "Keine bekannten Termine. Der Datenstand ist unklar (Symbol oben rechts).")
       : el("p", { class: "muted" }, "Keine Kita und keine Termine.");
   }
-  return zeitachse(eintraege, false, handy);
+  return zeitachse(eintraege, false, handy, !handy);
 }
 
 function abholKarte(tag, offline, morgen = false, essensstand = false) {
@@ -1444,7 +1454,18 @@ function zeichneTag(route, daten, offline) {
     : familientablet
       ? el("div", { class: "tagesstapel" }, el("div", { class: "abhol-uebersicht" }, abholKarte(tag, offline, false, true), morgen), haupt)
       : el("div", { class: "layout" }, haupt, el("div", { class: "side" }, morgen));
-  inhalt.replaceChildren(ansichtUmschalter("tag", tag.datum, daten.heute), kopf, inhaltTag);
+  // PC, persönlicher Zugang: der Monatskalender steht fest in einer Spalte neben dem Tag.
+  const kalender = persoenlich ? handyDatum(tag.datum, daten.heute, false, offline, { umschalter: false, fest: true }) : null;
+  inhalt.replaceChildren(kopfzeile(ansichtUmschalter("tag", tag.datum, daten.heute), kopf),
+    kalender ? mitKalenderSpalte(kalender.monat, inhaltTag) : inhaltTag);
+}
+
+// Einzeilige Kopfzeile am PC und Tablet: Tag/Woche, Datum und Titel nebeneinander (bricht bei wenig Platz um).
+function kopfzeile(...teile) {
+  return el("div", { class: "kopfzeile" }, ...teile);
+}
+function mitKalenderSpalte(monat, inhaltAnsicht) {
+  return el("div", { class: "mit-kalender" }, el("aside", { class: "kalender-spalte", "aria-label": "Monatskalender" }, monat), inhaltAnsicht);
 }
 
 // ---------- Woche ----------
@@ -1501,10 +1522,13 @@ function zeichneWoche(route, daten, offline) {
       el("p", { class: "handy-wischhinweis", "aria-hidden": "true" }, "← Wischen für andere Wochen →")].filter(Boolean));
     return;
   }
-  inhalt.replaceChildren(...[ansichtUmschalter("woche", tagImUmschalter, daten.heute), wochenKopf("Woche", daten, zusammenfassung, "woche"),
+  const wochenInhalt = el("div", { class: "wochen-inhalt" }, ...[
     kalenderHinweis && el("div", { class: "panel" },
       kalenderUnklarWoche ? el("p", { class: "small" }, "Der Kalenderstand ist für einzelne Tage unklar.") : null, kalenderHinweis),
     el("ol", { class: "woche", "aria-label": "Tage der Woche" }, daten.tage.map(tagKarte))].filter(Boolean));
+  const kalender = zustand.person ? handyDatum(route.datum || tagImUmschalter, daten.heute, true, offline, { umschalter: false, fest: true }) : null;
+  inhalt.replaceChildren(kopfzeile(ansichtUmschalter("woche", tagImUmschalter, daten.heute), wochenKopf("Woche", daten, zusammenfassung, "woche")),
+    kalender ? mitKalenderSpalte(kalender.monat, wochenInhalt) : wochenInhalt);
 }
 
 // ---------- Essen ----------
@@ -1613,7 +1637,7 @@ function zeichneEssen(daten, offline) {
     if (mensaFokus) document.getElementById(mensaFokus)?.focus({ preventScroll: true });
     return;
   }
-  inhalt.replaceChildren(...[organisierenTabs("essen"), wochenKopf("Essen", daten, null, "organisieren/essen"),
+  inhalt.replaceChildren(...[kopfzeile(organisierenTabs("essen"), wochenKopf("Essen", daten, null, "organisieren/essen")),
     eltern && zustand.bestellErgebnis ? ergebnisKarte(zustand.bestellErgebnis) : null,
     el("div", { class: "layout" },
       el("section", { class: "panel", "aria-labelledby": "essen-woche-titel" },
@@ -2494,8 +2518,11 @@ const PROFIL_REITER = [["zugang", "Zugang", "#/profil"], ["familie", "Familie", 
   ["quellen", "Quellen", "#/profil/quellen"], ["einstellungen", "Einstellungen", "#/profil/einstellungen"]];
 
 function profilKopf(bereich, titel, untertitel, id) {
-  return [zustand.rolle === "eltern" ? unterReiter("Profil", PROFIL_REITER, bereich) : null,
-    el("div", { class: "view-head" }, el("div", {}, el("h1", { id }, titel), el("p", { class: "sub" }, untertitel)))].filter(Boolean);
+  // Persönliches Handy: kompakter Kopf wie in der Übersicht (nur der Titel, keine Unterzeile, flache Abschnitte statt Karten)
+  const kopf = persoenlichesHandy()
+    ? el("header", { class: "handy-kopf profil-kopf" }, el("h1", { class: "handy-seitentitel", id }, titel))
+    : el("div", { class: "view-head" }, el("div", {}, el("h1", { id }, titel), el("p", { class: "sub" }, untertitel)));
+  return [zustand.rolle === "eltern" ? unterReiter("Profil", PROFIL_REITER, bereich) : null, kopf].filter(Boolean);
 }
 
 function zeichneProfil(r) {
@@ -2504,7 +2531,9 @@ function zeichneProfil(r) {
   if (bereich === "quellen") return zeichneQuellen();
   if (bereich === "einstellungen") {
     return inhalt.replaceChildren(...profilKopf("einstellungen", "Einstellungen", "Gelten für beide Eltern und das Küchentablet",
-      "einstellungen-titel"), einstellungenKarte());
+      "einstellungen-titel"), el("a", { class: "zeilen-link", href: RHYTHMUS_PFAD },
+      el("span", {}, el("strong", {}, "Wochenrhythmus"), el("small", {}, "Kita, Bringen, Abholen, Essen und Arbeitszeiten der üblichen Woche")),
+      icon("rechts")), einstellungenKarte());
   }
   return zeichneZugang();
 }
@@ -2832,7 +2861,7 @@ async function zeichneFamilie(r) {
   if (!auswahl) {
     detail = el("section", { class: "panel familie-detail familie-leer" },
       el("p", { class: "muted" }, "Wähle ein Kind, eine Person oder einen Kalender, um Angaben zu ändern."),
-      el("p", { class: "small muted" }, "Neue Kinder haben zunächst an keinem Tag Kita; den Wochenrhythmus unter Organisieren pflegen. Termine erscheinen nach „Kalender abrufen“ beim Datenstand, das Essen nach „MensaMax abrufen“."));
+      el("p", { class: "small muted" }, "Neue Kinder haben zunächst an keinem Tag Kita; den Wochenrhythmus unter Profil → Einstellungen pflegen. Termine erscheinen nach „Kalender abrufen“ beim Datenstand, das Essen nach „MensaMax abrufen“."));
   } else {
     detail = familieDetail(geladen, auswahl, aktuell, rueckmeldung);
   }
@@ -3800,13 +3829,18 @@ async function zeichnePlanen(vorgabe = null, bereich = "ausnahmen") {
   const handy = persoenlichesHandy() && bereich === "ausnahmen";
   const route = aktuelleRoute();
   const formularSeite = handy && (route.neu || Boolean(vorgabe?.art));
-  const kopf = handy ? [organisierenTabs(bereich), el("header", { class: "handy-kopf" },
+  const zurueck = el("a", { class: "handy-zurueck", href: "#/profil/einstellungen" }, icon("links"), "Einstellungen");
+  const kopf = bereich === "rhythmus"
+    ? [unterReiter("Profil", PROFIL_REITER, "einstellungen"), persoenlichesHandy()
+      ? el("header", { class: "handy-kopf profil-kopf" }, zurueck, el("h1", { class: "handy-seitentitel" }, "Wochenrhythmus"))
+      : el("div", { class: "view-head" }, el("div", {}, el("h1", {}, "Wochenrhythmus"),
+        el("p", { class: "sub" }, "Die übliche Woche: Kita, Bringen, Abholen, Essen und Arbeitszeiten")), zurueck)]
+    : handy ? [organisierenTabs(bereich), el("header", { class: "handy-kopf" },
     formularSeite ? el("a", { class: "handy-zurueck", href: "#/organisieren/ausnahmen" }, icon("links"), "Ausnahmen") : null,
     el("h1", { class: "handy-seitentitel" }, formularSeite ? "Neue Ausnahme" : "Ausnahmen"))]
     : [organisierenTabs(bereich), el("div", { class: "view-head" },
-    el("div", {}, el("h1", {}, bereich === "rhythmus" ? "Wochenrhythmus" : "Ausnahmen"),
-      el("p", { class: "sub" }, bereich === "rhythmus" ? "Die übliche Woche: Kita, Bringen, Abholen, Essen und Arbeitszeiten"
-        : "Abweichungen der Kinder eintragen; Termine der Erwachsenen kommen aus dem Kalender")))];
+      el("div", {}, el("h1", {}, "Ausnahmen"),
+        el("p", { class: "sub" }, "Abweichungen der Kinder eintragen; Termine der Erwachsenen kommen aus dem Kalender")))];
   if (!planung.aenderbar) {
     inhalt.replaceChildren(...kopf, el("section", { class: "panel" },
       el("h2", {}, "Planen ist noch nicht eingerichtet"),
@@ -4184,7 +4218,7 @@ function rhythmusKarte(planung) {
   const tagBereich = el("div", { class: "rhythmus-tag" });
   const meldung = el("p", { class: "form-meldung", role: "alert" });
   const status = el("p", { class: "small ok-text", role: "status" });
-  const tage = el("fieldset", { class: "segment" }, el("legend", {}, "Wochentag"),
+  const tage = el("fieldset", { class: "segment rhythmus-tage" }, el("legend", {}, "Wochentag"),
     WOCHENTAGE.map(([wert, text]) => {
       const feld = el("input", { type: "radio", name: "rhythmus-tag", id: `rt-${wert}`, value: wert, checked: wert === tag });
       feld.addEventListener("change", () => { tag = wert; zeichneTagFelder(); });
@@ -4251,7 +4285,7 @@ function rhythmusKarte(planung) {
     el("p", { class: "small muted" }, `Die übliche Woche: Kita-Zeiten, wer bringt und abholt, Mittagessen und Arbeitszeiten. Gespeicherte Versionen gelten ab: ${planung.versionen.map(datumKurz).join(", ") || "–"}`),
     feldZeile("Gilt ab", "r-ab", ab, "Ab diesem Tag gilt die neue Woche. Frühere Tage bleiben, wie sie waren."),
     vorlageHinweis, tage, tagBereich, meldung,
-    el("div", { class: "actions links" }, speichern), status);
+    el("div", { class: "actions links rhythmus-speichern" }, speichern), status);
   form.addEventListener("submit", async (ereignis) => {
     ereignis.preventDefault();
     meldung.textContent = "";
