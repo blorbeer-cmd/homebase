@@ -1636,8 +1636,9 @@ function essenHandy(daten, offline, { guthaben, bestellen, zeitraum }) {
   if (zustand.ansicht?.zeitraum) {
     const kopf = el("header", { class: "handy-kopf" }, zurueck, el("h1", { class: "handy-seitentitel" }, "Zeitraum"));
     standPlatzieren(kopf);
-    inhalt.replaceChildren(organisierenTabs("essen"), kopf, zeitraum ? zeitraumBestellen(daten)
-      : el("p", { class: "muted" }, "Bestellen für einen Zeitraum ist hier nicht möglich."));
+    inhalt.replaceChildren(...[organisierenTabs("essen"), kopf,
+      zustand.bestellErgebnis ? ergebnisKarte(zustand.bestellErgebnis) : null, zeitraum ? zeitraumBestellen(daten)
+        : el("p", { class: "muted" }, "Bestellen für einen Zeitraum ist hier nicht möglich.")].filter(Boolean));
     return;
   }
   const tagImKopf = daten.heute >= daten.start && daten.heute <= daten.ende ? daten.heute : daten.start;
@@ -3659,7 +3660,8 @@ handyBreite.addEventListener("change", () => {
   const zuletzt = zustand.letzteDaten;
   const route = aktuelleRoute();
   if (zustand.person && zuletzt && zuletzt.route.ansicht === route.ansicht && zuletzt.route.datum === route.datum
-      && ["heute", "tag", "woche"].includes(route.ansicht)) {
+      && Boolean(zuletzt.route.zeitraum) === Boolean(route.zeitraum)
+      && ["heute", "tag", "woche", "essen"].includes(route.ansicht)) {
     zeichnen(zuletzt.route, zuletzt.daten, zustand.offlineAnzeige);
   }
 });

@@ -212,7 +212,18 @@ class OberflaecheA6(unittest.TestCase):
                 zeitraum.locator("[data-datum='2026-12-04']").click()
                 self.pruefe_ohne_ueberlauf(seite, f"Zeitraum am Handy {schema}")
                 seite.get_by_role("button", name="Vorschau berechnen").click()
-                seite.locator(".zeitraum-ergebnis").get_by_role("button", name="Essen bestellen").wait_for()
+                seite.locator(".zeitraum-ergebnis").get_by_role("button", name="Essen bestellen").click()
+                # Das Ergebnis erscheint auf der Zeitraumseite selbst (Codex-Review PR #6).
+                ergebnis = seite.get_by_role("status").filter(has_text="Ergebnis der Bestellung")
+                ergebnis.wait_for()
+                self.assertIn("#/organisieren/essen/zeitraum", seite.url)
+                # Wechsel über die Handybreite zeichnet Essen neu: am PC sichtbare Datumsfelder, am Handy der Kalender.
+                seite.set_viewport_size({"width": 1000, "height": 800})
+                seite.locator("#z-von").wait_for()
+                self.assertEqual(seite.locator(".zeitraum-monat").count(), 0)
+                seite.set_viewport_size({"width": 320, "height": 640})
+                seite.get_by_role("group", name="Zeitraum", exact=True).wait_for()
+                self.assertFalse(seite.locator("#z-von").is_visible())
                 # Zurück zur Woche; „Abbestellen …“ öffnet den Zeitraum mit gewählter Aktion.
                 seite.get_by_role("link", name="Essen", exact=True).last.click()
                 seite.get_by_role("list", name="Mittagessen der Woche").wait_for()
