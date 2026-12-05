@@ -853,4 +853,16 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
   .zeitraum-monat .handy-monatstage { touch-action: pan-y pinch-zoom; user-select: none; }
   .zeitraum-monat .handy-datum[data-im-zeitraum] { background: var(--lilac); color: var(--plum); border-radius: 0; }
   .persoenlicher-zugang main > .panel.zeitraum { padding: 0; border: 0; background: transparent; }
+  /* Ausnahmen: Liste zuerst, Formular auf eigener Seite */
+  .handy-neue-ausnahme { display: flex; align-items: center; justify-content: center; margin: var(--space-2) 0; }
+  .persoenlicher-zugang main > .panel { padding: 0; border: 0; background: transparent; box-shadow: none; }
+  .persoenlicher-zugang .ausnahmen { gap: 0; }
+  .persoenlicher-zugang .ausnahmen > li { padding: var(--space-2) 0; border: 0; border-top: 1px solid var(--edge); border-radius: 0; background: transparent; }
+  .persoenlicher-zugang .panel > h2#ausnahmen-titel { font-size: 0.9375rem; margin: var(--space-2) 0 0; }
+  .persoenlicher-zugang .panel > .form-meldung:empty, .persoenlicher-zugang .panel > .ok-text:empty { display: none; }
+  .handy-kopf:has(.handy-zurueck) { gap: var(--space-2); }
+  /* Die Überschrift der Seite steht im Kopf; im Formular bleibt sie nur für Sprachausgabe */
+  .persoenlicher-zugang #ausnahme-titel {
+    position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
 }

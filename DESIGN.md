@@ -37,6 +37,12 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
   Kürzeln; Wischen über die Liste wechselt die Woche. Darunter Guthaben als Zeile und
   „Für einen Zeitraum bestellen oder abbestellen“ als eigene Seite: Den Zeitraum wählt man im
   Monatskalender (erster Tipp Anfang, zweiter Ende), statt in zwei Datumsfeldern.
+- **Ausnahmen** (Organisieren) zeigen auf dem Handy zuerst die Liste der eingetragenen Ausnahmen
+  (flache Zeilen mit „Löschen“) und den Knopf „Neue Ausnahme eintragen“. Das Formular ist eine
+  eigene Seite mit „‹ Ausnahmen“ im Kopf; Tag oder Zeitraum wählt man im Monatskalender
+  (je nach Art ein Tipp oder Anfang und Ende), die Vorschau vor dem Speichern bleibt. Nach dem
+  Speichern landet man wieder in der Liste mit Rückmeldung. Hinweise mit „Ausnahme eintragen“
+  öffnen das Formular vorausgefüllt.
 - Essenskürzel stehen neben **Tagesablauf**, die Bearbeitung bleibt beim Tagesablauf
   erreichbar. Die Endzeit eines Termins steht bei vorhandener Uhrzeit kleiner unter der
   Startzeit. Der Kalendername ist als farbiges Etikett sichtbar. Die immer gleiche
