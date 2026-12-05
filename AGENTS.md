@@ -17,8 +17,8 @@ Vor Analyse, Planung oder Änderung vollständig lesen:
 ## Prüfbefehl
 
 `bash scripts/qa.sh` – vor dem Abschluss jeder Änderung genau einmal ausführen. Die CI führt die
-Prüfungen bei jedem PR unter Linux aus (Browsertests ab „Ready for review“); Windows läuft nachts
-und bei Änderungen am Prototyp oder Lesedienst (`DEVELOPMENT_GUIDELINES.md`, Abschnitt 4).
+Prüfungen bei jedem PR unter Linux aus (Browsertests ab „Ready for review“); Windows läuft nur
+nachts und auf Knopfdruck (`DEVELOPMENT_GUIDELINES.md`, Abschnitt 4).
 
 ## Repository-Landkarte
 
