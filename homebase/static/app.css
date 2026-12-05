@@ -77,7 +77,10 @@ a { color: var(--plum); }
   padding: var(--space-2) clamp(var(--space-3), 3vw, var(--space-5));
   background: var(--sheet); border-bottom: 1px solid var(--edge);
 }
-.brand { display: flex; align-items: center; gap: var(--space-2); font-weight: 680; }
+.brand { display: flex; align-items: center; gap: var(--space-2); font-weight: 680; min-width: 0; }
+/* Der Name bricht nie um: Bei breiter Systemschrift (z. B. Linux, Android) und langem Datenstand-Text würde die
+   Kopfzeile sonst höher und die Navigation darunter springen. Notfalls wird er mit „…“ gekürzt. */
+.brand > span:last-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .brand-icon {
   display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px;
   background: var(--plum); color: var(--on-plum); font-weight: 700;

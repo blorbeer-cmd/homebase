@@ -519,6 +519,21 @@ class Eingaben(ServerTest):
             self.assertEqual(server.main(), 2)
         self.assertIn(f"Port {self.port} ist schon belegt", meldung.getvalue())
 
+    def test_bei_belegtem_port_startet_keine_hintergrundpruefung(self):
+        # Eine zweite Instanz (Port belegt) darf offene Buchungen im selben Datenordner nicht nachlesen; die Prüfung startet
+        # erst, wenn der Server steht.
+        umgebung = {"HOMEBASE_CODE_ELTERN": CODES[ELTERN], "HOMEBASE_CODE_FAMILIE": CODES[FAMILIE],
+                    "HOMEBASE_PORT": str(self.port)}
+        with patch.dict(os.environ, umgebung, clear=True), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), \
+                patch.object(server.Zustand, "hintergrund_starten") as starten:
+            self.assertEqual(server.main(), 2)
+        starten.assert_not_called()
+        with patch.dict(os.environ, umgebung, clear=True), redirect_stdout(io.StringIO()), \
+                patch.object(server, "erzeugen") as erzeugen, patch.object(server.Zustand, "hintergrund_starten") as starten:
+            self.assertEqual(server.main(), 0)
+        erzeugen.return_value.serve_forever.assert_called_once_with()
+        starten.assert_called_once_with()
+
     def test_codes_muessen_lang_und_verschieden_sein(self):
         for codes in ({ELTERN: "kurz", FAMILIE: "test-familie-0001"}, {ELTERN: "gleich-gleich", FAMILIE: "gleich-gleich"}):
             with self.subTest(codes=codes), self.assertRaises(ValueError):

@@ -56,15 +56,24 @@ Zustimmung des Nutzers.
 - Prüfbefehl: `bash scripts/qa.sh` (Markdown, YAML, Regel-Kopien, Tests der Web-App,
   Python-Tests des Prototyps, Secret-Scan).
 - Die Tests der Web-App liegen in `tests/`: Regeln (`test_regeln.py`), API und Rechte
-  (`test_api.py`) laufen überall; der Browsertest (`test_oberflaeche.py`) braucht Playwright und
-  Microsoft Edge und ist in der CI auf dem Windows-Runner Pflicht. Die CI baut zusätzlich das
-  Container-Image und prüft, dass die API ohne Anmeldung nichts liefert.
+  (`test_api.py`) laufen überall; die Browsertests (`test_oberflaeche.py` und je eine Klasse in
+  weiteren Testdateien) brauchen Playwright und Microsoft Edge und sind in der CI im Job
+  „Browsertests (Linux)“ Pflicht. Die CI baut zusätzlich das Container-Image und prüft, dass die API
+  ohne Anmeldung nichts liefert.
 - Die Python-Tests (`test_mensa.py`) laufen offline gegen eine lokale Testseite und brauchen
-  Windows und Microsoft Edge. In der CI laufen sie auf einem Windows-Runner.
-- Actions-Minuten sparen (Windows zählt doppelt): Windows-Tests und Docker-Prüfung laufen nur nach
-  grüner QA und bei Code-Änderungen, bei PRs erst ab „Ready for review“, auf `main` nur auf
-  Knopfdruck. Vor dem Merge muss ein Lauf mit Windows-Tests für den aktuellen Head grün sein.
-  Korrekturen gesammelt pushen, nicht einzeln.
+  Windows und Microsoft Edge. In der CI laufen sie im Job „Tests (Windows)“ zusammen mit allen
+  Tests der Web-App.
+- Schnelle Rückmeldung vor Gründlichkeit am falschen Ort (Stand 12/2026): Der Server läuft unter
+  Linux, deshalb prüft jeder PR unter Linux. Browsertests und Docker-Prüfung laufen nach grüner QA
+  und bei Code-Änderungen parallel, Browsertests bei PRs erst ab „Ready for review“. Vor jedem Merge
+  muss QA für den aktuellen Head grün sein; bei Code-Änderungen zusätzlich Browsertests und Docker
+  (bei reinen Doku-PRs entfallen beide). Windows läuft nachts, auf Knopfdruck und bei PRs, die den
+  Prototyp (`*.py`, `*.pyw` im Hauptordner), den Lesedienst (`homebase/quellen/`,
+  `homebase/abruf.py`, `homebase/geheim.py`) oder `requirements.txt` ändern; dann muss auch
+  Windows vor dem Merge grün sein. Ein roter nächtlicher Windows-Lauf wird wie ein Fehler auf `main` behandelt.
+- Test-Server beenden sich in den Tests sofort (`tests/__init__.py`); neue Tests mit eigenem Server
+  brauchen dafür nichts Zusätzliches. Feste Wartezeiten (`wait_for_timeout`, `sleep`) nur, wenn es
+  kein Ereignis gibt, auf das gewartet werden kann.
 - Fremddienste werden in Tests simuliert. Keine echten Konten, keine Netzwerkzugriffe auf
   Anbieter. Ausnahme: das Google-Testkonto mit erfundenen Daten (`docs/google-testkonto.md`). Seine
   Tests (`tests/live/`) laufen im CI-Ablauf „Google-Testkonto“ (nachts und auf Knopfdruck). Im
