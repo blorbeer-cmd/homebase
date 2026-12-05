@@ -957,10 +957,9 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
 .etikett-achse .t-quelle.farbe-2 { background: var(--pale-denim); color: var(--denim-ink); }
 .etikett-achse .t-quelle.farbe-3 { background: var(--stone); color: var(--stone-ink); }
 .etikett-achse .t-quelle.farbe-4 { background: var(--edge); color: var(--ink); }
-/* Mit Kalenderspalte bleibt weniger Platz: die Wochenkarten rücken später auf sieben Spalten */
+/* Mit Kalenderspalte bleibt weniger Platz (main ist auf 1400 px begrenzt): höchstens vier Spalten, sonst überlagern sich Datum und Kürzel */
 @media (min-width: 1000px) { .mit-kalender .woche { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); } }
 @media (min-width: 1400px) { .mit-kalender .woche { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-@media (min-width: 1800px) { .mit-kalender .woche { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-2); } }
 /* Tag/Woche und die Reiter von Organisieren sind gleich breit, damit die Datumsleiste daneben überall an derselben Stelle steht */
 .kopfzeile > .unter-reiter { flex: none; width: 12rem; }
 .kopfzeile > .unter-reiter .umschalter-option { flex: 1 1 0; justify-content: center; }

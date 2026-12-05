@@ -268,6 +268,14 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("list", name="Tage der Woche").wait_for()
         self.assertTrue(seite.get_by_role("complementary", name="Monatskalender").is_visible())
         self.pruefe_ohne_ueberlauf(seite, "PC Woche mit Kalenderspalte")
+        # Codex-Review PR #8: Auch auf sehr breiten Bildschirmen bleibt jede Wochenkarte breit genug (Datum und Kürzel überlagern sich nicht).
+        seite.set_viewport_size({"width": 1920, "height": 1000})
+        seite.wait_for_timeout(200)
+        karte = seite.locator(".woche > li").first
+        self.assertGreaterEqual(karte.bounding_box()["width"], 200)
+        link = karte.locator(".tag-link").bounding_box()
+        kuerzel = karte.locator(".kuerzel-reihe").bounding_box()
+        self.assertLessEqual(link["x"] + link["width"], kuerzel["x"] + 1)
 
     def test_feste_kalenderspalte_blockiert_weder_nachladen_noch_escape(self):
         seite = self.persoenliche_handyseite(breite=1366, hoehe=900)
