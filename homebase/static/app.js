@@ -2382,6 +2382,8 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
     // Nach einem Neuzeichnen (offline) steht die Vorschau im neuen Dialog; ihre Rückmeldung gehört dann zur neuen Zeile.
     const rueck = () => bestaetigung.rueckmeldungsziel ?? rueckmeldung;
     const aktionsknopf = () => bestaetigung.knopfziel ?? knopf;
+    // Ist an die Stelle dieser Zeile eine erhaltene Vorschau gerückt, zeigt auch dieser Knopf seine Vorschau dort an.
+    const bestaetigungsPlatz = () => bestaetigung.ersetztDurch ?? bestaetigung;
     if (knopf) {
       const anfrage = { aktion, tage: [{ kind: k.id, datum: tag.datum }] };
       const paar = [{ kind: k.id, datum: tag.datum }];
@@ -2451,11 +2453,11 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
         rueck().textContent = "";
         // Platzhalter: Solange die Vorschau lädt, gilt sie als offene Bestätigung. Das regelmäßige Nachladen zeichnet
         // den Dialog dann nicht neu (sonst käme die Antwort in einer entfernten Zeile an).
-        bestaetigung.replaceChildren(el("span", { class: "small muted" }, "Vorschau wird geladen …"));
+        bestaetigungsPlatz().replaceChildren(el("span", { class: "small muted" }, "Vorschau wird geladen …"));
         try {
           const v = await api("/api/essen/vorschau", { method: "POST", body: JSON.stringify(anfrage) });
           if (veraltet()) return;
-          bestaetigung.replaceChildren();
+          bestaetigungsPlatz().replaceChildren();
           const t = v.kinder[0]?.tage[0];
           if (!v.anzahl) { rueck().textContent = `Nicht möglich: ${t?.text || "–"}`; aktionsknopf().disabled = Boolean(zustand.essenAuftragLaeuft); return; }
           const preis = v.ohne_preis ? "Preis unbekannt" : euro(v.summe_cent);
@@ -2463,16 +2465,16 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
           const nein = el("button", { type: "button", class: "ghost klein essen-aktion", disabled: zustand.essenAuftragLaeuft }, "Abbrechen");
           const anfrageId = neueAnfrageId();  // ein Auftrag je bestätigter Vorschau
           ja.addEventListener("click", () => senden(v, ja, anfrageId));
-          nein.addEventListener("click", () => { bestaetigung.replaceChildren(); aktionsknopf().hidden = false; aktionsknopf().disabled = zustand.essenAuftragLaeuft; aktionsknopf().focus(); });
+          nein.addEventListener("click", () => { bestaetigungsPlatz().replaceChildren(); aktionsknopf().hidden = false; aktionsknopf().disabled = zustand.essenAuftragLaeuft; aktionsknopf().focus(); });
           aktionsknopf().hidden = true;
-          bestaetigung.replaceChildren(...[
+          bestaetigungsPlatz().replaceChildren(...[
             el("span", { class: "small" }, `${k.name} · ${tag.titel} · ${aktion === "bestellen" ? preis : `Erstattung ${preis}`}${zustand.buchen ? " · bei echtem MensaMax" : " (Simulation)"}`),
             t?.frist ? el("span", { class: "small muted" }, t.frist) : null,
             el("span", { class: "actions links" }, ja, nein)].filter(Boolean));
           ja.focus();
         } catch (fehler) {
           if (veraltet()) return;
-          bestaetigung.replaceChildren();
+          bestaetigungsPlatz().replaceChildren();
           if (fehler instanceof Verbindungsfehler) {
             // Nur die Vorschau fehlt; gesendet wurde nichts (bestätigt war noch nichts).
             rueck().textContent = `Keine Verbindung – die Vorschau konnte nicht geladen werden. Es wurde nichts gesendet. `
@@ -2588,6 +2590,7 @@ async function tagDialogAuffrischen({ offeneBestaetigungBehalten = false, daten 
           // Der Knopf der neuen Zeile bleibt verborgen, solange die Vorschau offen ist (wie beim ersten Öffnen).
           b.knopfziel = dialog.querySelector(`[data-fokus="essen-${b.dataset.kind}"]`);
           if (b.knopfziel && b.childElementCount && !gesperrt) b.knopfziel.hidden = true;
+          ziel.ersetztDurch = b;
           ziel.replaceWith(b);
         }
         if (gesperrt) { offlineSperren(b); vorschauUngeprueft(b); } else vorschauGeprueft(b);
