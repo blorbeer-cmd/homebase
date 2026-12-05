@@ -820,12 +820,47 @@ class FamilieImBrowser(unittest.TestCase):
         seite.get_by_text("Der Google-Zugang wurde inzwischen neu verbunden", exact=False).first.wait_for()
         gespeichert = {k["id"]: k for k in self.api.lesen()["kalender"]}
         self.assertEqual(gespeichert["familie"]["google_id"], "alt@group.calendar.google.com")
-        # Neu geladen mit der neuen Verbindung: Jetzt gilt die Auswahl und wird gespeichert.
-        seite.get_by_role("combobox", name="Google-Kalender").wait_for()
+        # Neu geladen mit der neuen Verbindung (Codex-Review PR #1, Runde 3): Die alte Auswahl gilt nicht weiter, auch
+        # ein erneuter Klick auf „Speichern“ übernimmt sie nicht. Erst eine Wahl aus der neuen Liste wird gespeichert.
+        auswahl = seite.get_by_role("combobox", name="Google-Kalender")
+        auswahl.wait_for()
+        self.assertEqual(auswahl.input_value(), "")
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.locator(".form-meldung").filter(has_text="Bitte den Google-Kalender aus der neuen Liste wählen").first.wait_for()
+        gespeichert = {k["id"]: k for k in self.api.lesen()["kalender"]}
+        self.assertEqual(gespeichert["familie"]["google_id"], "alt@group.calendar.google.com")
+        auswahl.select_option("familie@group.calendar.google.com")
         seite.get_by_role("button", name="Speichern", exact=True).click()
         seite.get_by_text("Gespeichert.").wait_for()
         gespeichert = {k["id"]: k for k in self.api.lesen()["kalender"]}
         self.assertEqual(gespeichert["familie"]["google_id"], "familie@group.calendar.google.com")
+
+    def test_verlorene_antwort_beim_anlegen_eines_persoenlichen_kalenders(self):
+        # Codex-Review PR #1 (Runde 3): Über „Gehört zu“ schon vor dem ersten Speichern einer Person zugeordnet; die
+        # Wiedererkennung suchte nur unter den gemeinsamen Kalendern.
+        seite = self.seite(1366)
+        verloren = []
+
+        def antwort(route):
+            if route.request.method == "PUT" and not verloren:
+                verloren.append(route.fetch())
+                return route.abort()
+            route.continue_()
+        seite.route("**/api/familie", antwort)
+        seite.get_by_role("link", name="Familienkalender hinzufügen").click()
+        seite.locator("#detail-titel").filter(has_text="Neuer Familienkalender").wait_for()
+        seite.locator("#fd-name").fill("Sport")
+        seite.get_by_label("Gehört zu").select_option("papa")
+        speichern = seite.get_by_role("button", name="Speichern", exact=True)
+        speichern.click()
+        seite.locator(".form-meldung").filter(has_text=re.compile(".+")).wait_for()
+        speichern.click()
+        seite.get_by_text("Inzwischen wurde an einem anderen Gerät etwas gespeichert", exact=False).wait_for()
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("„Sport“ ist schon gespeichert").wait_for()
+        self.assertEqual([(k["name"], k.get("person")) for k in self.api.lesen()["kalender"]].count(("Sport", "papa")), 1)
+        seite.get_by_role("link", name="Gespeicherten Eintrag öffnen").click()
+        seite.locator("#detail-titel").filter(has_text="Papa").wait_for()  # er steht bei seiner Person
 
     def test_sperre_endet_mit_der_sitzung(self):
         # Codex-Review PR #17 (584eab1): Abmelden während des Speicherns ließ den Eintrag nach der nächsten Anmeldung

@@ -2543,6 +2543,9 @@ function familieEntwurfsliste() {
   return familieEntwuerfe.eintraege;
 }
 
+// Verbindung (Kennung aus der API), aus deren Liste ein Google-Kalender im Entwurf gewählt wurde; je Kalender-Objekt.
+const googleWahlKennung = new WeakMap();
+
 function googleListenFuer() {
   if (googleListen.sitzung !== zustand.sitzung) {
     googleListen.sitzung = zustand.sitzung;
@@ -2832,10 +2835,16 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
     const teile = [];
     if (liste?.kalender) {
       const optionen = [["", "Nicht mit Google verbunden"], ...liste.kalender.map((x) => [x.google_id, x.primaer ? `${x.name} (Hauptkalender)` : x.name])];
-      if (k.google_id && !liste.kalender.some((x) => x.google_id === k.google_id)) optionen.push([k.google_id, `${k.google_id} (nicht in der Liste)`]);
-      teile.push(auswahlFeld(`${p}-google`, "Google-Kalender", optionen, k.google_id || "", (v) => { k.google_id = v || null; }));
+      // Codex-Review PR #1: Wurde die Auswahl aus der Liste einer inzwischen ersetzten Verbindung getroffen, muss neu
+      // gewählt werden (auch derselbe Kalender, falls er in der neuen Liste steht).
+      const neuWaehlen = googleNeuWaehlen(k);
+      if (neuWaehlen) optionen.unshift(["", "Bitte neu wählen"]);
+      else if (k.google_id && !liste.kalender.some((x) => x.google_id === k.google_id)) optionen.push([k.google_id, `${k.google_id} (nicht in der Liste)`]);
+      teile.push(auswahlFeld(`${p}-google`, "Google-Kalender", neuWaehlen ? optionen.filter(([o], i) => i === 0 || o) : optionen,
+        neuWaehlen ? "" : k.google_id || "", (v) => { k.google_id = v || null; googleWahlKennung.set(k, liste.kennung ?? null); }));
+      if (neuWaehlen) teile.push(el("p", { class: "form-meldung" }, "Der Google-Zugang wurde neu verbunden. Bitte den Google-Kalender aus der neuen Liste wählen."));
     } else {
-      teile.push(textFeld(`${p}-google`, "Google-Kalender-ID", k.google_id, (v) => { k.google_id = v.trim() || null; }));
+      teile.push(textFeld(`${p}-google`, "Google-Kalender-ID", k.google_id, (v) => { k.google_id = v.trim() || null; googleWahlKennung.set(k, g?.kennung ?? null); }));
       const hinweis = liste?.laedt ? "Lädt die Kalenderliste von Google …"
         : liste?.fehler ? `Kalenderliste nicht geladen: ${liste.fehler}`
         : !geladen.lesebetrieb ? "Beispieldaten: keine Verbindung zu Google."
@@ -2977,7 +2986,7 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
         const alt = vorher.get(k.id);
         const konto = k.google_konto || "standard";
         if (k.google_id && (!alt || alt.google_id !== k.google_id || (alt.google_konto || "standard") !== konto)) {
-          google_verbindungen[konto] = googleStatus(geladen, konto)?.kennung ?? null;
+          google_verbindungen[konto] = googleWahlKennung.has(k) ? googleWahlKennung.get(k) : googleStatus(geladen, konto)?.kennung ?? null;
         }
       }
     }
@@ -2995,21 +3004,37 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
     bestaetigung.querySelector("button").focus();
   }
 
+  // Neu gewählter Google-Kalender, dessen Liste zu einer anderen als der aktuellen Verbindung gehörte.
+  function googleNeuWaehlen(k) {
+    if (!k.google_id || !googleWahlKennung.has(k)) return false;
+    const alt = geladen.kalender.find((x) => x.id === k.id);
+    if (alt && alt.google_id === k.google_id && (alt.google_konto || "standard") === (k.google_konto || "standard")) return false;
+    return googleWahlKennung.get(k) !== (googleStatus(geladen, k.google_konto || "standard")?.kennung ?? null);
+  }
+
   // Codex-Review PR #1: Ging die Antwort auf „Anlegen“ verloren, ist der Eintrag vielleicht schon gespeichert. Gesucht wird
   // unter den Einträgen, die seit dem ersten Versuch dazugekommen sind, einer mit demselben Namen.
   function schonAngelegt() {
     if (!neu || !eintrag?.vorher) return null;
     const name = (typ === "person" ? w.person.name : w.name)?.trim();
-    const liste = typ === "kind" ? geladen.kinder : typ === "person" ? geladen.personen : geladen.kalender.filter((k) => k.art === "familie");
+    // Ein neuer Kalender kann über „Gehört zu“ schon einer Person zugeordnet sein: alle Kalender durchsuchen.
+    const liste = typ === "kind" ? geladen.kinder : typ === "person" ? geladen.personen : geladen.kalender;
     return liste.find((x) => !eintrag.vorher.includes(x.id) && x.name === name) || null;
   }
 
   async function speichern({ entfernen = false, bestaetigt = null, kalenderBestaetigt = false, doppeltBestaetigt = false } = {}) {
     meldung.textContent = "";
     status.textContent = "";
+    // Ein neu gewählter Google-Kalender aus der Liste einer ersetzten Verbindung: erst neu wählen.
+    const neuWaehlen = !entfernen && (typ === "person" ? w.kalender.findIndex(googleNeuWaehlen) : typ === "kalender" && googleNeuWaehlen(w) ? 0 : -1);
+    if (neuWaehlen !== false && neuWaehlen >= 0) {
+      meldung.textContent = "Der Google-Zugang wurde neu verbunden. Bitte den Google-Kalender aus der neuen Liste wählen.";
+      return (document.getElementById(typ === "person" ? `fd-k${neuWaehlen}-google` : "fd-google") || meldung).focus();
+    }
     const vorhanden = doppeltBestaetigt ? null : schonAngelegt();
     if (vorhanden) {
-      const adresse = `#/profil/familie/${typ}/${encodeURIComponent(vorhanden.id)}`;
+      const adresse = typ === "kalender" && vorhanden.art !== "familie" && vorhanden.person
+        ? `#/profil/familie/person/${encodeURIComponent(vorhanden.person)}` : `#/profil/familie/${typ}/${encodeURIComponent(vorhanden.id)}`;
       bestaetigung.replaceChildren(el("div", { class: "vorschau-box", role: "alert" },
         el("p", {}, el("strong", {}, `„${vorhanden.name}“ ist schon gespeichert`),
           " – vermutlich beim letzten Versuch, dessen Antwort nicht ankam. Bitte zuerst prüfen."),
