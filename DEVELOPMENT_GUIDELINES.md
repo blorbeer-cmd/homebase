@@ -65,11 +65,12 @@ Zustimmung des Nutzers.
   Tests der Web-App.
 - Schnelle Rückmeldung vor Gründlichkeit am falschen Ort (Stand 12/2026): Der Server läuft unter
   Linux, deshalb prüft jeder PR unter Linux. Browsertests und Docker-Prüfung laufen nach grüner QA
-  und bei Code-Änderungen parallel, Browsertests bei PRs erst ab „Ready for review“. Vor dem Merge
-  müssen QA, Browsertests und Docker für den aktuellen Head grün sein. Windows läuft nachts, auf
-  Knopfdruck und bei PRs, die den Prototyp (`*.py`, `*.pyw` im Hauptordner), den Lesedienst
-  (`homebase/quellen/`, `homebase/abruf.py`, `homebase/geheim.py`) oder `requirements.txt` ändern; dann muss auch Windows vor dem Merge grün
-  sein. Ein roter nächtlicher Windows-Lauf wird wie ein Fehler auf `main` behandelt.
+  und bei Code-Änderungen parallel, Browsertests bei PRs erst ab „Ready for review“. Vor jedem Merge
+  muss QA für den aktuellen Head grün sein; bei Code-Änderungen zusätzlich Browsertests und Docker
+  (bei reinen Doku-PRs entfallen beide). Windows läuft nachts, auf Knopfdruck und bei PRs, die den
+  Prototyp (`*.py`, `*.pyw` im Hauptordner), den Lesedienst (`homebase/quellen/`,
+  `homebase/abruf.py`, `homebase/geheim.py`) oder `requirements.txt` ändern; dann muss auch
+  Windows vor dem Merge grün sein. Ein roter nächtlicher Windows-Lauf wird wie ein Fehler auf `main` behandelt.
 - Test-Server beenden sich in den Tests sofort (`tests/__init__.py`); neue Tests mit eigenem Server
   brauchen dafür nichts Zusätzliches. Feste Wartezeiten (`wait_for_timeout`, `sleep`) nur, wenn es
   kein Ereignis gibt, auf das gewartet werden kann.
