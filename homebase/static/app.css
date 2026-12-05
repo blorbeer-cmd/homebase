@@ -705,7 +705,6 @@ input[type="text"] {
 .umschalter-option {
   display: inline-flex; align-items: center; justify-content: center; min-height: var(--touch); min-width: var(--touch);
   padding: 0 var(--space-4); border-radius: calc(var(--radius-m) - 3px); color: var(--ink); text-decoration: none; font-weight: 600;
-  white-space: nowrap;
 }
 .umschalter-option:hover { background: var(--lilac); color: var(--plum); }
 .umschalter-option[aria-current="page"] { background: var(--lilac); color: var(--plum); }
@@ -963,8 +962,8 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
 @media (min-width: 1000px) { .mit-kalender .woche { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); } }
 @media (min-width: 1400px) { .mit-kalender .woche { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 /* Tag/Woche und die Reiter von Organisieren sind gleich breit, damit die Datumsleiste daneben überall an derselben Stelle steht */
-.kopfzeile > .unter-reiter { flex: none; width: fit-content; min-width: 12rem; }
-.kopfzeile > .unter-reiter .umschalter-option { flex: 1 1 auto; justify-content: center; }
+.kopfzeile > .unter-reiter { flex: none; width: 14rem; }  /* breit genug für „Ausnahmen“ ohne Umbruch im Wort */
+.kopfzeile > .unter-reiter .umschalter-option { flex: 1 1 0; justify-content: center; }
 .kopfzeile > .unter-reiter { box-sizing: border-box; height: 3.25rem; }
 .kopfzeile > .view-head { min-height: 3.25rem; }
 /* Unter 1360 px brechen Mein Tag, Woche und Essen gleich um: Reiter, dann Datumsleiste, dann Titel über Untertitel
