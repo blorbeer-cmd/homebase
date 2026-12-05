@@ -4010,10 +4010,11 @@ function ausnahmeFormular(planung, vorgabe, { handy = false } = {}) {
         } catch { /* Liste wird beim nächsten Laden aktualisiert. */ }
         return;
       }
-      if (handy) {
+      if (persoenlichesHandy()) {
+        // Maßgeblich ist das Layout beim Speichern, nicht das beim Aufbau des Formulars (Breitenwechsel dazwischen):
         // Zurück zur Liste; sie nennt das Ergebnis.
         zustand.ausnahmeRueckmeldung = antwort.angelegt ? "✓ Gespeichert. Heute, Woche und Essen zeigen die Ausnahme jetzt." : "War bereits gespeichert.";
-        location.hash = "#/organisieren/ausnahmen";
+        if (location.hash === "#/organisieren/ausnahmen") await zeichnePlanen(); else location.hash = "#/organisieren/ausnahmen";
         return;
       }
       await zeichnePlanen();

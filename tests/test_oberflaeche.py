@@ -328,6 +328,28 @@ class OberflaecheA6(unittest.TestCase):
         seite.wait_for_timeout(300)
         self.assertEqual(seite.locator("#a-notiz").input_value(), "Notiz (erfunden)")
 
+    def test_ausnahme_speichern_nach_breitenwechsel_nennt_ergebnis(self):
+        # Codex-Review PR #7: Das Layout beim Speichern entscheidet, wo die Rückmeldung steht.
+        for start_schmal in (True, False):
+            with self.subTest(start_schmal=start_schmal):
+                seite = self.persoenliche_handyseite(breite=320 if start_schmal else 1000, hoehe=640 if start_schmal else 800)
+                seite.evaluate("location.hash = '#/organisieren/ausnahmen" + ("/neu" if start_schmal else "") + "'")
+                seite.locator("#a-art").wait_for()
+                if start_schmal:
+                    seite.get_by_role("group", name="Zeitraum", exact=True).locator("[data-datum='2026-11-30']").click()
+                else:
+                    seite.locator("#a-datum").fill("2026-12-08")
+                    seite.locator("#a-bis").fill("2026-12-08")
+                seite.locator("#a-notiz").fill("Notiz (erfunden)")
+                seite.get_by_role("button", name="Vorschau anzeigen").click()
+                speichern = seite.get_by_role("button", name="Speichern", exact=True)
+                self.warte_bis(seite, lambda: not speichern.is_disabled(), "Vorschau da")
+                seite.set_viewport_size({"width": 1000, "height": 800} if start_schmal else {"width": 320, "height": 640})
+                seite.wait_for_timeout(300)
+                speichern.click()
+                seite.get_by_text("Gespeichert.", exact=False).wait_for()
+                self.assertTrue(seite.locator("ul.ausnahmen").is_visible())
+
     def test_essen_am_handy_guthabenstand_und_tastatur(self):
         seite = self.persoenliche_handyseite()
 
