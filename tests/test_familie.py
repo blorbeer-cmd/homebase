@@ -821,7 +821,8 @@ class FamilieImBrowser(unittest.TestCase):
         self.assertEqual(seite.locator("#fd-person").input_value(), "_ohne")
         seite.locator("#fd-person").select_option("mama")
         seite.get_by_role("button", name="Speichern", exact=True).click()
-        seite.locator("#detail-titel").filter(has_text="Mama").wait_for()  # steht jetzt bei seiner Person
+        seite.get_by_text("Gespeichert.").wait_for()
+        seite.wait_for_url("**#/profil/familie/person/mama")  # steht jetzt bei seiner Person
         kalender = next(k for k in self.api.lesen()["kalender"] if k["id"] == "mama-privat")
         self.assertEqual(kalender["person"], "mama")
 
