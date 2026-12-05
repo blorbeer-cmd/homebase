@@ -209,7 +209,16 @@ class OberflaecheA6(unittest.TestCase):
                 zeitraum.locator("[data-datum='2026-12-08']").click()
                 zeitraum.locator("[data-datum='2026-12-02']").click()
                 self.assertEqual(seite.locator("#z-von").input_value(), "2026-12-02")
+                # Ein Hintergrundabruf (Rückkehr zur App) zeichnet neu, ohne die halbe Auswahl zu verlieren (Codex-Review PR #6).
+                seite.evaluate("() => { document.querySelector('.zeitraum-monat').dataset.alt = '1';"
+                               " document.dispatchEvent(new Event('visibilitychange')); }")
+                self.warte_bis(seite, lambda: seite.locator(".zeitraum-monat[data-alt]").count() == 0
+                               and seite.locator(".zeitraum-monat").count() == 1, "Neuzeichnen nach Hintergrundabruf")
+                self.assertIn("Ende antippen", zeitraum.get_by_role("status").inner_text())
+                self.assertEqual(zeitraum.locator("h3").inner_text(), "Dezember 2026")
                 zeitraum.locator("[data-datum='2026-12-04']").click()
+                self.assertEqual((seite.locator("#z-von").input_value(), seite.locator("#z-bis").input_value()),
+                                 ("2026-12-02", "2026-12-04"))
                 self.pruefe_ohne_ueberlauf(seite, f"Zeitraum am Handy {schema}")
                 seite.get_by_role("button", name="Vorschau berechnen").click()
                 seite.locator(".zeitraum-ergebnis").get_by_role("button", name="Essen bestellen").click()

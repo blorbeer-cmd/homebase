@@ -24,7 +24,7 @@ const zustand = {
   // fertig bzw. nie angekommen – und (2) danach ein Abruf mit genau diesen Tagen erfolgreich war.
   offeneAuftraege: new Map(),
   essenAuftragLaeuft: false,  // ein Essensauftrag wird gesendet (Essensansicht oder Tagesdialog; gilt über Ansichten hinweg)
-  essenAbgewaehlt: new Set(), zeitraumWerte: null,
+  essenAbgewaehlt: new Set(), zeitraumWerte: null, zeitraumKalender: null,
 };
 const inhalt = document.getElementById("inhalt");
 const banner = document.getElementById("banner");
@@ -184,6 +184,7 @@ function sitzungAusblenden() {
   zustand.bestellErgebnis = null;
   zustand.essenAbgewaehlt.clear();
   zustand.zeitraumWerte = null;
+  zustand.zeitraumKalender = null;
   zustand.offeneAuftraege.clear();
   zustand.essenAuftragLaeuft = false;
   abrufZuruecksetzen();
@@ -1682,8 +1683,11 @@ function essenHandy(daten, offline, { guthaben, bestellen, zeitraum }) {
 // Zeitraum im Monatskalender wählen (Handy): erster Tipp setzt den Anfang, der zweite das Ende. Die Datumsfelder bleiben die
 // Quelle der Werte (versteckt), damit Prüfung und Vorschau unverändert bleiben.
 function monatsZeitraum(von, bis, heute) {
-  let monatsanfang = (von.value || heute).slice(0, 7) + "-01";
-  let wartetAufEnde = false;
+  // Fortschritt und Monat überstehen ein Neuzeichnen (Hintergrundabruf), solange die Felder unverändert sind.
+  const alt = zustand.zeitraumKalender;
+  const passt = alt && alt.von === von.value && alt.bis === bis.value;
+  let monatsanfang = passt ? alt.monatsanfang : (von.value || heute).slice(0, 7) + "-01";
+  let wartetAufEnde = passt ? alt.wartetAufEnde : false;
   const titel = el("h3", { "aria-live": "polite" });
   const anzeige = el("p", { class: "zeitraum-anzeige", role: "status" });
   const raster = el("div", { class: "handy-monatstage", role: "group", "aria-label": "Zeitraum im Monat wählen" });
@@ -1698,6 +1702,7 @@ function monatsZeitraum(von, bis, heute) {
     zeigen();
   }
   function zeigen() {
+    zustand.zeitraumKalender = { von: von.value, bis: bis.value, monatsanfang, wartetAufEnde };
     titel.textContent = handyMonatFormat.format(datumUTC(monatsanfang));
     const start = montagVon(monatsanfang);
     const ende = plusTage(montagVon(plusTage(versetzt(1), -1)), 6);
