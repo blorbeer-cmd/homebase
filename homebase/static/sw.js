@@ -35,8 +35,10 @@ async function ersteNetzDann(anfrage, pfad) {
   try {
     const antwort = await fetch(anfrage.mode === "navigate" ? pfad : anfrage, { cache: "no-cache" });
     if (antwort.ok) {
-      await speicher.put(pfad, antwort.clone());
-      if (pfad === "/index.html") await speicher.put("/", antwort.clone());
+      try {  // ein voller Speicher darf die aktuelle Antwort vom Server nicht verdrängen
+        await speicher.put(pfad, antwort.clone());
+        if (pfad === "/index.html") await speicher.put("/", antwort.clone());
+      } catch { /* Zwischenspeicher nicht beschreibbar: die Netzantwort wird trotzdem ausgeliefert */ }
       return antwort;
     }
     if (antwort.status < 500) return antwort;
