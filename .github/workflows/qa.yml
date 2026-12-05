@@ -49,12 +49,13 @@ jobs:
         run: |
           # Nur Doku (Markdown, docs/, design/, Agenten-Anleitungen) geändert: Browser, Windows und
           # Docker sparen. Windows im PR nur bei Änderungen an Prototyp, Lesedienst oder Abhängigkeiten.
+          # --no-renames: Beim Verschieben zählt auch der alte Pfad (z. B. kita.py → tools/kita.py).
           if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
             echo "code=true" >> "$GITHUB_OUTPUT"
             echo "windows=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if ! dateien="$(git diff --name-only "$BASIS" HEAD)"; then
+          if ! dateien="$(git diff --no-renames --name-only "$BASIS" HEAD)"; then
             echo "code=true" >> "$GITHUB_OUTPUT"
             echo "windows=true" >> "$GITHUB_OUTPUT"
             exit 0
