@@ -517,17 +517,19 @@ function bannerSetzen(text) {
 }
 
 // Gesperrt wird jede Bestätigung einer Bestellvorschau (Liste, Zeitraum, Tagesdialog), solange der Stand ungeprüft ist; auch eine
-// Vorschau, die erst später eintrifft. Frei wird sie erst, wenn ein Abruf erfolgreich war.
-const BESTAETIGUNGEN = ".vorschau-box .actions .primary, .einzel-bestaetigung .actions .primary";
+// Vorschau, die erst später eintrifft. Frei wird sie erst, wenn ein Abruf erfolgreich war. Nur Essensvorschauen: Vorschauen im Profil,
+// bei Ausnahmen oder beim Umplanen haben keinen Bestellstand und bleiben bedienbar (der Server prüft dort selbst).
+const ESSEN_VORSCHAUEN = ".vorschau-platz .vorschau-box, .einzel-bestaetigung";
+const BESTAETIGUNGEN = ".vorschau-platz .vorschau-box .actions .primary, .einzel-bestaetigung .actions .primary";
 function bestaetigungenSperren() {
   if (!zustand.standUngeprueft) return;
   // Jede Vorschau enthält Aussagen zum Bestellstand, auch eine ohne mögliche Aktion: alle kennzeichnen, nicht nur die mit Knopf.
-  for (const box of document.querySelectorAll(".vorschau-box, .einzel-bestaetigung")) vorschauUngeprueft(box);
+  for (const box of document.querySelectorAll(ESSEN_VORSCHAUEN)) vorschauUngeprueft(box);
   for (const k of document.querySelectorAll(BESTAETIGUNGEN)) {
     if (k.disabled) continue;
     k.disabled = true;
     k.dataset.offlineGesperrt = "";
-    vorschauUngeprueft(k.closest(".vorschau-box, .einzel-bestaetigung"));
+    vorschauUngeprueft(k.closest(".vorschau-box, .einzel-bestaetigung"));  // nur Essensvorschauen (BESTAETIGUNGEN)
   }
 }
 // Ein erfolgreicher Abruf beendet den ungeprüften Zustand. Vorschauen aus dieser Zeit werden dabei nicht wieder freigegeben, sondern

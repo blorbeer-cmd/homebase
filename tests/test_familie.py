@@ -427,6 +427,28 @@ class FamilieImBrowser(unittest.TestCase):
             self.assertIn("Google: Stand unbekannt", text)
             self.assertNotIn("Google nicht verbunden", text)
 
+    def test_familienbestaetigung_bleibt_nach_einer_stoerung_bedienbar(self):
+        # Codex-Review PR #10: Die Sperre nach einer Störung gilt nur für Essensvorschauen. Die Bestätigung im Profil (Familie)
+        # bleibt bedienbar und trägt keinen Hinweis auf eine gesperrte Bestellvorschau.
+        seite = self.seite(375, pfad="/#/heute")
+        seite.get_by_role("heading", name="Heute").wait_for()
+        seite.context.set_offline(True)
+        seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
+        seite.locator("#banner").filter(has_text="Offline").wait_for()
+        self.assertTrue(seite.evaluate("zustand.standUngeprueft"))
+        seite.context.set_offline(False)
+        ansicht_oeffnen(seite, "#/profil/familie")
+        self.oeffnen(seite, "Ben")
+        seite.get_by_role("button", name="Kind entfernen").click()
+        knopf = seite.get_by_role("button", name="So entfernen")
+        knopf.wait_for()
+        self.assertTrue(knopf.is_enabled())
+        self.assertEqual(seite.locator(".vorschau-ungeprueft").count(), 0)
+        self.assertNotIn("Stand unbekannt", seite.locator(".vorschau-box").inner_text())
+        knopf.click()
+        seite.get_by_text("Ben entfernt.").wait_for()
+        self.assertNotIn("Ben", [k["name"] for k in self.api.lesen()["kinder"]])
+
     def test_kind_anlegen_und_entfernen(self):
         seite = self.seite(375)
         seite.get_by_role("link", name="Kind hinzufügen").click()
