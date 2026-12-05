@@ -1116,6 +1116,15 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
     mitUmschalter ? umschalter : null,
     el("span", { id: "handy-datum-hilfe", hidden: true }, "Monatskalender"));
   standPlatzieren(kopf);
+  if (woche) {
+    // Die Pfeile erscheinen nur, wenn der Wochentitel daneben ganz hineinpasst (Schrift und Titellänge schwanken);
+    // sonst bleiben Wischen und Monatskalender. Die Pfeile behalten immer ihre volle Berührungsfläche.
+    const platzPruefen = () => {
+      kopf.classList.remove("ohne-wochenpfeile");
+      if (oeffnen.scrollWidth > oeffnen.clientWidth + 1) kopf.classList.add("ohne-wochenpfeile");
+    };
+    new ResizeObserver(platzPruefen).observe(kopf);
+  }
 
   const pfeil = (richtung, name, aktion) => el("button", {
     type: "button", class: "handy-pfeil", "aria-label": name, onclick: aktion,

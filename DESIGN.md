@@ -26,8 +26,8 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
   steht der Status im Monatskalender und in der Datumsleiste als Text.
 - Die Woche zeigt sieben Tageszeilen: Datum und Änderungen oder offene Punkte öffnen den Tag,
   rechts stehen die Essenskürzel der Kinder. Waagerechtes Wischen über die Liste wechselt die
-  Woche; ab 360 px Breite stehen dafür zusätzlich kleine Pfeile neben dem Datum (darunter
-  bleiben Wischen und Monatskalender). Ein unklarer Stand steht einmal als Text über der Liste
+  Woche; passt der Wochentitel daneben ganz in die Zeile, stehen dafür zusätzlich Pfeile mit
+  voller Berührungsfläche neben dem Datum (sonst bleiben Wischen und Monatskalender). Ein unklarer Stand steht einmal als Text über der Liste
   und als „?“ am Datum des Tages; eine Zeile ohne bekannte Änderung nennt dann „Stand unklar“
   statt „Kita wie geplant“.
 - Essenskürzel stehen neben **Tagesablauf**, die Bearbeitung bleibt beim Tagesablauf

@@ -331,8 +331,8 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   .handy-datumsleiste > .handy-markierstatus { color: var(--alert); }
   .handy-tagauswahl { display: grid; grid-template-columns: var(--touch) minmax(0, 1fr) var(--touch); }
   .handy-streifentage { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  /* Wochenpfeile neben dem Datum (volle Berührungsfläche): nur wenn der Kopf Platz hat, sonst bleiben Wischen und Monatskalender. */
-  @media (max-width: 359px) { .handy-wochenpfeil { display: none; } }
+  /* Wochenpfeile neben dem Datum (volle Berührungsfläche): nur wenn der Titel daneben passt (app.js prüft das). */
+  .handy-kopf.ohne-wochenpfeile .handy-wochenpfeil { display: none; }
   .handy-woche { list-style: none; margin: 0; padding: 0; font-size: 0.875rem; }
   .handy-woche > li + li { border-top: 1px solid var(--edge); }
   .handy-wochenzeile { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }

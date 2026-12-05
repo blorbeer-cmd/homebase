@@ -228,19 +228,19 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.get_by_text("Stand teilweise unklar").count(), 0)
         self.assertEqual(seite.get_by_role("navigation", name="Wochen wechseln").count(), 0)
         self.pruefe_ohne_ueberlauf(seite, "Handy-Woche")
-        self.assertFalse(seite.get_by_role("link", name="Nächste Woche").is_visible())  # unter 360 px nur Wischen
-        # Ab 360 px stehen Pfeile mit voller Berührungsfläche neben dem Datum, ohne dass der Kopf überläuft.
-        seite.set_viewport_size({"width": 360, "height": 640})
-        for name in ("Vorige Woche", "Nächste Woche"):
-            box = seite.get_by_role("link", name=name).bounding_box()
-            self.assertGreaterEqual(box["width"], 44, name)
-            self.assertGreaterEqual(box["height"], 44, name)
-        self.pruefe_ohne_ueberlauf(seite, "Handy-Woche 360 px")
-        self.assertLessEqual(seite.locator(".handy-kopf").bounding_box()["height"], 56)
+        # Pfeile neben dem Datum nur, wenn der Wochentitel daneben ganz passt, dann mit voller Berührungsfläche.
+        self.assertFalse(seite.get_by_role("link", name="Nächste Woche").is_visible())  # 320 px: nur Wischen
+        self.pruefe_wochenkopf(seite, "320 px")
+        for breite, pfeile in ((360, None), (500, True)):
+            seite.set_viewport_size({"width": breite, "height": 640})
+            self.pruefe_wochenkopf(seite, f"{breite} px", pfeile)
         seite.set_viewport_size({"width": 320, "height": 640})
         # Wischen über die Liste wechselt die Woche.
         self.wischen(seite, seite.get_by_role("list", name="Tage der Woche").locator("li").nth(3), -84)
         self.warte_bis(seite, lambda: "14.12." in datumswahl.inner_text(), "nächste Woche nach Wischen")
+        seite.set_viewport_size({"width": 360, "height": 640})  # längerer Titel „14.12. – 20.12.“
+        self.pruefe_wochenkopf(seite, "360 px, langer Titel")
+        seite.set_viewport_size({"width": 320, "height": 640})
         self.wischen(seite, seite.get_by_role("list", name="Tage der Woche").locator("li").nth(3), 84)
         self.warte_bis(seite, lambda: "7.12." in datumswahl.inner_text(), "vorige Woche nach Wischen")
         seite.get_by_role("radio", name="Woche").focus()
@@ -265,6 +265,21 @@ class OberflaecheA6(unittest.TestCase):
             seite.context.set_offline(True)
             leiste.get_by_text("Änderungen offline unbekannt.", exact=True).wait_for(state="attached")
             self.assertGreaterEqual(mitteilung.bounding_box()["height"], 14)
+
+    def pruefe_wochenkopf(self, seite, name, pfeile=None):
+        """Der Wochentitel ist nie abgeschnitten oder überlagert; sichtbare Pfeile haben 44 px."""
+        self.warte_bis(seite, lambda: seite.evaluate(
+            "() => { const b = document.querySelector('.handy-datumwahl'); return b.scrollWidth <= b.clientWidth + 1; }"),
+            f"Wochentitel passt ({name})")
+        if pfeile:  # die Prüfung im Browser läuft nach der Größenänderung (ResizeObserver)
+            self.warte_bis(seite, lambda: seite.get_by_role("link", name="Nächste Woche").is_visible(), f"Pfeile sichtbar ({name})")
+        sichtbar = seite.get_by_role("link", name="Nächste Woche").is_visible()
+        if sichtbar:
+            for pfeil in ("Vorige Woche", "Nächste Woche"):
+                box = seite.get_by_role("link", name=pfeil).bounding_box()
+                self.assertGreaterEqual(min(box["width"], box["height"]), 44, f"{name}: {pfeil}")
+        self.pruefe_ohne_ueberlauf(seite, f"Handy-Woche {name}")
+        self.assertLessEqual(seite.locator(".handy-kopf").bounding_box()["height"], 56, name)
 
     def wischen(self, seite, ziel, dx):
         """Waagerechtes Wischen mit dem Finger über ein Element (dx < 0: nach links)."""
