@@ -332,11 +332,11 @@ class OberflaecheA6(unittest.TestCase):
     def test_kopfzeile_bricht_in_allen_ansichten_am_selben_punkt_um(self):
         seite = self.persoenliche_handyseite(breite=1366, hoehe=900)
         pfade = ("#/heute", "#/woche", "#/organisieren/essen")
-        for breite, einzeilig in ((1000, False), (1279, False), (1280, True), (1366, True)):
+        for breite, einzeilig in ((1000, False), (1279, False), (1359, False), (1360, True), (1440, True)):
             self.breite_setzen(seite, breite, 900)
             for pfad in pfade:
                 with self.subTest(breite=breite, pfad=pfad):
-                    seite.evaluate("p => { location.hash = p; }", pfad)
+                    ansicht_oeffnen(seite, pfad)  # erst messen, wenn genau diese Ansicht gezeichnet ist
                     seite.locator(".kopfzeile h1").wait_for()
                     lage = seite.evaluate("""() => { const k = document.querySelector('.kopfzeile');
                         return { nav: k.querySelector('.view-nav').getBoundingClientRect().y, h1: k.querySelector('h1').getBoundingClientRect().y,
@@ -348,7 +348,7 @@ class OberflaecheA6(unittest.TestCase):
                         self.assertGreater(lage["h1"], lage["nav"] + 40, "Titel unter der Datumsleiste")
         # Küchentablet: Wochenkopf ebenfalls einheitlich.
         tablet = self.seite(FAMILIE, 1100, 900, "light")
-        tablet.goto(tablet.url.split("#")[0] + "#/woche")
+        ansicht_oeffnen(tablet, "#/woche")
         tablet.locator(".kopfzeile h1").wait_for()
         self.assertGreater(tablet.locator(".kopfzeile h1").bounding_box()["y"], tablet.locator(".kopfzeile .view-nav").bounding_box()["y"] + 40)
 
@@ -378,6 +378,60 @@ class OberflaecheA6(unittest.TestCase):
             self.breite_setzen(seite, breite, hoehe)
             seite.locator("#a-art").wait_for()
             self.assertEqual((seite.locator("#a-art").input_value(), seite.locator("#a-datum").input_value()), ("krank", "2026-12-09"))
+
+    def test_viele_kinder_verdecken_die_tageszeile_nicht(self):
+        # Gesamtreview PR #9: Bis zu sechs Kinder bei 320 px; Kürzel und Text dürfen sich nicht überlagern.
+        seite = self.persoenliche_handyseite()
+        seite.locator("#handy-nav").get_by_role("link", name="Organisieren").tap()
+        liste = seite.get_by_role("list", name="Mittagessen der Woche")
+        liste.wait_for()
+        seite.evaluate("""() => { for (const reihe of document.querySelectorAll('.handy-woche .kuerzel-reihe')) {
+            while (reihe.children.length < 6) reihe.append(reihe.children[0].cloneNode(true)); } }""")
+        for i in range(liste.locator("li").count()):
+            zeile = liste.locator("li").nth(i)
+            link = zeile.locator(".handy-wochentag").bounding_box()
+            reihe = zeile.locator(".kuerzel-reihe").bounding_box()
+            ueberlappt = link["x"] < reihe["x"] + reihe["width"] - 1 and reihe["x"] < link["x"] + link["width"] - 1 \
+                and link["y"] < reihe["y"] + reihe["height"] - 1 and reihe["y"] < link["y"] + link["height"] - 1
+            self.assertFalse(ueberlappt, f"Zeile {i}: Kürzel verdecken den Tageslink")
+            self.assertGreaterEqual(link["width"], 150)
+        self.pruefe_ohne_ueberlauf(seite, "Essen mit sechs Kindern")
+
+    def test_wochenpfeile_bleiben_bei_320_px_fuer_tastatur_erreichbar(self):
+        seite = self.persoenliche_handyseite()
+        seite.locator(".handy-umschalter").get_by_text("Woche").tap()
+        weiter = seite.get_by_role("link", name="Nächste Woche")
+        weiter.wait_for(state="attached")
+        self.assertNotEqual(weiter.evaluate("e => getComputedStyle(e).display"), "none")
+        vorher = seite.url
+        weiter.focus()
+        seite.keyboard.press("Enter")
+        self.warte_bis(seite, lambda: seite.url != vorher, "Wochenwechsel per Tastatur")
+
+    def test_feste_kalenderspalte_blaettert_auch_per_touch_wischen(self):
+        seite = self.persoenliche_handyseite(breite=1366, hoehe=900)
+        spalte = seite.get_by_role("complementary", name="Monatskalender")
+        spalte.wait_for()
+        vorher = spalte.locator("#handy-monat-titel").inner_text()
+        self.wischen(seite, spalte.locator(".handy-monatstage"), -84)
+        self.warte_bis(seite, lambda: spalte.locator("#handy-monat-titel").inner_text() != vorher, "Monat nach Wischen")
+
+    def test_essenswoche_am_rand_des_erlaubten_bereichs_verlinkt_keine_ungueltigen_tage(self):
+        seite = self.persoenliche_handyseite()
+        seite.evaluate("location.hash = '#/organisieren/essen/2020-01-01'")
+        liste = seite.get_by_role("list", name="Mittagessen der Woche")
+        liste.wait_for()
+        self.assertEqual(liste.locator("a.handy-wochentag").count(), 5)  # 30. und 31.12.2019 liegen außerhalb und sind nur Text
+        self.assertEqual(liste.locator("a[href='#/tag/2019-12-30']").count(), 0)
+
+    def test_ruecksprung_aus_dem_wochenrhythmus_ist_ueberall_44_px_hoch(self):
+        seite = self.persoenliche_handyseite(breite=1366, hoehe=900)
+        for breite in (1366, 800, 320):
+            self.breite_setzen(seite, breite, 900)
+            ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
+            zurueck = seite.locator(".handy-zurueck").first
+            zurueck.wait_for()
+            self.assertGreaterEqual(zurueck.bounding_box()["height"], 44, f"Breite {breite}")
 
     def test_nachladen_behaelt_monat_und_fokus_der_kalenderspalte(self):
         seite = self.persoenliche_handyseite(breite=1366, hoehe=900)
@@ -418,6 +472,39 @@ class OberflaecheA6(unittest.TestCase):
         seite.clock.run_for(5 * 60 * 1000 + 1000)
         self.warte_bis(seite, lambda: "Offline" in (seite.locator("#banner").inner_text() if seite.locator("#banner").count() else ""),
                        "Offline-Hinweis nach fehlgeschlagenem Abruf")
+        self.assertEqual(spalte.locator("#handy-monat-titel").inner_text(), titel)
+
+    def test_serverfehler_beim_nachladen_und_pfeilfokus_lassen_die_kalenderspalte_stehen(self):
+        seite = self.persoenliche_handyseite(breite=1366, hoehe=900)
+        spalte = seite.get_by_role("complementary", name="Monatskalender")
+        spalte.wait_for()
+        weiter = spalte.get_by_role("button", name="Nächster Monat")
+        weiter.click()
+        titel = spalte.locator("#handy-monat-titel").inner_text()
+        weiter.focus()
+        antworten = []
+        seite.on("response", lambda r: antworten.append(r.status) if "/api/tag" in r.url else None)
+        seite.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+        self.warte_bis(seite, lambda: bool(antworten), "Nachladen")
+        self.warte_bis(seite, lambda: seite.evaluate("() => document.activeElement?.getAttribute('aria-label')") == "Nächster Monat",
+                       "Fokus bleibt am Monatspfeil")
+        # HTTP 503 beim Nachladen: die Spalte bleibt mit dem letzten Stand stehen.
+        seite.route("**/api/tag*", lambda r: r.fulfill(status=503, json={"fehler": "nicht erreichbar"}))
+        antworten.clear()
+        seite.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+        self.warte_bis(seite, lambda: 503 in antworten, "Serverfehler beim Nachladen")
+        self.assertEqual(spalte.locator("#handy-monat-titel").inner_text(), titel)
+        self.assertEqual(seite.get_by_role("alert").filter(has_text="Laden fehlgeschlagen").count(), 0)
+
+    def test_durchgeblaetterter_monat_wechselt_mit_vom_handy_zum_pc(self):
+        seite = self.persoenliche_handyseite()
+        seite.locator(".handy-datumwahl").tap()
+        monat = seite.locator("#handy-monat")
+        monat.get_by_role("button", name="Nächster Monat").tap()
+        titel = monat.locator("#handy-monat-titel").inner_text()
+        self.breite_setzen(seite, 1366, 900)
+        spalte = seite.get_by_role("complementary", name="Monatskalender")
+        spalte.wait_for()
         self.assertEqual(spalte.locator("#handy-monat-titel").inner_text(), titel)
 
     def test_kuechentablet_einzeilige_kopfzeile_ohne_kalenderspalte(self):
@@ -481,6 +568,44 @@ class OberflaecheA6(unittest.TestCase):
         self.assertNotIn("Essen fehlt", text)
         self.assertIn("Stand unbekannt", text)
         seite.context.set_offline(False)
+
+    def test_tagesdialog_zeigt_offline_stand_unbekannt_und_sperrt_bestellen(self):
+        # Gesamtreview PR #9: Auch der geöffnete Tagesdialog zeigt offline nie den alten Essensstand.
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Donnerstag, 3. Dezember")
+        self.assertIn("Nicht bestellt", dialog.inner_text())
+        seite.context.set_offline(True)
+        seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
+        self.warte_bis(seite, lambda: "Nicht bestellt" not in dialog.inner_text(), "Dialog ohne alten Essensstand")
+        self.assertIn("Stand unbekannt", dialog.inner_text())
+        self.assertNotIn("Essen fehlt", dialog.inner_text())
+        self.assertEqual(dialog.get_by_role("button", name="Bestellen", exact=True).count(), 0)
+        seite.context.set_offline(False)
+
+    def test_bestellvorschau_ueberlebt_verbindungsabbruch_gesperrt_bis_online(self):
+        # Gesamtreview PR #9: Offline ersetzt das Zeitraumformular nicht; bestätigt wird erst nach dem Wiederverbinden.
+        seite = self.persoenliche_handyseite()
+        seite.evaluate("location.hash = '#/organisieren/essen/zeitraum'")
+        zeitraum = seite.get_by_role("group", name="Zeitraum", exact=True)
+        zeitraum.wait_for()
+        zeitraum.get_by_role("button", name="Nächster Monat").click()
+        zeitraum.locator("[data-datum='2026-12-07']").click()
+        zeitraum.locator("[data-datum='2026-12-09']").click()
+        seite.get_by_role("button", name="Vorschau berechnen").click()
+        senden = seite.locator(".zeitraum-ergebnis .vorschau-box .actions .primary")
+        senden.wait_for()
+        self.assertTrue(senden.is_enabled())
+        seite.context.set_offline(True)
+        seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
+        self.warte_bis(seite, lambda: senden.is_disabled(), "Bestätigung offline gesperrt")
+        self.assertEqual(seite.locator(".zeitraum-ergebnis .vorschau-box").count(), 1)
+        self.assertEqual((seite.locator("#z-von").input_value(), seite.locator("#z-bis").input_value()), ("2026-12-07", "2026-12-09"))
+        seite.context.set_offline(False)
+        seite.evaluate("() => window.dispatchEvent(new Event('online'))")
+        self.warte_bis(seite, lambda: senden.is_enabled(), "Bestätigung nach dem Wiederverbinden frei")
 
     def test_ausnahmen_am_handy_liste_zuerst_dann_formular(self):
         for schema in ("light", "dark"):
@@ -709,7 +834,8 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.get_by_role("navigation", name="Wochen wechseln").count(), 0)
         self.pruefe_ohne_ueberlauf(seite, "Handy-Woche")
         # Pfeile neben dem Datum nur, wenn der Wochentitel daneben ganz passt, dann mit voller Berührungsfläche.
-        self.assertFalse(seite.get_by_role("link", name="Nächste Woche").is_visible())  # 320 px: nur Wischen
+        # 320 px: optisch nur Wischen; die Pfeile bleiben für Tastatur und Screenreader im Dokument (1 px, ohne Fokus unsichtbar).
+        self.assertLessEqual(seite.get_by_role("link", name="Nächste Woche").bounding_box()["width"], 1)
         self.pruefe_wochenkopf(seite, "320 px")
         for breite, pfeile in ((360, None), (500, True)):
             seite.set_viewport_size({"width": breite, "height": 640})
@@ -752,8 +878,8 @@ class OberflaecheA6(unittest.TestCase):
             "() => { const b = document.querySelector('.handy-datumwahl'); return b.scrollWidth <= b.clientWidth + 1; }"),
             f"Wochentitel passt ({name})")
         if pfeile:  # die Prüfung im Browser läuft nach der Größenänderung (ResizeObserver)
-            self.warte_bis(seite, lambda: seite.get_by_role("link", name="Nächste Woche").is_visible(), f"Pfeile sichtbar ({name})")
-        sichtbar = seite.get_by_role("link", name="Nächste Woche").is_visible()
+            self.warte_bis(seite, lambda: not seite.locator(".handy-kopf.ohne-wochenpfeile").count(), f"Pfeile sichtbar ({name})")
+        sichtbar = not seite.locator(".handy-kopf.ohne-wochenpfeile").count()
         if sichtbar:
             for pfeil in ("Vorige Woche", "Nächste Woche"):
                 box = seite.get_by_role("link", name=pfeil).bounding_box()
