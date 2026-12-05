@@ -228,6 +228,16 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.get_by_text("Stand teilweise unklar").count(), 0)
         self.assertEqual(seite.get_by_role("navigation", name="Wochen wechseln").count(), 0)
         self.pruefe_ohne_ueberlauf(seite, "Handy-Woche")
+        self.assertFalse(seite.get_by_role("link", name="Nächste Woche").is_visible())  # unter 360 px nur Wischen
+        # Ab 360 px stehen Pfeile mit voller Berührungsfläche neben dem Datum, ohne dass der Kopf überläuft.
+        seite.set_viewport_size({"width": 360, "height": 640})
+        for name in ("Vorige Woche", "Nächste Woche"):
+            box = seite.get_by_role("link", name=name).bounding_box()
+            self.assertGreaterEqual(box["width"], 44, name)
+            self.assertGreaterEqual(box["height"], 44, name)
+        self.pruefe_ohne_ueberlauf(seite, "Handy-Woche 360 px")
+        self.assertLessEqual(seite.locator(".handy-kopf").bounding_box()["height"], 56)
+        seite.set_viewport_size({"width": 320, "height": 640})
         # Wischen über die Liste wechselt die Woche.
         self.wischen(seite, seite.get_by_role("list", name="Tage der Woche").locator("li").nth(3), -84)
         self.warte_bis(seite, lambda: "14.12." in datumswahl.inner_text(), "nächste Woche nach Wischen")
