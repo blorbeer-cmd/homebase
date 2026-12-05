@@ -1934,7 +1934,6 @@ def main() -> int:
         print(f"homebase startet nicht: {fehler}. Bitte HOMEBASE_CODE_ELTERN und HOMEBASE_CODE_FAMILIE setzen.", file=sys.stderr)
         return 2
 
-    zustand.hintergrund_starten()  # offene Buchungen nach einem Neustart sofort und danach regelmäßig klären (nur Lesebetrieb)
     port = int(os.environ.get("HOMEBASE_PORT", "8080"))
     try:
         server = erzeugen(zustand, host, port)
@@ -1947,6 +1946,9 @@ def main() -> int:
             print(f"homebase startet nicht: Adresse {host}:{port} ist nicht nutzbar ({fehler.strerror or fehler}). "
                   "HOMEBASE_HOST prüfen.", file=sys.stderr)
         return 2
+    # Erst wenn der Server steht: Startet homebase nicht (z. B. Port belegt, weil schon eine Instanz läuft), klärt diese
+    # Instanz auch keine Buchungen im selben Datenordner.
+    zustand.hintergrund_starten()  # offene Buchungen nach einem Neustart sofort und danach regelmäßig klären (nur Lesebetrieb)
     print(f"homebase läuft auf http://{'localhost' if host in ('0.0.0.0', '127.0.0.1') else host}:{port}", flush=True)
     if echt:
         print("Lesebetrieb mit echten Quellen: Stände kommen aus 'python -m homebase.abruf'.", flush=True)
