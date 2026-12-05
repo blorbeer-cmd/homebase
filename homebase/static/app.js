@@ -24,7 +24,7 @@ const zustand = {
   // fertig bzw. nie angekommen – und (2) danach ein Abruf mit genau diesen Tagen erfolgreich war.
   offeneAuftraege: new Map(),
   essenAuftragLaeuft: false,  // ein Essensauftrag wird gesendet (Essensansicht oder Tagesdialog; gilt über Ansichten hinweg)
-  essenAbgewaehlt: new Set(), zeitraumWerte: null, zeitraumKalender: null, festMonat: null, ausnahmeRueckmeldung: null,
+  essenAbgewaehlt: new Set(), zeitraumWerte: null, zeitraumKalender: null, festMonat: null, handyMonatOffen: null, ausnahmeRueckmeldung: null,
 };
 const inhalt = document.getElementById("inhalt");
 const banner = document.getElementById("banner");
@@ -409,7 +409,7 @@ async function routeZeichnen({ hintergrund = false } = {}) {
     if (e instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
     const gleicheAnsicht = zustand.letzteDaten
       && zustand.letzteDaten.route.ansicht === r.ansicht && zustand.letzteDaten.route.datum === r.datum;
-    if (e instanceof Verbindungsfehler && gleicheAnsicht) {
+    if ((e instanceof Verbindungsfehler || hintergrund) && gleicheAnsicht) {  // auch ein Serverfehler beim Nachladen lässt die Ansicht stehen
       if (hintergrund && vorschauOffen()) return;
       zeigeLetztenStand();
       tagDialogAuffrischen({ offeneBestaetigungBehalten: true });
@@ -435,14 +435,16 @@ function aktualisieren() {
   if (fokus && inhalt.contains(fokus) && fokus.matches("input, select, textarea")) return;
   if (!DATENANSICHTEN.has(aktuelleRoute().ansicht)) return;
   // Fokus auf einem Kalendertag überlebt das Neuzeichnen (Tastatur und Screenreader verlieren sonst ihre Stelle).
-  const tagFokus = fokus && inhalt.contains(fokus) && fokus.matches("button[data-datum]") ? fokus : null;
-  const bereich = tagFokus?.closest(".kalender-spalte, .zeitraum-monat");
-  const merker = tagFokus ? { datum: tagFokus.dataset.datum, spalte: bereich?.matches(".kalender-spalte") ?? false } : null;
+  const kalenderFokus = fokus && inhalt.contains(fokus) && fokus.closest(".kalender-spalte, .zeitraum-monat") && fokus.matches("button") ? fokus : null;
+  const merker = kalenderFokus ? { datum: kalenderFokus.dataset.datum || null, name: kalenderFokus.getAttribute("aria-label"),
+    spalte: Boolean(kalenderFokus.closest(".kalender-spalte")) } : null;
   const fertig = route({ hintergrund: true });
   if (merker) Promise.resolve(fertig).then(() => {
     if (document.activeElement && document.activeElement !== document.body && inhalt.contains(document.activeElement)) return;
     const wurzel = merker.spalte ? inhalt.querySelector(".kalender-spalte") : inhalt.querySelector(".zeitraum-monat");
-    wurzel?.querySelector(`button[data-datum="${merker.datum}"]`)?.focus({ preventScroll: true });
+    const ziel = merker.datum ? wurzel?.querySelector(`button[data-datum="${merker.datum}"]`)
+      : [...(wurzel?.querySelectorAll("button[aria-label]") || [])].find((b) => b.getAttribute("aria-label") === merker.name);
+    ziel?.focus({ preventScroll: true });
   });
 }
 
@@ -456,10 +458,20 @@ function zeigeLetztenStand() {
   const zeit = zustand.letzterAbruf.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
   bannerSetzen(`Offline – angezeigt wird der Stand von ${zeit}. Aktuelle Angaben: Stand unbekannt.`);
   const { route: letzteRoute, daten } = zustand.letzteDaten;
+  if (vorschauOffen()) {
+    // Eine geöffnete Bestellvorschau bleibt stehen (Auswahl und Vorschau gehen nicht verloren); bestätigen lässt sie sich erst
+    // nach dem Wiederverbinden, der Server prüft sie beim Senden erneut.
+    for (const k of inhalt.querySelectorAll(".vorschau-box .actions .primary:not(:disabled)")) {
+      k.disabled = true;
+      k.dataset.offlineGesperrt = "";
+    }
+    return;
+  }
   zeichnen(letzteRoute, daten, true);
 }
 
 window.addEventListener("hashchange", () => {
+  zustand.handyMonatOffen = null;
   const fokusAmHandyUmschalter = document.activeElement?.matches(".handy-umschalter input");
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
   route();
@@ -469,7 +481,10 @@ document.querySelector(".skip").addEventListener("click", (ereignis) => {
   ereignis.preventDefault();
   inhalt.focus();
 });
-window.addEventListener("online", aktualisieren);
+window.addEventListener("online", () => {
+  for (const k of document.querySelectorAll("[data-offline-gesperrt]")) { k.disabled = false; delete k.dataset.offlineGesperrt; }
+  aktualisieren();
+});
 window.addEventListener("offline", () => { zeigeLetztenStand(); tagDialogAuffrischen({ offeneBestaetigungBehalten: true }); });
 document.addEventListener("visibilitychange", aktualisieren);
 setInterval(aktualisieren, AKTUALISIEREN_MS);
@@ -1176,7 +1191,8 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
     const neu = monatVersetzt(richtung);
     if (!monatErlaubt(neu)) return;
     monatsanfang = neu;
-    if (fest) zustand.festMonat = { datum, monatsanfang };
+    zustand.festMonat = { datum, monatsanfang };
+    if (!fest && !monat.hidden) zustand.handyMonatOffen = { schluessel: offenSchluessel, monatsanfang };
     zeigeMonat();
   }
   const vorigerMonat = pfeil("links", "Voriger Monat", () => monatWechseln(-1));
@@ -1188,7 +1204,10 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
     ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].map((name) => el("span", {}, name))),
   tageRaster, el("p", { class: "handy-rautenlegende" }, "Änderung für dich"), monatStatus);
 
+  // Ein Neuzeichnen (z. B. Abruf über den Datenstand) klappt einen offenen Handy-Kalender nicht zu und lässt seinen Monat stehen.
+  const offenSchluessel = `${woche ? "w" : "t"}|${pfad ? "p" : ""}|${datum}`;
   function umklappen(offen) {
+    if (!fest) zustand.handyMonatOffen = offen ? { schluessel: offenSchluessel, monatsanfang: datum.slice(0, 7) + "-01" } : null;
     monat.hidden = !offen;
     if (leiste) leiste.hidden = offen;
     oeffnen.setAttribute("aria-expanded", String(offen));
@@ -1203,6 +1222,11 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
     else location.hash = springen(tag);
   }
   oeffnen.addEventListener("click", () => umklappen(monat.hidden));
+  if (!fest && zustand.handyMonatOffen?.schluessel === offenSchluessel) {
+    umklappen(true);
+    monatsanfang = zustand.handyMonatOffen.monatsanfang;
+    zeigeMonat();
+  }
   if (fest) {
     monat.classList.add("fest");
     umklappen(true);
@@ -1715,7 +1739,8 @@ function essenHandy(daten, offline, { guthaben, bestellen, zeitraum }) {
     const gemeinsam = gerichte.length === 1 && tag.kinder.every((k) => k.essen.gericht === gerichte[0]);
     const kindText = (k) => `${k.name}: ${[gemeinsam ? null : k.essen.gericht, k.essen.text, k.essen.hinweis].filter(Boolean).join(" · ")}`;
     return el("li", { class: "handy-wochenzeile", "data-stand-unklar": offline || tag.kinder.some((k) => k.essen.status === "unbekannt") ? "" : null },
-      el("a", { class: "handy-wochentag", href: `#/tag/${tag.datum}`, "aria-current": tag.ist_heute ? "date" : null,
+      el(erlaubtesDatum(tag.datum) ? "a" : "span", { class: "handy-wochentag", href: erlaubtesDatum(tag.datum) ? `#/tag/${tag.datum}` : null,
+        "aria-current": tag.ist_heute ? "date" : null,
         "aria-label": [tag.titel, gemeinsam ? gerichte[0] : null, ...tag.kinder.map(kindText)].filter(Boolean).join(", ") },
       el("span", { class: "handy-wochendatum" }, wochentagKurz(tag.datum), " ", datumKurz(tag.datum),
         tag.ist_heute ? el("small", {}, "Heute") : null),
@@ -2143,6 +2168,8 @@ function tagNachAktion(tag, kindId, e, aktion) {
 function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOeffnung = null, { veraltet: standVeraltet = false } = {}) {
   const serverStand = tag;
   tag = mitOffenenAuftraegen(tag);
+  // Ließ sich der Stand nicht neu laden (offline, Serverfehler), zeigt der Dialog das Essen nie aus dem alten Stand.
+  if (standVeraltet) tag = essenOhneBeleg(tag);
   const dialog = dialogHolen("tag-dialog");
   // Fokus merken (Kennzeichen des Bedienelements), damit er nach dem Neuzeichnen am selben Element bleibt.
   const fokusVorher = dialog.open && dialog.contains(document.activeElement) ? document.activeElement.dataset.fokus || "" : null;

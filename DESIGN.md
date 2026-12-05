@@ -42,7 +42,7 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
   Monatskalender (erster Tipp Anfang, zweiter Ende), statt in zwei Datumsfeldern.
 - **Profil** am Handy: Reiter wie in Organisieren, Kopf nur mit dem Titel (keine Unterzeile), Abschnitte als flache
   Zeilen mit Trennlinie statt Karten.
-- **PC und Tablet:** Tag/Woche, Datumsleiste und Titel stehen in einer Zeile. Persönliche Zugänge am PC haben den
+- **PC und Tablet:** Tag/Woche, Datumsleiste und Titel stehen ab 1360 px Breite in einer Zeile, darunter in allen Ansichten (auch Küchentablet) gleich untereinander. Persönliche Zugänge am PC haben den
   Monatskalender mit Änderungsmarken fest als Spalte links (ab 1000 px Breite); das Küchentablet zeigt ihn nicht
   (gemeinsames Gerät). Im Tagesablauf steht der Kalender als Etikett am Termin und die Endzeit unter der Startzeit.
 - **Ausnahmen** (Organisieren) zeigen auf dem Handy zuerst die Liste der eingetragenen Ausnahmen
@@ -63,7 +63,7 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
 
 | Ansicht | Inhalt und Aktionen |
 |---|---|
-| **Navigation** | Auf dem Rechner und Küchentablet stehen **Übersicht** und **Organisieren** oben, Profil oben rechts. Die Unter-Reiter sind Übersicht „Tag / Woche“ und Organisieren „Essen / Ausnahmen“ (Familienbildschirm: nur Essen); der Wochenrhythmus liegt unter Profil → Einstellungen. Am Rechner und Tablet stehen Tag/Woche, Datumsleiste und Titel in einer Zeile. Die reguläre Datumsleiste enthält „Heute“, Pfeil zurück, Datumsauswahl und Pfeil vor. Die persönliche Übersicht auf schmalen Geräten folgt der Bedienung oben. |
+| **Navigation** | Auf dem Rechner und Küchentablet stehen **Übersicht** und **Organisieren** oben, Profil oben rechts. Die Unter-Reiter sind Übersicht „Tag / Woche“ und Organisieren „Essen / Ausnahmen“ (Familienbildschirm: nur Essen); der Wochenrhythmus liegt unter Profil → Einstellungen. Am Rechner und Tablet stehen Tag/Woche, Datumsleiste und Titel ab 1360 px in einer Zeile, schmaler untereinander. Die reguläre Datumsleiste enthält „Heute“, Pfeil zurück, Datumsauswahl und Pfeil vor. Die persönliche Übersicht auf schmalen Geräten folgt der Bedienung oben. |
 | **Tag bearbeiten** | Nur Eltern. Knopf im Kopf der Tagesansicht und „Bearbeiten“ unten an jeder Wochenkarte. Fenster mit offenen Punkten („Wer übernimmt?“), Schnellwahl für Ausnahmen je Kind (vorausgefüllt mit Datum), Mittagessen des Tages mit „Bestellen“ bzw. „Abbestellen“ (zeigt erst Kind, Tag und Preis bzw. Erstattung, dann „Jetzt bestellen“ oder „Abbrechen“) und den Terminen des Tages. |
 | **Termin-Menü (⋯)** | Nur Eltern, an Terminen im Tagesablauf und in „Tag bearbeiten“: „In Google anzeigen“ (ab Kalenderanbindung) und „Umplanen …“ (Datum, Beginn, Ende mit Dauer; Vorschau der Folgen; nur Einzeltermine an einem Tag und nur innerhalb des abgerufenen Kalenderzeitraums). |
 | **Heute** | Offene Punkte oben, darunter der Tagesablauf als Zeitachse: Ganztägiges und Abwesenheiten als Karten über der Achse, danach Bringen, Abholen und Termine nach Uhrzeit. Kinder mit gleichem Plan stehen in einer Zeile („Mila & Jonas“). Kleine Essenskürzel stehen neben dem Datum. Die reguläre Bringzeit steht im Wochenrhythmus. Daneben die Karte „Morgen“ (wer holt ab, offene Punkte) ohne eigenen Knopf zum Öffnen; dafür gibt es „Nächster Tag“ oben. Vortag, Datumsauswahl und nächster Tag stehen im Kopf. |
@@ -119,7 +119,7 @@ angegeben. Alle Textpaare erreichen mindestens 5:1 Kontrast (Prüfung 30.11.2026
 **Essenskürzel:** Buchstabe des Kindes plus Zeichen, damit der Status nicht nur an der Farbe
 hängt: ✓ bestellt (grün), ✕ nicht bestellt (rot, unterstrichen), – kein Essen geplant,
 abbestellt oder noch kein Gericht angezeigt (neutral; amber, wenn zu klären), ? Stand unbekannt (gestrichelt).
-Die Woche nutzt ab 1280 px sieben Spalten, darunter vier, zwei oder eine. Mit der festen Kalenderspalte (persönlicher Zugang am PC, ab 1000 px) bleiben es drei Spalten, ab 1400 px vier. Kopfzeile von Tag, Woche und Essen: ab 1280 px einzeilig, darunter in allen drei Ansichten gleich umgebrochen (Reiter, Datumsleiste, Titel).
+Die Woche nutzt ab 1280 px sieben Spalten, darunter vier, zwei oder eine. Mit der festen Kalenderspalte (persönlicher Zugang am PC, ab 1000 px) bleiben es drei Spalten, ab 1400 px vier. Kopfzeile von Tag, Woche und Essen: ab 1360 px einzeilig, darunter in allen drei Ansichten gleich umgebrochen (Reiter, Datumsleiste, Titel).
 
 ## Mit Beispieldaten ausprobieren
 
