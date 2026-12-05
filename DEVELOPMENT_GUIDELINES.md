@@ -67,10 +67,14 @@ Zustimmung des Nutzers.
   Linux, deshalb prüft jeder PR unter Linux. Browsertests und Docker-Prüfung laufen nach grüner QA
   und bei Code-Änderungen parallel, Browsertests bei PRs erst ab „Ready for review“. Vor jedem Merge
   muss QA für den aktuellen Head grün sein; bei Code-Änderungen zusätzlich Browsertests und Docker
-  (bei reinen Doku-PRs entfallen beide). Windows läuft nachts, auf Knopfdruck und bei PRs, die den
-  Prototyp (`*.py`, `*.pyw` im Hauptordner), den Lesedienst (`homebase/quellen/`,
-  `homebase/abruf.py`, `homebase/geheim.py`) oder `requirements.txt` ändern; dann muss auch
-  Windows vor dem Merge grün sein. Ein roter nächtlicher Windows-Lauf wird wie ein Fehler auf `main` behandelt.
+  (bei reinen Doku-PRs entfallen beide). Windows läuft nur nachts und auf Knopfdruck (Actions → QA →
+  Run workflow, Branch wählbar) und nie automatisch bei PRs. Wer den Prototyp (`*.py`, `*.pyw` im
+  Hauptordner), `requirements.txt` oder Code mit eigenem Windows-Zweig ändert (`os.name == "nt"`,
+  `msvcrt`, pywin32; derzeit Kennwortspeicher `homebase/geheim.py`, Abrufsperre
+  `homebase/abruf.py`, Port-Belegung in `homebase/server.py`), startet Windows vor dem Merge einmal
+  auf Knopfdruck für den aktuellen Head und nennt das Ergebnis im PR; nur dann ist Windows
+  Merge-Voraussetzung. Ein roter nächtlicher Windows-Lauf wird wie ein Fehler auf `main`
+  behandelt und vor weiterer Arbeit behoben.
 - Test-Server beenden sich in den Tests sofort (`tests/__init__.py`); neue Tests mit eigenem Server
   brauchen dafür nichts Zusätzliches. Feste Wartezeiten (`wait_for_timeout`, `sleep`) nur, wenn es
   kein Ereignis gibt, auf das gewartet werden kann.

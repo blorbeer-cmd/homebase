@@ -5,10 +5,9 @@ name: QA
 # - „Browsertests (Linux)“ und „Docker“ laufen danach parallel, wenn QA grün ist und Code geändert
 #   wurde. Browsertests bei PRs erst ab „Ready for review“ und auf Knopfdruck.
 # - „Tests (Windows)“ (alle Tests mit Microsoft Edge unter Windows, dazu der Windows-Prototyp)
-#   läuft nachts, auf Knopfdruck (Actions → QA → Run workflow) und bei PRs nur, wenn der Prototyp,
-#   der Lesedienst (homebase/quellen/, abruf.py, geheim.py) oder requirements.txt geändert wurden.
-#   Der Server läuft unter Linux; Windows betrifft nur den Prototyp und den lesenden Pilot auf dem
-#   Windows-PC.
+#   läuft nur nachts und auf Knopfdruck (Actions → QA → Run workflow, Branch wählbar), nie
+#   automatisch bei PRs. Der Server läuft unter Linux; Windows betrifft nur den Prototyp und den
+#   lesenden Pilot auf dem Windows-PC. Ein roter Nachtlauf wird wie ein Fehler auf main behandelt.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -36,7 +35,6 @@ jobs:
     timeout-minutes: 10
     outputs:
       code: ${{ steps.aenderungen.outputs.code }}
-      windows: ${{ steps.aenderungen.outputs.windows }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
@@ -47,30 +45,22 @@ jobs:
         env:
           BASIS: ${{ github.event.pull_request.base.sha }}
         run: |
-          # Nur Doku (Markdown, docs/, design/, Agenten-Anleitungen) geändert: Browser, Windows und
-          # Docker sparen. Windows im PR nur bei Änderungen an Prototyp, Lesedienst oder Abhängigkeiten.
+          # Nur Doku (Markdown, docs/, design/, Agenten-Anleitungen) geändert: Browser und Docker sparen.
           # --no-renames: Beim Verschieben zählt auch der alte Pfad (z. B. kita.py → tools/kita.py).
           if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
             echo "code=true" >> "$GITHUB_OUTPUT"
-            echo "windows=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if ! dateien="$(git diff --no-renames --name-only "$BASIS" HEAD)"; then
             echo "code=true" >> "$GITHUB_OUTPUT"
-            echo "windows=true" >> "$GITHUB_OUTPUT"
             exit 0
-          fi
-          if printf '%s\n' "$dateien" | grep -qE '^[^/]+\.pyw?$|^requirements\.txt$|^homebase/quellen/|^homebase/(abruf|geheim)\.py$'; then
-            echo "windows=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "windows=false" >> "$GITHUB_OUTPUT"
           fi
           code="$(printf '%s\n' "$dateien" | grep -vE '\.md$|^docs/|^design/|^\.claude/|^\.agents/|^\.codex/' || true)"
           if [ -n "$code" ]; then
             echo "code=true" >> "$GITHUB_OUTPUT"
           else
             echo "code=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Nur Dokumentation geändert; Browser-, Windows- und Docker-Prüfung entfallen."
+            echo "::notice::Nur Dokumentation geändert; Browser- und Docker-Prüfung entfallen."
           fi
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38  # v6
         with:
@@ -106,11 +96,8 @@ jobs:
   tests:
     name: Tests (Windows)
     needs: qa
-    if: >-
-      needs.qa.outputs.code == 'true' && (github.event_name == 'workflow_dispatch'
-      || github.event_name == 'schedule'
-      || (github.event_name == 'pull_request' && !github.event.pull_request.draft
-          && needs.qa.outputs.windows == 'true'))
+    # Nur nachts und auf Knopfdruck, nie automatisch bei PRs (Prüfung schnell halten, Server = Linux).
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
