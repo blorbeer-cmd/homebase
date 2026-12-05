@@ -1,15 +1,20 @@
 name: QA
 
-# Actions-Minuten sparen (Windows zählt doppelt): Der günstige Ubuntu-Job „QA“ (Lint, Regeln, API,
-# Secret-Scan) läuft immer. Windows-Tests (Browser, Prototyp) und Docker laufen danach nur, wenn
-# QA grün ist und Code geändert wurde, und bei PRs erst, wenn der PR nicht mehr Entwurf ist
-# („Ready for review“). Auf main nach dem Merge laufen QA und Docker; Windows nur auf Knopfdruck
-# (Actions → QA → Run workflow), denn der PR-Lauf hat den gemergten Stand schon geprüft.
+# Ablauf für jeden PR und jeden Merge auf main:
+# - „QA“ (Ubuntu): Lint, Regeln, API, Secret-Scan. Läuft immer und schützt main (Pflicht-Check).
+# - „Browsertests (Linux)“ und „Docker“ laufen danach parallel, wenn QA grün ist und Code geändert
+#   wurde. Browsertests bei PRs erst ab „Ready for review“ und auf Knopfdruck.
+# - „Tests (Windows)“ (alle Tests mit Microsoft Edge unter Windows, dazu der Windows-Prototyp)
+#   läuft nachts, auf Knopfdruck (Actions → QA → Run workflow) und bei PRs nur, wenn der Prototyp,
+#   der Lesedienst (homebase/quellen/) oder requirements.txt geändert wurden. Der Server läuft unter
+#   Linux; Windows betrifft nur den Prototyp und den lesenden Pilot auf dem Windows-PC.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
+  schedule:
+    - cron: "41 1 * * *"
   workflow_dispatch:
 
 permissions:
@@ -29,6 +34,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       code: ${{ steps.aenderungen.outputs.code }}
+      windows: ${{ steps.aenderungen.outputs.windows }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
@@ -39,21 +45,29 @@ jobs:
         env:
           BASIS: ${{ github.event.pull_request.base.sha }}
         run: |
-          # Nur Doku (Markdown, docs/, design/, Agenten-Anleitungen) geändert: Windows und Docker sparen.
+          # Nur Doku (Markdown, docs/, design/, Agenten-Anleitungen) geändert: Browser, Windows und
+          # Docker sparen. Windows im PR nur bei Änderungen an Prototyp, Lesedienst oder Abhängigkeiten.
           if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
             echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "windows=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if ! dateien="$(git diff --name-only "$BASIS" HEAD)"; then
             echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "windows=true" >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+          if printf '%s\n' "$dateien" | grep -qE '^[^/]+\.pyw?$|^requirements\.txt$|^homebase/quellen/'; then
+            echo "windows=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "windows=false" >> "$GITHUB_OUTPUT"
           fi
           code="$(printf '%s\n' "$dateien" | grep -vE '\.md$|^docs/|^design/|^\.claude/|^\.agents/|^\.codex/' || true)"
           if [ -n "$code" ]; then
             echo "code=true" >> "$GITHUB_OUTPUT"
           else
             echo "code=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Nur Dokumentation geändert; Windows-Tests und Docker-Prüfung entfallen."
+            echo "::notice::Nur Dokumentation geändert; Browser-, Windows- und Docker-Prüfung entfallen."
           fi
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38  # v6
         with:
@@ -63,12 +77,37 @@ jobs:
         env:
           CI: "true"
 
+  browser:
+    name: Browsertests (Linux)
+    needs: qa
+    if: >-
+      needs.qa.outputs.code == 'true' && (github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'pull_request' && !github.event.pull_request.draft))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        # pywin32 gibt es nur unter Windows; die Web-App braucht es nicht.
+        run: grep -v '^pywin32' requirements.txt > /tmp/anforderungen.txt && python -m pip install -r /tmp/anforderungen.txt
+      - name: homebase tests (rules, API, browser with Microsoft Edge)
+        run: python -m unittest discover -s tests -t . -v
+        env:
+          HOMEBASE_UI_PFLICHT: "1"
+
   tests:
     name: Tests (Windows)
     needs: qa
     if: >-
       needs.qa.outputs.code == 'true' && (github.event_name == 'workflow_dispatch'
-      || (github.event_name == 'pull_request' && !github.event.pull_request.draft))
+      || github.event_name == 'schedule'
+      || (github.event_name == 'pull_request' && !github.event.pull_request.draft
+          && needs.qa.outputs.windows == 'true'))
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
