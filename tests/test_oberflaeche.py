@@ -267,6 +267,20 @@ class OberflaecheA6(unittest.TestCase):
         self.assertTrue(seite.get_by_role("complementary", name="Monatskalender").is_visible())
         self.pruefe_ohne_ueberlauf(seite, "PC Woche mit Kalenderspalte")
 
+    def test_feste_kalenderspalte_blockiert_weder_nachladen_noch_escape(self):
+        seite = self.persoenliche_handyseite(breite=1366, hoehe=900)
+        spalte = seite.get_by_role("complementary", name="Monatskalender")
+        spalte.wait_for()
+        # Codex-Review PR #8: Escape schließt die feste Spalte nicht.
+        spalte.locator("[data-datum='2026-12-02']").focus()
+        seite.keyboard.press("Escape")
+        self.assertTrue(spalte.locator(".handy-monat").is_visible())
+        # Rückkehr zum Fenster lädt nach, auch wenn die feste Spalte im DOM steht.
+        abrufe = []
+        seite.on("request", lambda r: abrufe.append(r.url) if "/api/tag" in r.url else None)
+        seite.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+        self.warte_bis(seite, lambda: bool(abrufe), "Nachladen trotz fester Kalenderspalte")
+
     def test_kuechentablet_einzeilige_kopfzeile_ohne_kalenderspalte(self):
         seite = self.seite(FAMILIE, 1100, 900, "light")
         titel = seite.get_by_role("heading", name="Heute", exact=True, level=1).bounding_box()

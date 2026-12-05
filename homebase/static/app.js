@@ -425,7 +425,7 @@ async function routeZeichnen({ hintergrund = false } = {}) {
 function aktualisieren() {
   if (document.hidden || !zustand.rolle) return;
   if (vorschauOffen()) return;  // offene oder noch ladende Vorschau: erst bestätigen oder verwerfen
-  if (inhalt.querySelector(".handy-monat:not([hidden])")) return;
+  if (inhalt.querySelector(".handy-monat:not([hidden]):not(.fest)")) return;  // nur der aufgeklappte Handy-Kalender, nicht die feste PC-Spalte
   const fokus = document.activeElement;
   if (fokus && inhalt.contains(fokus) && fokus.matches("input, select, textarea")) return;
   if (DATENANSICHTEN.has(aktuelleRoute().ansicht)) route({ hintergrund: true });
@@ -1182,10 +1182,10 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
   oeffnen.addEventListener("click", () => umklappen(monat.hidden));
   if (fest) { monat.classList.add("fest"); umklappen(true); }
   monat.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { umklappen(false); oeffnen.focus(); }
+    if (e.key === "Escape" && !fest) { umklappen(false); oeffnen.focus(); }
   });
   kopf.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !monat.hidden && e.target === oeffnen) umklappen(false);
+    if (e.key === "Escape" && !fest && !monat.hidden && e.target === oeffnen) umklappen(false);
   });
 
   function datumsElement(tag, imMonat) {
