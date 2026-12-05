@@ -814,6 +814,19 @@ textarea {
 }
 input[type="file"] { max-width: 100%; min-height: var(--touch); }
 
+/* Zeile, die zu einer eigenen Seite führt (Profil → Einstellungen → Wochenrhythmus) */
+.zeilen-link {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: var(--touch);
+  margin-bottom: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--edge); border-radius: var(--radius-m);
+  background: var(--paper); color: var(--ink); text-decoration: none;
+}
+.zeilen-link:hover { background: var(--lilac); }
+.zeilen-link > span { display: grid; min-width: 0; }
+.zeilen-link strong { color: var(--plum); }
+.zeilen-link small { color: var(--muted-ink); }
+.zeilen-link .icon { flex: none; color: var(--muted-ink); }
+.view-head .handy-zurueck { align-self: start; }
+
 /* Organisieren in der kompakten Handyansicht (persönliche Zugänge): Kopf wie in der Übersicht, flache Zeilen */
 @media (max-width: 759px) {
   .persoenlicher-zugang main > .unter-reiter {
@@ -862,7 +875,93 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
   .persoenlicher-zugang .panel > .form-meldung:empty, .persoenlicher-zugang .panel > .ok-text:empty { display: none; }
   .handy-kopf:has(.handy-zurueck) { gap: var(--space-2); }
   /* Die Überschrift der Seite steht im Kopf; im Formular bleibt sie nur für Sprachausgabe */
+  /* Profil: flache Abschnitte statt Karten, Kopf nur mit Titel */
+  .persoenlicher-zugang main:has(> .profil-kopf) .panel {
+    padding: var(--space-3) 0 0; border: 0; border-top: 1px solid var(--edge); border-radius: 0; background: transparent;
+  }
+  .persoenlicher-zugang main:has(> .profil-kopf) .panel > h2 { font-size: 0.9375rem; margin-bottom: var(--space-2); }
+  .persoenlicher-zugang main:has(> .profil-kopf) .profil-raster { gap: 0; }
+  .persoenlicher-zugang main:has(> .profil-kopf) .zeilen-link { border: 0; border-top: 1px solid var(--edge); border-radius: 0; background: transparent; margin-bottom: 0; padding-inline: 0; }
+  /* Wochenrhythmus: Mo–So als feste Leiste unten über der Navigation, Speichern als Leiste darüber */
+  .persoenlicher-zugang main:has(> .rhythmus) { padding-bottom: calc(var(--handy-nav-hoehe) + 120px); }
+  .persoenlicher-zugang .rhythmus { margin-top: var(--space-2); }
+  .persoenlicher-zugang .rhythmus-tage {
+    position: fixed; inset: auto 0 var(--handy-nav-hoehe); z-index: 14; margin: 0; border: 0; border-top: 1px solid var(--edge);
+    border-radius: 0; background: var(--sheet); padding: 3px 0; gap: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+  .persoenlicher-zugang .rhythmus-tage legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .persoenlicher-zugang .rhythmus-tage .segment-option { min-width: 0; }
+  .persoenlicher-zugang .rhythmus-tage label { display: flex; justify-content: center; padding-inline: 0; min-height: var(--touch); }
+  .persoenlicher-zugang .rhythmus-speichern {
+    position: sticky; bottom: calc(var(--handy-nav-hoehe) + 46px); z-index: 13; margin-inline: calc(var(--space-3) * -1);
+    padding: var(--space-2) var(--space-3); background: var(--sheet); border-top: 1px solid var(--edge);
+  }
+  .persoenlicher-zugang #rhythmus-titel, .persoenlicher-zugang .rhythmus form > .small.muted:first-of-type {
+    position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
   .persoenlicher-zugang #ausnahme-titel {
     position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
   }
 }
+
+/* PC und Tablet: einzeilige Kopfzeile (Tag/Woche, Datum, Titel) und fester Monatskalender (nur persönliche Zugänge) */
+.kopfzeile { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin-bottom: var(--space-4); }
+.kopfzeile > .view-head { flex: 1 1 28rem; flex-direction: row; flex-wrap: wrap; align-items: center; margin: 0; gap: var(--space-2) var(--space-4); }
+.kopfzeile > .view-head > div:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
+.kopfzeile .view-head h1 { font-size: 1.5rem; }
+.kopfzeile .view-head .sub { margin: 0; }
+.kopfzeile > .view-head > .view-nav { order: -1; width: auto; }
+.mit-kalender { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); align-items: start; }
+.mit-kalender > * { min-width: 0; }
+.kalender-spalte { display: none; }
+@media (min-width: 1000px) {
+  .mit-kalender { grid-template-columns: 326px minmax(0, 1fr); }  /* 7 × 44 px Tagesknöpfe + Polster und Rahmen */
+  .kalender-spalte { display: block; position: sticky; top: var(--space-3); }
+}
+.kalender-spalte .handy-monat {
+  margin: 0; padding: var(--space-2); background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m);
+}
+.kalender-spalte .handy-monatskopf { display: flex; align-items: center; }
+.kalender-spalte .handy-monatskopf h2 { flex: 1; margin: 0; font-size: 0.9375rem; }
+.kalender-spalte :is(.handy-pfeil, .handy-datum) {
+  min-height: var(--touch); padding: 0; border: 0; border-radius: var(--radius-s); background: transparent; color: var(--ink); cursor: pointer;
+}
+.kalender-spalte .handy-pfeil { display: grid; place-items: center; min-width: var(--touch); color: var(--plum); font-size: var(--text-s); }
+.kalender-spalte .handy-monat-heute { padding-inline: var(--space-2); }
+.kalender-spalte :is(.handy-monatswochentage, .handy-monatstage) { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.kalender-spalte .handy-monatswochentage { color: var(--muted-ink); text-align: center; font-size: 0.75rem; }
+.kalender-spalte .handy-datum { position: relative; display: grid; place-items: center; min-width: var(--touch); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.kalender-spalte .handy-datum[data-nachbarmonat] { color: var(--muted-ink); }
+.kalender-spalte :is(.handy-pfeil, .handy-datum):hover:not(:disabled) { background: var(--lilac); }
+.kalender-spalte :is(.handy-pfeil, .handy-datum):disabled { opacity: 0.45; cursor: default; }
+.kalender-spalte .handy-datum[data-ausgewaehlt], .kalender-spalte .handy-datum[data-ausgewaehlt]:hover { background: var(--plum); color: var(--on-plum); }
+.kalender-spalte .handy-datum[aria-current="date"] strong { text-decoration: underline; text-underline-offset: 2px; }
+.kalender-spalte .handy-datum:focus-visible, .kalender-spalte .handy-pfeil:focus-visible { outline: 3px solid var(--plum); outline-offset: 2px; }
+.kalender-spalte .handy-datum[data-aenderung]::after, .kalender-spalte .handy-rautenlegende::before {
+  content: ""; display: inline-block; width: 5px; height: 5px; background: var(--alert); transform: rotate(45deg);
+}
+.kalender-spalte .handy-datum[data-aenderung]::after { position: absolute; inset: auto calc(50% - 2px) 5px auto; }
+.kalender-spalte .handy-datum[data-ausgewaehlt][data-aenderung]::after { background: currentColor; }
+.kalender-spalte .handy-datum[data-stand-unklar]::before { content: "?"; position: absolute; inset: 4px auto auto 4px; font-size: 0.6875rem; font-weight: 650; }
+.kalender-spalte :is(.handy-rautenlegende, .handy-markierstatus) { margin: var(--space-1) 0 0; color: var(--muted-ink); font-size: 0.75rem; }
+.kalender-spalte .handy-rautenlegende::before { margin-inline-end: var(--space-2); vertical-align: 2px; }
+.kalender-spalte .handy-markierstatus:empty { display: none; }
+.etikett-achse .t-zeit { display: grid; align-content: start; justify-items: end; }
+.etikett-achse .t-ende { color: var(--muted-ink); font-size: 0.75rem; font-weight: 400; }
+.etikett-achse .t-quelle {
+  display: inline-block; justify-self: start; padding-inline: var(--space-1); border-radius: 4px; font-size: 0.75rem; font-weight: 600;
+  background: var(--lilac); color: var(--plum);
+}
+.etikett-achse .t-text { display: grid; }
+.etikett-achse .t-quelle.farbe-1 { background: var(--sky); color: var(--ocean); }
+.etikett-achse .t-quelle.farbe-2 { background: var(--pale-denim); color: var(--denim-ink); }
+.etikett-achse .t-quelle.farbe-3 { background: var(--stone); color: var(--stone-ink); }
+.etikett-achse .t-quelle.farbe-4 { background: var(--edge); color: var(--ink); }
+/* Mit Kalenderspalte bleibt weniger Platz (main ist auf 1400 px begrenzt): höchstens vier Spalten, sonst überlagern sich Datum und Kürzel */
+@media (min-width: 1000px) { .mit-kalender .woche { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); } }
+@media (min-width: 1400px) { .mit-kalender .woche { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+/* Tag/Woche und die Reiter von Organisieren sind gleich breit, damit die Datumsleiste daneben überall an derselben Stelle steht */
+.kopfzeile > .unter-reiter { flex: none; width: 12rem; }
+.kopfzeile > .unter-reiter .umschalter-option { flex: 1 1 0; justify-content: center; }
+.kopfzeile > .unter-reiter { box-sizing: border-box; height: 3.25rem; }
+.kopfzeile > .view-head { min-height: 3.25rem; }

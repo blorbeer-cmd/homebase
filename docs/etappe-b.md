@@ -20,7 +20,7 @@ Datenbank `homebase.sqlite3`. Danach ist die Datenbank maßgeblich.
 
 ## Bedienung
 
-- **Navigation:** „Übersicht“ (Tag | Woche) und „Organisieren“ (Essen, Ausnahmen, Wochenrhythmus).
+- **Navigation:** „Übersicht“ (Tag | Woche) und „Organisieren“ (Essen, Ausnahmen); der Wochenrhythmus liegt unter Profil → Einstellungen.
 - **Tag bearbeiten:** in der Tagesansicht oben bzw. „Bearbeiten“ an jeder Wochenkarte. Bündelt
   offene Punkte, Ausnahmen je Kind (Datum vorausgefüllt), Mittagessen des Tages und Termine.
 - **Termin-Menü (⋯):** „In Google anzeigen“ (Link kommt mit der Kalenderanbindung) und
