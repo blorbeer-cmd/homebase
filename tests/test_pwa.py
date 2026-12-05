@@ -1,0 +1,149 @@
+"""PWA: Manifest, Icons und Service Worker. Der Service Worker hält nur die Oberfläche vor, nie Daten.
+
+Die Browsertests brauchen Playwright und Microsoft Edge (lokal ersatzweise HOMEBASE_TEST_BROWSER); in der CI
+(HOMEBASE_UI_PFLICHT=1) sind sie Pflicht.
+"""
+
+import http.client
+import json
+import os
+import re
+import threading
+import unittest
+
+from homebase import daten, server
+from homebase.ansicht import ELTERN, FAMILIE
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:  # pragma: no cover - abhängig von der Umgebung
+    sync_playwright = None
+
+CODE = "pwa-test-eltern-01"
+PFLICHT = os.environ.get("HOMEBASE_UI_PFLICHT") == "1"
+
+
+def server_starten():
+    d = daten.laden()
+    zustand = server.Zustand(d, {ELTERN: CODE, FAMILIE: "pwa-test-familie-01"}, d["demo_jetzt"])
+    sv = server.erzeugen(zustand, "127.0.0.1", 0, protokoll=False)
+    threading.Thread(target=sv.serve_forever, daemon=True).start()
+    return sv
+
+
+class PwaDateien(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = server_starten()
+        cls.port = cls.server.server_address[1]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def holen(self, pfad):
+        verbindung = http.client.HTTPConnection("127.0.0.1", self.port)
+        self.addCleanup(verbindung.close)
+        verbindung.request("GET", pfad)
+        antwort = verbindung.getresponse()
+        return antwort.status, antwort.getheader("Content-Type"), antwort.getheader("Cache-Control"), antwort.read()
+
+    def test_manifest_ist_gueltig_und_alle_icons_sind_erreichbar(self):
+        status, typ, _, koerper = self.holen("/manifest.webmanifest")
+        self.assertEqual((status, typ), (200, "application/manifest+json"))
+        manifest = json.loads(koerper)
+        self.assertEqual((manifest["display"], manifest["start_url"], manifest["scope"]), ("standalone", "/", "/"))
+        self.assertEqual({i["purpose"] for i in manifest["icons"]}, {"any", "maskable"})
+        for icon in manifest["icons"]:
+            groesse = int(icon["sizes"].split("x")[0])
+            status, typ, _, bild = self.holen(icon["src"])
+            self.assertEqual((status, typ), (200, "image/png"), icon["src"])
+            self.assertEqual(bild[:8], b"\x89PNG\r\n\x1a\n")
+            breite, hoehe = int.from_bytes(bild[16:20], "big"), int.from_bytes(bild[20:24], "big")
+            self.assertEqual((breite, hoehe), (groesse, groesse), icon["src"])
+
+    def test_startseite_verweist_auf_manifest_und_farben(self):
+        _, _, _, seite = self.holen("/")
+        text = seite.decode()
+        for erwartet in ('rel="manifest" href="manifest.webmanifest"', 'rel="apple-touch-icon"', 'name="theme-color"'):
+            self.assertIn(erwartet, text)
+
+    def test_service_worker_wird_ohne_langes_zwischenspeichern_ausgeliefert(self):
+        status, typ, cache, koerper = self.holen("/sw.js")
+        self.assertEqual((status, typ, cache), (200, "text/javascript; charset=utf-8", "no-cache"))
+        text = koerper.decode()
+        self.assertNotIn("/api", text.replace("(/api/…)", ""), "der Service Worker darf die API nicht anfassen")
+        # Jede Datei der Hülle existiert; sonst scheitert die Installation.
+        pfade = re.findall(r'"(/[^"]*)"', text.split("const HUELLE")[1].split("];")[0])
+        self.assertIn("/app.js", pfade)
+        for pfad in pfade:
+            self.assertEqual(self.holen(pfad)[0], 200, pfad)
+
+    def test_daten_der_api_bleiben_ohne_zwischenspeicher(self):
+        status, _, cache, _ = self.holen("/api/sitzung")
+        self.assertEqual(cache, "no-store", f"Status {status}")
+
+
+@unittest.skipIf(sync_playwright is None and not PFLICHT, "Playwright nicht installiert")
+class PwaBrowser(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.pw = sync_playwright().start()
+        eigener = os.environ.get("HOMEBASE_TEST_BROWSER")
+        try:
+            optionen = {"executable_path": eigener} if eigener and not PFLICHT else {"channel": "msedge"}
+            cls.browser = cls.pw.chromium.launch(**optionen)
+        except Exception as fehler:  # noqa: BLE001
+            cls.pw.stop()
+            if PFLICHT:
+                raise
+            raise unittest.SkipTest(f"Microsoft Edge nicht startbar: {fehler}") from None
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.pw.stop()
+
+    def test_ohne_netz_startet_die_huelle_und_meldet_stand_unbekannt_ohne_daten_im_speicher(self):
+        sv = server_starten()
+        self.addCleanup(sv.server_close)
+        basis = f"http://127.0.0.1:{sv.server_address[1]}/"
+        kontext = self.browser.new_context(viewport={"width": 375, "height": 812}, locale="de-DE")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.goto(basis)
+        seite.get_by_label("Zugangscode").fill(CODE)
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.get_by_role("heading", name="Mein Tag").or_(seite.get_by_role("heading", name="Heute")).first.wait_for()
+        seite.evaluate("navigator.serviceWorker.ready.then(() => true)")
+        eintraege = seite.evaluate("""async () => {
+            const namen = await caches.keys();
+            const urls = [];
+            for (const n of namen) for (const a of await (await caches.open(n)).keys()) urls.push(new URL(a.url).pathname);
+            return { namen, urls };
+        }""")
+        self.assertEqual(eintraege["namen"], ["homebase-huelle"])
+        self.assertTrue(eintraege["urls"], "Hülle nicht zwischengespeichert")
+        self.assertFalse([u for u in eintraege["urls"] if u.startswith("/api/")], "Daten dürfen nie im Zwischenspeicher liegen")
+
+        fehler = []
+        seite.on("pageerror", lambda e: fehler.append(str(e)))
+        meldung = seite.get_by_text("Keine Verbindung zum homebase-Server. Stand unbekannt.")
+        # 1. Gerät ohne Netz
+        kontext.set_offline(True)
+        seite.reload()
+        meldung.wait_for()
+        self.assertEqual(seite.title(), "homebase")
+        self.assertEqual(seite.get_by_role("button", name="Erneut versuchen").count(), 1)
+        kontext.set_offline(False)
+        # 2. Server nicht erreichbar (Verbindung verweigert)
+        sv.shutdown()
+        sv.server_close()
+        seite.reload()
+        meldung.wait_for()
+        self.assertEqual(fehler, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

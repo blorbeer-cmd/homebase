@@ -4732,3 +4732,8 @@ for (const link of handyNav.querySelectorAll("[data-icon]")) {
       el("button", { type: "button", class: "primary", onclick: () => location.reload() }, "Erneut versuchen")));
   }
 })();
+
+// App-Hülle für den Start ohne Netz (sw.js): nur Oberfläche, nie Daten. Ohne HTTPS gibt es keinen Service Worker.
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => { navigator.serviceWorker.register("/sw.js").catch(() => {}); });
+}

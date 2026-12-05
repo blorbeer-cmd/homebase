@@ -33,7 +33,8 @@ from .ansicht import ELTERN, FAMILIE
 from .regeln import Einstellungen
 
 STATIC = Path(__file__).parent / "static"
-STATIC_TYPEN = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml"}
+STATIC_TYPEN = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml",
+                ".png": "image/png", ".webmanifest": "application/manifest+json"}
 COOKIE = "homebase_sitzung"
 SITZUNGSDAUER = {ELTERN: 12 * 3600, FAMILIE: 90 * 24 * 3600}
 MAX_KOERPER = 16384
