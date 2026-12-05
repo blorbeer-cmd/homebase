@@ -24,7 +24,7 @@ const zustand = {
   // fertig bzw. nie angekommen – und (2) danach ein Abruf mit genau diesen Tagen erfolgreich war.
   offeneAuftraege: new Map(),
   essenAuftragLaeuft: false,  // ein Essensauftrag wird gesendet (Essensansicht oder Tagesdialog; gilt über Ansichten hinweg)
-  essenAbgewaehlt: new Set(), zeitraumWerte: null, zeitraumKalender: null, festMonat: null, standUngeprueft: false, offlineGrund: null, erhaltenePlaetze: [], handyMonatOffen: null, handyMonatUebernahme: null, stoerNummer: 0, ausnahmeRueckmeldung: null,
+  essenAbgewaehlt: new Set(), zeitraumWerte: null, zeitraumKalender: null, festMonat: null, standUngeprueft: false, offlineGrund: null, erhaltenePlaetze: [], handyMonatOffen: null, handyMonatUebernahme: null, stoerNummer: 0, abrufeBeendet: 0, ausnahmeRueckmeldung: null,
 };
 const inhalt = document.getElementById("inhalt");
 const banner = document.getElementById("banner");
@@ -429,30 +429,35 @@ async function routeZeichnen({ hintergrund = false } = {}) {
     const daten = await api(pfad);
     offeneAuftraegeAbgleichen(daten, abrufBeginn);
     if (!istAktuell()) return;
-    // Eine Antwort auf einen Abruf, der vor einer Störung (Offline, Serverfehler) begann, kann überholt sein: Sie gibt nichts frei.
-    if (stoerung !== zustand.stoerNummer) return;
+    // Eine Antwort auf einen Abruf, der vor einer Störung (Offline, Serverfehler) begann, kann überholt sein: Sie gibt nichts frei
+    // und zeigt nichts als gesichert an. Gab es noch keinen Stand (Erstabruf), steht „Keine Verbindung“ statt eines alten Stands.
+    if (stoerung !== zustand.stoerNummer) {
+      if (!zustand.letzteDaten) verbindungsfehlerZeigen(true);
+      return;
+    }
     if (hintergrund && vorschauOffen()) {
-      // Läuft gerade ein Auftrag, entscheidet dessen Abschluss. Sonst gilt: Frische Daten und offene Vorschau werden gemeinsam
-      // übernommen. Ist der Essensstand unverändert, bleibt die Vorschau (und wird frei, wenn der Stand vorher ungeprüft war);
-      // hat er sich geändert, wird sie verworfen, denn ihre Zahlen passen dann nicht mehr.
+      // Läuft gerade ein Auftrag, entscheidet dessen Abschluss.
       if (zustand.essenAuftragLaeuft) return;
       const vorherige = zustand.letzteDaten;
       const gleich = Boolean(vorherige) && vorherige.route.ansicht === r.ansicht && vorherige.route.datum === r.datum
         && essenSignatur(vorherige.daten) === essenSignatur(daten);
-      if (gleich && !zustand.standUngeprueft) return;
       zustand.letzteDaten = { route: r, daten };
       zustand.letzterAbruf = new Date();
-      if (gleich) {
+      if (gleich && !zustand.standUngeprueft) {
+        // Essen unverändert: Die übrigen Angaben (z. B. Kalenderstand) werden übernommen, die Vorschau bleibt.
         zeichnenMitVorschau(r, daten, false);
-        bannerSetzen(null);
-        standGeprueft();
         tagDialogAuffrischen({ offeneBestaetigungBehalten: true, daten });
-      } else {
-        standGeprueft();
-        zeichnen(r, daten);
-        bannerSetzen("Der Essensstand hat sich geändert. Offene Vorschauen wurden verworfen – bitte bei Bedarf neu berechnen.");
-        tagDialogAuffrischen({ daten });
+        return true;
       }
+      // Nach einer Störung oder bei geändertem Essen passt die Vorschau nicht sicher zum Stand (ein Zeitraum kann Wochen außerhalb
+      // der angezeigten betreffen): Sie wird verworfen und lässt sich neu berechnen; nie wieder freigegeben.
+      const nachStoerung = zustand.standUngeprueft;
+      standGeprueft();
+      zeichnen(r, daten);
+      bannerSetzen(nachStoerung
+        ? "Wieder verbunden. Offene Vorschauen wurden verworfen, weil sich der Stand inzwischen geändert haben kann – bitte neu berechnen."
+        : "Der Essensstand hat sich geändert. Offene Vorschauen wurden verworfen – bitte bei Bedarf neu berechnen.");
+      tagDialogAuffrischen({ daten });
       return true;
     }
     standGeprueft();  // ein erfolgreicher Abruf gibt gesperrte Bestätigungen wieder frei
@@ -473,25 +478,33 @@ async function routeZeichnen({ hintergrund = false } = {}) {
       && zustand.letzteDaten.route.ansicht === r.ansicht && zustand.letzteDaten.route.datum === r.datum;
     if ((e instanceof Verbindungsfehler || hintergrund) && gleicheAnsicht) {  // auch ein Serverfehler beim Nachladen lässt die Ansicht stehen
       zeigeLetztenStand({ serverfehler: !(e instanceof Verbindungsfehler) });
-      tagDialogAuffrischen({ offeneBestaetigungBehalten: true });
+      tagDialogAuffrischen({ offeneBestaetigungBehalten: true, sofortVeraltet: true });
       return true;
     }
-    zustand.letzteDaten = null;
-    standPlatzieren();
-    standSetzen({ status: "unbekannt", zeilen: ["Keine aktuellen Daten geladen."] });
-    inhalt.replaceChildren(el("div", { class: "state fehler", role: "alert" },
-      el("p", {}, e instanceof Verbindungsfehler ? "Keine Verbindung. Stand unbekannt." : `Laden fehlgeschlagen: ${e.message}`),
-      el("button", { type: "button", class: "primary", onclick: () => route() }, "Erneut versuchen"),
-    ));
+    verbindungsfehlerZeigen(e instanceof Verbindungsfehler, e.message);
     return true;
+  } finally {
+    zustand.abrufeBeendet++;  // beobachtbarer Abschluss jeder Antwort (auch einer verworfenen), z. B. für Tests
   }
+}
+
+function verbindungsfehlerZeigen(verbindung, text = "") {
+  zustand.letzteDaten = null;
+  standPlatzieren();
+  standSetzen({ status: "unbekannt", zeilen: ["Keine aktuellen Daten geladen."] });
+  inhalt.replaceChildren(el("div", { class: "state fehler", role: "alert" },
+    el("p", {}, verbindung ? "Keine Verbindung. Stand unbekannt." : `Laden fehlgeschlagen: ${text}`),
+    el("button", { type: "button", class: "primary", onclick: () => route() }, "Erneut versuchen"),
+  ));
 }
 
 // Regelmäßiges Nachladen: Das Profil wird nicht neu gezeichnet, damit Eingaben erhalten bleiben.
 function aktualisieren() {
   if (document.hidden || !zustand.rolle) return;
   if (vorschauOffen() && !zustand.standUngeprueft) return;  // offene oder noch ladende Vorschau: erst bestätigen oder verwerfen (außer der Stand ist ungeprüft: dann prüfen)
-  if (inhalt.querySelector(".handy-monat:not([hidden]):not(.fest)")) return;  // nur der aufgeklappte Handy-Kalender, nicht die feste PC-Spalte
+  // Der aufgeklappte Handy-Kalender (nicht die feste PC-Spalte) hält den Takt an, außer der Stand ist ungeprüft: Dann wird geprüft,
+  // Kalender, Monat und Fokus bleiben beim Neuzeichnen erhalten.
+  if (inhalt.querySelector(".handy-monat:not([hidden]):not(.fest)") && !zustand.standUngeprueft) return;
   const fokus = document.activeElement;
   if (fokus && inhalt.contains(fokus) && fokus.matches("input, select, textarea")) return;
   if (!DATENANSICHTEN.has(aktuelleRoute().ansicht)) return;
@@ -508,6 +521,8 @@ function bannerSetzen(text) {
 const BESTAETIGUNGEN = ".vorschau-box .actions .primary, .einzel-bestaetigung .actions .primary";
 function bestaetigungenSperren() {
   if (!zustand.standUngeprueft) return;
+  // Jede Vorschau enthält Aussagen zum Bestellstand, auch eine ohne mögliche Aktion: alle kennzeichnen, nicht nur die mit Knopf.
+  for (const box of document.querySelectorAll(".vorschau-box, .einzel-bestaetigung")) vorschauUngeprueft(box);
   for (const k of document.querySelectorAll(BESTAETIGUNGEN)) {
     if (k.disabled) continue;
     k.disabled = true;
@@ -515,36 +530,32 @@ function bestaetigungenSperren() {
     vorschauUngeprueft(k.closest(".vorschau-box, .einzel-bestaetigung"));
   }
 }
+// Ein erfolgreicher Abruf beendet den ungeprüften Zustand. Vorschauen aus dieser Zeit werden dabei nicht wieder freigegeben, sondern
+// mit dem frischen Stand neu gezeichnet und damit verworfen (Hauptansicht und Tagesdialog); sie lassen sich neu berechnen.
 function standGeprueft() {
   if (!zustand.standUngeprueft) return;
   zustand.standUngeprueft = false;
   zustand.offlineGrund = null;
-  for (const k of document.querySelectorAll("[data-offline-gesperrt]")) { k.disabled = false; delete k.dataset.offlineGesperrt; }
-  for (const box of document.querySelectorAll("[data-vorschau-ungeprueft]")) vorschauGeprueft(box);
 }
 
 // Eine offene Vorschau stammt aus dem zuletzt geprüften Stand. Solange der Stand ungeprüft ist, steht das auch in ihren Zeilen
 // und Zahlen (nicht nur am gesperrten Knopf); sie zeigt nie „nicht bestellt“ oder „nichts bestellt“ als gesichert.
 const VORSCHAU_ZEILEN = "h3.abschnitt, .vorschau-liste > li > .small, .vorschau-liste details li, .einzel-bestaetigung > .small:first-child";
 function vorschauUngeprueft(box) {
-  if (!box || box.dataset.vorschauUngeprueft !== undefined) return;
+  if (!box) return;
+  // Kein Merker am Behälter: Der Platz im Tagesdialog bekommt später neuen Inhalt; jede Zeile wird einzeln (einmal) gekennzeichnet.
   box.dataset.vorschauUngeprueft = "";
   const zeilen = box.matches(VORSCHAU_ZEILEN) ? [box] : [...box.querySelectorAll(VORSCHAU_ZEILEN)];
   for (const z of zeilen) {
-    if (z.dataset.ohneHinweis !== undefined || z.matches(".vorschau-laedt")) continue;
+    if (z.dataset.ohneHinweis !== undefined || z.matches(".vorschau-laedt, .einzel-laedt")) continue;
     z.dataset.ohneHinweis = z.textContent;
     z.textContent = `${z.textContent} · Stand unbekannt`;
   }
-  if (box.matches(".vorschau-box")) {
+  if (box.matches(".vorschau-box") && !box.querySelector(":scope > .vorschau-ungeprueft")) {
     box.prepend(el("p", { class: "small vorschau-ungeprueft", role: "status" },
       "Stand unbekannt: Die Angaben dieser Vorschau stammen aus dem zuletzt geprüften Stand und können überholt sein. "
-      + "Bestätigen ist erst möglich, wenn der Stand wieder geprüft ist."));
+      + "Bestätigen ist gesperrt; nach dem Wiederverbinden wird sie verworfen und lässt sich neu berechnen."));
   }
-}
-function vorschauGeprueft(box) {
-  delete box.dataset.vorschauUngeprueft;
-  for (const z of box.querySelectorAll("[data-ohne-hinweis]")) { z.textContent = z.dataset.ohneHinweis; delete z.dataset.ohneHinweis; }
-  box.querySelector(":scope > .vorschau-ungeprueft")?.remove();
 }
 
 // Nur der Essensstand zählt für die Frage, ob eine offene Vorschau noch zu den frischen Daten passt (kein Abrufzeitpunkt).
@@ -594,8 +605,8 @@ function zeichnenMitVorschau(letzteRoute, daten, offline) {
 }
 
 function zeigeLetztenStand({ serverfehler = false } = {}) {
+  zustand.stoerNummer++;  // Abrufe, die vorher begannen, geben später nichts mehr frei (auch ein noch laufender Erstabruf)
   if (!zustand.letzteDaten || !DATENANSICHTEN.has(aktuelleRoute().ansicht)) return;
-  zustand.stoerNummer++;  // Abrufe, die vorher begannen, geben später nichts mehr frei
   const zeit = zustand.letzterAbruf.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
   // Ein erreichbarer Server mit Fehlerantwort ist nicht „offline“: Die Ursache steht im Text, der Stand bleibt unbekannt.
   bannerSetzen(serverfehler
@@ -633,7 +644,7 @@ document.querySelector(".skip").addEventListener("click", (ereignis) => {
   inhalt.focus();
 });
 window.addEventListener("online", aktualisieren);  // das Browserereignis meldet nur eine Verbindung; freigegeben wird nach einem erfolgreichen Abruf
-window.addEventListener("offline", () => { zeigeLetztenStand(); tagDialogAuffrischen({ offeneBestaetigungBehalten: true }); });
+window.addEventListener("offline", () => { zeigeLetztenStand(); tagDialogAuffrischen({ offeneBestaetigungBehalten: true, sofortVeraltet: true }); });
 document.addEventListener("visibilitychange", aktualisieren);
 setInterval(aktualisieren, AKTUALISIEREN_MS);
 // Echtes MensaMax: Solange ein Auftrag mit unklaren Tagen offen ist, fragt die Seite öfter nach seinem endgültigen Ausgang.
@@ -1715,8 +1726,9 @@ function tagKarte(tag) {
     hinweisListe(tag, true),
     eintraege.length
       ? zeitachse(eintraege, true)
+      : zustand.offlineAnzeige ? el("p", { class: "small muted" }, "Stand unbekannt")  // offline nie „keine Termine“
       : (kalenderstandUnklar(tag) ? null : el("p", { class: "small muted" }, "Keine Kita, keine Termine")),
-    zustand.rolle === "eltern" ? el("button", { type: "button", class: "tag-bearbeiten", onclick: () => tagBearbeiten(tag),
+    zustand.rolle === "eltern" && erlaubtesDatum(tag.datum) ? el("button", { type: "button", class: "tag-bearbeiten", onclick: () => tagBearbeiten(tag),
       "aria-label": `${tag.titel} bearbeiten` }, "Bearbeiten") : null);
 }
 
@@ -1730,7 +1742,7 @@ function wochenKopf(titel, daten, zusammenfassung, ziel) {
         el("a", { class: "nav-btn ghost jetzt", href: `#/${ziel}/${daten.heute}`, "data-fokus": "heute-link", "aria-label": "Heute (diese Woche)",
           "aria-current": daten.heute >= daten.start && daten.heute <= daten.ende ? "date" : null }, "Heute"),
         navKnopf(`#/${ziel}/${begrenzterTag(plusTage(daten.start, -7))}`, "Vorwoche", "links", "Vorwoche", erlaubtesDatum(plusTage(daten.start, -1))),
-        datumWahl(daten.start, "Woche wählen (beliebiger Tag)", (d) => `#/${ziel}/${d}`),
+        datumWahl(begrenzterTag(daten.start), "Woche wählen (beliebiger Tag)", (d) => `#/${ziel}/${d}`),
         navKnopf(`#/${ziel}/${plusTage(daten.start, 7)}`, "Nächste Woche", "rechts", "Nächste Woche", erlaubtesDatum(plusTage(daten.start, 7))))));
 }
 
@@ -1947,7 +1959,7 @@ function monatsZeitraum(von, bis, heute, { schluessel = "essen", einzeln = () =>
   // Fortschritt und Monat überstehen ein Neuzeichnen (Hintergrundabruf), solange die Felder unverändert sind.
   const alt = zustand.zeitraumKalender;
   const passt = alt && alt.schluessel === schluessel && alt.von === von.value && alt.bis === bis.value;
-  let monatsanfang = passt ? alt.monatsanfang : (von.value || heute).slice(0, 7) + "-01";
+  let monatsanfang = passt ? alt.monatsanfang : begrenzterTag(von.value || heute).slice(0, 7) + "-01";
   let wartetAufEnde = passt ? alt.wartetAufEnde : false;
   const titel = el("h3", { "aria-live": "polite" });
   const anzeige = el("p", { class: "zeitraum-anzeige", role: "status" });
@@ -2454,7 +2466,7 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
         rueck().textContent = "";
         // Platzhalter: Solange die Vorschau lädt, gilt sie als offene Bestätigung. Das regelmäßige Nachladen zeichnet
         // den Dialog dann nicht neu (sonst käme die Antwort in einer entfernten Zeile an).
-        bestaetigungsPlatz().replaceChildren(el("span", { class: "small muted" }, "Vorschau wird geladen …"));
+        bestaetigungsPlatz().replaceChildren(el("span", { class: "small muted einzel-laedt" }, "Vorschau wird geladen …"));
         try {
           const v = await api("/api/essen/vorschau", { method: "POST", body: JSON.stringify(anfrage) });
           if (veraltet()) return;
@@ -2564,7 +2576,7 @@ function terminAbschnittErsetzen(dialog, tag, standVeraltet) {
   dialog.querySelector('[data-abschnitt="termine"]')?.replaceWith(terminAbschnitt(tag, standVeraltet));
 }
 
-async function tagDialogAuffrischen({ offeneBestaetigungBehalten = false, daten = null } = {}) {
+async function tagDialogAuffrischen({ offeneBestaetigungBehalten = false, daten = null, sofortVeraltet = false } = {}) {
   const dialog = document.getElementById("tag-dialog");
   if (!dialog?.open || !tagDialogAnsicht) return;
   const nr = tagDialogNummer;
@@ -2582,7 +2594,8 @@ async function tagDialogAuffrischen({ offeneBestaetigungBehalten = false, daten 
     if (bestaetigungOffen()) {
       const offene = [...dialog.querySelectorAll(".einzel-bestaetigung")].filter((b) => b.childElementCount);  // auch eine ladende Vorschau
       // Dieselben Essensdaten wie im Dialog (und der Dialog zeigt sie nicht als ungeprüft)? Dann bleibt die Vorschau gültig.
-      const unveraendert = !veraltet && essenSignatur(neuerTag) === essenSignatur(tagDialogAnsicht.tag);
+      // Nach einer Störung (Dialog zeigte „Stand unbekannt“) wird die Vorschau nie wieder freigegeben, sondern verworfen.
+      const unveraendert = !veraltet && !tagDialogAnsicht.veraltet && essenSignatur(neuerTag) === essenSignatur(tagDialogAnsicht.tag);
       const zuruecksetzen = (b, gesperrt) => {
         // Die Vorschau (dasselbe Element mit seinen Knöpfen) zieht in den neu gezeichneten Dialog um; ihre Rückmeldung auch.
         const ziel = dialog.querySelector(`.einzel-bestaetigung[data-kind="${b.dataset.kind}"]`);
@@ -2594,7 +2607,7 @@ async function tagDialogAuffrischen({ offeneBestaetigungBehalten = false, daten 
           ziel.ersetztDurch = b;
           ziel.replaceWith(b);
         }
-        if (gesperrt) { offlineSperren(b); vorschauUngeprueft(b); } else vorschauGeprueft(b);
+        if (gesperrt) { offlineSperren(b); vorschauUngeprueft(b); }
       };
       // Offline mit offener Vorschau: Essensbereich auf „Stand unbekannt“ umstellen, bestätigt wird erst nach dem Wiederverbinden.
       if (veraltet && offene.length) {
@@ -2602,26 +2615,25 @@ async function tagDialogAuffrischen({ offeneBestaetigungBehalten = false, daten 
         for (const b of offene) zuruecksetzen(b, true);
         return;
       }
-      // Wieder geprüft, Essensstand unverändert: Der Dialog zeigt den frischen Stand und behält die Vorschau, jetzt bestätigbar.
-      if (unveraendert && offene.length && tagDialogAnsicht.veraltet) {
-        tagBearbeiten(neuerTag, nachricht, tagDialogAnsicht.ausloeser, nr, { veraltet: false });
-        for (const b of offene) zuruecksetzen(b, false);
-        return;
-      }
       if (unveraendert || !offene.length) {
         terminAbschnittErsetzen(dialog, neuerTag, veraltet);
         return;
       }
-      // Der Essensstand hat sich geändert: Die Vorschau passt nicht mehr und wird verworfen (sie lässt sich neu berechnen).
+      // Der Essensstand hat sich geändert oder war ungeprüft: Die Vorschau wird verworfen (sie lässt sich neu berechnen).
     }
     tagBearbeiten(neuerTag, nachricht, tagDialogAnsicht.ausloeser, nr, { veraltet });
   };
+  // Beim Verbindungsabbruch sofort „Stand unbekannt“, ohne auf einen weiteren Abruf zu warten.
+  if (sofortVeraltet) { anwenden(tagDialogAnsicht.tag, true); return; }
   const ausHauptansicht = tagAusDaten(daten, datum);
   if (ausHauptansicht) { anwenden(ausHauptansicht); return; }
   const abrufBeginn = Date.now();
+  const stoerung = zustand.stoerNummer;
   try {
     const neu = await api(`/api/tag?datum=${encodeURIComponent(datum)}`);
     offeneAuftraegeAbgleichen(neu, abrufBeginn);
+    // Wie in der Hauptansicht: Eine Antwort auf einen Abruf von vor einer Störung zählt nicht als geprüfter Stand.
+    if (stoerung !== zustand.stoerNummer) { anwenden(tagDialogAnsicht.tag, true); return; }
     anwenden(neu.tag);
   } catch {
     anwenden(tagDialogAnsicht.tag, true);
@@ -4020,6 +4032,16 @@ function zeichnen(route, daten, offline = false) {
   }
   essenDetailsAuffrischen();  // ein offenes Essens-Detailfenster zeigt nie einen älteren Stand als die Ansicht
 }
+// Unter 1000 px blendet das Layout die feste Kalenderspalte aus (ohne Neuzeichnen): Ihr Fokus geht an die Datumswahl im Kopf.
+matchMedia("(min-width: 1000px)").addEventListener("change", (ereignis) => {
+  if (ereignis.matches || handyBreite.matches) return;
+  // Der Browser meldet den verlorenen Fokus mitunter erst nach diesem Ereignis: danach prüfen.
+  setTimeout(() => {
+    if (kalenderFokusVerloren?.wurzel !== ".kalender-spalte" || (document.activeElement && document.activeElement !== document.body)) return;
+    kalenderFokusVerloren = null;
+    inhalt.querySelector(".datum-wahl")?.focus({ preventScroll: true });
+  });
+});
 handyBreite.addEventListener("change", () => {
   // Eine angezeigte oder ladende Vorschau und ein begonnener Entwurf überstehen die Layoutänderung (Abschluss-Review, Finding 2).
   if (inhalt.querySelector(".vorschau-box:not(:empty), .vorschau-laedt, form[data-entwurf]")) return;
@@ -4408,7 +4430,7 @@ function ausnahmeFormular(planung, vorgabe, { handy = false } = {}) {
     art.value = vorgabe.art;
     anpassen();
     if (planung.kinder.some((k) => k.id === vorgabe.kind)) wer.value = vorgabe.kind;
-    if (/^\d{4}-\d{2}-\d{2}$/.test(vorgabe.datum || "")) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(vorgabe.datum || "") && erlaubtesDatum(vorgabe.datum)) {
       datum.value = datumBis.value = vorgabe.datum;
       kalender?.aktualisieren(AUSNAHME_ARTEN[art.value].zeitraum ? "Zeitraum" : "Tag", true);  // Auswahl und Monat folgen der Vorgabe
     }
