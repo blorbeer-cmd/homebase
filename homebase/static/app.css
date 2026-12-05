@@ -507,14 +507,16 @@ input.datum-wahl { width: auto; background: var(--sheet); }
 .tag.heute { border-color: var(--plum); box-shadow: inset 0 0 0 1px var(--plum); }
 .tag.achtung { border-color: var(--alert); }
 /* Datum links, Essenskürzel immer in derselben Zeile rechts */
-.tag-kopf { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-1); }
-.tag-kopf .kuerzel-reihe { flex-wrap: nowrap; }
+/* Bei vielen Kindern rutschen die Kürzel in eine eigene Zeile unter das Datum, statt Datum und Nachbarkarte zu überdecken */
+.tag-kopf { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1); }
+.tag-kopf .kuerzel-reihe { flex-wrap: wrap; min-width: 0; max-width: 100%; }
 .tag-link {
   display: inline-flex; flex-direction: column; justify-content: center; align-items: flex-start; min-width: 0;
   min-height: var(--touch); padding: 0 var(--space-2); margin-left: calc(-1 * var(--space-2));
   border-radius: var(--radius-s); color: var(--ink); text-decoration: none; line-height: 1.15;
 }
-.tag-link:hover { background: var(--lilac); color: var(--plum); }
+a.tag-link:hover { background: var(--lilac); color: var(--plum); }
+.nav-btn[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 .tag-link .wt { font-size: var(--text-s); color: var(--muted-ink); font-weight: 600; white-space: nowrap; }
 .tag-link .heute-marke { color: var(--plum); }
 .tag-link .dt { font-size: var(--text-l); font-weight: 700; white-space: nowrap; }

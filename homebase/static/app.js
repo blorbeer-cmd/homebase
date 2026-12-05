@@ -24,7 +24,7 @@ const zustand = {
   // fertig bzw. nie angekommen – und (2) danach ein Abruf mit genau diesen Tagen erfolgreich war.
   offeneAuftraege: new Map(),
   essenAuftragLaeuft: false,  // ein Essensauftrag wird gesendet (Essensansicht oder Tagesdialog; gilt über Ansichten hinweg)
-  essenAbgewaehlt: new Set(), zeitraumWerte: null, zeitraumKalender: null, festMonat: null, standUngeprueft: false, offlineGrund: null, erhaltenePlaetze: [], handyMonatOffen: null, ausnahmeRueckmeldung: null,
+  essenAbgewaehlt: new Set(), zeitraumWerte: null, zeitraumKalender: null, festMonat: null, standUngeprueft: false, offlineGrund: null, erhaltenePlaetze: [], handyMonatOffen: null, handyMonatUebernahme: null, stoerNummer: 0, ausnahmeRueckmeldung: null,
 };
 const inhalt = document.getElementById("inhalt");
 const banner = document.getElementById("banner");
@@ -368,15 +368,30 @@ async function route(optionen = {}) {
 // Datenstand-Abruf oder Breitenwechsel auslöst (sonst verlieren Tastatur und Screenreader ihre Stelle).
 function kalenderFokusMerken() {
   const fokus = document.activeElement;
-  if (!fokus || !inhalt.contains(fokus) || !fokus.matches("button") || !fokus.closest(".kalender-spalte, .zeitraum-monat, .handy-monat")) return null;
-  return { datum: fokus.dataset.datum || null, name: fokus.getAttribute("aria-label"),
+  return fokus && inhalt.contains(fokus) ? kalenderFokusBeschreiben(fokus) : null;
+}
+// Blendet ein Breitenwechsel die feste Kalenderspalte aus, verliert ihr Knopf den Fokus schon vor dem Neuzeichnen: Dieser Merker
+// hält den Knopf fest, dessen Fokus nur durch das Layout verschwand (jeder andere Fokus löscht ihn wieder).
+let kalenderFokusVerloren = null;
+document.addEventListener("focusout", (ereignis) => {
+  const ziel = ereignis.target;
+  kalenderFokusVerloren = !ereignis.relatedTarget && ziel instanceof Element && ziel.isConnected && !ziel.checkVisibility()
+    ? kalenderFokusBeschreiben(ziel) : null;
+}, true);
+document.addEventListener("focusin", () => { kalenderFokusVerloren = null; }, true);
+function kalenderFokusBeschreiben(fokus) {
+  if (!fokus.matches("button") || !fokus.closest(".kalender-spalte, .zeitraum-monat, .handy-monat")) return null;
+  return { datum: fokus.dataset.datum || null, name: fokus.getAttribute("aria-label"), merker: fokus.dataset.merker || null,
+    monat: fokus.closest(".handy-monat")?.dataset.monat || null,
     wurzel: fokus.closest(".kalender-spalte") ? ".kalender-spalte" : fokus.closest(".zeitraum-monat") ? ".zeitraum-monat" : ".handy-monat" };
 }
 function kalenderFokusZurueck(merker) {
   if (!merker) return;
   if (document.activeElement && document.activeElement !== document.body && inhalt.contains(document.activeElement)) return;
-  const wurzel = inhalt.querySelector(merker.wurzel);
+  // Die feste PC-Spalte gibt es auf dem Handy nicht: Dort übernimmt der aufgeklappte Handy-Kalender Fokus und Monat.
+  const wurzel = inhalt.querySelector(merker.wurzel) ?? (merker.wurzel === ".kalender-spalte" ? inhalt.querySelector(".handy-monat:not([hidden])") : null);
   const ziel = merker.datum ? wurzel?.querySelector(`button[data-datum="${merker.datum}"]`)
+    : merker.merker ? wurzel?.querySelector(`button[data-merker="${merker.merker}"]`)
     : [...(wurzel?.querySelectorAll("button[aria-label]") || [])].find((b) => b.getAttribute("aria-label") === merker.name);
   ziel?.focus({ preventScroll: true });
 }
@@ -409,12 +424,38 @@ async function routeZeichnen({ hintergrund = false } = {}) {
   const pfad = `${wochenDaten ? "/api/woche" : "/api/tag"}${r.datum ? `?datum=${r.datum}` : ""}`;
   offeneAuftraegeKlaeren();  // offene Aufträge beim Server klären (anhand ihrer Kennung)
   const abrufBeginn = Date.now();
+  const stoerung = zustand.stoerNummer;
   try {
     const daten = await api(pfad);
     offeneAuftraegeAbgleichen(daten, abrufBeginn);
     if (!istAktuell()) return;
+    // Eine Antwort auf einen Abruf, der vor einer Störung (Offline, Serverfehler) begann, kann überholt sein: Sie gibt nichts frei.
+    if (stoerung !== zustand.stoerNummer) return;
+    if (hintergrund && vorschauOffen()) {
+      // Läuft gerade ein Auftrag, entscheidet dessen Abschluss. Sonst gilt: Frische Daten und offene Vorschau werden gemeinsam
+      // übernommen. Ist der Essensstand unverändert, bleibt die Vorschau (und wird frei, wenn der Stand vorher ungeprüft war);
+      // hat er sich geändert, wird sie verworfen, denn ihre Zahlen passen dann nicht mehr.
+      if (zustand.essenAuftragLaeuft) return;
+      const vorherige = zustand.letzteDaten;
+      const gleich = Boolean(vorherige) && vorherige.route.ansicht === r.ansicht && vorherige.route.datum === r.datum
+        && essenSignatur(vorherige.daten) === essenSignatur(daten);
+      if (gleich && !zustand.standUngeprueft) return;
+      zustand.letzteDaten = { route: r, daten };
+      zustand.letzterAbruf = new Date();
+      if (gleich) {
+        zeichnenMitVorschau(r, daten, false);
+        bannerSetzen(null);
+        standGeprueft();
+        tagDialogAuffrischen({ offeneBestaetigungBehalten: true, daten });
+      } else {
+        standGeprueft();
+        zeichnen(r, daten);
+        bannerSetzen("Der Essensstand hat sich geändert. Offene Vorschauen wurden verworfen – bitte bei Bedarf neu berechnen.");
+        tagDialogAuffrischen({ daten });
+      }
+      return true;
+    }
     standGeprueft();  // ein erfolgreicher Abruf gibt gesperrte Bestätigungen wieder frei
-    if (hintergrund && vorschauOffen()) return;  // nächster Abruf nach Bestätigen oder Verwerfen der Vorschau
     const vorher = zustand.letzteDaten?.route;
     const neuerTag = !hintergrund && (r.ansicht === "tag" || r.ansicht === "heute" || (persoenlichesHandy() && ["woche", "essen"].includes(r.ansicht)))
       && (vorher?.ansicht !== r.ansicht || vorher?.datum !== r.datum || Boolean(vorher?.zeitraum) !== Boolean(r.zeitraum));
@@ -471,6 +512,7 @@ function bestaetigungenSperren() {
     if (k.disabled) continue;
     k.disabled = true;
     k.dataset.offlineGesperrt = "";
+    vorschauUngeprueft(k.closest(".vorschau-box, .einzel-bestaetigung"));
   }
 }
 function standGeprueft() {
@@ -478,6 +520,47 @@ function standGeprueft() {
   zustand.standUngeprueft = false;
   zustand.offlineGrund = null;
   for (const k of document.querySelectorAll("[data-offline-gesperrt]")) { k.disabled = false; delete k.dataset.offlineGesperrt; }
+  for (const box of document.querySelectorAll("[data-vorschau-ungeprueft]")) vorschauGeprueft(box);
+}
+
+// Eine offene Vorschau stammt aus dem zuletzt geprüften Stand. Solange der Stand ungeprüft ist, steht das auch in ihren Zeilen
+// und Zahlen (nicht nur am gesperrten Knopf); sie zeigt nie „nicht bestellt“ oder „nichts bestellt“ als gesichert.
+const VORSCHAU_ZEILEN = "h3.abschnitt, .vorschau-liste > li > .small, .vorschau-liste details li, .einzel-bestaetigung > .small:first-child";
+function vorschauUngeprueft(box) {
+  if (!box || box.dataset.vorschauUngeprueft !== undefined) return;
+  box.dataset.vorschauUngeprueft = "";
+  const zeilen = box.matches(VORSCHAU_ZEILEN) ? [box] : [...box.querySelectorAll(VORSCHAU_ZEILEN)];
+  for (const z of zeilen) {
+    if (z.dataset.ohneHinweis !== undefined || z.matches(".vorschau-laedt")) continue;
+    z.dataset.ohneHinweis = z.textContent;
+    z.textContent = `${z.textContent} · Stand unbekannt`;
+  }
+  if (box.matches(".vorschau-box")) {
+    box.prepend(el("p", { class: "small vorschau-ungeprueft", role: "status" },
+      "Stand unbekannt: Die Angaben dieser Vorschau stammen aus dem zuletzt geprüften Stand und können überholt sein. "
+      + "Bestätigen ist erst möglich, wenn der Stand wieder geprüft ist."));
+  }
+}
+function vorschauGeprueft(box) {
+  delete box.dataset.vorschauUngeprueft;
+  for (const z of box.querySelectorAll("[data-ohne-hinweis]")) { z.textContent = z.dataset.ohneHinweis; delete z.dataset.ohneHinweis; }
+  box.querySelector(":scope > .vorschau-ungeprueft")?.remove();
+}
+
+// Nur der Essensstand zählt für die Frage, ob eine offene Vorschau noch zu den frischen Daten passt (kein Abrufzeitpunkt).
+function essenSignatur(daten) {
+  const tage = [];
+  const besuchen = (wert) => {
+    if (Array.isArray(wert)) { wert.forEach(besuchen); return; }
+    if (!wert || typeof wert !== "object") return;
+    if (typeof wert.datum === "string" && Array.isArray(wert.kinder)) {
+      tage.push([wert.datum, wert.kinder.map((k) => [k.id, k.essen?.status, k.essen?.veraltet, k.essen?.abruf_fehler,
+        k.essen?.preis_cent, k.essen?.hinweis_art, k.essen?.in_bearbeitung])]);
+    }
+    Object.values(wert).forEach(besuchen);
+  };
+  besuchen(daten);
+  return JSON.stringify(tage);
 }
 new MutationObserver(bestaetigungenSperren).observe(document.body, { childList: true, subtree: true });
 
@@ -489,8 +572,30 @@ function offlineSperren(wurzel) {
   }
 }
 
+// Zeichnet die Ansicht neu und lässt eine geöffnete oder ladende Bestellvorschau (Wochenliste, Zeitraum) an ihrem Platz: Das neu
+// gezeichnete Formular verwendet dasselbe Platz-Element (erhaltenerPlatz), seine Handler verwerfen oder ersetzen die Vorschau also
+// wie vorher. Hat das neue Layout keinen Platz dafür (Breitenwechsel PC → Handy), steht sie in einem eigenen Abschnitt.
+function zeichnenMitVorschau(letzteRoute, daten, offline) {
+  const plaetze = [...inhalt.querySelectorAll(".vorschau-platz")].filter((platz) => platz.querySelector(".vorschau-box, .vorschau-laedt"));
+  const inhalte = plaetze.map((platz) => [...platz.childNodes]);  // der Aufbau des Formulars leert den Platz mitunter
+  zustand.erhaltenePlaetze = [...plaetze];
+  try {
+    zeichnen(letzteRoute, daten, offline);
+    for (const platz of zustand.erhaltenePlaetze) {
+      const meldung = el("p", { class: "form-meldung", role: "alert" });
+      platz.meldung = meldung;
+      platz.knopf = null;
+      inhalt.append(el("section", { class: "panel vorschau-verwaist", "aria-label": "Offene Vorschau" },
+        el("h2", {}, "Offene Vorschau"), meldung, platz));
+    }
+  } finally { zustand.erhaltenePlaetze = []; }
+  plaetze.forEach((platz, i) => platz.replaceChildren(...inhalte[i]));
+  return plaetze;
+}
+
 function zeigeLetztenStand({ serverfehler = false } = {}) {
   if (!zustand.letzteDaten || !DATENANSICHTEN.has(aktuelleRoute().ansicht)) return;
+  zustand.stoerNummer++;  // Abrufe, die vorher begannen, geben später nichts mehr frei
   const zeit = zustand.letzterAbruf.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
   // Ein erreichbarer Server mit Fehlerantwort ist nicht „offline“: Die Ursache steht im Text, der Stand bleibt unbekannt.
   bannerSetzen(serverfehler
@@ -501,16 +606,12 @@ function zeigeLetztenStand({ serverfehler = false } = {}) {
   zustand.offlineGrund = serverfehler ? "server" : "offline";
   bestaetigungenSperren();
   const fokusMerker = kalenderFokusMerken();
-  // Eine geöffnete oder ladende Bestellvorschau (Wochenliste, Zeitraum) behält ihren Platz: Das neu gezeichnete Formular
-  // verwendet dasselbe Platz-Element (erhaltenerPlatz), seine Handler verwerfen oder ersetzen die Vorschau also wie vorher.
   // Die übrige Ansicht zeigt den Stand als unbekannt; bestätigen lässt sich erst nach dem Wiederverbinden (der Server prüft
   // beim Senden erneut).
-  const plaetze = [...inhalt.querySelectorAll(".vorschau-platz")].filter((platz) => platz.querySelector(".vorschau-box, .vorschau-laedt"));
-  if (!plaetze.length && vorschauOffen()) return;
-  const inhalte = plaetze.map((platz) => [...platz.childNodes]);  // der Aufbau des Formulars leert den Platz mitunter
-  zustand.erhaltenePlaetze = [...plaetze];
-  try { zeichnen(letzteRoute, daten, true); } finally { zustand.erhaltenePlaetze = []; }
-  plaetze.forEach((platz, i) => { platz.replaceChildren(...inhalte[i]); offlineSperren(platz); });
+  const hatPlatz = [...inhalt.querySelectorAll(".vorschau-platz")].some((platz) => platz.querySelector(".vorschau-box, .vorschau-laedt"));
+  if (!hatPlatz && vorschauOffen()) return;
+  const plaetze = zeichnenMitVorschau(letzteRoute, daten, true);
+  for (const platz of plaetze) { offlineSperren(platz); for (const box of platz.querySelectorAll(".vorschau-box")) vorschauUngeprueft(box); }
   kalenderFokusZurueck(fokusMerker);
 }
 
@@ -578,21 +679,27 @@ function datenstand(tage, daten, offline) {
     }
   }
   const essenTeile = [];
-  if (essenFehler) essenTeile.push(`${essenFehler}× Abruf fehlgeschlagen`);
-  if (essenZuAlt) essenTeile.push(`${essenZuAlt}× zu alt`);
-  if (essenOhneStand) essenTeile.push(`${essenOhneStand}× ohne Stand`);
-  if (essenFehler || essenOhneStand) schlechter("unbekannt");
-  else if (essenZuAlt) schlechter("veraltet");
+  if (offline) {
+    // Offline oder nach einem Serverfehler ist jede Quelle ungeprüft; die Abruffehler einzelner Kind-Tage sind dann keine Aussage.
+    essenTeile.push("Stand unbekannt");
+  } else {
+    if (essenFehler) essenTeile.push(`${essenFehler}× Abruf fehlgeschlagen`);
+    if (essenZuAlt) essenTeile.push(`${essenZuAlt}× zu alt`);
+    if (essenOhneStand) essenTeile.push(`${essenOhneStand}× ohne Stand`);
+    if (essenFehler || essenOhneStand) schlechter("unbekannt");
+    else if (essenZuAlt) schlechter("veraltet");
+  }
   const zeilen = [{
     name: quelle,
-    text: `${essenTeile.length ? essenTeile.join(", ") : "aktuell"} · zuletzt ${standText(letzterEssenAbruf)}`,
+    text: `${essenTeile.length ? essenTeile.join(", ") : "aktuell"} · ${offline ? "letzter Abruf" : "zuletzt"} ${standText(letzterEssenAbruf)}`,
     problem: essenTeile.length > 0,
   }];
   for (const k of kalender.values()) {
     schlechter(k.stand);
-    const text = k.stand === "aktuell" ? `aktuell · ${standText(k.abgerufen)}`
+    const text = offline ? `Stand unbekannt · letzter Abruf ${standText(k.abgerufen)}`
+      : k.stand === "aktuell" ? `aktuell · ${standText(k.abgerufen)}`
       : k.stand === "veraltet" ? `veraltet · ${standText(k.abgerufen)}` : "Stand unbekannt";
-    zeilen.push({ name: k.name, text, problem: k.stand !== "aktuell" });
+    zeilen.push({ name: k.name, text, problem: offline || k.stand !== "aktuell" });
   }
   if (offline) zeilen.unshift(zustand.offlineGrund === "server"
     ? { name: "Abruf", text: "fehlgeschlagen (Server meldet einen Fehler) – angezeigt wird der letzte Stand", problem: true }
@@ -1079,7 +1186,7 @@ function unterReiter(beschriftung, eintraege, aktiv) {
 
 function ansichtUmschalter(aktiv, datum, heute) {
   return unterReiter("Tag oder Woche", [
-    ["tag", "Tag", datum === heute ? "#/heute" : `#/tag/${datum}`],
+    ["tag", "Tag", datum === heute ? "#/heute" : `#/tag/${begrenzterTag(datum)}`],
     ["woche", "Woche", `#/woche/${datum}`],
   ], aktiv);
 }
@@ -1091,7 +1198,12 @@ function organisierenTabs(aktiv) {
   return unterReiter("Organisieren", reiter, aktiv);
 }
 
-function navKnopf(href, text, richtung, beschriftung) {
+// Ziel außerhalb des erlaubten Bereichs (aktiv = false): kein Link, sondern ein abgeblendeter Platzhalter mit gleichem Namen.
+function navKnopf(href, text, richtung, beschriftung, aktiv = true) {
+  if (!aktiv) {
+    return el("span", { class: "nav-btn ghost pfeil", "aria-disabled": "true", role: "link", "aria-label": beschriftung },
+      richtung === "links" ? icon("links") : null, el("span", {}, text), richtung === "rechts" ? icon("rechts") : null);
+  }
   return el("a", { class: "nav-btn ghost pfeil", href, "aria-label": beschriftung },
     richtung === "links" ? icon("links") : null,
     el("span", {}, text),
@@ -1249,7 +1361,7 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
   const vorigerMonat = pfeil("links", "Voriger Monat", () => monatWechseln(-1));
   const naechsterMonat = pfeil("rechts", "Nächster Monat", () => monatWechseln(1));
   monat.append(el("div", { class: "handy-monatskopf" }, monatTitel,
-    el("button", { class: "handy-pfeil handy-monat-heute", type: "button", onclick: () => waehlen(heute) }, "Heute"),
+    el("button", { class: "handy-pfeil handy-monat-heute", type: "button", "data-merker": "heute", onclick: () => waehlen(heute) }, "Heute"),
     vorigerMonat, naechsterMonat),
   el("div", { class: "handy-monatswochentage", "aria-hidden": "true" },
     ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].map((name) => el("span", {}, name))),
@@ -1279,6 +1391,13 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
     monatsanfang = gemerkterMonat;
     zustand.handyMonatOffen = { schluessel: offenSchluessel, monatsanfang };
     zeigeMonat();
+  }
+  if (!fest && zustand.handyMonatUebernahme) {
+    // Breitenwechsel von der festen PC-Spalte: Der Handy-Kalender öffnet sich im zuletzt durchgeblätterten Monat.
+    const { monatsanfang: gemerkt } = zustand.handyMonatUebernahme;
+    zustand.handyMonatUebernahme = null;
+    umklappen(true);
+    if (gemerkt && monatErlaubt(gemerkt)) { monatsanfang = gemerkt; zustand.handyMonatOffen = { schluessel: offenSchluessel, monatsanfang }; zeigeMonat(); }
   }
   if (fest) {
     monat.classList.add("fest");
@@ -1312,6 +1431,7 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
   }
   function zeigeMonat() {
     monatTitel.textContent = handyMonatFormat.format(datumUTC(monatsanfang));
+    monat.dataset.monat = monatsanfang;
     const start = montagVon(monatsanfang);
     const ende = plusTage(montagVon(plusTage(monatVersetzt(1), -1)), 6);
     const tage = [];
@@ -1537,10 +1657,10 @@ function zeichneTag(route, daten, offline) {
       el("p", { class: "sub" }, tag.titel)),
     el("div", { class: "view-nav" },
       el("div", { class: "datum-nav" },
-        el("a", { class: "nav-btn ghost jetzt", href: "#/heute", "aria-current": tag.ist_heute ? "date" : null }, "Heute"),
-        navKnopf(`#/tag/${plusTage(tag.datum, -1)}`, "Vortag", "links", "Vorheriger Tag"),
+        el("a", { class: "nav-btn ghost jetzt", href: "#/heute", "data-fokus": "heute-link", "aria-current": tag.ist_heute ? "date" : null }, "Heute"),
+        navKnopf(`#/tag/${plusTage(tag.datum, -1)}`, "Vortag", "links", "Vorheriger Tag", erlaubtesDatum(plusTage(tag.datum, -1))),
         datumWahl(tag.datum, "Datum wählen", (d) => `#/tag/${d}`),
-        navKnopf(`#/tag/${plusTage(tag.datum, 1)}`, "Nächster Tag", "rechts", "Nächster Tag")),
+        navKnopf(`#/tag/${plusTage(tag.datum, 1)}`, "Nächster Tag", "rechts", "Nächster Tag", erlaubtesDatum(plusTage(tag.datum, 1)))),
       persoenlich ? null : bearbeiten));
   const haupt = el("section", { class: "panel", "aria-labelledby": "ablauf-titel" },
     persoenlich || familientablet ? null :
@@ -1577,14 +1697,20 @@ function mitKalenderSpalte(monat, inhaltAnsicht) {
 }
 
 // ---------- Woche ----------
+// Datum einer PC-Wochenkarte: Link zum Tag, außer der Tag liegt außerhalb des erlaubten Bereichs (dann nur Text).
+function tagLink(tag) {
+  const inhaltTag = [el("span", { class: "wt" }, wochentagKurz(tag.datum), tag.ist_heute ? el("span", { class: "heute-marke" }, " · heute") : null),
+    el("span", { class: "dt" }, datumKurz(tag.datum))];
+  return erlaubtesDatum(tag.datum)
+    ? el("a", { class: "tag-link", href: `#/tag/${tag.datum}`, "aria-label": `${tag.titel} öffnen` }, inhaltTag)
+    : el("span", { class: "tag-link" }, inhaltTag);
+}
 function tagKarte(tag) {
   const eintraege = ablaufEintraege(tag, true);
   const klasse = ["panel", "tag", tag.ist_heute ? "heute" : "", tag.hinweise.length ? "achtung" : ""].join(" ").trim();
   return el("li", { class: klasse },
     el("div", { class: "tag-kopf" },
-      el("a", { class: "tag-link", href: `#/tag/${tag.datum}`, "aria-label": `${tag.titel} öffnen` },
-        el("span", { class: "wt" }, wochentagKurz(tag.datum), tag.ist_heute ? el("span", { class: "heute-marke" }, " · heute") : null),
-        el("span", { class: "dt" }, datumKurz(tag.datum))),
+      tagLink(tag),
       kuerzelReihe(tag)),
     hinweisListe(tag, true),
     eintraege.length
@@ -1601,11 +1727,11 @@ function wochenKopf(titel, daten, zusammenfassung, ziel) {
       el("p", { class: "sub" }, `${datumKurz(daten.start)} bis ${datumKurz(daten.ende)}${zusammenfassung ? ` · ${zusammenfassung}` : ""}`)),
     el("div", { class: "view-nav" },
       el("div", { class: "datum-nav" },
-        el("a", { class: "nav-btn ghost jetzt", href: `#/${ziel}/${daten.heute}`, "aria-label": "Heute (diese Woche)",
+        el("a", { class: "nav-btn ghost jetzt", href: `#/${ziel}/${daten.heute}`, "data-fokus": "heute-link", "aria-label": "Heute (diese Woche)",
           "aria-current": daten.heute >= daten.start && daten.heute <= daten.ende ? "date" : null }, "Heute"),
-        navKnopf(`#/${ziel}/${plusTage(daten.start, -7)}`, "Vorwoche", "links", "Vorwoche"),
+        navKnopf(`#/${ziel}/${begrenzterTag(plusTage(daten.start, -7))}`, "Vorwoche", "links", "Vorwoche", erlaubtesDatum(plusTage(daten.start, -1))),
         datumWahl(daten.start, "Woche wählen (beliebiger Tag)", (d) => `#/${ziel}/${d}`),
-        navKnopf(`#/${ziel}/${plusTage(daten.start, 7)}`, "Nächste Woche", "rechts", "Nächste Woche"))));
+        navKnopf(`#/${ziel}/${plusTage(daten.start, 7)}`, "Nächste Woche", "rechts", "Nächste Woche", erlaubtesDatum(plusTage(daten.start, 7))))));
 }
 
 function zeichneWoche(route, daten, offline) {
@@ -1652,9 +1778,7 @@ function zeichneEssen(daten, offline) {
 
   const kinder = daten.tage[0].kinder.map((k) => ({ id: k.id, name: k.name }));
   const zeilen = daten.tage.map((tag) => el("li", { class: `essen-tag${tag.ist_heute ? " heute" : ""}` },
-    el("a", { class: "tag-link", href: `#/tag/${tag.datum}`, "aria-label": `${tag.titel} öffnen` },
-      el("span", { class: "wt" }, wochentagKurz(tag.datum), tag.ist_heute ? el("span", { class: "heute-marke" }, " · heute") : null),
-      el("span", { class: "dt" }, datumKurz(tag.datum))),
+    tagLink(tag),
     el("ul", { class: "essen-kinder" }, tag.kinder.map((k) => el("li", { class: k.essen.hinweis ? "achtung" : null },
       kuerzelKnopf(k, tag),
       el("span", { class: "e-text" },
@@ -1683,6 +1807,7 @@ function zeichneEssen(daten, offline) {
     const knopf = el("button", { type: "button", class: "primary", disabled: !offen.length }, "Bestellen");
     const wochenMeldung = el("p", { class: "form-meldung", role: "alert" });
     const wochenVorschau = erhaltenerPlatz("wochen-vorschau") ?? el("div", { class: "vorschau-platz wochen-vorschau", "aria-live": "polite" });
+    wochenVorschau.meldung = wochenMeldung;  // ein erhaltener Platz meldet im neu gezeichneten Formular
     const auswahl = offen.map(({ tag, kind }) => {
       const id = `b-${kind.id}-${tag.datum}`;
       const schluessel = `${kind.id}|${tag.datum}`;
@@ -1706,6 +1831,7 @@ function zeichneEssen(daten, offline) {
         : "Nichts ausgewählt.";
       knopf.disabled = !gewaehlt.length;
     }
+    wochenVorschau.knopf = knopf;
     knopf.addEventListener("click", () => vorschauLaden({
       aktion: "bestellen",
       tage: auswahl.filter((a) => a.feld.checked).map((a) => ({ kind: a.kind.id, datum: a.tag.datum })),
@@ -1906,6 +2032,8 @@ function zeitraumBestellen(daten) {
   const meldung = el("p", { class: "form-meldung", role: "alert" });
   const ergebnis = erhaltenerPlatz("zeitraum-ergebnis") ?? el("div", { class: "zeitraum-ergebnis vorschau-platz", "aria-live": "polite" });
   const knopf = el("button", { type: "submit", class: "primary" }, "Vorschau berechnen");
+  ergebnis.meldung = meldung;
+  ergebnis.knopf = knopf;
   const erklaerung = el("p", { class: "small muted" });
   const aktionen = [["bestellen", "Bestellen"], ["abbestellen", "Abbestellen"]].map(([wert, text]) => ({
     wert, feld: el("input", { type: "radio", name: "zeitraum-aktion", id: `z-aktion-${wert}`, value: wert, checked: wert === (w ? w.aktion : "bestellen") }), text }));
@@ -1954,7 +2082,8 @@ let vorschauNummer = 0;
 function vorschauVerwerfen(ziel, meldung) {
   ziel.dataset.anfrage = "";
   ziel.replaceChildren();
-  if (meldung) meldung.textContent = "";
+  const m = ziel.meldung ?? meldung;  // nach einem Neuzeichnen gehört die Meldung zum neuen Formular
+  if (m) m.textContent = "";
 }
 
 async function vorschauLaden(anfrage, ziel, meldung, knopf, freigeben = () => { knopf.disabled = false; }) {
@@ -1967,11 +2096,11 @@ async function vorschauLaden(anfrage, ziel, meldung, knopf, freigeben = () => { 
   try {
     const v = await api("/api/essen/vorschau", { method: "POST", body: JSON.stringify(anfrage) });
     if (!ziel.isConnected || ziel.dataset.anfrage !== nummer) return;
-    ziel.replaceChildren(zeitraumAnzeige(v, anfrage, () => { vorschauVerwerfen(ziel, meldung); freigeben(); knopf.focus(); }));
+    ziel.replaceChildren(zeitraumAnzeige(v, anfrage, () => { vorschauVerwerfen(ziel, meldung); freigeben(); (ziel.knopf ?? knopf).focus(); }));
   } catch (e) {
     if (ziel.dataset.anfrage === nummer) ziel.replaceChildren();
     if (e instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
-    if (ziel.dataset.anfrage === nummer) meldung.textContent = e.message;
+    if (ziel.dataset.anfrage === nummer) (ziel.meldung ?? meldung).textContent = e.message;
   } finally {
     freigeben();
   }
@@ -2250,13 +2379,16 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
       "data-fokus": `essen-${k.id}`, disabled: essenGesperrt }, aktion === "bestellen" ? "Bestellen" : "Abbestellen") : null;
     if (knopf) essenEinstieg[k.id] = { knopf, wort: aktion === "bestellen" ? "bestellen" : "abbestellen" };
     const bestaetigung = el("div", { class: "einzel-bestaetigung", "data-kind": k.id });
+    // Nach einem Neuzeichnen (offline) steht die Vorschau im neuen Dialog; ihre Rückmeldung gehört dann zur neuen Zeile.
+    const rueck = () => bestaetigung.rueckmeldungsziel ?? rueckmeldung;
+    const aktionsknopf = () => bestaetigung.knopfziel ?? knopf;
     if (knopf) {
       const anfrage = { aktion, tage: [{ kind: k.id, datum: tag.datum }] };
       const paar = [{ kind: k.id, datum: tag.datum }];
       const wort = aktion === "bestellen" ? "bestellen" : "abbestellen";
       const fehlerZeigen = (fehler) => {
         if (fehler instanceof NichtAngemeldet) { dialog.close(); zeigeAnmeldung("Bitte erneut anmelden."); return; }
-        rueckmeldung.textContent = fehler instanceof Verbindungsfehler
+        rueck().textContent = fehler instanceof Verbindungsfehler
           ? "Keine Verbindung – ob gesendet wurde, ist unklar. Erneut tippen führt nichts doppelt aus." : fehler.message;
       };
       // Nach der Rückmeldung: Die aktuelle Öffnung des Dialogs (auch nach Schließen und Wiederöffnen) zeigt die
@@ -2273,7 +2405,7 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
       const senden = async (v, ja, anfrageId) => {
         const auftrag = essenAuftragBeginnen();
         if (!auftrag) {
-          rueckmeldung.textContent = "Es wird gerade ein anderer Essensauftrag gesendet. Bitte die Rückmeldung abwarten.";
+          rueck().textContent = "Es wird gerade ein anderer Essensauftrag gesendet. Bitte die Rückmeldung abwarten.";
           return;
         }
         tagDialogLaufend = { datum: tag.datum, kind: k.id };
@@ -2315,8 +2447,8 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
         if (unklarBleibtOffen) offeneAuftraegeKlaeren();
       };
       knopf.addEventListener("click", async () => {
-        knopf.disabled = true;
-        rueckmeldung.textContent = "";
+        aktionsknopf().disabled = true;
+        rueck().textContent = "";
         // Platzhalter: Solange die Vorschau lädt, gilt sie als offene Bestätigung. Das regelmäßige Nachladen zeichnet
         // den Dialog dann nicht neu (sonst käme die Antwort in einer entfernten Zeile an).
         bestaetigung.replaceChildren(el("span", { class: "small muted" }, "Vorschau wird geladen …"));
@@ -2325,14 +2457,14 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
           if (veraltet()) return;
           bestaetigung.replaceChildren();
           const t = v.kinder[0]?.tage[0];
-          if (!v.anzahl) { rueckmeldung.textContent = `Nicht möglich: ${t?.text || "–"}`; knopf.disabled = Boolean(zustand.essenAuftragLaeuft); return; }
+          if (!v.anzahl) { rueck().textContent = `Nicht möglich: ${t?.text || "–"}`; aktionsknopf().disabled = Boolean(zustand.essenAuftragLaeuft); return; }
           const preis = v.ohne_preis ? "Preis unbekannt" : euro(v.summe_cent);
           const ja = el("button", { type: "button", class: "primary klein essen-aktion", disabled: zustand.essenAuftragLaeuft }, `Jetzt ${wort}`);
           const nein = el("button", { type: "button", class: "ghost klein essen-aktion", disabled: zustand.essenAuftragLaeuft }, "Abbrechen");
           const anfrageId = neueAnfrageId();  // ein Auftrag je bestätigter Vorschau
           ja.addEventListener("click", () => senden(v, ja, anfrageId));
-          nein.addEventListener("click", () => { bestaetigung.replaceChildren(); knopf.hidden = false; knopf.disabled = zustand.essenAuftragLaeuft; knopf.focus(); });
-          knopf.hidden = true;
+          nein.addEventListener("click", () => { bestaetigung.replaceChildren(); aktionsknopf().hidden = false; aktionsknopf().disabled = zustand.essenAuftragLaeuft; aktionsknopf().focus(); });
+          aktionsknopf().hidden = true;
           bestaetigung.replaceChildren(...[
             el("span", { class: "small" }, `${k.name} · ${tag.titel} · ${aktion === "bestellen" ? preis : `Erstattung ${preis}`}${zustand.buchen ? " · bei echtem MensaMax" : " (Simulation)"}`),
             t?.frist ? el("span", { class: "small muted" }, t.frist) : null,
@@ -2343,12 +2475,12 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
           bestaetigung.replaceChildren();
           if (fehler instanceof Verbindungsfehler) {
             // Nur die Vorschau fehlt; gesendet wurde nichts (bestätigt war noch nichts).
-            rueckmeldung.textContent = `Keine Verbindung – die Vorschau konnte nicht geladen werden. Es wurde nichts gesendet. `
+            rueck().textContent = `Keine Verbindung – die Vorschau konnte nicht geladen werden. Es wurde nichts gesendet. `
               + `Bitte erneut auf „${aktion === "bestellen" ? "Bestellen" : "Abbestellen"}“ tippen.`;
           } else {
             fehlerZeigen(fehler);
           }
-          knopf.disabled = zustand.essenAuftragLaeuft;
+          aktionsknopf().disabled = zustand.essenAuftragLaeuft;
         }
       });
     }
@@ -2411,13 +2543,17 @@ function terminAbschnitt(tag, standVeraltet) {
   const entfallen = (standVeraltet || zustand.offlineAnzeige ? [] : tag.entfaellt || []).map((x) => el("li", { class: "entfaellt" },
     el("span", { class: "t-text" }, el("span", { class: "t-titel" }, x.text), el("span", { class: "t-meta" }, x.kalender))));
   // Ein fehlender oder veralteter Kalenderabruf heißt nie "frei": Die Terminliste weist dann auf ihren Stand hin.
-  const kalenderUnklar = (tag.kalender || []).filter((k) => k.stand !== "aktuell");
+  // Ließ sich der Stand nicht laden, gilt jeder Kalender als ungeprüft (der letzte Abruf steht als solcher dabei).
+  const kalenderUnklar = (tag.kalender || []).map((k) => standVeraltet ? { ...k, stand: "unbekannt", letzterAbruf: k.abgerufen } : k)
+    .filter((k) => k.stand !== "aktuell");
+  const keineKalender = standVeraltet && !kalenderUnklar.length;
   return el("section", { class: "dialog-abschnitt", "data-abschnitt": "termine" }, el("h3", {}, "Termine"),
     kalenderUnklar.length ? el("p", { class: "small kalender-unklar" }, `Kalenderstand: ${kalenderUnklar.map((k) =>
-      `${k.name} ${k.stand === "veraltet" ? "veraltet" : "Stand unbekannt"}`).join(", ")}. Die Liste kann unvollständig sein.`) : null,
+      `${k.name} ${k.stand === "veraltet" ? "veraltet" : `Stand unbekannt${k.letzterAbruf ? ` (letzter Abruf ${standText(k.letzterAbruf)})` : ""}`}`).join(", ")}. Die Liste kann unvollständig sein.`)
+      : keineKalender ? el("p", { class: "small kalender-unklar" }, "Kalenderstand: Stand unbekannt. Die Liste kann unvollständig sein.") : null,
     standVeraltet ? null : kalenderEinzel(kalenderUnklar.length > 0),
     termine.length || entfallen.length ? el("ul", { class: "schnell" }, termine, entfallen)
-      : el("p", { class: "small muted" }, kalenderUnklar.length ? "Keine Termine bekannt." : "Keine Termine."),
+      : el("p", { class: "small muted" }, kalenderUnklar.length || keineKalender ? "Keine Termine bekannt." : "Keine Termine."),
     el("p", { class: "small muted" }, "Neue Termine tragt ihr im Kalender ein; homebase zeigt sie hier an."));
 }
 
@@ -2439,23 +2575,41 @@ async function tagDialogAuffrischen({ offeneBestaetigungBehalten = false, daten 
   const bestaetigungOffen = () => offeneBestaetigungBehalten && Boolean(dialog.querySelector(".einzel-bestaetigung > *"));
   const anwenden = (neuerTag, veraltet = false) => {
     if (!nochAktuell()) return;
+    const nachricht = tagDialogAnsicht.nachricht ? { ...tagDialogAnsicht.nachricht, ohneFokus: true } : null;
     if (bestaetigungOffen()) {
-      // Offline mit offener Vorschau: Essensbereich auf „Stand unbekannt“ umstellen, die Vorschau selbst (dasselbe Element mit
-      // seinen Knöpfen) bleibt stehen, bestätigt wird erst nach dem Wiederverbinden.
       const offene = [...dialog.querySelectorAll(".einzel-bestaetigung")].filter((b) => b.childElementCount);  // auch eine ladende Vorschau
-      if (veraltet && offene.length) {
-        const nachrichtOffline = tagDialogAnsicht.nachricht ? { ...tagDialogAnsicht.nachricht, ohneFokus: true } : null;
-        tagBearbeiten(neuerTag, nachrichtOffline, tagDialogAnsicht.ausloeser, nr, { veraltet: true });
-        for (const b of offene) {
-          dialog.querySelector(`.einzel-bestaetigung[data-kind="${b.dataset.kind}"]`)?.replaceWith(b);
-          offlineSperren(b);
+      // Dieselben Essensdaten wie im Dialog (und der Dialog zeigt sie nicht als ungeprüft)? Dann bleibt die Vorschau gültig.
+      const unveraendert = !veraltet && essenSignatur(neuerTag) === essenSignatur(tagDialogAnsicht.tag);
+      const zuruecksetzen = (b, gesperrt) => {
+        // Die Vorschau (dasselbe Element mit seinen Knöpfen) zieht in den neu gezeichneten Dialog um; ihre Rückmeldung auch.
+        const ziel = dialog.querySelector(`.einzel-bestaetigung[data-kind="${b.dataset.kind}"]`);
+        if (ziel) {
+          b.rueckmeldungsziel = dialog.querySelector(`[data-fokus="rueckmeldung-${b.dataset.kind}"]`);
+          // Der Knopf der neuen Zeile bleibt verborgen, solange die Vorschau offen ist (wie beim ersten Öffnen).
+          b.knopfziel = dialog.querySelector(`[data-fokus="essen-${b.dataset.kind}"]`);
+          if (b.knopfziel && b.childElementCount && !gesperrt) b.knopfziel.hidden = true;
+          ziel.replaceWith(b);
         }
+        if (gesperrt) { offlineSperren(b); vorschauUngeprueft(b); } else vorschauGeprueft(b);
+      };
+      // Offline mit offener Vorschau: Essensbereich auf „Stand unbekannt“ umstellen, bestätigt wird erst nach dem Wiederverbinden.
+      if (veraltet && offene.length) {
+        tagBearbeiten(neuerTag, nachricht, tagDialogAnsicht.ausloeser, nr, { veraltet: true });
+        for (const b of offene) zuruecksetzen(b, true);
         return;
       }
-      terminAbschnittErsetzen(dialog, neuerTag, veraltet);
-      return;
+      // Wieder geprüft, Essensstand unverändert: Der Dialog zeigt den frischen Stand und behält die Vorschau, jetzt bestätigbar.
+      if (unveraendert && offene.length && tagDialogAnsicht.veraltet) {
+        tagBearbeiten(neuerTag, nachricht, tagDialogAnsicht.ausloeser, nr, { veraltet: false });
+        for (const b of offene) zuruecksetzen(b, false);
+        return;
+      }
+      if (unveraendert || !offene.length) {
+        terminAbschnittErsetzen(dialog, neuerTag, veraltet);
+        return;
+      }
+      // Der Essensstand hat sich geändert: Die Vorschau passt nicht mehr und wird verworfen (sie lässt sich neu berechnen).
     }
-    const nachricht = tagDialogAnsicht.nachricht ? { ...tagDialogAnsicht.nachricht, ohneFokus: true } : null;
     tagBearbeiten(neuerTag, nachricht, tagDialogAnsicht.ausloeser, nr, { veraltet });
   };
   const ausHauptansicht = tagAusDaten(daten, datum);
@@ -3867,8 +4021,10 @@ handyBreite.addEventListener("change", () => {
   if (inhalt.querySelector(".vorschau-box:not(:empty), .vorschau-laedt, form[data-entwurf]")) return;
   const zuletzt = zustand.letzteDaten;
   const route = aktuelleRoute();
-  const merker = kalenderFokusMerken();
-  setTimeout(() => kalenderFokusZurueck(merker));  // nach dem Neuzeichnen unten
+  const merker = kalenderFokusMerken() ?? kalenderFokusVerloren;
+  kalenderFokusVerloren = null;
+  if (merker?.wurzel === ".kalender-spalte") zustand.handyMonatUebernahme = { monatsanfang: merker.monat };
+  setTimeout(() => { zustand.handyMonatUebernahme = null; kalenderFokusZurueck(merker); });  // nach dem Neuzeichnen unten
   if (zustand.person && zuletzt && zuletzt.route.ansicht === route.ansicht && zuletzt.route.datum === route.datum
       && Boolean(zuletzt.route.zeitraum) === Boolean(route.zeitraum)
       && ["heute", "tag", "woche", "essen"].includes(route.ansicht)) {
