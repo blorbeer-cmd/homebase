@@ -19,11 +19,38 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
   Eine Raute kennzeichnet eigene Änderungen bei Bringen oder Abholen. Ein Fragezeichen
   mit einer Textlegende markiert Tage mit unklarem Änderungsstand, auch wenn bereits eine
   Änderung bekannt ist. Vertikales Scrollen und die Zurück-Geste am Bildschirmrand bleiben beim Browser.
+- Feste Plätze in den kompakten Handyansichten: oben der Datumsknopf, der den Monatskalender
+  öffnet (Übersicht Tag und Woche, Essen, Formulare mit Monatskalender). Unten (über der Navigation) steht
+  nur dort eine Leiste, wo sie etwas blättert: im Tag die Leiste mit fünf Tagen, im Wochenrhythmus die
+  Leiste Mo–So. Woche und Essen wechseln die Woche durch Wischen über die Liste; kleine Pfeile neben dem
+  Datum bleiben für Tastatur und Screenreader.
 - Bei geschlossenem Kalender steht unten im Tag eine Leiste mit fünf Tagen. Wischen und
   Pfeile blättern die Leiste. Ein Tipp wählt den Tag. Bei einem Abruffehler oder offline
-  steht der Status im Monatskalender und in der Datumsleiste als Text. Die Woche zeigt
-  sieben antippbare Tageszeilen mit Änderungen und offenen Punkten. Pfeile oder horizontales Wischen in der
-  unteren Leiste wechseln die Woche.
+  steht der Status im Monatskalender und in der Datumsleiste als Text.
+- Die Woche zeigt sieben Tageszeilen: Datum und Änderungen oder offene Punkte öffnen den Tag,
+  rechts stehen die Essenskürzel der Kinder. Waagerechtes Wischen über die Liste wechselt die
+  Woche; passt der Wochentitel daneben ganz in die Zeile, stehen dafür zusätzlich Pfeile mit
+  voller Berührungsfläche neben dem Datum (sonst bleiben Wischen und Monatskalender). Ein unklarer Stand steht einmal als Text über der Liste
+  und als „?“ am Datum des Tages; eine Zeile ohne bekannte Änderung nennt dann „Stand unklar“
+  statt „Kita wie geplant“.
+- **Organisieren → Essen** folgt am Handy derselben Vorlage: Unter-Reiter hell wie „Tag / Woche“,
+  darunter der Datumsknopf (Woche, Monatskalender) mit Datenstand, ohne großen Titel. Fehlt ein
+  bestätigtes Essen, steht oben „N Essen fehlt/fehlen“ mit „Bestellen …“, das zur Auswahl mit
+  Vorschau springt. Je Tag eine Zeile mit Gericht, Status je Kind (Hinweise in Amber) und den
+  Kürzeln; Wischen über die Liste wechselt die Woche. Darunter Guthaben als Zeile und
+  „Für einen Zeitraum bestellen oder abbestellen“ als eigene Seite: Den Zeitraum wählt man im
+  Monatskalender (erster Tipp Anfang, zweiter Ende), statt in zwei Datumsfeldern.
+- **Profil** am Handy: Reiter wie in Organisieren, Kopf nur mit dem Titel (keine Unterzeile), Abschnitte als flache
+  Zeilen mit Trennlinie statt Karten.
+- **PC und Tablet:** Tag/Woche, Datumsleiste und Titel stehen in einer Zeile. Persönliche Zugänge am PC haben den
+  Monatskalender mit Änderungsmarken fest als Spalte links (ab 1000 px Breite); das Küchentablet zeigt ihn nicht
+  (gemeinsames Gerät). Im Tagesablauf steht der Kalender als Etikett am Termin und die Endzeit unter der Startzeit.
+- **Ausnahmen** (Organisieren) zeigen auf dem Handy zuerst die Liste der eingetragenen Ausnahmen
+  (flache Zeilen mit „Löschen“) und den Knopf „Neue Ausnahme eintragen“. Das Formular ist eine
+  eigene Seite mit „‹ Ausnahmen“ im Kopf; Tag oder Zeitraum wählt man im Monatskalender
+  (je nach Art ein Tipp oder Anfang und Ende), die Vorschau vor dem Speichern bleibt. Nach dem
+  Speichern landet man wieder in der Liste mit Rückmeldung. Hinweise mit „Ausnahme eintragen“
+  öffnen das Formular vorausgefüllt.
 - Essenskürzel stehen neben **Tagesablauf**, die Bearbeitung bleibt beim Tagesablauf
   erreichbar. Die Endzeit eines Termins steht bei vorhandener Uhrzeit kleiner unter der
   Startzeit. Der Kalendername ist als farbiges Etikett sichtbar. Die immer gleiche
@@ -36,7 +63,7 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
 
 | Ansicht | Inhalt und Aktionen |
 |---|---|
-| **Navigation** | Auf dem Rechner und Küchentablet stehen **Übersicht** und **Organisieren** oben, Profil oben rechts. Die Unter-Reiter sind Übersicht „Tag / Woche“ und Organisieren „Essen / Ausnahmen / Wochenrhythmus“ (Familienbildschirm: nur Essen). Die reguläre Datumsleiste enthält „Heute“, Pfeil zurück, Datumsauswahl und Pfeil vor. Die persönliche Übersicht auf schmalen Geräten folgt der Bedienung oben. |
+| **Navigation** | Auf dem Rechner und Küchentablet stehen **Übersicht** und **Organisieren** oben, Profil oben rechts. Die Unter-Reiter sind Übersicht „Tag / Woche“ und Organisieren „Essen / Ausnahmen“ (Familienbildschirm: nur Essen); der Wochenrhythmus liegt unter Profil → Einstellungen. Am Rechner und Tablet stehen Tag/Woche, Datumsleiste und Titel in einer Zeile. Die reguläre Datumsleiste enthält „Heute“, Pfeil zurück, Datumsauswahl und Pfeil vor. Die persönliche Übersicht auf schmalen Geräten folgt der Bedienung oben. |
 | **Tag bearbeiten** | Nur Eltern. Knopf im Kopf der Tagesansicht und „Bearbeiten“ unten an jeder Wochenkarte. Fenster mit offenen Punkten („Wer übernimmt?“), Schnellwahl für Ausnahmen je Kind (vorausgefüllt mit Datum), Mittagessen des Tages mit „Bestellen“ bzw. „Abbestellen“ (zeigt erst Kind, Tag und Preis bzw. Erstattung, dann „Jetzt bestellen“ oder „Abbrechen“) und den Terminen des Tages. |
 | **Termin-Menü (⋯)** | Nur Eltern, an Terminen im Tagesablauf und in „Tag bearbeiten“: „In Google anzeigen“ (ab Kalenderanbindung) und „Umplanen …“ (Datum, Beginn, Ende mit Dauer; Vorschau der Folgen; nur Einzeltermine an einem Tag und nur innerhalb des abgerufenen Kalenderzeitraums). |
 | **Heute** | Offene Punkte oben, darunter der Tagesablauf als Zeitachse: Ganztägiges und Abwesenheiten als Karten über der Achse, danach Bringen, Abholen und Termine nach Uhrzeit. Kinder mit gleichem Plan stehen in einer Zeile („Mila & Jonas“). Kleine Essenskürzel stehen neben dem Datum. Die reguläre Bringzeit steht im Wochenrhythmus. Daneben die Karte „Morgen“ (wer holt ab, offene Punkte) ohne eigenen Knopf zum Öffnen; dafür gibt es „Nächster Tag“ oben. Vortag, Datumsauswahl und nächster Tag stehen im Kopf. |
@@ -45,9 +72,9 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
 | **Profil** | Für Eltern Unter-Reiter wie in den anderen Bereichen: „Zugang / Familie / Quellen / Einstellungen“ (Küchentablet: keine Reiter, nur Zugang). **Zugang:** Angemeldet als … und Abmelden, Code ändern (bisheriger Code, neuer Code, Wiederholung), Farbschema (Systemdesign, Hell, Dunkel) für dieses Gerät. **Familie:** Liste in den Gruppen Kinder, Erwachsene und Gemeinsame Kalender; je Zeile Kürzel, Name, eine Zeile Erklärung und ein Status als Text („Bereit“, „Kennwort fehlt“, „Google nicht verbunden“, „Nicht gespeichert“ …), darunter „… hinzufügen“. Ein Eintrag öffnet seine eigene Seite (PC: rechts neben der Liste, Handy: statt der Liste mit „Zurück zur Familie“) mit eigenem „Speichern“, „Verwerfen“ und „… entfernen“. Kinder mit MensaMax-Konto und Kennwort, Personen mit ihren eigenen Kalendern („Kalender von …“, „Kalender zuordnen“); „Gehört zu“ ordnet einen Kalender einer anderen Person zu oder macht ihn zum gemeinsamen Kalender (und umgekehrt), ohne ihn zu entfernen; den Google-Kalender wählt man aus der Liste von Google, sobald der Zugang verbunden ist. Ungespeicherte Eingaben bleiben beim Wechsel erhalten; hat ein anderes Gerät den Eintrag inzwischen geändert, wird nicht darüber gespeichert. Während des Speicherns ist der Eintrag nur lesbar („Wird gerade gespeichert …“). Entfernen (auch eines eigenen Kalenders) zeigt vorher die Folgen. **Quellen:** Google-Zugänge verbinden und trennen (Client-Datei eingeklappt) und ein Überblick MensaMax je Kind. **Einstellungen:** in Gruppen Aktualität, Kalender-Abruf, Erinnerung und Kita-Fristen, ein „Speichern“. Kennwort- und Google-Felder erscheinen nur am PC selbst, sonst ein Hinweis. |
 | **Datenstand** | Kleines Symbol in der App-Leiste. Ist alles aktuell, zeigt es nur das Symbol. Ist ein Stand veraltet oder unklar, wird es rot und zeigt „Veraltet“ bzw. „Stand unklar“ als Text. Überfahren mit der Maus, Tastaturfokus oder Antippen zeigt Quelle und Abrufzeit je Kalender und für das Essen. |
 | **Planen** (umgesetzt in Etappe B, nur Eltern) | „Ausnahme eintragen“ (nur Ausnahmen der Kinder; Termine Erwachsener kommen aus dem Kalender) mit Vorschau vor dem Speichern; der Hinweis „Termin während der Kita-Zeit“ öffnet das Formular vorausgefüllt, Liste der anstehenden Ausnahmen mit „Löschen“ (fragt nach) und „Wochenrhythmus“ mit Wochentag-Auswahl (Mo–So), je Kind Kita-Zeiten, Bring- und Abholperson, Mittagessen und je Elternteil Arbeitszeit; „Woche speichern“ speichert alle Tage gemeinsam ab „Gilt ab“. Bedienung: `docs/etappe-b.md`. |
-| **Organisieren** | Eigener Einstieg für „Ausnahme eintragen“, „Essen verwalten“, „Einkaufsliste“, „To-dos“ und „Wochenrhythmus“. Vertrauliche Daten und schreibende Aktionen liegen in der Elternansicht. |
+| **Organisieren** | Eigener Einstieg für „Ausnahme eintragen“, „Essen verwalten“, „Einkaufsliste“ und „To-dos“ (der Wochenrhythmus liegt unter Profil → Einstellungen). Vertrauliche Daten und schreibende Aktionen liegen in der Elternansicht. |
 | **Ausnahme eintragen** | Art, betroffenes Kind und Zeitraum zuerst. Ausnahmen gibt es nur für Kinder: krank, später bringen, früher abholen, wer bringt oder holt ändert sich, isst nicht mit. Abwesenheiten der Erwachsenen (privater Termin, länger arbeiten, Dienstreise) kommen als Termin aus dem Kalender und erscheinen als Konflikt („Abholung offen“). Dann erscheinen die passenden Zeit- und Betreuungsfelder. Die Vorschau zeigt, welche Zuständigkeiten und Bestellungen betroffen sind. |
-| **Wochenrhythmus** | Montag bis Sonntag in einer Ansicht, ohne konkrete Datumsangaben. Die ganze Woche lässt sich bearbeiten und gemeinsam speichern. Je Elternteil und Wochentag gibt es Arbeitsblöcke, je Kind Kita, Mittagsteilnahme und Bring-, Abhol- und Betreuungsregeln. Ein Gültigkeitsbeginn ist eine Einstellung für die Wochenregel. Einzelne Ausnahmen haben ihr eigenes Datum. |
+| **Wochenrhythmus** | Eigene Seite unter Profil → Einstellungen („Wochenrhythmus“-Zeile, „‹ Einstellungen“ im Kopf); die alte Adresse unter Organisieren leitet dorthin um. Am Handy steht Mo–So als feste Leiste unten über der Navigation und „Woche speichern“ als Leiste darüber. Montag bis Sonntag in einer Ansicht, ohne konkrete Datumsangaben. Die ganze Woche lässt sich bearbeiten und gemeinsam speichern. Je Elternteil und Wochentag gibt es Arbeitsblöcke, je Kind Kita, Mittagsteilnahme und Bring-, Abhol- und Betreuungsregeln. Ein Gültigkeitsbeginn ist eine Einstellung für die Wochenregel. Einzelne Ausnahmen haben ihr eigenes Datum. |
 | **Essen verwalten** | Gericht, tatsächlicher Bestellstatus und relevantes Guthaben. Der Änderungsablauf verlangt eine eindeutige Auswahl von Kind, Zeitraum und Aktion. Vor einer Bestellung sind Anzahl und Gesamtpreis sichtbar. |
 
 ## Visuelle Regeln
@@ -55,7 +82,7 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
 - Die Ansichten teilen sich dieselbe Schrift, Linienführung, Icons und Abstände. Der helle Entwurf kombiniert warmen Hintergrund, dunkle Schrift und gedecktes Violett für Navigation und primäre Aktionen. Im dunklen Entwurf liegt die Schrift auf gedämpften dunklen Flächen. „Systemdesign“, „Hell“ und „Dunkel“ stehen als Auswahl zur Verfügung.
 - Je Kind gibt es ein kleines Kürzel in fester Haushaltsreihenfolge. Bei gleichen Anfangsbuchstaben können die Eltern unterschiedliche Kürzel vergeben. Grün bedeutet bestellt, Rot mit Unterstreichung bedeutet bestätigt nicht bestellt, ein neutraler Kreis bedeutet kein Essen geplant und eine gestrichelte Umrandung steht für einen unbekannten Stand. Auf dem Handy bleibt trotz kleiner Darstellung die Berührungsfläche groß. Jedes Kürzel hat einen Namen und Status für Screenreader. Tippen oder Tastatur öffnet Details. „Essen fehlt“ und „Mittagessen prüfen“ bleiben als hervorgehobene Textmeldungen sichtbar, wenn Handlungsbedarf besteht. Zeigt MensaMax noch kein Gericht an, ist das kein Handlungsbedarf (Text „Noch kein Gericht angezeigt“, neutrales Kürzel).
 - Amber kennzeichnet etwas zu Klärendes. Abholungen, bestehende Termine und normale Tagesabläufe bekommen eine ruhige Darstellung. Der Entwurf verwendet keine großen Finanzzahlen im Familienüberblick.
-- Auf dem Handy stehen Tage und Formulare untereinander. Am Tablet können Tagesablauf und offene Punkte nebeneinander stehen. Die Woche nutzt auf ausreichend breiten Geräten sieben Spalten. Fokus, lesbare Kontraste und berührbare Schaltflächen sind Teil der Abnahme.
+- Auf dem Handy stehen Tage und Formulare untereinander. Am Tablet können Tagesablauf und offene Punkte nebeneinander stehen. Die Woche nutzt auf ausreichend breiten Geräten bis zu sieben Spalten (mit fester Kalenderspalte am persönlichen PC höchstens vier). Fokus, lesbare Kontraste und berührbare Schaltflächen sind Teil der Abnahme.
 - Alle Status müssen vorkommen können, auch offline, veraltet, keine Bestellungen, Termin ausgefallen, Aktion geplant, fehlgeschlagen oder bestätigt. Kalender, Push und MensaMax haben jeweils einen eigenen Ergebnisstatus. Auf einem gemeinsam genutzten Gerät bleibt der Anlass privater Termine neutral.
 
 ## Gestaltungswerte
@@ -92,7 +119,7 @@ angegeben. Alle Textpaare erreichen mindestens 5:1 Kontrast (Prüfung 30.11.2026
 **Essenskürzel:** Buchstabe des Kindes plus Zeichen, damit der Status nicht nur an der Farbe
 hängt: ✓ bestellt (grün), ✕ nicht bestellt (rot, unterstrichen), – kein Essen geplant,
 abbestellt oder noch kein Gericht angezeigt (neutral; amber, wenn zu klären), ? Stand unbekannt (gestrichelt).
-Die Woche nutzt ab 1280 px sieben Spalten, darunter vier, zwei oder eine.
+Die Woche nutzt ab 1280 px sieben Spalten, darunter vier, zwei oder eine. Mit der festen Kalenderspalte (persönlicher Zugang am PC, ab 1000 px) bleiben es drei Spalten, ab 1400 px vier. Kopfzeile von Tag, Woche und Essen: ab 1280 px einzeilig, darunter in allen drei Ansichten gleich umgebrochen (Reiter, Datumsleiste, Titel).
 
 ## Mit Beispieldaten ausprobieren
 
