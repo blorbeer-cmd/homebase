@@ -231,6 +231,8 @@ input.datum-wahl { width: auto; background: var(--sheet); }
 .meine-aufgaben p, .mein-tag .hinweise { margin-bottom: 0; }
 
 /* Monatskalender: gemeinsame Bausteine für Handy, feste PC-Spalte und Formulare (Zeitraum, Ausnahme) */
+/* Wischen auch am PC mit Touch (feste Spalte): waagerechte Gesten gehören dem Kalender, senkrechtes Scrollen dem Browser. */
+.handy-monatstage { touch-action: pan-y pinch-zoom; user-select: none; }
 :is(.handy-datumwahl, .handy-pfeil, .handy-datum) {
   min-height: var(--touch); padding: 0; border: 0; border-radius: var(--radius-s);
   background: transparent; color: var(--ink); cursor: pointer; text-decoration: none;
@@ -335,11 +337,16 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   .handy-tagauswahl { display: grid; grid-template-columns: var(--touch) minmax(0, 1fr) var(--touch); }
   .handy-streifentage { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
   /* Wochenpfeile neben dem Datum (volle Berührungsfläche): nur wenn der Titel daneben passt (app.js prüft das). */
-  .handy-kopf.ohne-wochenpfeile .handy-wochenpfeil { display: none; }
+  /* Bleibt kein Platz, verschwinden die Pfeile nur optisch; für Tastatur und Screenreader bleiben sie erreichbar und erscheinen mit Fokus. */
+  .handy-kopf.ohne-wochenpfeile .handy-wochenpfeil:not(:focus-visible) {
+    position: absolute; width: 1px; height: 1px; min-width: 0; min-height: 0; overflow: hidden; clip-path: inset(50%);
+  }
   .handy-woche { list-style: none; margin: 0; padding: 0; font-size: 0.875rem; }
   .handy-woche > li + li { border-top: 1px solid var(--edge); }
-  .handy-wochenzeile { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
-  .handy-wochenzeile .kuerzel-reihe { flex-wrap: nowrap; }
+  /* Reicht der Platz neben dem Datum nicht (viele Kinder), rutschen die Kürzel in eine eigene Zeile statt den Text zu verdecken. */
+  .handy-wochenzeile { display: flex; flex-wrap: wrap; align-items: center; }
+  .handy-wochenzeile > .handy-wochentag { flex: 1 1 12rem; min-width: 0; }
+  .handy-wochenzeile .kuerzel-reihe { flex: none; flex-wrap: nowrap; margin-inline-start: auto; }
   .handy-wochentag {
     position: relative; display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: var(--space-1);
     min-height: var(--touch); padding: var(--space-1) var(--space-1) var(--space-1) 14px; color: var(--ink); text-decoration: none;
@@ -500,14 +507,16 @@ input.datum-wahl { width: auto; background: var(--sheet); }
 .tag.heute { border-color: var(--plum); box-shadow: inset 0 0 0 1px var(--plum); }
 .tag.achtung { border-color: var(--alert); }
 /* Datum links, Essenskürzel immer in derselben Zeile rechts */
-.tag-kopf { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-1); }
-.tag-kopf .kuerzel-reihe { flex-wrap: nowrap; }
+/* Bei vielen Kindern rutschen die Kürzel in eine eigene Zeile unter das Datum, statt Datum und Nachbarkarte zu überdecken */
+.tag-kopf { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1); }
+.tag-kopf .kuerzel-reihe { flex-wrap: wrap; min-width: 0; max-width: 100%; }
 .tag-link {
   display: inline-flex; flex-direction: column; justify-content: center; align-items: flex-start; min-width: 0;
   min-height: var(--touch); padding: 0 var(--space-2); margin-left: calc(-1 * var(--space-2));
   border-radius: var(--radius-s); color: var(--ink); text-decoration: none; line-height: 1.15;
 }
-.tag-link:hover { background: var(--lilac); color: var(--plum); }
+a.tag-link:hover { background: var(--lilac); color: var(--plum); }
+.nav-btn[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 .tag-link .wt { font-size: var(--text-s); color: var(--muted-ink); font-weight: 600; white-space: nowrap; }
 .tag-link .heute-marke { color: var(--plum); }
 .tag-link .dt { font-size: var(--text-l); font-weight: 700; white-space: nowrap; }
@@ -829,6 +838,12 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
 .zeilen-link small { color: var(--muted-ink); }
 .zeilen-link .icon { flex: none; color: var(--muted-ink); }
 .view-head .handy-zurueck { align-self: start; }
+/* Rücksprung-Link („‹ Einstellungen“): auch am Tablet und PC mindestens 44 px hoch */
+.handy-zurueck {
+  display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--touch); padding-inline: var(--space-1);
+  border-radius: var(--radius-s); text-decoration: none; font-weight: 600;
+}
+.handy-zurueck:hover { background: var(--lilac); }
 
 /* Organisieren in der kompakten Handyansicht (persönliche Zugänge): Kopf wie in der Übersicht, flache Zeilen */
 @media (max-width: 759px) {
@@ -839,11 +854,6 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
   .persoenlicher-zugang main > .unter-reiter .umschalter-option { flex: 1 1 auto; padding-inline: var(--space-2); white-space: nowrap; }
   .persoenlicher-zugang main > .unter-reiter .umschalter-option[aria-current="page"] { background: var(--lilac); color: var(--plum); }
   .persoenlicher-zugang main:has(> .unter-reiter + .handy-kopf) { padding-top: var(--space-1); }
-  .handy-zurueck {
-    display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--touch); padding-inline: var(--space-1);
-    border-radius: var(--radius-s); text-decoration: none; font-weight: 600;
-  }
-  .handy-zurueck:hover { background: var(--lilac); }
   .handy-seitentitel { flex: 1; margin: 0; font-size: 1rem; }
   .handy-essen-aufruf {
     display: flex; align-items: center; gap: var(--space-2); margin: var(--space-1) 0; padding: var(--space-2) var(--space-3);
@@ -946,9 +956,10 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
 .kopfzeile > .unter-reiter .umschalter-option { flex: 1 1 0; justify-content: center; }
 .kopfzeile > .unter-reiter { box-sizing: border-box; height: 3.25rem; }
 .kopfzeile > .view-head { min-height: 3.25rem; }
-/* Unter 1280 px brechen Mein Tag, Woche und Essen gleich um: Reiter, dann Datumsleiste, dann Titel über Untertitel
-   (ein Umbruchpunkt für alle drei Ansichten, kein Springen bei 1000 px). */
-@media (max-width: 1279px) {
+/* Unter 1360 px brechen Mein Tag, Woche und Essen gleich um: Reiter, dann Datumsleiste, dann Titel über Untertitel
+   (ein Umbruchpunkt für alle drei Ansichten, kein Springen bei 1000 px; die Grenze lässt Reserve für breitere Schriften). */
+@media (max-width: 1359px) {
+  .kopfzeile > .view-head { flex: 1 0 100%; }  /* Reiter oben, darunter Datumsleiste, darunter Titel */
   .kopfzeile > .view-head > .view-nav { flex: 1 0 100%; }
   .kopfzeile > .view-head > div:first-child { flex-direction: column; align-items: flex-start; gap: 0; }
 }
