@@ -24,7 +24,7 @@ const zustand = {
   // fertig bzw. nie angekommen – und (2) danach ein Abruf mit genau diesen Tagen erfolgreich war.
   offeneAuftraege: new Map(),
   essenAuftragLaeuft: false,  // ein Essensauftrag wird gesendet (Essensansicht oder Tagesdialog; gilt über Ansichten hinweg)
-  essenAbgewaehlt: new Set(), zeitraumWerte: null, zeitraumKalender: null, festMonat: null, erhaltenePlaetze: [], handyMonatOffen: null, ausnahmeRueckmeldung: null,
+  essenAbgewaehlt: new Set(), zeitraumWerte: null, zeitraumKalender: null, festMonat: null, standUngeprueft: false, offlineGrund: null, erhaltenePlaetze: [], handyMonatOffen: null, ausnahmeRueckmeldung: null,
 };
 const inhalt = document.getElementById("inhalt");
 const banner = document.getElementById("banner");
@@ -413,6 +413,7 @@ async function routeZeichnen({ hintergrund = false } = {}) {
     const daten = await api(pfad);
     offeneAuftraegeAbgleichen(daten, abrufBeginn);
     if (!istAktuell()) return;
+    standGeprueft();  // ein erfolgreicher Abruf gibt gesperrte Bestätigungen wieder frei
     if (hintergrund && vorschauOffen()) return;  // nächster Abruf nach Bestätigen oder Verwerfen der Vorschau
     const vorher = zustand.letzteDaten?.route;
     const neuerTag = !hintergrund && (r.ansicht === "tag" || r.ansicht === "heute" || (persoenlichesHandy() && ["woche", "essen"].includes(r.ansicht)))
@@ -430,7 +431,6 @@ async function routeZeichnen({ hintergrund = false } = {}) {
     const gleicheAnsicht = zustand.letzteDaten
       && zustand.letzteDaten.route.ansicht === r.ansicht && zustand.letzteDaten.route.datum === r.datum;
     if ((e instanceof Verbindungsfehler || hintergrund) && gleicheAnsicht) {  // auch ein Serverfehler beim Nachladen lässt die Ansicht stehen
-      if (hintergrund && vorschauOffen()) return;
       zeigeLetztenStand({ serverfehler: !(e instanceof Verbindungsfehler) });
       tagDialogAuffrischen({ offeneBestaetigungBehalten: true });
       return true;
@@ -449,7 +449,7 @@ async function routeZeichnen({ hintergrund = false } = {}) {
 // Regelmäßiges Nachladen: Das Profil wird nicht neu gezeichnet, damit Eingaben erhalten bleiben.
 function aktualisieren() {
   if (document.hidden || !zustand.rolle) return;
-  if (vorschauOffen()) return;  // offene oder noch ladende Vorschau: erst bestätigen oder verwerfen
+  if (vorschauOffen() && !zustand.standUngeprueft) return;  // offene oder noch ladende Vorschau: erst bestätigen oder verwerfen (außer der Stand ist ungeprüft: dann prüfen)
   if (inhalt.querySelector(".handy-monat:not([hidden]):not(.fest)")) return;  // nur der aufgeklappte Handy-Kalender, nicht die feste PC-Spalte
   const fokus = document.activeElement;
   if (fokus && inhalt.contains(fokus) && fokus.matches("input, select, textarea")) return;
@@ -461,6 +461,25 @@ function bannerSetzen(text) {
   banner.hidden = !text;
   banner.textContent = text || "";
 }
+
+// Gesperrt wird jede Bestätigung einer Bestellvorschau (Liste, Zeitraum, Tagesdialog), solange der Stand ungeprüft ist; auch eine
+// Vorschau, die erst später eintrifft. Frei wird sie erst, wenn ein Abruf erfolgreich war.
+const BESTAETIGUNGEN = ".vorschau-box .actions .primary, .einzel-bestaetigung .actions .primary";
+function bestaetigungenSperren() {
+  if (!zustand.standUngeprueft) return;
+  for (const k of document.querySelectorAll(BESTAETIGUNGEN)) {
+    if (k.disabled) continue;
+    k.disabled = true;
+    k.dataset.offlineGesperrt = "";
+  }
+}
+function standGeprueft() {
+  if (!zustand.standUngeprueft) return;
+  zustand.standUngeprueft = false;
+  zustand.offlineGrund = null;
+  for (const k of document.querySelectorAll("[data-offline-gesperrt]")) { k.disabled = false; delete k.dataset.offlineGesperrt; }
+}
+new MutationObserver(bestaetigungenSperren).observe(document.body, { childList: true, subtree: true });
 
 // Bestätigungsknöpfe einer offenen Vorschau sperren, solange der Stand nicht geprüft werden kann (frei nach „online“).
 function offlineSperren(wurzel) {
@@ -478,6 +497,10 @@ function zeigeLetztenStand({ serverfehler = false } = {}) {
     ? `Der Abruf ist fehlgeschlagen (Server meldet einen Fehler) – angezeigt wird der Stand von ${zeit}. Aktuelle Angaben: Stand unbekannt.`
     : `Offline – angezeigt wird der Stand von ${zeit}. Aktuelle Angaben: Stand unbekannt.`);
   const { route: letzteRoute, daten } = zustand.letzteDaten;
+  zustand.standUngeprueft = true;  // Bestätigungen bleiben gesperrt, bis ein Abruf erfolgreich war (auch für später eintreffende Vorschauen)
+  zustand.offlineGrund = serverfehler ? "server" : "offline";
+  bestaetigungenSperren();
+  const fokusMerker = kalenderFokusMerken();
   // Eine geöffnete oder ladende Bestellvorschau (Wochenliste, Zeitraum) behält ihren Platz: Das neu gezeichnete Formular
   // verwendet dasselbe Platz-Element (erhaltenerPlatz), seine Handler verwerfen oder ersetzen die Vorschau also wie vorher.
   // Die übrige Ansicht zeigt den Stand als unbekannt; bestätigen lässt sich erst nach dem Wiederverbinden (der Server prüft
@@ -488,6 +511,7 @@ function zeigeLetztenStand({ serverfehler = false } = {}) {
   zustand.erhaltenePlaetze = [...plaetze];
   try { zeichnen(letzteRoute, daten, true); } finally { zustand.erhaltenePlaetze = []; }
   plaetze.forEach((platz, i) => { platz.replaceChildren(...inhalte[i]); offlineSperren(platz); });
+  kalenderFokusZurueck(fokusMerker);
 }
 
 // Platz-Element einer erhaltenen Vorschau abholen (nur während eines Offline-Neuzeichnens gefüllt).
@@ -507,10 +531,7 @@ document.querySelector(".skip").addEventListener("click", (ereignis) => {
   ereignis.preventDefault();
   inhalt.focus();
 });
-window.addEventListener("online", () => {
-  for (const k of document.querySelectorAll("[data-offline-gesperrt]")) { k.disabled = false; delete k.dataset.offlineGesperrt; }
-  aktualisieren();
-});
+window.addEventListener("online", aktualisieren);  // das Browserereignis meldet nur eine Verbindung; freigegeben wird nach einem erfolgreichen Abruf
 window.addEventListener("offline", () => { zeigeLetztenStand(); tagDialogAuffrischen({ offeneBestaetigungBehalten: true }); });
 document.addEventListener("visibilitychange", aktualisieren);
 setInterval(aktualisieren, AKTUALISIEREN_MS);
@@ -573,7 +594,9 @@ function datenstand(tage, daten, offline) {
       : k.stand === "veraltet" ? `veraltet · ${standText(k.abgerufen)}` : "Stand unbekannt";
     zeilen.push({ name: k.name, text, problem: k.stand !== "aktuell" });
   }
-  if (offline) zeilen.unshift({ name: "Verbindung", text: "offline – angezeigt wird der letzte Stand", problem: true });
+  if (offline) zeilen.unshift(zustand.offlineGrund === "server"
+    ? { name: "Abruf", text: "fehlgeschlagen (Server meldet einen Fehler) – angezeigt wird der letzte Stand", problem: true }
+    : { name: "Verbindung", text: "offline – angezeigt wird der letzte Stand", problem: true });
   zeilen.push(daten.lesebetrieb && daten.buchen ? "Echte Daten · Google nur lesen · MensaMax: Bestellen und Abbestellen nur nach Ihrer Bestätigung"
     : daten.lesebetrieb ? "Echte Daten · nur lesen (MensaMax und Google werden nicht geändert)"
     : `Beispieldaten · Uhrzeit der Demo ${standText(daten.jetzt)}`);
@@ -1113,7 +1136,7 @@ function handyWischen(flaeche, weiter) {
 
 async function handyAenderungen(tage, status, offline) {
   if (!tage.length) return;
-  status.textContent = offline ? "Änderungen offline unbekannt." : "";
+  status.textContent = offline ? (zustand.offlineGrund === "server" ? "Änderungen unbekannt (Abruf fehlgeschlagen)." : "Änderungen offline unbekannt.") : "";
   if (offline) return;
   try {
     const daten = await api(`/api/persoenliche-aenderungen?datum=${tage[0].dataset.datum}&tage=${tage.length}`);
@@ -1600,7 +1623,7 @@ function zeichneWoche(route, daten, offline) {
     const datum = handyDatum(route.datum || tagImUmschalter, daten.heute, true, offline);
     const liste = el("ol", { class: "handy-woche", "aria-label": "Tage der Woche" }, daten.tage.map((t) => handyWochenTag(t, offline)));
     handyWischen(liste, datum.wochenWechsel);
-    const unklar = offline ? "? Offline: Stand unbekannt" : standUnklar ? "? Stand für einzelne Tage unklar" : null;
+    const unklar = offline ? `? ${zustand.offlineGrund === "server" ? "Abruf fehlgeschlagen" : "Offline"}: Stand unbekannt` : standUnklar ? "? Stand für einzelne Tage unklar" : null;
     inhalt.replaceChildren(...[datum.kopf, datum.monat,
       unklar ? el("p", { class: "handy-wochenstatus" }, unklar) : null, liste,
       kalenderHinweis ? el("div", { class: "handy-wochenhinweis" }, kalenderHinweis) : null,
@@ -1787,7 +1810,7 @@ function essenHandy(daten, offline, { guthaben, bestellen, zeitraum }) {
     el("strong", {}, "Für einen Zeitraum bestellen oder abbestellen"), el("span", {}, "Urlaub, längere Abwesenheit"), icon("rechts")) : null;
   inhalt.replaceChildren(...[organisierenTabs("essen"), datum.kopf, datum.monat,
     zustand.bestellErgebnis ? ergebnisKarte(zustand.bestellErgebnis) : null, aufruf,
-    offline ? el("p", { class: "handy-wochenstatus" }, "? Offline: Stand unbekannt") : null,
+    offline ? el("p", { class: "handy-wochenstatus" }, `? ${zustand.offlineGrund === "server" ? "Abruf fehlgeschlagen" : "Offline"}: Stand unbekannt`) : null,
     liste, el("p", { class: "handy-wischhinweis", "aria-hidden": "true" }, "← Wischen für andere Wochen →"),
     guthabenZeile, zeitraumZeile, bestellen ? el("div", { class: "handy-essen-bestellen" }, bestellen) : null].filter(Boolean));
 }
@@ -2419,7 +2442,7 @@ async function tagDialogAuffrischen({ offeneBestaetigungBehalten = false, daten 
     if (bestaetigungOffen()) {
       // Offline mit offener Vorschau: Essensbereich auf „Stand unbekannt“ umstellen, die Vorschau selbst (dasselbe Element mit
       // seinen Knöpfen) bleibt stehen, bestätigt wird erst nach dem Wiederverbinden.
-      const offene = [...dialog.querySelectorAll(".einzel-bestaetigung")].filter((b) => b.querySelector("button"));
+      const offene = [...dialog.querySelectorAll(".einzel-bestaetigung")].filter((b) => b.childElementCount);  // auch eine ladende Vorschau
       if (veraltet && offene.length) {
         const nachrichtOffline = tagDialogAnsicht.nachricht ? { ...tagDialogAnsicht.nachricht, ohneFokus: true } : null;
         tagBearbeiten(neuerTag, nachrichtOffline, tagDialogAnsicht.ausloeser, nr, { veraltet: true });

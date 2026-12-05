@@ -490,6 +490,73 @@ class OberflaecheA6(unittest.TestCase):
         self.assertNotIn("Nicht bestellt", seite.locator("main").inner_text())
         seite.context.set_offline(False)
 
+    def test_spaet_eintreffende_vorschau_bleibt_gesperrt_bis_ein_abruf_gelingt(self):
+        # Skill-Review PR #10: Das Browserereignis „online“ gibt nichts frei; nur ein erfolgreicher Abruf.
+        seite = self.persoenliche_handyseite()
+        seite.evaluate("location.hash = '#/organisieren/essen'")
+        seite.locator(".handy-essen-aufruf").wait_for()
+        gehalten = []
+        seite.route("**/api/essen/vorschau", lambda r: gehalten.append(r))
+        seite.get_by_role("button", name="Bestellen", exact=True).click()
+        self.warte_bis(seite, lambda: bool(gehalten), "Vorschauanfrage unterwegs")
+        seite.context.set_offline(True)
+        seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
+        gehalten[0].fulfill(response=gehalten[0].fetch())  # die Antwort trifft erst nach dem Offline-Ereignis ein
+        senden = seite.locator(".vorschau-platz .vorschau-box .actions .primary")
+        senden.wait_for(state="attached")
+        self.assertTrue(senden.is_disabled())
+        # online: erst der erfolgreiche Abruf gibt frei
+        seite.context.set_offline(False)
+        seite.evaluate("() => window.dispatchEvent(new Event('online'))")
+        self.warte_bis(seite, lambda: senden.is_enabled(), "frei nach erfolgreichem Abruf")
+
+    def test_fehlgeschlagener_hintergrundabruf_mit_offener_vorschau(self):
+        seite = self.persoenliche_handyseite()
+        seite.evaluate("location.hash = '#/organisieren/essen'")
+        seite.locator(".handy-essen-aufruf").wait_for()
+        wochen = []
+        seite.route("**/api/woche*", lambda r: wochen.append(r))
+        seite.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")  # Hintergrundabruf startet
+        self.warte_bis(seite, lambda: bool(wochen), "Hintergrundabruf unterwegs")
+        seite.get_by_role("button", name="Bestellen", exact=True).click()
+        senden = seite.locator(".vorschau-platz .vorschau-box .actions .primary")
+        senden.wait_for()
+        wochen[0].fulfill(status=503, json={"fehler": "nicht erreichbar"})
+        self.warte_bis(seite, lambda: senden.is_disabled(), "Bestätigung nach Abruffehler gesperrt")
+        self.assertIn("Abruf ist fehlgeschlagen", seite.locator("#banner").inner_text())
+        text = seite.locator("main").inner_text()
+        self.assertNotIn("Nicht bestellt", text)
+        # Ursache steht überall als fehlgeschlagener Abruf, nicht als Offline (auch im Datenstand).
+        self.assertIn("Abruf fehlgeschlagen", text)
+        self.assertNotIn("Offline:", text)
+        seite.unroute("**/api/woche*")
+
+    def test_offline_neuzeichnen_behaelt_den_fokus_im_handykalender(self):
+        seite = self.persoenliche_handyseite()
+        seite.locator(".handy-datumwahl").tap()
+        monat = seite.locator("#handy-monat")
+        monat.get_by_role("button", name="Nächster Monat").focus()
+        seite.context.set_offline(True)
+        seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
+        self.warte_bis(seite, lambda: seite.locator("#banner").is_visible(), "Offline-Hinweis")
+        self.assertEqual(seite.evaluate("() => document.activeElement?.getAttribute('aria-label')"), "Nächster Monat")
+        seite.context.set_offline(False)
+
+    def test_tagesdialog_mit_ladender_einzelvorschau_offline_stand_unbekannt(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Donnerstag, 3. Dezember")
+        seite.route("**/api/essen/vorschau", lambda r: None)  # Vorschau lädt, Antwort bleibt aus
+        dialog.get_by_role("button", name="Bestellen", exact=True).click()
+        dialog.get_by_text("Vorschau wird geladen").wait_for()
+        seite.context.set_offline(True)
+        seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
+        self.warte_bis(seite, lambda: "Nicht bestellt" not in dialog.inner_text(), "Dialog ohne alten Essensstand")
+        self.assertNotIn("Essen fehlt", dialog.inner_text())
+        seite.context.set_offline(False)
+
     def test_tagesdialog_mit_offener_einzelvorschau_offline_gesperrt(self):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
