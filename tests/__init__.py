@@ -25,6 +25,7 @@ socketserver.BaseServer.serve_forever = _serve_forever_schnell
 # dann das Löschen des Testordners (WinError 32). In den Tests wartet server_close() deshalb, bis alle
 # laufenden Anfragen dieses Servers beendet sind (höchstens 10 Sekunden).
 
+_process_request = socketserver.ThreadingMixIn.process_request
 _process_request_thread = socketserver.ThreadingMixIn.process_request_thread
 _server_close = socketserver.ThreadingMixIn.server_close
 
@@ -33,16 +34,31 @@ def _laufende(server):
     return server.__dict__.setdefault("_test_laufend", [0, threading.Condition()])
 
 
-def _process_request_thread_gezaehlt(self, request, client_address):
+def _ende_melden(server):
+    zaehler = _laufende(server)
+    with zaehler[1]:
+        zaehler[0] -= 1
+        zaehler[1].notify_all()
+
+
+def _process_request_gezaehlt(self, request, client_address):
+    # Gezählt wird schon beim Annehmen, vor dem Start des Threads: Sonst könnte server_close() eine angenommene
+    # Anfrage übersehen, deren Thread noch nicht läuft. Scheitert der Start, wird die Anfrage wieder abgezogen.
     zaehler = _laufende(self)
     with zaehler[1]:
         zaehler[0] += 1
     try:
+        return _process_request(self, request, client_address)
+    except BaseException:
+        _ende_melden(self)
+        raise
+
+
+def _process_request_thread_gezaehlt(self, request, client_address):
+    try:
         return _process_request_thread(self, request, client_address)
     finally:
-        with zaehler[1]:
-            zaehler[0] -= 1
-            zaehler[1].notify_all()
+        _ende_melden(self)
 
 
 def _server_close_wartend(self):
@@ -54,5 +70,6 @@ def _server_close_wartend(self):
             zaehler[1].wait(ende - time.monotonic())
 
 
+socketserver.ThreadingMixIn.process_request = _process_request_gezaehlt
 socketserver.ThreadingMixIn.process_request_thread = _process_request_thread_gezaehlt
 socketserver.ThreadingMixIn.server_close = _server_close_wartend

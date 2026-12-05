@@ -6,8 +6,9 @@ name: QA
 #   wurde. Browsertests bei PRs erst ab „Ready for review“ und auf Knopfdruck.
 # - „Tests (Windows)“ (alle Tests mit Microsoft Edge unter Windows, dazu der Windows-Prototyp)
 #   läuft nachts, auf Knopfdruck (Actions → QA → Run workflow) und bei PRs nur, wenn der Prototyp,
-#   der Lesedienst (homebase/quellen/) oder requirements.txt geändert wurden. Der Server läuft unter
-#   Linux; Windows betrifft nur den Prototyp und den lesenden Pilot auf dem Windows-PC.
+#   der Lesedienst (homebase/quellen/, abruf.py, geheim.py) oder requirements.txt geändert wurden.
+#   Der Server läuft unter Linux; Windows betrifft nur den Prototyp und den lesenden Pilot auf dem
+#   Windows-PC.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -20,11 +21,12 @@ on:
 permissions:
   contents: read
 
-# PRs: ein neuer Push bricht den alten Lauf ab. main: je Commit eine eigene Gruppe, damit kein
+# PRs: ein neuer Push bricht den alten Lauf ab. main: je Ereignis und Commit eine eigene Gruppe, damit kein
+# Nachtlauf oder Knopfdruck den wartenden Push-Lauf verdrängt (nur er löst die Auslieferung aus) und kein
 # Lauf (auch kein wiederholter älterer) den wartenden Lauf eines neueren Merges verdrängt; nach
 # grüner QA veröffentlicht image.yml das Image, und der Home-Lab-Server übernimmt es.
 concurrency:
-  group: ${{ github.ref == 'refs/heads/main' && format('qa-main-{0}', github.sha) || format('qa-{0}', github.ref) }}
+  group: ${{ github.ref == 'refs/heads/main' && format('qa-main-{0}-{1}', github.event_name, github.sha) || format('qa-{0}', github.ref) }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
@@ -57,7 +59,7 @@ jobs:
             echo "windows=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if printf '%s\n' "$dateien" | grep -qE '^[^/]+\.pyw?$|^requirements\.txt$|^homebase/quellen/'; then
+          if printf '%s\n' "$dateien" | grep -qE '^[^/]+\.pyw?$|^requirements\.txt$|^homebase/quellen/|^homebase/(abruf|geheim)\.py$'; then
             echo "windows=true" >> "$GITHUB_OUTPUT"
           else
             echo "windows=false" >> "$GITHUB_OUTPUT"
