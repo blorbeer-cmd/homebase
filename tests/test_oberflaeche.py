@@ -456,6 +456,40 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.locator(".vorschau-box").count(), 0)
         seite.context.set_offline(False)
 
+    def test_erhaltene_zeitraumvorschau_gehoert_zum_neuen_formular(self):
+        # Codex-Review PR #10: Nach dem Offline-Neuzeichnen verwerfen Eingaben die alte Vorschau; sie sendet nie die alte Auswahl.
+        seite = self.persoenliche_handyseite()
+        seite.evaluate("location.hash = '#/organisieren/essen/zeitraum'")
+        zeitraum = seite.get_by_role("group", name="Zeitraum", exact=True)
+        zeitraum.wait_for()
+        zeitraum.get_by_role("button", name="Nächster Monat").click()
+        zeitraum.locator("[data-datum='2026-12-07']").click()
+        zeitraum.locator("[data-datum='2026-12-09']").click()
+        seite.get_by_role("button", name="Vorschau berechnen").click()
+        senden = seite.locator(".zeitraum-ergebnis .vorschau-box .actions .primary")
+        senden.wait_for()
+        seite.context.set_offline(True)
+        seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
+        self.warte_bis(seite, lambda: senden.is_disabled(), "Bestätigung offline gesperrt")
+        # Eine Änderung der Auswahl im neu gezeichneten Formular entfernt die alte Vorschau.
+        seite.locator("#z-kind-" + seite.locator("[id^='z-kind-']").first.get_attribute("id").removeprefix("z-kind-")).evaluate(
+            "e => { e.click(); }")
+        self.warte_bis(seite, lambda: seite.locator(".zeitraum-ergebnis .vorschau-box").count() == 0, "alte Vorschau verworfen")
+        seite.context.set_offline(False)
+
+    def test_ladende_vorschau_haelt_die_uebrige_ansicht_offline_nicht_auf_altem_stand(self):
+        seite = self.persoenliche_handyseite()
+        seite.evaluate("location.hash = '#/organisieren/essen'")
+        seite.locator(".handy-essen-aufruf").wait_for()
+        seite.route("**/api/essen/vorschau", lambda r: None)  # Antwort bleibt aus: die Vorschau lädt
+        seite.get_by_role("button", name="Bestellen", exact=True).click()
+        seite.locator(".vorschau-laedt, .vorschau-platz:not(:empty)").first.wait_for()
+        seite.context.set_offline(True)
+        seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
+        self.warte_bis(seite, lambda: "1 Essen fehlt" not in seite.locator("main").inner_text(), "Ansicht offline auf Stand unbekannt")
+        self.assertNotIn("Nicht bestellt", seite.locator("main").inner_text())
+        seite.context.set_offline(False)
+
     def test_tagesdialog_mit_offener_einzelvorschau_offline_gesperrt(self):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["handy"], "light")

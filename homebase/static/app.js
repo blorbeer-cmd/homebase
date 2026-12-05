@@ -24,7 +24,7 @@ const zustand = {
   // fertig bzw. nie angekommen – und (2) danach ein Abruf mit genau diesen Tagen erfolgreich war.
   offeneAuftraege: new Map(),
   essenAuftragLaeuft: false,  // ein Essensauftrag wird gesendet (Essensansicht oder Tagesdialog; gilt über Ansichten hinweg)
-  essenAbgewaehlt: new Set(), zeitraumWerte: null, zeitraumKalender: null, festMonat: null, handyMonatOffen: null, ausnahmeRueckmeldung: null,
+  essenAbgewaehlt: new Set(), zeitraumWerte: null, zeitraumKalender: null, festMonat: null, erhaltenePlaetze: [], handyMonatOffen: null, ausnahmeRueckmeldung: null,
 };
 const inhalt = document.getElementById("inhalt");
 const banner = document.getElementById("banner");
@@ -478,17 +478,22 @@ function zeigeLetztenStand({ serverfehler = false } = {}) {
     ? `Der Abruf ist fehlgeschlagen (Server meldet einen Fehler) – angezeigt wird der Stand von ${zeit}. Aktuelle Angaben: Stand unbekannt.`
     : `Offline – angezeigt wird der Stand von ${zeit}. Aktuelle Angaben: Stand unbekannt.`);
   const { route: letzteRoute, daten } = zustand.letzteDaten;
-  if (inhalt.querySelector(".vorschau-laedt")) return;  // eine noch ladende Vorschau nicht abreißen
-  // Eine geöffnete Bestellvorschau (Wochenliste, Zeitraum) bleibt mit ihrem Platz stehen, die übrige Ansicht zeigt den Stand als
-  // unbekannt. Bestätigen lässt sie sich erst nach dem Wiederverbinden; der Server prüft sie beim Senden erneut.
-  const offene = [...inhalt.querySelectorAll(".vorschau-platz")].map((platz, i) => ({ platz, i })).filter(({ platz }) => platz.querySelector(".vorschau-box"));
-  if (!offene.length && vorschauOffen()) return;
-  zeichnen(letzteRoute, daten, true);
-  const neue = inhalt.querySelectorAll(".vorschau-platz");
-  for (const { platz, i } of offene) {
-    neue[i]?.replaceWith(platz);
-    offlineSperren(platz);
-  }
+  // Eine geöffnete oder ladende Bestellvorschau (Wochenliste, Zeitraum) behält ihren Platz: Das neu gezeichnete Formular
+  // verwendet dasselbe Platz-Element (erhaltenerPlatz), seine Handler verwerfen oder ersetzen die Vorschau also wie vorher.
+  // Die übrige Ansicht zeigt den Stand als unbekannt; bestätigen lässt sich erst nach dem Wiederverbinden (der Server prüft
+  // beim Senden erneut).
+  const plaetze = [...inhalt.querySelectorAll(".vorschau-platz")].filter((platz) => platz.querySelector(".vorschau-box, .vorschau-laedt"));
+  if (!plaetze.length && vorschauOffen()) return;
+  const inhalte = plaetze.map((platz) => [...platz.childNodes]);  // der Aufbau des Formulars leert den Platz mitunter
+  zustand.erhaltenePlaetze = [...plaetze];
+  try { zeichnen(letzteRoute, daten, true); } finally { zustand.erhaltenePlaetze = []; }
+  plaetze.forEach((platz, i) => { platz.replaceChildren(...inhalte[i]); offlineSperren(platz); });
+}
+
+// Platz-Element einer erhaltenen Vorschau abholen (nur während eines Offline-Neuzeichnens gefüllt).
+function erhaltenerPlatz(klasse) {
+  const i = zustand.erhaltenePlaetze.findIndex((p) => p.classList.contains(klasse));
+  return i < 0 ? null : zustand.erhaltenePlaetze.splice(i, 1)[0];
 }
 
 window.addEventListener("hashchange", () => {
@@ -1654,7 +1659,7 @@ function zeichneEssen(daten, offline) {
     const summe = el("p", { class: "vorschau", role: "status" });
     const knopf = el("button", { type: "button", class: "primary", disabled: !offen.length }, "Bestellen");
     const wochenMeldung = el("p", { class: "form-meldung", role: "alert" });
-    const wochenVorschau = el("div", { class: "vorschau-platz", "aria-live": "polite" });
+    const wochenVorschau = erhaltenerPlatz("wochen-vorschau") ?? el("div", { class: "vorschau-platz wochen-vorschau", "aria-live": "polite" });
     const auswahl = offen.map(({ tag, kind }) => {
       const id = `b-${kind.id}-${tag.datum}`;
       const schluessel = `${kind.id}|${tag.datum}`;
@@ -1876,7 +1881,7 @@ function zeitraumBestellen(daten) {
   const tagFelder = WOCHENTAGE.map(([wert, text], i) => ({ wert, text,
     feld: el("input", { type: "checkbox", id: `z-tag-${wert}`, checked: w ? w.wochentage.includes(wert) : i < 5 }) }));
   const meldung = el("p", { class: "form-meldung", role: "alert" });
-  const ergebnis = el("div", { class: "zeitraum-ergebnis vorschau-platz", "aria-live": "polite" });
+  const ergebnis = erhaltenerPlatz("zeitraum-ergebnis") ?? el("div", { class: "zeitraum-ergebnis vorschau-platz", "aria-live": "polite" });
   const knopf = el("button", { type: "submit", class: "primary" }, "Vorschau berechnen");
   const erklaerung = el("p", { class: "small muted" });
   const aktionen = [["bestellen", "Bestellen"], ["abbestellen", "Abbestellen"]].map(([wert, text]) => ({
