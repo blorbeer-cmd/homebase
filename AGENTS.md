@@ -26,7 +26,7 @@ nachts und auf Knopfdruck (`DEVELOPMENT_GUIDELINES.md`, Abschnitt 4).
 - `DESIGN.md`, `design/homebase.html`: Ansichten, Zustände, klickbarer Entwurf
 - `MARKTVERGLEICH.md`: geprüfte fertige Angebote
 - `homebase/quellen/`, `homebase/abruf.py`, `homebase/einrichten.py`, `homebase/familie.py`: lesender
-  Pilot (Google, MensaMax) und Einstellungsseite „Familie und Quellen“, Bedienung in `docs/lesender-pilot.md`
+  Pilot (Google, MensaMax) und Profil-Reiter „Familie“ und „Quellen“, Bedienung in `docs/lesender-pilot.md`
 - `homebase/buchen.py`, `docs/mensamax-buchen.md`: Bestellen und Abbestellen bei echtem MensaMax (Schalter
   `HOMEBASE_BUCHEN`, standardmäßig aus)
 - `homebase/`: Web-App (Etappen A und B) mit Regeln, API, Speicher (`speicher.py`, SQLite),

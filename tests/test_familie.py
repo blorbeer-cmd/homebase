@@ -1,6 +1,7 @@
-"""Einstellungsseite "Familie und Quellen": Regeln, API, Rechte und Zugänge (nur erfundene Daten)."""
+"""Familie und Quellen (Profil → Familie, Quellen): Regeln, API, Rechte und Zugänge (nur erfundene Daten)."""
 
 import json
+import re
 import tempfile
 import threading
 import time
@@ -363,74 +364,677 @@ class FamilieImBrowser(unittest.TestCase):
         self.basis = f"http://localhost:{api.port}"
         self.api = api
 
-    def seite(self, breite, schema="light"):
+    def seite(self, breite, schema="light", pfad="/#/profil/familie"):
         kontext = self.browser.new_context(viewport={"width": breite, "height": 900}, color_scheme=schema, locale="de-DE")
         self.addCleanup(kontext.close)
         seite = kontext.new_page()
         fehler = []
         seite.on("pageerror", lambda e: fehler.append(str(e)))
         self.addCleanup(lambda: self.assertEqual(fehler, [], "JavaScript-Fehler auf der Seite"))
-        seite.goto(self.basis + "/#/profil/familie")
+        seite.goto(self.basis + pfad)
         seite.get_by_label("Zugangscode").fill(test_api.CODES[test_api.ELTERN])
         seite.get_by_role("button", name="Anmelden").click()
-        seite.get_by_role("heading", name="Familie und Quellen").wait_for()
+        seite.locator("h1").first.wait_for()
         return seite
+
+    def oeffnen(self, seite, name, titel=None):
+        """Eintrag in der Liste öffnen und warten, bis seine Seite steht."""
+        seite.locator(".familie-liste a.familie-zeile").filter(has_text=name).first.click()
+        seite.locator("#detail-titel").filter(has_text=titel or name).wait_for()
+
+    def zur_liste(self, seite):
+        """Reiter „Familie“ und warten, bis die Liste ohne geöffneten Eintrag neu gezeichnet ist."""
+        seite.get_by_role("navigation", name="Profil").get_by_role("link", name="Familie").click()
+        seite.locator(".familie-layout:not(.mit-detail)").wait_for()
+
+    def zeile(self, seite, name):
+        return seite.locator(".familie-liste a.familie-zeile").filter(has_text=name)
 
     def ohne_waagerechtes_scrollen(self, seite):
         self.assertLessEqual(seite.evaluate("document.documentElement.scrollWidth"), seite.evaluate("window.innerWidth"))
 
+    def test_reiter_und_liste_mit_status(self):
+        for breite in (375, 1366):
+            with self.subTest(breite=breite):
+                seite = self.seite(breite)
+                seite.get_by_role("heading", name="Familie", exact=True).wait_for()
+                reiter = seite.get_by_role("navigation", name="Profil")
+                self.assertEqual(reiter.get_by_role("link").all_inner_texts(), ["Zugang", "Familie", "Quellen", "Einstellungen"])
+                self.assertEqual(reiter.get_by_role("link", name="Familie").get_attribute("aria-current"), "page")
+                liste = seite.locator(".familie-liste")
+                # Status steht als Text in der Zeile: Kennwörter fehlen noch.
+                self.assertIn("Kennwort fehlt", liste.locator("a.familie-zeile").filter(has_text="Anna").inner_text())
+                # Kalender zugeordnet, aber Google noch nicht verbunden: offen, als Text.
+                self.assertIn("Google nicht verbunden", liste.locator("a.familie-zeile").filter(has_text="Familienkalender").inner_text())
+                self.assertIn("Elternteil · 1 Kalender", liste.locator("a.familie-zeile").filter(has_text="Mama").inner_text())
+                self.ohne_waagerechtes_scrollen(seite)
+                # Handy: der Eintrag ersetzt die Liste, „Zurück“ führt zurück. PC: Liste und Eintrag nebeneinander.
+                self.oeffnen(seite, "Anna")
+                self.assertEqual(liste.is_visible(), breite > 900)
+                self.ohne_waagerechtes_scrollen(seite)
+                if breite < 900:
+                    seite.get_by_role("link", name="‹ Zurück zur Familie").click()
+                    liste.wait_for()
+
+    def test_unlesbare_ablage_zeigt_google_stand_unbekannt(self):
+        # Claude-Review PR #17 (a3928a4): Ohne lesbaren Anmeldespeicher ist Google nicht „nicht verbunden“, sondern unbekannt.
+        def fehlt():
+            raise geheim.GeheimFehler("Keine Ablage für Zugangsdaten.")
+        self.api.zustand.geheim_fabrik = fehlt
+        seite = self.seite(375)
+        for name in ("Mama", "Familienkalender"):
+            text = self.zeile(seite, name).inner_text()
+            self.assertIn("Google: Stand unbekannt", text)
+            self.assertNotIn("Google nicht verbunden", text)
+
     def test_kind_anlegen_und_entfernen(self):
         seite = self.seite(375)
-        self.ohne_waagerechtes_scrollen(seite)
-        seite.get_by_role("button", name="Kind hinzufügen").click()
-        self.assertEqual(seite.evaluate("document.activeElement.id"), "fk-2-name")  # Fokus im neuen Feld
-        seite.locator("#fk-2-name").fill("Carla")
-        seite.locator("#fk-2-kuerzel").fill("C")
+        seite.get_by_role("link", name="Kind hinzufügen").click()
+        seite.locator("#detail-titel").filter(has_text="Neues Kind").wait_for()
+        self.assertEqual(seite.get_by_role("button", name="Kind entfernen").count(), 0)
+        seite.locator("#fd-name").fill("Carla")
+        seite.locator("#fd-kuerzel").fill("C")
         seite.get_by_role("button", name="Speichern", exact=True).click()
         seite.get_by_text("Gespeichert.").wait_for()
-        self.assertEqual(seite.locator("legend").filter(has_text="Carla").count(), 1)
-        seite.get_by_role("button", name="Ben entfernen").click()
-        seite.get_by_role("button", name="Speichern", exact=True).click()
-        seite.get_by_text("Ben wird entfernt").wait_for()  # Wirkung vor dem Speichern
+        self.assertRegex(seite.url, r"#/profil/familie/kind/k-[0-9a-f]+$")  # gleich die Seite des neuen Kindes
+        self.assertIn("Carla", [k["name"] for k in self.api.lesen()["kinder"]])
+        seite.get_by_role("link", name="‹ Zurück zur Familie").click()
+        self.oeffnen(seite, "Ben")
+        seite.get_by_role("button", name="Kind entfernen").click()
+        seite.get_by_text("Ben wird entfernt").wait_for()  # Wirkung vor dem Entfernen
+        self.assertEqual(seite.evaluate("document.activeElement.textContent"), "So entfernen")
         # Jede weitere Änderung verwirft die angezeigte Bestätigung (Codex-Review PR #7).
-        seite.get_by_role("button", name="Papa entfernen").click()
-        self.assertEqual(seite.get_by_role("button", name="So speichern").count(), 0)
-        seite.get_by_role("button", name="Speichern", exact=True).click()
-        seite.get_by_text("Papa wird entfernt").wait_for()
-        self.assertEqual(seite.get_by_text("Ben wird entfernt").count(), 1)
+        seite.locator("#fd-name").fill("Benno")
+        self.assertEqual(seite.get_by_role("button", name="So entfernen").count(), 0)
+        seite.get_by_role("button", name="Verwerfen").click()
+        seite.locator("#fd-name").and_(seite.locator("[value=Ben]")).wait_for()
+        seite.get_by_role("button", name="Kind entfernen").click()
         seite.get_by_role("button", name="Abbrechen").click()
-        seite.reload()
-        # Die Überschrift steht schon während „Lädt …“ da: erst auf das geladene Formular warten, dann zählen.
-        seite.locator("legend").filter(has_text="Mama").first.wait_for()
-        self.assertEqual(seite.locator("legend").filter(has_text="Papa").count(), 1)  # nichts gespeichert
-        seite.get_by_role("button", name="Ben entfernen").click()
-        seite.get_by_role("button", name="Speichern", exact=True).click()
-        seite.get_by_text("Ben wird entfernt").wait_for()
-        self.assertEqual(seite.evaluate("document.activeElement.textContent"), "So speichern")
-        seite.get_by_role("button", name="So speichern").click()
-        seite.get_by_text("Gespeichert.").wait_for()
+        self.assertIn("Ben", [k["name"] for k in self.api.lesen()["kinder"]])  # nichts gespeichert
+        seite.get_by_role("button", name="Kind entfernen").click()
+        seite.get_by_role("button", name="So entfernen").click()
+        seite.get_by_text("Ben entfernt.").wait_for()
+        self.assertTrue(seite.url.endswith("#/profil/familie"))
+        self.assertNotIn("Ben", [k["name"] for k in self.api.lesen()["kinder"]])
         ansicht_oeffnen(seite, "#/heute")
         seite.get_by_role("heading", name="Heute").wait_for()
         self.assertGreater(seite.get_by_text("Carla").count(), 0)
         self.assertEqual(seite.get_by_text("Ben", exact=True).count(), 0)
 
-    def test_google_status_aktualisieren_behaelt_eingaben(self):
-        # Codex-Review PR #7: Nur der Google-Status wird neu geladen, ungespeicherte Eingaben bleiben.
+    def test_kalender_bei_der_person(self):
+        seite = self.seite(1366)
+        self.oeffnen(seite, "Papa")
+        seite.get_by_text("Noch kein eigener Kalender", exact=False).wait_for()
+        seite.get_by_role("button", name="Kalender zuordnen").click()
+        self.assertEqual(seite.evaluate("document.activeElement.id"), "fd-k0-name")  # Fokus im neuen Feld
+        self.assertEqual(seite.locator("#fd-k0-name").input_value(), "Papa privat")
+        seite.locator("#fd-k0-google").fill("papa@example.org")
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("Gespeichert.").wait_for()
+        kalender = {k["id"]: k for k in self.api.lesen()["kalender"]}
+        neu = [k for k in kalender.values() if k.get("person") == "papa"]
+        self.assertEqual([(k["name"], k["art"], k["google_id"]) for k in neu], [("Papa privat", "persoenlich", "papa@example.org")])
+        self.assertIn("Elternteil · 1 Kalender", self.zeile(seite, "Papa").inner_text())
+        # Kalender einer Person entfernen: erst die Wirkung (Codex-Review PR #17), dann nur dieser Kalender.
+        seite.get_by_role("button", name="Papa privat entfernen").click()
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("Papa privat wird entfernt: homebase liest seine Termine nicht mehr.").wait_for()
+        self.assertEqual(seite.evaluate("document.activeElement.textContent"), "So speichern")
+        self.assertEqual(len([k for k in self.api.lesen()["kalender"] if k.get("person") == "papa"]), 1)  # noch nichts
+        seite.get_by_role("button", name="Abbrechen").click()
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_role("button", name="So speichern").click()
+        seite.get_by_text("Gespeichert.").wait_for()
+        f = self.api.lesen()
+        self.assertEqual([k for k in f["kalender"] if k.get("person") == "papa"], [])
+        self.assertIn("papa", [p["id"] for p in f["personen"]])
+
+    def test_person_entfernen_nimmt_ihre_kalender_mit(self):
+        seite = self.seite(1366)
+        self.oeffnen(seite, "Mama")
+        seite.get_by_role("button", name="Person entfernen").click()
+        seite.get_by_text(re.compile("^Mama wird entfernt")).wait_for()
+        seite.get_by_text("Kalender Mama wird entfernt: homebase liest seine Termine nicht mehr.").wait_for()
+        seite.get_by_role("button", name="So entfernen").click()
+        seite.get_by_text("Mama entfernt.").wait_for()
+        f = self.api.lesen()
+        self.assertNotIn("mama", [p["id"] for p in f["personen"]])
+        self.assertEqual([k["id"] for k in f["kalender"]], ["familie"])
+
+    def test_person_entfernen_nennt_gespeicherte_kalender_auch_ohne_entwurf(self):
+        # Codex-Review PR #17 (4ec3ef3): Ist der Kalender nur im Entwurf schon entfernt, wird er mit der Person trotzdem
+        # gelöscht; die Vorschau muss ihn deshalb nennen.
+        seite = self.seite(1366)
+        self.oeffnen(seite, "Mama")
+        seite.get_by_role("button", name="Kalender Mama entfernen").click()
+        seite.get_by_role("button", name="Person entfernen").click()
+        seite.get_by_text(re.compile("^Mama wird entfernt")).wait_for()
+        seite.get_by_text("Kalender Mama wird entfernt: homebase liest seine Termine nicht mehr.").wait_for()
+
+    def test_familienkalender_entfernen_zeigt_vorher_die_wirkung(self):
         seite = self.seite(375)
-        seite.locator("#fk-0-name").fill("Annika")
-        seite.get_by_role("button", name="Kind hinzufügen").click()
-        seite.locator("#fk-2-name").fill("Carla")
+        self.oeffnen(seite, "Familienkalender")
+        seite.get_by_role("button", name="Kalender entfernen").click()
+        seite.get_by_text("homebase liest seine Termine nicht mehr", exact=False).wait_for()
+        self.assertEqual(len(self.api.lesen()["kalender"]), 2)  # noch nichts gespeichert
+        seite.get_by_role("button", name="So entfernen").click()
+        seite.get_by_text("Familienkalender entfernt.").wait_for()
+        self.assertEqual([k["id"] for k in self.api.lesen()["kalender"]], ["mama-privat"])
+
+    def test_entwurf_bleibt_und_ueberschreibt_keine_fremde_aenderung(self):
+        seite = self.seite(1366)
+        self.oeffnen(seite, "Anna")
+        seite.locator("#fd-name").fill("Annika")
+        # Wechsel zu „Quellen“ und zurück: die Eingabe bleibt als Entwurf und ist in der Liste markiert.
+        seite.get_by_role("navigation", name="Profil").get_by_role("link", name="Quellen").click()
+        seite.get_by_role("heading", name="Google Kalender").wait_for()
+        self.zur_liste(seite)
+        self.assertIn("Nicht gespeichert", self.zeile(seite, "Anna").inner_text())
+        self.oeffnen(seite, "Anna", "Annika")
+        self.assertEqual(seite.locator("#fd-name").input_value(), "Annika")
+        # Inzwischen ändert ein anderes Gerät Anna: der Entwurf wird nicht darüber gespeichert.
+        f = self.api.lesen()
+        f["kinder"][0]["kuerzel"] = "AN"
+        self.assertEqual(self.api.speichern(f)[0].status, 200)
+        self.zur_liste(seite)
+        self.oeffnen(seite, "Anna", "Annika")
+        seite.get_by_text("an einem anderen Gerät geändert", exact=False).first.wait_for()
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        self.assertEqual([k["name"] for k in self.api.lesen()["kinder"]][0], "Anna")
+        seite.get_by_role("button", name="Verwerfen").click()
+        seite.locator("#fd-kuerzel").and_(seite.locator("[value=AN]")).wait_for()
+        self.assertEqual(seite.get_by_text("an einem anderen Gerät geändert", exact=False).count(), 0)
+
+    def test_fremde_aenderung_an_anderem_eintrag_behaelt_den_entwurf(self):
+        # Claude-Review PR #17 (331b2b7): Speichert ein anderes Gerät einen anderen Eintrag, scheiterte „Speichern“ dauerhaft
+        # mit „Bitte neu laden“, und Neuladen verwarf den Entwurf. Jetzt lädt homebase neu und behält die Eingaben.
+        seite = self.seite(1366)
+        self.oeffnen(seite, "Anna")
+        seite.locator("#fd-name").fill("Annika")
+        f = self.api.lesen()
+        f["personen"][0]["emails"] = ["neu@example.org"]
+        self.assertEqual(self.api.speichern(f)[0].status, 200)
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("deine Eingaben sind erhalten", exact=False).wait_for()
+        self.assertEqual(seite.locator("#fd-name").input_value(), "Annika")
+        self.assertEqual([k["name"] for k in self.api.lesen()["kinder"]][0], "Anna")  # noch nicht gespeichert
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("Gespeichert.").wait_for()
+        f = self.api.lesen()
+        self.assertEqual(f["kinder"][0]["name"], "Annika")
+        self.assertEqual(f["personen"][0]["emails"], ["neu@example.org"])  # fremde Änderung bleibt
+
+    def test_speichern_waehrend_ansichtswechsel_raeumt_entwurf_auf(self):
+        # Codex-Review PR #17: Endet das Speichern erst nach einem Wechsel der Ansicht, darf der Entwurf nicht
+        # liegen bleiben (neue Person sonst doppelt, bestehender Eintrag als fremd geändert).
+        seite = self.seite(1366)
+        gehalten = []
+        seite.route("**/api/familie", lambda route: gehalten.append(route) if route.request.method == "PUT" else route.continue_())
+        for name, titel, felder in (("Person hinzufügen", "Neue Person", {"#fd-name": "Tante Erna"}),
+                                    ("Anna", "Anna", {"#fd-name": "Annika"})):
+            with self.subTest(eintrag=name):
+                if name.endswith("hinzufügen"):
+                    seite.get_by_role("link", name=name).click()
+                    seite.locator("#detail-titel").filter(has_text=titel).wait_for()
+                else:
+                    self.oeffnen(seite, name)
+                for feld, wert in felder.items():
+                    seite.locator(feld).fill(wert)
+                seite.get_by_role("button", name="Speichern", exact=True).click()
+                seite.wait_for_function("() => document.getElementById('familie-speichern').matches(':disabled')")
+                while not gehalten:
+                    seite.wait_for_timeout(50)
+                self.zur_liste(seite)
+                with seite.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/api/familie")):
+                    gehalten.pop().continue_()
+                seite.get_by_role("navigation", name="Profil").get_by_role("link", name="Quellen").click()
+                seite.get_by_role("heading", name="Google Kalender").wait_for()
+                self.zur_liste(seite)
+                self.assertNotIn("Nicht gespeichert", seite.locator(".familie-liste").inner_text())
+        self.assertEqual([p["name"] for p in self.api.lesen()["personen"]].count("Tante Erna"), 1)
+        seite.get_by_role("link", name="Person hinzufügen").click()
+        seite.locator("#detail-titel").filter(has_text="Neue Person").wait_for()
+        self.assertEqual(seite.locator("#fd-name").input_value(), "")  # kein alter Entwurf
+        self.oeffnen(seite, "Annika")
+        self.assertEqual(seite.get_by_text("an einem anderen Gerät geändert", exact=False).count(), 0)
+
+    def test_eintrag_ist_waehrend_des_speicherns_nur_lesbar(self):
+        # Codex-Review PR #17 (Runde 2): Eingaben in einem wieder geöffneten Eintrag, dessen Speichern noch läuft,
+        # gingen beim Abschluss verloren. Jetzt ist er bis dahin nur lesbar und zeigt danach den gespeicherten Stand.
+        seite = self.seite(1366)
+        gehalten = []
+        seite.route("**/api/familie", lambda route: gehalten.append(route) if route.request.method == "PUT" else route.continue_())
+        self.oeffnen(seite, "Anna")
+        seite.locator("#fd-name").fill("Annika")
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        while not gehalten:
+            seite.wait_for_timeout(50)
+        self.assertTrue(seite.locator("#fd-name").is_disabled())  # auch auf der eigenen Seite
+        self.zur_liste(seite)
+        self.oeffnen(seite, "Anna", "Annika")
+        seite.get_by_text("Wird gerade gespeichert", exact=False).wait_for()
+        self.assertTrue(seite.locator("#fd-name").is_disabled())
+        self.assertTrue(seite.get_by_role("button", name="Speichern", exact=True).is_disabled())
+        gehalten.pop().continue_()
+        seite.wait_for_function("() => document.getElementById('fd-name') && !document.getElementById('fd-name').matches(':disabled')")
+        self.assertEqual(seite.locator("#fd-name").input_value(), "Annika")
+        self.assertEqual(seite.get_by_text("Wird gerade gespeichert", exact=False).count(), 0)
+        self.assertEqual([k["name"] for k in self.api.lesen()["kinder"]][0], "Annika")
+        self.zur_liste(seite)
+        self.assertNotIn("Nicht gespeichert", seite.locator(".familie-liste").inner_text())
+
+    def verbinden(self):
+        self.api.zustand.speicher.google_verbindung_setzen("standard", "v1")
+        self.api.bereich.schreiben("google/standard", google_kalender.Zugang("id", "geheim", "erneuern", "v1").als_text())
+
+    def test_kalenderliste_waehrend_des_speicherns_hebt_die_sperre_nicht_auf(self):
+        # Codex-Review PR #17 (4ec3ef3): Trifft die Kalenderliste ein, während gespeichert wird, zeichnet sich der
+        # Google-Teil neu (seit Codex-Review PR #1 nur er, nicht die ganze Seite); alles muss dabei gesperrt bleiben,
+        # sonst gingen Eingaben danach verloren.
+        self.verbinden()
+        seite = self.seite(1366)
+        liste, gehalten = [], []
+        seite.route("**/api/quellen/google/kalender*", lambda route: liste.append(route))
+        seite.route("**/api/familie", lambda route: gehalten.append(route) if route.request.method == "PUT" else route.continue_())
+        self.oeffnen(seite, "Mama")
+        seite.get_by_text("Lädt die Kalenderliste von Google …").wait_for()
+        seite.locator("#fd-name").fill("Mara")
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        while not gehalten or not liste:
+            seite.wait_for_timeout(50)
+        liste.pop().continue_()
+        auswahl = seite.get_by_role("combobox", name="Google-Kalender")
+        auswahl.wait_for()  # neu gezeichnet
+        self.assertTrue(auswahl.is_disabled())
+        self.assertTrue(seite.locator("#fd-name").is_disabled())
+        self.assertTrue(seite.get_by_role("button", name="Speichern", exact=True).is_disabled())
+        gehalten.pop().continue_()
+        seite.get_by_text("Gespeichert.").wait_for()
+        seite.wait_for_function("() => document.getElementById('fd-name') && !document.getElementById('fd-name').matches(':disabled')")
+        self.assertEqual(seite.get_by_text("Wird gerade gespeichert", exact=False).count(), 0)
+        self.assertEqual([p["name"] for p in self.api.lesen()["personen"] if p["id"] == "mama"], ["Mara"])
+
+    def test_wechsel_des_google_zugangs_zeigt_dessen_kalender(self):
+        # Codex-Review PR #17 (4ec3ef3): Nach dem Wechsel des Zugangs blieb die Liste des bisherigen Zugangs stehen.
+        self.verbinden()
+        seite = self.seite(1366)
+        self.oeffnen(seite, "Mama")
+        seite.get_by_role("combobox", name="Google-Kalender").wait_for()
+        seite.locator("summary", has_text="Erweitert").first.click()
+        seite.locator("#fd-k0-konto").fill("zweites")
+        seite.locator("#fd-k0-konto").press("Tab")
+        # Der Zugang „zweites“ ist nicht verbunden: keine Auswahl aus der Liste von „standard“ mehr, die Kennung bleibt sichtbar.
+        seite.get_by_label("Google-Kalender-ID").wait_for()
+        self.assertEqual(seite.get_by_role("combobox", name="Google-Kalender").count(), 0)
+        self.assertEqual(seite.locator("#fd-k0-google").input_value(), "mama@example.org")
+        # Zurück zu „standard“ und gleich speichern: Der Klick geht beim Neuzeichnen nicht verloren.
+        seite.locator("#fd-k0-konto").fill("standard")
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("Gespeichert.").wait_for()
+
+    def test_neuer_familienkalender_ersetzt_keinen_mit_kennung_neu(self):
+        # Codex-Review PR #1: „neu“ ist eine gültige Kennung. Der Link „Familienkalender hinzufügen“ öffnete dieselbe
+        # Seite wie dieser Kalender, und Speichern ersetzte ihn ohne Rückfrage.
+        f = familie.familie_aus(self.api.zustand.speicher.roh())
+        f["kalender"][0]["id"] = "neu"
+        self.api.zustand.speicher.familie_speichern(f, None)
+        seite = self.seite(1366)
+        seite.get_by_role("link", name="Familienkalender hinzufügen").click()
+        seite.locator("#detail-titel").filter(has_text="Neuer Familienkalender").wait_for()
+        seite.locator("#fd-name").fill("Ferien")
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("Gespeichert.").wait_for()
+        kalender = {k["id"]: k["name"] for k in self.api.lesen()["kalender"] if k["art"] == "familie"}
+        self.assertEqual(kalender.get("neu"), "Familienkalender")
+        self.assertIn("Ferien", kalender.values())
+        # Der bestehende Kalender öffnet weiterhin seine eigene Seite.
+        self.oeffnen(seite, "Familienkalender")
+        self.assertEqual(seite.locator("#fd-name").input_value(), "Familienkalender")
+
+    def test_kalender_umhaengen_behaelt_die_kennung(self):
+        # Codex-Review PR #1: Ein Kalender ließ sich nicht mehr einer anderen Person zuordnen oder zwischen gemeinsam
+        # und persönlich umstellen, nur entfernen und neu anlegen (neue Kennung, gespeicherte Termine weg).
+        seite = self.seite(1366)
+        self.oeffnen(seite, "Mama")
+        seite.get_by_label("Gehört zu").select_option("papa")
+        seite.get_by_text("Wird beim Speichern Papa zugeordnet.").wait_for()
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("Gespeichert.").wait_for()
+        kalender = {k["id"]: k for k in self.api.lesen()["kalender"]}
+        self.assertEqual((kalender["mama-privat"]["person"], kalender["mama-privat"]["art"]), ("papa", "persoenlich"))
+        self.assertIn("Elternteil · 1 Kalender", self.zeile(seite, "Papa").inner_text())
+        # Gemeinsamer Kalender wird persönlich: danach steht er bei der Person.
+        self.oeffnen(seite, "Familienkalender")
+        seite.get_by_label("Gehört zu").select_option("mama")
+        seite.get_by_label("Art").wait_for()
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("Gespeichert.").wait_for()
+        self.assertTrue(seite.url.endswith("#/profil/familie/person/mama"))
+        kalender = {k["id"]: k for k in self.api.lesen()["kalender"]}
+        self.assertEqual((kalender["familie"]["art"], kalender["familie"]["person"]), ("persoenlich", "mama"))
+        # Und zurück: vom persönlichen zum gemeinsamen Kalender.
+        seite.locator("#fd-k0-person").select_option("")
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("Gespeichert.").wait_for()
+        kalender = {k["id"]: k for k in self.api.lesen()["kalender"]}
+        self.assertEqual(kalender["familie"]["art"], "familie")
+        self.assertNotIn("person", kalender["familie"])
+
+    def test_kalenderliste_einer_alten_verbindung_wird_nicht_angeboten(self):
+        # Codex-Review PR #1: Wird der Zugang verbunden, während die Liste noch lädt, gehört die Antwort zur neuen
+        # Verbindung. Sie darf nicht als Liste der bisherigen angeboten werden.
+        self.verbinden()
+        seite = self.seite(1366)
+        gehalten = []
+        seite.route("**/api/quellen/google/kalender*", lambda route: gehalten.append(route))
+        self.oeffnen(seite, "Mama")
+        while not gehalten:
+            seite.wait_for_timeout(50)
+        self.api.zustand.speicher.google_verbindung_setzen("standard", "v2")  # anderes Gerät oder anderer Tab
+        self.api.bereich.schreiben("google/standard", google_kalender.Zugang("id", "geheim", "erneuern", "v2").als_text())
+        gehalten.pop().continue_()
+        seite.get_by_text("Der Google-Zugang wurde inzwischen neu verbunden", exact=False).wait_for()
+        self.assertEqual(seite.get_by_role("combobox", name="Google-Kalender").count(), 0)
+        seite.unroute("**/api/quellen/google/kalender*")
+        seite.get_by_role("button", name="Kalenderliste neu laden").click()  # lädt den Stand mit der neuen Verbindung
+        seite.get_by_role("combobox", name="Google-Kalender").wait_for()
+
+    def test_kalenderliste_laesst_cursor_und_markierung_stehen(self):
+        # Codex-Review PR #1: Die eintreffende Liste zeichnete die ganze Seite neu; Cursor und Markierung im gerade
+        # bearbeiteten Feld gingen verloren.
+        self.verbinden()
+        seite = self.seite(1366)
+        gehalten = []
+        seite.route("**/api/quellen/google/kalender*", lambda route: gehalten.append(route))
+        self.oeffnen(seite, "Mama")
+        while not gehalten:
+            seite.wait_for_timeout(50)
+        name = seite.locator("#fd-name")
+        name.fill("Abcdef")
+        name.evaluate("e => e.setSelectionRange(2, 4)")
+        gehalten.pop().continue_()
+        seite.get_by_role("combobox", name="Google-Kalender").wait_for()
+        seite.keyboard.press("X")
+        self.assertEqual(name.input_value(), "AbXef")
+
+    def test_waehrend_die_kalenderliste_laedt_gibt_es_kein_eingabefeld(self):
+        # Codex-Review PR #1 (Runde 6): Die eintreffende Liste ersetzte das Textfeld mitten in der Eingabe und übernahm den
+        # Teiltext als Kalender.
+        self.verbinden()
+        seite = self.seite(1366)
+        gehalten = []
+        seite.route("**/api/quellen/google/kalender*", lambda route: gehalten.append(route))
+        self.oeffnen(seite, "Familienkalender")
+        while not gehalten:
+            seite.wait_for_timeout(50)
+        seite.get_by_text("Lädt die Kalenderliste von Google", exact=False).wait_for()
+        self.assertEqual(seite.locator("#fd-google").count(), 0)
+        gehalten.pop().continue_()
+        seite.get_by_role("combobox", name="Google-Kalender").wait_for()
+
+    def test_kalender_einer_person_zugeordnet_entwurf_bleibt_sichtbar(self):
+        # Codex-Review PR #1 (Runde 6): Ein anderes Gerät ordnete den gemeinsamen Kalender einer Person zu. Der offene
+        # Entwurf wurde gelöscht und der Kalender als entfernt gemeldet.
+        seite = self.seite(1366)
+        self.oeffnen(seite, "Familienkalender")
+        seite.locator("#fd-name").fill("Ferien und Schule")
+        f = self.api.lesen()
+        k = next(k for k in f["kalender"] if k["id"] == "familie")
+        k.update(art="persoenlich", person="papa")
+        self.assertEqual(self.api.speichern(f)[0].status, 200)
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("gehört inzwischen zu Papa", exact=False).wait_for()
+        self.assertIn("Ferien und Schule", seite.locator(".familie-detail").inner_text())
+        self.assertEqual(seite.get_by_text("gibt es nicht mehr", exact=False).count(), 0)
+        seite.get_by_role("link", name="Zu Papa").click()
+        seite.locator("#detail-titel").filter(has_text="Papa").wait_for()
+        self.assertEqual(next(k for k in self.api.lesen()["kalender"] if k["id"] == "familie")["name"], "Familienkalender")
+
+    def test_entfernen_mit_veraltetem_entwurf_ist_gesperrt(self):
+        # Codex-Review PR #1 (Runde 2): Die Vorschau nannte den Entwurf, entfernt wurde der inzwischen geänderte Kalender.
+        seite = self.seite(1366)
+        self.oeffnen(seite, "Familienkalender")
+        seite.locator("#fd-name").fill("Entwurf")
+        f = self.api.lesen()
+        next(k for k in f["kalender"] if k["id"] == "familie")["name"] = "Umbenannt"
+        self.assertEqual(self.api.speichern(f)[0].status, 200)
+        self.zur_liste(seite)
+        self.oeffnen(seite, "Umbenannt", "Entwurf")
+        seite.get_by_role("button", name="Kalender entfernen").click()
+        seite.get_by_text("danach lässt er sich entfernen", exact=False).wait_for()
+        self.assertEqual(seite.get_by_role("button", name="So entfernen").count(), 0)
+        self.assertIn("familie", [k["id"] for k in self.api.lesen()["kalender"]])
+
+    def test_entfernen_nennt_den_gespeicherten_kalender(self):
+        # Codex-Review PR #1 (Runde 4): Nach einer Umbenennung im offenen Formular nannten Vorschau und Rückmeldung den
+        # ungespeicherten Namen; entfernt wird der gespeicherte Kalender. Dazu (P3): Die Zeile der Liste daneben zeigt den
+        # Entwurf sofort, und der Fokus bleibt im Eingabefeld.
+        seite = self.seite(1366)
+        self.oeffnen(seite, "Familienkalender")
+        seite.locator("#fd-name").press_sequentially("x")
+        self.assertEqual(self.zeile(seite, "Familienkalender").locator(".chip").inner_text(), "Nicht gespeichert")
+        self.assertEqual(seite.evaluate("document.activeElement.id"), "fd-name")
+        seite.locator("#fd-name").fill("Entwurf")
+        seite.get_by_role("button", name="Kalender entfernen").click()
+        vorschau = seite.locator(".vorschau-box")
+        vorschau.get_by_text("Familienkalender wird entfernt", exact=False).wait_for()
+        self.assertNotIn("Entwurf", vorschau.inner_text())
+        seite.get_by_role("button", name="So entfernen").click()
+        seite.get_by_text("Familienkalender entfernt.").wait_for()
+        self.assertNotIn("familie", [k["id"] for k in self.api.lesen()["kalender"]])
+
+    def test_eingetippte_kalender_id_ohne_lesbaren_anmeldespeicher(self):
+        # Codex-Review PR #1 (Runde 5): Ohne lesbaren Anmeldespeicher fehlt die Kennung der Verbindung. Eine eingetippte
+        # Kalender-ID stammt aus keiner Liste und ließ sich trotz unveränderter Verbindung nie speichern.
+        self.api.zustand.speicher.google_verbindung_setzen("standard", "v1")
+
+        def fehlt():
+            raise geheim.GeheimFehler("Keine Ablage für Zugangsdaten.")
+        self.api.zustand.geheim_fabrik = fehlt
+        seite = self.seite(1366)
+        self.oeffnen(seite, "Familienkalender")
+        seite.locator("#fd-google").fill("manuell@example.org")
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("Gespeichert.").wait_for()
+        kalender = next(k for k in self.api.lesen()["kalender"] if k["id"] == "familie")
+        self.assertEqual(kalender["google_id"], "manuell@example.org")
+
+    def test_kalender_ohne_person_laesst_sich_zuordnen(self):
+        # Codex-Review PR #1 (Runde 5): Ein persönlicher Kalender ohne vorhandene Person (ältere Familiendatei) stand
+        # nirgends im Profil, und jedes Speichern scheiterte an ihm.
+        s = self.api.zustand.speicher
+        f = familie.familie_aus(s.roh())
+        next(k for k in f["kalender"] if k["id"] == "mama-privat")["person"] = "gibt-es-nicht"
+        with s._verbindung() as db:  # ohne Prüfung, wie aus einer alten Datei
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('familie', ?)", (json.dumps(f),))
+        seite = self.seite(1366)
+        zeile = self.zeile(seite, "Kalender Mama")
+        self.assertIn("Person wählen", zeile.inner_text())
+        self.oeffnen(seite, "Kalender Mama")
+        self.assertEqual(seite.locator("#fd-person").input_value(), "_ohne")
+        seite.locator("#fd-person").select_option("mama")
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("Gespeichert.").wait_for()
+        seite.wait_for_url("**#/profil/familie/person/mama")  # steht jetzt bei seiner Person
+        kalender = next(k for k in self.api.lesen()["kalender"] if k["id"] == "mama-privat")
+        self.assertEqual(kalender["person"], "mama")
+
+    def test_verlorene_antwort_beim_anlegen_legt_nicht_doppelt_an(self):
+        # Codex-Review PR #1 (Runde 2): Gespeichert, aber die Antwort ging verloren. Der nächste Versuch lud neu, der
+        # übernächste legte denselben Kalender ein zweites Mal an.
+        seite = self.seite(1366)
+        verloren = []
+
+        def antwort(route):
+            if route.request.method == "PUT" and not verloren:
+                verloren.append(route.fetch())  # beim Server gespeichert …
+                return route.abort()  # … aber die Antwort kommt nicht an
+            route.continue_()
+        seite.route("**/api/familie", antwort)
+        seite.get_by_role("link", name="Familienkalender hinzufügen").click()
+        seite.locator("#detail-titel").filter(has_text="Neuer Familienkalender").wait_for()
+        seite.locator("#fd-name").fill("Ferien")
+        speichern = seite.get_by_role("button", name="Speichern", exact=True)
+        speichern.click()
+        seite.locator(".form-meldung").filter(has_text=re.compile(".+")).wait_for()
+        speichern.click()  # alter Stand: homebase lädt neu und behält die Eingaben
+        seite.get_by_text("Inzwischen wurde an einem anderen Gerät etwas gespeichert", exact=False).wait_for()
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("„Ferien“ ist schon gespeichert").wait_for()
+        namen = [k["name"] for k in self.api.lesen()["kalender"]]
+        self.assertEqual(namen.count("Ferien"), 1)
+        seite.get_by_role("link", name="Gespeicherten Eintrag öffnen").click()
+        seite.get_by_role("button", name="Kalender entfernen").wait_for()  # die Seite des gespeicherten Eintrags
+        self.assertRegex(seite.url, r"#/profil/familie/kalender/c-[0-9a-f]+$")
+        self.assertNotIn("Nicht gespeichert", seite.locator(".familie-liste").inner_text())  # kein Entwurf mehr
+        self.assertEqual([k["name"] for k in self.api.lesen()["kalender"]].count("Ferien"), 1)
+
+    def test_kalenderwahl_aus_der_liste_einer_alten_verbindung_wird_nicht_gespeichert(self):
+        # Codex-Review PR #1 (Runde 2): Die Liste kam noch über die alte Verbindung, dann wurde neu verbunden; „Speichern“
+        # übernahm eine Kalender-ID der alten Liste unter der neuen Verbindung.
+        f = self.api.lesen()
+        next(k for k in f["kalender"] if k["id"] == "familie")["google_id"] = "alt@group.calendar.google.com"
+        self.assertEqual(self.api.speichern(f)[0].status, 200)
+        self.verbinden()
+        seite = self.seite(1366)
+        self.oeffnen(seite, "Familienkalender")
+        auswahl = seite.get_by_role("combobox", name="Google-Kalender")
+        auswahl.wait_for()
+        self.api.zustand.speicher.google_verbindung_setzen("standard", "v2")  # anderes Gerät verbindet neu
+        self.api.bereich.schreiben("google/standard", google_kalender.Zugang("id", "geheim", "erneuern", "v2").als_text())
+        auswahl.select_option("familie@group.calendar.google.com")
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("Der Google-Zugang wurde inzwischen neu verbunden", exact=False).first.wait_for()
+        gespeichert = {k["id"]: k for k in self.api.lesen()["kalender"]}
+        self.assertEqual(gespeichert["familie"]["google_id"], "alt@group.calendar.google.com")
+        # Neu geladen mit der neuen Verbindung (Codex-Review PR #1, Runde 3): Die alte Auswahl gilt nicht weiter, auch
+        # ein erneuter Klick auf „Speichern“ übernimmt sie nicht. Erst eine Wahl aus der neuen Liste wird gespeichert.
+        auswahl = seite.get_by_role("combobox", name="Google-Kalender")
+        auswahl.wait_for()
+        self.assertEqual(auswahl.input_value(), "")
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.locator(".form-meldung").filter(has_text="Bitte den Google-Kalender aus der neuen Liste wählen").first.wait_for()
+        gespeichert = {k["id"]: k for k in self.api.lesen()["kalender"]}
+        self.assertEqual(gespeichert["familie"]["google_id"], "alt@group.calendar.google.com")
+        auswahl.select_option("familie@group.calendar.google.com")
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("Gespeichert.").wait_for()
+        gespeichert = {k["id"]: k for k in self.api.lesen()["kalender"]}
+        self.assertEqual(gespeichert["familie"]["google_id"], "familie@group.calendar.google.com")
+
+    def test_verlorene_antwort_beim_anlegen_eines_persoenlichen_kalenders(self):
+        # Codex-Review PR #1 (Runde 3): Über „Gehört zu“ schon vor dem ersten Speichern einer Person zugeordnet; die
+        # Wiedererkennung suchte nur unter den gemeinsamen Kalendern.
+        seite = self.seite(1366)
+        verloren = []
+
+        def antwort(route):
+            if route.request.method == "PUT" and not verloren:
+                verloren.append(route.fetch())
+                return route.abort()
+            route.continue_()
+        seite.route("**/api/familie", antwort)
+        seite.get_by_role("link", name="Familienkalender hinzufügen").click()
+        seite.locator("#detail-titel").filter(has_text="Neuer Familienkalender").wait_for()
+        seite.locator("#fd-name").fill("Sport")
+        seite.get_by_label("Gehört zu").select_option("papa")
+        speichern = seite.get_by_role("button", name="Speichern", exact=True)
+        speichern.click()
+        seite.locator(".form-meldung").filter(has_text=re.compile(".+")).wait_for()
+        speichern.click()
+        seite.get_by_text("Inzwischen wurde an einem anderen Gerät etwas gespeichert", exact=False).wait_for()
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("„Sport“ ist schon gespeichert").wait_for()
+        self.assertEqual([(k["name"], k.get("person")) for k in self.api.lesen()["kalender"]].count(("Sport", "papa")), 1)
+        seite.get_by_role("link", name="Gespeicherten Eintrag öffnen").click()
+        seite.locator("#detail-titel").filter(has_text="Papa").wait_for()  # er steht bei seiner Person
+
+    def test_sperre_endet_mit_der_sitzung(self):
+        # Codex-Review PR #17 (584eab1): Abmelden während des Speicherns ließ den Eintrag nach der nächsten Anmeldung
+        # gesperrt, weil die Antwort der alten Sitzung nie ausgewertet wird.
+        seite = self.seite(1366)
+        gehalten = []
+        seite.route("**/api/familie", lambda route: gehalten.append(route) if route.request.method == "PUT" else route.continue_())
+        self.oeffnen(seite, "Anna")
+        seite.locator("#fd-name").fill("Annika")
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        while not gehalten:
+            seite.wait_for_timeout(50)
+        seite.get_by_role("navigation", name="Profil").get_by_role("link", name="Zugang").click()
+        seite.get_by_role("button", name="Abmelden").click()
+        seite.get_by_label("Zugangscode").fill(test_api.CODES[test_api.ELTERN])
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.locator("h1").first.wait_for()
+        seite.evaluate("location.hash = '#/profil/familie'")  # ohne Neuladen: der Zustand der Seite bleibt
+        seite.locator(".familie-layout:not(.mit-detail)").wait_for()
+        self.oeffnen(seite, "Anna")
+        self.assertEqual(seite.get_by_text("Wird gerade gespeichert", exact=False).count(), 0)
+        self.assertFalse(seite.locator("#fd-name").is_disabled())
+        self.assertFalse(seite.get_by_role("button", name="Speichern", exact=True).is_disabled())
+        gehalten.pop().abort()
+
+    def test_kalenderliste_wird_beim_naechsten_oeffnen_neu_geladen(self):
+        # Codex-Review PR #17 (584eab1): Eine fertige Liste blieb auch nach neuem Verbinden in einem anderen Tab
+        # stehen. Sie gilt jetzt nur für den Stand, mit dem die Seite geöffnet wurde.
+        self.verbinden()
+        seite = self.seite(1366)
+        anfragen = []
+        seite.on("request", lambda a: anfragen.append(a.url) if "/api/quellen/google/kalender" in a.url else None)
+        self.oeffnen(seite, "Mama")
+        seite.get_by_role("combobox", name="Google-Kalender").wait_for()
+        seite.locator("#fd-name").fill("Mama")  # Neuzeichnen derselben Seite lädt nicht neu
+        self.assertEqual(len(anfragen), 1)
+        self.oeffnen(seite, "Familienkalender")
+        seite.get_by_role("combobox", name="Google-Kalender").wait_for()
+        self.assertEqual(len(anfragen), 2)
+
+    def test_geoeffneter_eintrag_hat_den_fokus(self):
+        # Codex-Review PR #17 (584eab1): Nach dem Öffnen per Tastatur blieb der Fokus am Anfang des Hauptbereichs.
+        for breite in (375, 1366):
+            with self.subTest(breite=breite):
+                seite = self.seite(breite)
+                self.zeile(seite, "Anna").focus()
+                seite.keyboard.press("Enter")
+                seite.locator("#detail-titel:focus", has_text="Anna").wait_for()
+                seite.keyboard.press("Tab")
+                self.assertIn(seite.evaluate("document.activeElement.id"), ("fd-name",))
+
+    def test_kalenderliste_erscheint_auch_nach_wechsel_des_eintrags(self):
+        # Codex-Review PR #17: Lädt die Liste noch, während zu einem anderen Kalender desselben Zugangs gewechselt
+        # wird, zeigt auch die neue Seite die Auswahl, sobald die Liste da ist.
+        api = self.api
+        api.zustand.speicher.google_verbindung_setzen("standard", "v1")
+        api.bereich.schreiben("google/standard", google_kalender.Zugang("id", "geheim", "erneuern", "v1").als_text())
+        seite = self.seite(1366)
+        gehalten = []
+        seite.route("**/api/quellen/google/kalender*", lambda route: gehalten.append(route))
+        self.oeffnen(seite, "Mama")
+        seite.get_by_text("Lädt die Kalenderliste von Google …").wait_for()
+        self.oeffnen(seite, "Familienkalender")
+        seite.get_by_text("Lädt die Kalenderliste von Google …").wait_for()
+        while not gehalten:
+            seite.wait_for_timeout(50)
+        self.assertEqual(len(gehalten), 1)  # eine Anfrage je Google-Zugang
+        gehalten[0].continue_()
+        auswahl = seite.get_by_role("combobox", name="Google-Kalender")
+        auswahl.wait_for()
+        self.assertEqual(auswahl.input_value(), "familie@group.calendar.google.com")
+
+    def test_google_status_aktualisieren_behaelt_fokus(self):
+        seite = self.seite(375, pfad="/#/profil/quellen")
+        seite.get_by_role("heading", name="Google Kalender").wait_for()
         seite.get_by_text("Verbinden …").first.click()
         for _ in range(2):
             seite.get_by_role("button", name="Status aktualisieren").first.click()
             seite.locator("button:focus", has_text="Status aktualisieren").wait_for()  # neu gezeichnet, Fokus bleibt
-            self.assertEqual(seite.locator("#fk-0-name").input_value(), "Annika")
-            self.assertEqual(seite.locator("#fk-2-name").input_value(), "Carla")
         self.ohne_waagerechtes_scrollen(seite)
+        # Überblick MensaMax führt zum Kind, wo Konto und Kennwort stehen.
+        seite.locator("section[aria-labelledby=mensamax-titel] a").filter(has_text="Anna").click()
+        seite.locator("#detail-titel").filter(has_text="Anna").wait_for()
 
     def test_anmeldelink_bleibt_beim_aktualisieren(self):
         # Codex-Review PR #7: „Status aktualisieren“ vor dem Öffnen des Links darf ihn nicht entfernen.
-        seite = self.seite(375)
+        seite = self.seite(375, pfad="/#/profil/quellen")
         seite.get_by_text("Verbinden …").first.click()
         seite.get_by_label("oder Inhalt einfügen").first.fill(json.dumps({"installed": {"client_id": "id", "client_secret": "x"}}))
         seite.get_by_role("button", name="Mit Google verbinden").first.click()
@@ -449,7 +1053,8 @@ class FamilieImBrowser(unittest.TestCase):
 
     def test_erste_anmeldung_sofort_abbrechbar(self):
         # Codex-Review PR #7 (8451a43): „Trennen“ gleich nach „Mit Google verbinden“, ohne Statusaktualisierung.
-        seite = self.seite(375)
+        seite = self.seite(375, pfad="/#/profil/quellen")
+        seite.get_by_text("Verbinden …").first.wait_for()
         self.assertTrue(seite.get_by_role("button", name="Trennen").first.is_disabled())
         seite.get_by_text("Verbinden …").first.click()
         seite.get_by_label("oder Inhalt einfügen").first.fill(json.dumps({"installed": {"client_id": "id", "client_secret": "x"}}))
@@ -466,23 +1071,38 @@ class FamilieImBrowser(unittest.TestCase):
         api.zustand.speicher.google_verbindung_setzen("standard", "v1")
         api.bereich.schreiben("google/standard", google_kalender.Zugang("id", "geheim", "erneuern", "v1").als_text())
         seite = self.seite(1366)
-        seite.get_by_role("button", name="Kalender von Google laden").first.click()
-        seite.get_by_role("combobox", name="Google-Kalender").first.wait_for()  # Liste geladen, Auswahl statt Textfeld
+        self.oeffnen(seite, "Mama")
+        # Verbunden: die Liste von Google lädt von selbst, Auswahl statt Kennung.
+        auswahl = seite.get_by_role("combobox", name="Google-Kalender")
+        auswahl.wait_for()
+        self.assertEqual(auswahl.input_value(), "mama@example.org")
+        self.assertIn("Mama (Hauptkalender)", auswahl.locator("option").all_inner_texts())
+        seite.get_by_role("navigation", name="Profil").get_by_role("link", name="Quellen").click()
         seite.once("dialog", lambda dialog: dialog.accept())
         seite.get_by_role("button", name="Trennen").first.click()
         seite.get_by_text("Zugang „standard“: nicht verbunden").wait_for()
+        self.zur_liste(seite)
+        self.assertIn("Google nicht verbunden", self.zeile(seite, "Mama").inner_text())
+        self.oeffnen(seite, "Mama")
+        seite.get_by_label("Google-Kalender-ID").wait_for()
         self.assertEqual(seite.get_by_role("combobox", name="Google-Kalender").count(), 0)
-        self.assertGreater(seite.get_by_label("Google-Kalender-ID (oder unten „Kalender von Google laden“)").count(), 0)
+        self.assertGreater(seite.get_by_role("link", name="Zu den Quellen").count(), 0)
 
     def test_kennwortfeld_am_pc_und_pc_breite_dunkel(self):
         seite = self.seite(1366, "dark")
         self.ohne_waagerechtes_scrollen(seite)
-        feld = seite.get_by_label("MensaMax-Kennwort (Kennwort fehlt)").first
+        self.oeffnen(seite, "Anna")
+        seite.get_by_label("MensaMax-Kennwort (Kennwort fehlt)").wait_for()
+        feld = seite.locator("#fd-pw")
         feld.fill("erfunden-123")
-        seite.get_by_role("button", name="Kennwort speichern").first.click()
+        seite.get_by_role("button", name="Kennwort speichern").click()
         seite.get_by_text("Kennwort im Windows-Anmeldespeicher gespeichert.").wait_for()
         self.assertEqual(feld.input_value(), "")
-        self.assertGreater(seite.get_by_role("button", name="Kalender von Google laden").count(), 0)
+        # Codex-Review PR #1 (Runde 6): Beschriftung und Zeile der Liste daneben zeigen den neuen Stand sofort.
+        seite.get_by_label("MensaMax-Kennwort (Kennwort gespeichert)").wait_for()
+        self.assertIn("Bereit", self.zeile(seite, "Anna").inner_text())
+        self.zur_liste(seite)
+        self.assertIn("Bereit", self.zeile(seite, "Anna").inner_text())
 
 
 # ---------------------------------------------------------------- Befunde aus dem Review von PR #7
@@ -838,6 +1458,37 @@ class ReviewBefunde(FamilieApi):
         self.bereich.schreiben("google/standard", google_kalender.Zugang("id", "geheim", "erneuern", "v1").als_text())
         antwort, inhalt = self.anfrage("GET", "/api/quellen/google/kalender", keks=self.eltern)
         self.assertEqual(antwort.status, 200, inhalt)
+        # Codex-Review PR #1: Liste und Status tragen dieselbe abgeleitete Kennung der Verbindung, nie die Verbindung selbst.
+        kennung = json.loads(inhalt)["kennung"]
+        self.assertEqual(kennung, server.verbindungs_kennung("v1"))
+        self.assertNotEqual(kennung, "v1")
+        self.assertEqual(self.lesen()["google"][0]["kennung"], kennung)
+        self.zustand.speicher.google_verbindung_setzen("standard", "v2")
+        self.assertNotEqual(self.lesen()["google"][0]["kennung"], kennung)
+
+    def test_neu_verbinden_zwischen_pruefung_und_schreiben_speichert_nichts(self):
+        # Codex-Review PR #1 (Runde 4): Die Verbindung wird in derselben Transaktion geprüft, in der geschrieben wird.
+        from unittest.mock import patch
+        self.abruf_speicher()  # Verbindung "v1"
+        f = self.lesen()
+        f["kalender"][0].update(google_id="neu@example.org", google_konto="standard")
+        original = server.familie_modul.wirkung
+
+        def neu_verbinden_dazwischen(*argumente):
+            self.zustand.speicher.google_verbindung_setzen("standard", "v2")  # anderes Konto, nach der Eingabeprüfung
+            return original(*argumente)
+
+        with patch.object(server.familie_modul, "wirkung", neu_verbinden_dazwischen):
+            antwort, inhalt = self.speichern(f, google_verbindungen={"standard": server.verbindungs_kennung("v1")})
+        self.assertEqual(antwort.status, 409, inhalt)
+        self.assertTrue(json.loads(inhalt)["google_neu"])
+        self.assertNotIn("neu@example.org", {k.get("google_id") for k in self.lesen()["kalender"]})
+        # Gegenprobe: Mit der Kennung der aktuellen Verbindung wird gespeichert.
+        f = self.lesen()
+        f["kalender"][0].update(google_id="neu@example.org", google_konto="standard")
+        antwort, inhalt = self.speichern(f, google_verbindungen={"standard": server.verbindungs_kennung("v2")})
+        self.assertEqual(antwort.status, 200, inhalt)
+        self.assertIn("neu@example.org", {k.get("google_id") for k in self.lesen()["kalender"]})
 
     def test_widerruf_waehrend_der_kennworteingabe_speichert_nichts(self):
         # Codex-Review PR #7 (nach Runde 4): Der Widerruf überholt eine bereits laufende Kennwortspeicherung.

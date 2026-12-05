@@ -12,7 +12,7 @@ Schalter, standardmäßig aus: Abschnitt „Bestellen und Abbestellen bei MensaM
 |---|---|
 | Wo läuft homebase? | Zuerst **lokal auf dem Windows-PC**. Echte Daten bleiben auf diesem PC. Abweichend von E3 vorerst ohne Home-Lab-Server; festgehalten als ADR im Home-Lab-Repo. |
 | Google-Zugang | **Google Calendar API** mit OAuth und zwei reinen Leserechten: Termine lesen und Kalenderliste lesen (für die Auswahl in den Einstellungen). |
-| Einstellungen | Kinder, Personen, Kalender und MensaMax-Konten pflegt ihr unter **Profil → Familie und Quellen**. Kennwörter und die Google-Verbindung lassen sich dort **nur direkt am PC** einrichten (`http://localhost`). |
+| Einstellungen | Kinder, Personen, Kalender und MensaMax-Konten pflegt ihr unter **Profil → Familie**, die Google-Verbindung unter **Profil → Quellen**. Kennwörter und die Google-Verbindung lassen sich **nur direkt am PC** einrichten (`http://localhost`). |
 | MensaMax-Zugang | Lesecode aus dem Prototyp, gehärtet (L15), mit **Playwright** und Microsoft Edge. Playwright braucht nur der Lesedienst. |
 | Zugangsdaten | Nur im Windows-Anmeldespeicher, unter eigenen Namen `homebase/ordner-…/…`. Der Teil `ordner-…` ist eine zufällige Kennung des Datenordners: Jeder Datenordner hat eigene Zugänge, Trennen und Widerruf betreffen nur ihn. Ein neuer oder zweiter Datenordner wird deshalb neu eingerichtet. Nie im Repo, nie in der Familiendatei. Eine Dateiablage (`HOMEBASE_GEHEIMORDNER`) lehnt homebase unter Windows ab. |
 
@@ -190,29 +190,47 @@ noch gespeichert. Kinder
 ohne Google-Konto bekommen eine eigene Adresse (z. B. einen Mail-Alias), damit Kindertermine im
 Familienkalender zugeordnet werden.
 
-## Einstellungsseite „Familie und Quellen“
+## Familie und Quellen im Profil
 
-Unter Profil → „Familie und Quellen“ (nur Eltern):
+Unter Profil → „Familie“ steht eine Liste aller Kinder, Erwachsenen und gemeinsamen Kalender mit
+einem Status als Text (z. B. „Kennwort fehlt“, „Google nicht verbunden“). Ein Eintrag öffnet seine
+eigene Seite mit eigenem „Speichern“. Unter Profil → „Quellen“ steht die Google-Verbindung (nur Eltern):
 
 - **Kinder:** Name, Kürzel, E-Mail-Adressen, MensaMax-Konto (Projekt, Einrichtung, Benutzer) und
   am PC das MensaMax-Kennwort. Ein, zwei oder bis zu sechs Kinder sind möglich. Ein neues Kind hat
   zunächst an keinem Tag Kita; den Wochenrhythmus unter „Organisieren“ pflegen. Ein MensaMax-Konto
   gehört genau einem Kind. Wird ein Konto entfernt und wieder zugeordnet, zeigt homebase „Stand
   unbekannt“, bis es neu gelesen wurde.
-- **Personen:** Name, Rolle (Elternteil oder Großeltern), E-Mail-Adressen. Mindestens ein Elternteil.
-- **Kalender:** Name, Art, zu wem er gehört und welcher Google-Kalender gelesen wird. Nach
-  „Kalender von Google laden“ steht eine Auswahl aller Kalender bereit, die das Google-Konto sieht;
-  homebase liest trotzdem nur die hier zugeordneten.
-- **Google-Zugänge:** Client-Datei von Google auswählen, „Mit Google verbinden“, dann den Link zur
+- **Erwachsene:** Name, Rolle (Elternteil oder Großeltern), E-Mail-Adressen. Mindestens ein
+  Elternteil. Bei jeder Person stehen ihre eigenen Kalender („Kalender zuordnen“): Name, Art und
+  welcher Google-Kalender gelesen wird. Wird eine Person entfernt, entfallen ihre Kalender mit.
+  „Gehört zu“ ordnet einen Kalender einer anderen Person zu oder macht ihn zum gemeinsamen Kalender;
+  er behält dabei seine Kennung in homebase.
+- **Gemeinsame Kalender:** Familienkalender, deren Termine den eingeladenen Personen gehören. Auch
+  hier lässt sich über „Gehört zu“ eine Person wählen; der Kalender steht danach bei ihr.
+- **Google-Kalender wählen:** Ist Google verbunden, lädt die Seite die Liste aller Kalender, die
+  das Google-Konto sieht, und bietet sie zur Auswahl an; homebase liest trotzdem nur die
+  zugeordneten. Ohne Verbindung lässt sich die Kalender-ID eintragen.
+- **Google-Zugänge (Quellen):** Client-Datei von Google auswählen, „Mit Google verbinden“, dann den Link zur
   Google-Anmeldung öffnen und beide Leserechte erlauben. „Trennen“ entfernt den Zugang. Zeigt die
   Seite „bitte neu verbinden“, gehört der gespeicherte Zugang nicht zu dieser Datenbank (ältere
   Version, neuer Datenordner): Der Abruf meldet dann „Stand unbekannt“ und liest nichts, bis der
   Zugang neu verbunden ist.
-- **Entfernen** eines Kindes oder einer Person zeigt vor dem Speichern die Folgen (Wochenrhythmus,
-  Ausnahmen, offene Bring- und Abholdienste) und speichert erst nach „So speichern“. Jede weitere
-  Änderung verwirft diese Bestätigung; der Server speichert nur die angezeigten Folgen.
-- Gespeichert wird in `homebase.sqlite3`; die Familiendatei liefert nur die Startwerte. Hat ein
-  anderes Gerät inzwischen gespeichert, verlangt homebase neu zu laden statt zu überschreiben.
+- **Entfernen** eines Kindes, einer Person oder eines Kalenders (auch eines eigenen Kalenders einer Person) zeigt vorher die Folgen
+  (Wochenrhythmus, Ausnahmen, offene Bring- und Abholdienste, nicht mehr gelesene Kalender) und
+  speichert erst nach „So entfernen“ (beim eigenen Kalender einer Person: „So speichern“). Jede
+  weitere Änderung verwirft diese Bestätigung. Bei Kindern und Personen prüft zusätzlich der Server,
+  dass sich die Folgen seit der Vorschau nicht geändert haben; bei Kalendern zeigt nur die
+  Oberfläche die Vorschau.
+- Bedient wird je Eintrag; jedes „Speichern“ sendet die ganze Familie mit Prüfung des Stands und
+  speichert sie in `homebase.sqlite3`. Die Familiendatei liefert nur die Startwerte.
+  Ungespeicherte Eingaben bleiben beim Wechsel zwischen Einträgen erhalten (Liste: „Nicht
+  gespeichert“). Hat ein anderes Gerät den Eintrag inzwischen geändert, speichert homebase nicht
+  darüber; „Verwerfen“ lädt den aktuellen Stand. Hat ein anderes Gerät nur einen anderen Eintrag
+  gespeichert, lädt „Speichern“ den aktuellen Stand, behält die Eingaben und bittet, erneut zu
+  speichern. Während des Speicherns ist der Eintrag nur lesbar.
+- Ist der Windows-Anmeldespeicher nicht lesbar, zeigt die Liste bei Kalendern „Google: Stand
+  unbekannt“ statt „Google nicht verbunden“; neu verbinden ist dann nicht nötig.
 - Zugänge (Kennwort, Google) nimmt der Server nur an, wenn die Anfrage vom PC selbst kommt
   (Absender 127.0.0.1 und Adresse `localhost`). Gespeicherte Kennwörter zeigt homebase nie an, nur
   „gespeichert“ oder „fehlt“.

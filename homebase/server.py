@@ -50,6 +50,9 @@ class AuftragVerworfen(Exception):
     """Ein Auftrag mit dieser Kennung wurde schon als "unbekannt" gemeldet und darf nicht mehr laufen."""
 
 
+verbindungs_kennung = speicher_modul.verbindungs_kennung
+
+
 class Zustand:
     """Laufzeitdaten des Servers: Daten, Einstellungen, Zugangscodes und Sitzungen."""
 
@@ -180,7 +183,7 @@ class Zustand:
                 geheim = self.geheim()
                 quellen = konfiguration.lesen(self.speicher.familie())
                 if not quellen.kalender:
-                    return HTTPStatus.CONFLICT, {"fehler": "Es ist noch kein Google-Kalender zugeordnet (Profil, Familie und Quellen)."}
+                    return HTTPStatus.CONFLICT, {"fehler": "Es ist noch kein Google-Kalender zugeordnet (Profil → Familie)."}
                 with abruf_modul.allein(self.datenordner):
                     self._letzter_handabruf = jetzt_zeit
                     jetzt = self.jetzt()
@@ -223,7 +226,7 @@ class Zustand:
                 geheim = self.geheim()
                 quellen = konfiguration.lesen(self.speicher.familie())
                 if not quellen.mensamax:
-                    return HTTPStatus.CONFLICT, {"fehler": "Es ist noch kein MensaMax-Konto zugeordnet (Profil, Familie und Quellen)."}
+                    return HTTPStatus.CONFLICT, {"fehler": "Es ist noch kein MensaMax-Konto zugeordnet (Profil → Familie)."}
                 if kind is not None and kind not in {k.kind for k in quellen.mensamax}:
                     return HTTPStatus.BAD_REQUEST, {"fehler": "Für dieses Kind ist kein MensaMax-Konto zugeordnet."}
                 stapel.enter_context(abruf_modul.allein(self.datenordner))
@@ -1355,12 +1358,17 @@ class Anfrage(BaseHTTPRequestHandler):
             termin = next((t for t in vorher["termine"] if t["id"] == termin_id), None)
             if termin is None or not ansicht.termin_sichtbar(vorher, termin, ELTERN, person):
                 return self._fehler(HTTPStatus.NOT_FOUND, "Diesen Termin gibt es nicht (mehr).")
+            if not termin.get("dauerhaft"):  # erneut unter der Sperre prüfen (Daten können sich geändert haben)
+                return self._fehler(HTTPStatus.BAD_REQUEST, "Dieser Termin hat keine dauerhafte Kennung aus dem Kalender. "
+                                    "Bitte direkt im Kalender ändern.")
             stand = termin_stand(termin)
             if speichern and eingabe["stand"] != stand:
                 return self._fehler(HTTPStatus.CONFLICT, "Der Termin wurde inzwischen geändert (z. B. auf einem anderen Gerät). "
                                     "Es wurde nichts gespeichert. Bitte die Vorschau neu anzeigen.")
             roh = z.speicher.roh()
-            eintrag = next(t for t in roh["termine"] if t.get("id") == termin_id)
+            eintrag = next((t for t in roh["termine"] if t.get("id") == termin_id), None)
+            if eintrag is None:
+                return self._fehler(HTTPStatus.CONFLICT, "Den Termin gibt es im Kalender nicht mehr. Es wurde nichts gespeichert.")
             eintrag["start"], eintrag["ende"] = start, ende
             nachher = daten_modul.pruefen(roh)
             tage = sorted({regeln.lokal(termin["start"]).date(), tag})
@@ -1376,7 +1384,10 @@ class Anfrage(BaseHTTPRequestHandler):
                               "Es wurde nichts gespeichert. Bitte die neue Vorschau prüfen und erneut speichern.",
                     "vorschau": vorschau, "vorschau_stand": folgen_stand})
             if speichern:
-                z.daten = z.speicher.termin_umplanen(termin_id, start, ende, z.jetzt())
+                try:
+                    z.daten = z.speicher.termin_umplanen(termin_id, start, ende, z.jetzt())
+                except daten_modul.DatenFehler:
+                    return self._fehler(HTTPStatus.CONFLICT, "Den Termin gibt es im Kalender nicht mehr. Es wurde nichts gespeichert.")
         return self._json(HTTPStatus.OK, {"simulation": True, "gespeichert": speichern, "vorschau": vorschau,
                                           "vorschau_stand": folgen_stand})
 
@@ -1539,7 +1550,9 @@ class Anfrage(BaseHTTPRequestHandler):
             laufend = z.google_status.get(konto, {})
             status = google_zustand(konto)
             eintrag = {"konto": konto, "status": "verbunden" if status == "gespeichert" else status,
-                       "verbindung": laufend.get("status"), "meldung": laufend.get("meldung")}
+                       "verbindung": laufend.get("status"), "meldung": laufend.get("meldung"),
+                       # Kennung der aktuellen Verbindung: Eine Kalenderliste gilt nur für sie (Codex-Review PR #1).
+                       "kennung": verbindungs_kennung(verbindungen.get(konto)) if status == "gespeichert" else None}
             if laufend.get("status") == "wartet" and laufend.get("adresse") and self._lokal():
                 eintrag["adresse"] = laufend["adresse"]  # Anmeldelink nur direkt am PC, wie das Verbinden selbst
             google.append(eintrag)
@@ -1562,7 +1575,16 @@ class Anfrage(BaseHTTPRequestHandler):
         with z.schreib_sperre:
             alt = z.speicher.familie()
             if eingabe.get("stand") != alt["stand"]:
-                return self._fehler(HTTPStatus.CONFLICT, "Die Angaben wurden inzwischen geändert (anderes Gerät?). Bitte neu laden.")
+                # stand_veraltet: Die Oberfläche lädt dann neu und behält ungespeicherte Eingaben (Entwürfe je Eintrag).
+                return self._json(HTTPStatus.CONFLICT, {"fehler": "Die Angaben wurden inzwischen geändert (anderes Gerät?). Bitte neu laden.",
+                                                        "stand_veraltet": True})
+            # Codex-Review PR #1: Ein neu gewählter Google-Kalender stammt aus der Liste einer bestimmten Verbindung. Wurde der
+            # Zugang inzwischen neu verbunden (anderes Konto möglich), wird nichts gespeichert; die Oberfläche lädt neu. Geprüft
+            # wird beim Schreiben in derselben Datenbanktransaktion (Speicher.familie_speichern), nicht vorher.
+            google = eingabe.get("google_verbindungen")
+            if google is not None and (not isinstance(google, dict) or len(google) > 10 or not all(
+                    isinstance(k, str) and konfiguration._KONTO.match(k) and (v is None or isinstance(v, str)) for k, v in google.items())):
+                return self._fehler(HTTPStatus.BAD_REQUEST, "Ungültige Angabe zur Google-Verbindung.")
             try:
                 neu = familie_modul.eingabe_pruefen(eingabe, alt)
                 eltern = {PERSONEN_ZUGANG + p["id"] for p in neu["personen"] if p["art"] == "elternteil"}
@@ -1577,7 +1599,11 @@ class Anfrage(BaseHTTPRequestHandler):
                     # Ein laufender Bestellauftrag hält sein MensaMax-Konto bis zum Klick fest: Die Zuordnung ändert sich erst danach.
                     return self._fehler(HTTPStatus.CONFLICT, "Gerade läuft eine Bestellung bei MensaMax. Die MensaMax-Zuordnung kann "
                                         "erst danach geändert werden. Bitte in einer Minute erneut speichern.")
-                z.daten = z.speicher.familie_speichern(neu, alt["stand"])
+                z.daten = z.speicher.familie_speichern(neu, alt["stand"], google)
+            except speicher_modul.GoogleVerbindungGeaendert:
+                return self._json(HTTPStatus.CONFLICT, {"fehler": "Der Google-Zugang wurde inzwischen neu verbunden. Bitte den "
+                                                        "Google-Kalender prüfen und erneut speichern.", "stand_veraltet": True,
+                                                        "google_neu": True})
             except daten_modul.DatenFehler as fehler:
                 return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
         return self._familie_lesen()
@@ -1729,11 +1755,11 @@ class Anfrage(BaseHTTPRequestHandler):
             verbindungen = self.zustand.speicher.google_verbindungen() if self.zustand.speicher is not None else {}
             if not zugang.verbindung or zugang.verbindung != verbindungen.get(konto):
                 return self._fehler(HTTPStatus.CONFLICT, "Google-Zugang passt nicht zu dieser Datenbank. "
-                                    "Bitte unter „Familie und Quellen“ neu verbinden.")
+                                    "Bitte unter Profil → Quellen neu verbinden.")
             liste = google_kalender.kalenderliste(google_kalender.zugriffstoken(zugang, urls["token"]), urls["api"])
         except (google_kalender.KalenderFehler, geheim_modul.GeheimFehler) as f:
             return self._fehler(HTTPStatus.BAD_GATEWAY, str(f))
-        return self._json(HTTPStatus.OK, {"konto": konto, "kalender": liste})
+        return self._json(HTTPStatus.OK, {"konto": konto, "kalender": liste, "kennung": verbindungs_kennung(zugang.verbindung)})
 
     def _code_aendern(self, rolle: str, token: str):
         if rolle != ELTERN:
