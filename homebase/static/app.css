@@ -887,7 +887,7 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
   .persoenlicher-zugang .rhythmus { margin-top: var(--space-2); }
   .persoenlicher-zugang .rhythmus-tage {
     position: fixed; inset: auto 0 var(--handy-nav-hoehe); z-index: 14; margin: 0; border: 0; border-top: 1px solid var(--edge);
-    border-radius: 0; background: var(--sheet); padding: 3px var(--space-1); display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
+    border-radius: 0; background: var(--sheet); padding: 3px 0; gap: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
   }
   .persoenlicher-zugang .rhythmus-tage legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .persoenlicher-zugang .rhythmus-tage .segment-option { min-width: 0; }
@@ -915,7 +915,7 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
 .mit-kalender > * { min-width: 0; }
 .kalender-spalte { display: none; }
 @media (min-width: 1000px) {
-  .mit-kalender { grid-template-columns: 280px minmax(0, 1fr); }
+  .mit-kalender { grid-template-columns: 326px minmax(0, 1fr); }  /* 7 × 44 px Tagesknöpfe + Polster und Rahmen */
   .kalender-spalte { display: block; position: sticky; top: var(--space-3); }
 }
 .kalender-spalte .handy-monat {
@@ -930,7 +930,7 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
 .kalender-spalte .handy-monat-heute { padding-inline: var(--space-2); }
 .kalender-spalte :is(.handy-monatswochentage, .handy-monatstage) { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .kalender-spalte .handy-monatswochentage { color: var(--muted-ink); text-align: center; font-size: 0.75rem; }
-.kalender-spalte .handy-datum { position: relative; display: grid; place-items: center; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.kalender-spalte .handy-datum { position: relative; display: grid; place-items: center; min-width: var(--touch); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
 .kalender-spalte .handy-datum[data-nachbarmonat] { color: var(--muted-ink); }
 .kalender-spalte :is(.handy-pfeil, .handy-datum):hover:not(:disabled) { background: var(--lilac); }
 .kalender-spalte :is(.handy-pfeil, .handy-datum):disabled { opacity: 0.45; cursor: default; }

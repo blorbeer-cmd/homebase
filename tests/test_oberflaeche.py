@@ -258,6 +258,8 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(termin.locator(".t-zeit time").all_inner_texts(), ["17:30"])
         self.assertNotIn("bis ", termin.locator(".t-zeit").inner_text())
         self.assertEqual(termin.locator(".t-quelle").inner_text(), "Familienkalender")
+        for tag in ("2026-11-30", "2026-12-05"):  # Codex-Review PR #8: Tagesknöpfe mindestens 44 px breit
+            self.assertGreaterEqual(spalte.locator(f"[data-datum='{tag}']").bounding_box()["width"], 43.9)
         spalte.locator("[data-datum='2026-12-02']").click()
         seite.get_by_text("Mittwoch, 2. Dezember", exact=True).wait_for()
         self.assertEqual(spalte.locator("[data-ausgewaehlt]").get_attribute("data-datum"), "2026-12-02")
@@ -948,8 +950,12 @@ class OberflaecheA6(unittest.TestCase):
         leiste = tage.bounding_box()
         self.assertLessEqual(abs(leiste["y"] + leiste["height"] - nav["y"]), 2)
         self.assertEqual(tage.locator("input[type=radio]").count(), 7)
-        for name in ("Mo", "So"):
-            self.assertGreaterEqual(tage.get_by_text(name, exact=True).bounding_box()["height"], 44)
+        seite.set_viewport_size({"width": 320, "height": 640})
+        for name in ("mo", "di", "mi", "do", "fr", "sa", "so"):  # Codex-Review PR #8: auch 44 px breit (Berührfläche = Eingabefeld)
+            box = seite.locator(f"#rt-{name}").bounding_box()
+            self.assertGreaterEqual(box["height"], 44)
+            self.assertGreaterEqual(box["width"], 43.9, name)
+        seite.set_viewport_size({"width": 360, "height": 740})
         speichern = seite.get_by_role("button", name="Woche speichern")
         self.assertLessEqual(speichern.bounding_box()["y"] + speichern.bounding_box()["height"], leiste["y"] + 2)
         seite.locator("#rt-do").tap()  # das Eingabefeld liegt unsichtbar über dem Etikett
