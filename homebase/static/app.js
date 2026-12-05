@@ -1739,7 +1739,8 @@ function monatsZeitraum(von, bis, heute, { schluessel = "essen", einzeln = () =>
       ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].map((name) => el("span", {}, name))),
     raster, hinweis, von, bis);
   // Die Art der Ausnahme kann zwischen einem Tag und einem Zeitraum wechseln: Beschriftung und Auswahl nachziehen.
-  feldmenge.aktualisieren = (name, springen = false) => {
+  feldmenge.aktualisieren = (name, springen = false, neu = false) => {
+    if (neu) wartetAufEnde = false;
     if (springen && von.value) monatsanfang = von.value.slice(0, 7) + "-01";
     if (einzeln() && bis.value !== von.value) setzen(bis, von.value);
     if (einzeln()) wartetAufEnde = false;
@@ -3955,7 +3956,8 @@ function ausnahmeFormular(planung, vorgabe, { handy = false } = {}) {
   art.addEventListener("change", anpassen);
   form.addEventListener("input", (e) => { if (e.target !== art) ungueltig(); });
   form.addEventListener("change", (e) => { if (e.target !== art) ungueltig(); });
-  form.addEventListener("reset", () => { ungueltig(); setTimeout(() => { anpassen(); status.textContent = ""; vorlaeufigHinweis.hidden = true; }); });
+  form.addEventListener("reset", () => { ungueltig(); setTimeout(() => {
+    anpassen(); kalender?.aktualisieren(AUSNAHME_ARTEN[art.value].zeitraum ? "Zeitraum" : "Tag", true, true); status.textContent = ""; vorlaeufigHinweis.hidden = true; }); });
 
   form.addEventListener("submit", async (ereignis) => {
     ereignis.preventDefault();

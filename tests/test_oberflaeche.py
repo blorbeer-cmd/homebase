@@ -300,6 +300,22 @@ class OberflaecheA6(unittest.TestCase):
         self.assertTrue(seite.url.endswith("#/organisieren/ausnahmen"))
         seite.get_by_text("Gespeichert.", exact=False).wait_for()
 
+    def test_ausnahme_am_handy_zuruecksetzen_beginnt_neu(self):
+        seite = self.persoenliche_handyseite()
+        seite.evaluate("location.hash = '#/organisieren/ausnahmen/neu'")
+        zeitraum = seite.get_by_role("group", name="Zeitraum", exact=True)
+        zeitraum.get_by_role("button", name="Nächster Monat").click()
+        zeitraum.locator("[data-datum='2026-12-08']").click()
+        self.assertIn("Ende antippen", zeitraum.get_by_role("status").inner_text())
+        seite.get_by_role("button", name="Zurücksetzen").click()
+        # Codex-Review PR #7: Nach dem Zurücksetzen ist der nächste Tipp wieder ein Anfang, der Monat der zurückgesetzte.
+        self.warte_bis(seite, lambda: zeitraum.locator("h3").inner_text() == "November 2026", "Monat zurückgesetzt")
+        self.assertEqual(seite.locator("#a-datum").input_value(), "2026-11-30")
+        zeitraum.get_by_role("button", name="Nächster Monat").click()
+        zeitraum.locator("[data-datum='2026-12-10']").click()
+        self.assertEqual((seite.locator("#a-datum").input_value(), seite.locator("#a-bis").input_value()),
+                         ("2026-12-10", "2026-12-10"))
+
     def test_essen_am_handy_guthabenstand_und_tastatur(self):
         seite = self.persoenliche_handyseite()
 
