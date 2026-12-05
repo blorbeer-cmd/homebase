@@ -790,6 +790,41 @@ class FamilieImBrowser(unittest.TestCase):
         seite.get_by_text("Familienkalender entfernt.").wait_for()
         self.assertNotIn("familie", [k["id"] for k in self.api.lesen()["kalender"]])
 
+    def test_eingetippte_kalender_id_ohne_lesbaren_anmeldespeicher(self):
+        # Codex-Review PR #1 (Runde 5): Ohne lesbaren Anmeldespeicher fehlt die Kennung der Verbindung. Eine eingetippte
+        # Kalender-ID stammt aus keiner Liste und ließ sich trotz unveränderter Verbindung nie speichern.
+        self.api.zustand.speicher.google_verbindung_setzen("standard", "v1")
+
+        def fehlt():
+            raise geheim.GeheimFehler("Keine Ablage für Zugangsdaten.")
+        self.api.zustand.geheim_fabrik = fehlt
+        seite = self.seite(1366)
+        self.oeffnen(seite, "Familienkalender")
+        seite.locator("#fd-google").fill("manuell@example.org")
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("Gespeichert.").wait_for()
+        kalender = next(k for k in self.api.lesen()["kalender"] if k["id"] == "familie")
+        self.assertEqual(kalender["google_id"], "manuell@example.org")
+
+    def test_kalender_ohne_person_laesst_sich_zuordnen(self):
+        # Codex-Review PR #1 (Runde 5): Ein persönlicher Kalender ohne vorhandene Person (ältere Familiendatei) stand
+        # nirgends im Profil, und jedes Speichern scheiterte an ihm.
+        s = self.api.zustand.speicher
+        f = familie.familie_aus(s.roh())
+        next(k for k in f["kalender"] if k["id"] == "mama-privat")["person"] = "gibt-es-nicht"
+        with s._verbindung() as db:  # ohne Prüfung, wie aus einer alten Datei
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('familie', ?)", (json.dumps(f),))
+        seite = self.seite(1366)
+        zeile = self.zeile(seite, "Kalender Mama")
+        self.assertIn("Person wählen", zeile.inner_text())
+        self.oeffnen(seite, "Kalender Mama")
+        self.assertEqual(seite.locator("#fd-person").input_value(), "_ohne")
+        seite.locator("#fd-person").select_option("mama")
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.locator("#detail-titel").filter(has_text="Mama").wait_for()  # steht jetzt bei seiner Person
+        kalender = next(k for k in self.api.lesen()["kalender"] if k["id"] == "mama-privat")
+        self.assertEqual(kalender["person"], "mama")
+
     def test_verlorene_antwort_beim_anlegen_legt_nicht_doppelt_an(self):
         # Codex-Review PR #1 (Runde 2): Gespeichert, aber die Antwort ging verloren. Der nächste Versuch lud neu, der
         # übernächste legte denselben Kalender ein zweites Mal an.

@@ -2557,6 +2557,12 @@ function googleListenFuer() {
 const ohneKennwort = ({ kennwort, ...rest }) => rest;
 const gleich = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
+// Persönlicher Kalender ohne (vorhandene) Person, z. B. aus einer älteren Familiendatei: Er steht unter „Gemeinsame
+// Kalender“, damit er sich im Profil einer Person zuordnen lässt (sonst scheiterte jedes Speichern an ihm).
+const ohnePerson = (geladen, k) => k.art !== "familie" && !geladen.personen.some((p) => p.id === k.person);
+const imGemeinsamenBereich = (geladen, k) => k.art === "familie" || ohnePerson(geladen, k);
+const OHNE_PERSON = "_ohne";  // Auswahlwert „Bitte wählen“ (keine gültige Kennung)
+
 function googleStatus(geladen, konto) {
   return (geladen.google || []).find((g) => g.konto === (konto || "standard"));
 }
@@ -2586,7 +2592,8 @@ function eintragStatus(geladen, typ, eintrag) {
     const info = typ === "person"
       ? `${PERSONEN_ARTEN.find(([w]) => w === eintrag.art)?.[1] || eintrag.art} · ${kalender.length ? anzahl : "kein eigener Kalender"}`
       : eintrag.google_id ? "Google-Kalender zugeordnet" : geladen.lesebetrieb ? "Noch kein Google-Kalender zugeordnet" : "Beispielkalender";
-    if (ohneGoogle) status = { text: typ === "person" ? "Kalender ohne Google" : "Nicht zugeordnet", art: "offen", info };
+    if (typ === "kalender" && ohnePerson(geladen, eintrag)) status = { text: "Person wählen", art: "offen", info: "Persönlicher Kalender ohne Person" };
+    else if (ohneGoogle) status = { text: typ === "person" ? "Kalender ohne Google" : "Nicht zugeordnet", art: "offen", info };
     else if (getrennt) status = { text: "Google nicht verbunden", art: "offen", info };
     else if (googleUnbekannt) status = { text: "Google: Stand unbekannt", art: "offen", info };
     else if (!kalender.length) status = { text: "Ohne Kalender", art: "neutral", info };
@@ -2643,7 +2650,7 @@ function familieListe(geladen, auswahl) {
     geladen.lesebetrieb ? null : el("p", { class: "small muted" }, "Beispieldaten: Änderungen gelten nur für diese Demo-Familie."),
     gruppe("Kinder", "kind", geladen.kinder, "Kind hinzufügen"),
     gruppe("Erwachsene", "person", geladen.personen, "Person hinzufügen"),
-    gruppe("Gemeinsame Kalender", "kalender", geladen.kalender.filter((k) => k.art === "familie"), "Familienkalender hinzufügen"));
+    gruppe("Gemeinsame Kalender", "kalender", geladen.kalender.filter((k) => imGemeinsamenBereich(geladen, k)), "Familienkalender hinzufügen"));
 }
 
 async function zeichneFamilie(r) {
@@ -2685,7 +2692,7 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
       const p = geladen.personen.find((x) => x.id === id);
       return p ? { person: p, kalender: geladen.kalender.filter((k) => k.person === id) } : undefined;
     }
-    return geladen.kalender.find((x) => x.id === id && x.art === "familie");
+    return geladen.kalender.find((x) => x.id === id && imGemeinsamenBereich(geladen, x));
   };
   const basis = gespeichert();
   const gespeicherterName = () => (typ === "person" ? basis?.person.name : basis?.name);
@@ -2852,7 +2859,7 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
         neuWaehlen ? "" : k.google_id || "", (v) => { k.google_id = v || null; googleWahlKennung.set(k, liste.kennung ?? null); }));
       if (neuWaehlen) teile.push(el("p", { class: "form-meldung" }, "Der Google-Zugang wurde neu verbunden. Bitte den Google-Kalender aus der neuen Liste wählen."));
     } else {
-      teile.push(textFeld(`${p}-google`, "Google-Kalender-ID", k.google_id, (v) => { k.google_id = v.trim() || null; googleWahlKennung.set(k, g?.kennung ?? null); }));
+      teile.push(textFeld(`${p}-google`, "Google-Kalender-ID", k.google_id, (v) => { k.google_id = v.trim() || null; googleWahlKennung.delete(k); }));
       const hinweis = liste?.laedt ? "Lädt die Kalenderliste von Google …"
         : liste?.fehler ? `Kalenderliste nicht geladen: ${liste.fehler}`
         : !geladen.lesebetrieb ? "Beispieldaten: keine Verbindung zu Google."
@@ -2918,8 +2925,11 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
   function zuordnungFeld(k, fid, eigene) {
     const personen = geladen.personen.filter((x) => x.id !== eigene?.id).map((x) => [x.id, x.name]);
     if (eigene) personen.unshift([eigene.id, eigene.name || "Diese Person"]);
-    const wert = k.art === "familie" ? "" : (k.person || eigene?.id || "");
-    return auswahlFeld(fid, "Gehört zu", [["", "Gemeinsam (Familienkalender)"], ...personen], wert, (v) => {
+    const fehlt = !eigene && ohnePerson(geladen, k);
+    const wert = k.art === "familie" ? "" : fehlt ? OHNE_PERSON : (k.person || eigene?.id || "");
+    const optionen = [...(fehlt ? [[OHNE_PERSON, "Bitte wählen"]] : []), ["", "Gemeinsam (Familienkalender)"], ...personen];
+    return auswahlFeld(fid, "Gehört zu", optionen, wert, (v) => {
+      if (v === OHNE_PERSON) return;
       if (!v) { k.art = "familie"; k.person = null; return; }
       const ziel = geladen.personen.find((x) => x.id === v) || (eigene?.id === v ? eigene : null);
       if (k.art === "familie") k.art = ziel?.art === "grosseltern" ? "grosseltern" : "persoenlich";
@@ -2986,15 +2996,17 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
       // Ein Kalender kann dabei einer anderen Person oder allen (Familienkalender) zugeordnet worden sein.
       if (!entfernen) f.kalender.push(...w.kalender.map((k) => ({ ...k, person: k.art === "familie" ? null : (k.person || w.person.id) })));
     }
-    // Google-Zugänge, deren Kalender hier neu gewählt wurde, mit der Verbindung, aus deren Liste er stammt.
+    // Google-Zugänge, deren Kalender hier aus einer Liste neu gewählt wurde, mit der Verbindung, aus der die Liste stammt.
+    // Eine eingetippte Kalender-ID gehört zu keiner Liste und wird nicht geprüft (Codex-Review PR #1, Runde 5: sonst
+    // ließe sie sich bei nicht lesbarem Anmeldespeicher nie speichern).
     const google_verbindungen = {};
     if (!entfernen) {
       const vorher = new Map(geladen.kalender.map((k) => [k.id, k]));
       for (const k of typ === "person" ? w.kalender : typ === "kalender" ? [w] : []) {
         const alt = vorher.get(k.id);
         const konto = k.google_konto || "standard";
-        if (k.google_id && (!alt || alt.google_id !== k.google_id || (alt.google_konto || "standard") !== konto)) {
-          google_verbindungen[konto] = googleWahlKennung.has(k) ? googleWahlKennung.get(k) : googleStatus(geladen, konto)?.kennung ?? null;
+        if (k.google_id && googleWahlKennung.has(k) && (!alt || alt.google_id !== k.google_id || (alt.google_konto || "standard") !== konto)) {
+          google_verbindungen[konto] = googleWahlKennung.get(k);
         }
       }
     }
