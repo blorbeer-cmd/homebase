@@ -158,6 +158,10 @@ Ablauf im Detail: `docs/manual-pr-review.md`.
   `gh pr merge <N> --merge --match-head-commit <SHA>`. Ein Draft wird vorher auf „Ready“ gesetzt.
 - Kein natives Auto-Merge, kein Umgehen von Schutzregeln (`--admin`), keine direkten
   Merge-API-Aufrufe.
+- **Ausnahme Dependabot** (Entscheidung des Nutzers vom 05.12.2026): Dependabot-PRs, die nur
+  Versionen von GitHub-Aktionen in `.github/workflows/` ändern, merged der Ablauf
+  `.github/workflows/dependabot-merge.yml` des Repos nach grüner QA automatisch, gebunden an den
+  geprüften Head. Andere Dependabot-PRs und Agents folgen den Regeln oben.
 - Nach dem Merge beginnt Folgearbeit auf einem neuen Branch und PR.
 - Technische Sicherung: `.codex/rules/human-merge.rules` und `.claude/settings.json` verlangen
   vor `gh pr merge` eine Bestätigung im Werkzeug und sperren Pushes auf `main`. Sie ersetzen nicht
