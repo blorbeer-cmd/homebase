@@ -191,27 +191,7 @@ async function mitStartFehlerSkript(ereignis, pfad) {
   });
 }
 
-// Version der Oberfläche, die dieses Fenster tatsächlich geladen hat (für den Hinweis auf eine neue Version): bei einem Dokument
-// aus einem Satz die Version des Satzes, sonst die der frischen Startseite (das Startskript trägt dieselbe, siehe oben).
-async function oberflaechenVersion(ereignis) {
-  const herkunft = dokumentHerkunft.get(ereignis.clientId);
-  let version = null;
-  if (typeof herkunft === "string") {
-    const datei = await ausSatz("/app.js", herkunft);
-    version = datei && datei.headers.get("X-Homebase-Version");
-  } else if (herkunft === false) {
-    version = dokumentVersion.get(ereignis.clientId);
-  }
-  return new Response(version || "", { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
-}
-
 self.addEventListener("fetch", (ereignis) => {
-  const url = new URL(ereignis.request.url);
-  if (url.origin === self.location.origin && url.pathname === "/__version" && ereignis.request.method === "GET"
-      && ereignis.request.mode !== "navigate") {
-    ereignis.respondWith(oberflaechenVersion(ereignis));
-    return;
-  }
   const pfad = hullenPfad(ereignis.request);
   if (pfad) ereignis.respondWith(mitStartFehlerSkript(ereignis, pfad));
 });

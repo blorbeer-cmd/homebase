@@ -1871,8 +1871,11 @@ class Anfrage(BaseHTTPRequestHandler):
         if STATIC.resolve() not in datei.parents or not datei.is_file() or datei.suffix not in STATIC_TYPEN:
             return self._fehler(HTTPStatus.NOT_FOUND, "Nicht gefunden.")
         inhalt = datei.read_bytes()
+        version = oberflaeche_version()
+        if datei.name == "index.html":  # die Startseite trägt ihre Version selbst: bleibt auch aus dem Zwischenspeicher richtig
+            inhalt = inhalt.replace(b'name="homebase-version" content=""', f'name="homebase-version" content="{version}"'.encode(), 1)
         self._kopfzeilen(HTTPStatus.OK, STATIC_TYPEN[datei.suffix], len(inhalt),
-                        {"Cache-Control": "no-cache", "X-Homebase-Version": oberflaeche_version()})
+                        {"Cache-Control": "no-cache", "X-Homebase-Version": version})
         if self.command != "HEAD":
             self.wfile.write(inhalt)
 
