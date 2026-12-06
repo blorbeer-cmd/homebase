@@ -871,9 +871,9 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
   .persoenlicher-zugang main > .unter-reiter .umschalter-option { flex: 1 1 auto; padding-inline: var(--space-2); white-space: nowrap; }
   .persoenlicher-zugang main:has(> .unter-reiter + .handy-kopf) { padding-top: var(--space-1); }
   .handy-seitentitel { flex: 1; margin: 0; font-size: var(--text-xl); }
-  /* Neben „Zurück“ bricht der Titel nie mitten im Wort: bei Platzmangel steht er in einer eigenen Zeile */
+  /* Neben „Zurück“ bricht der Titel nicht mitten im Wort: passt er nicht daneben, steht er in einer eigenen Zeile */
   .handy-kopf.profil-kopf { flex-wrap: wrap; }
-  .profil-kopf .handy-seitentitel { flex: 1 1 auto; white-space: nowrap; }
+  .profil-kopf .handy-seitentitel { flex: 1 1 auto; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }  /* getrennt wird nur, wenn das Wort auch allein in der Zeile nicht passt */
   .handy-essen-aufruf {
     display: flex; align-items: center; gap: var(--space-2); margin: var(--space-1) 0; padding: var(--space-2) var(--space-3);
   }
