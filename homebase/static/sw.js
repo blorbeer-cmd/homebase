@@ -134,7 +134,46 @@ async function ersteNetzDann(ereignis, pfad) {
   throw netzfehler;
 }
 
+// Fällt das Startskript aus, bleibt die Seite sonst bei "Lädt …" stehen. Dann liefert der Worker ein kleines Ersatzskript
+// mit verständlicher Meldung; es ändert keine Daten und ersetzt nie ein lesbares app.js.
+const FEHLER_SKRIPT = `(function () {
+  var m = document.getElementById("inhalt");
+  if (!m) return;
+  var s = document.createElement("section");
+  s.className = "state fehler";
+  var h = document.createElement("h1");
+  h.textContent = "homebase konnte nicht starten";
+  var p = document.createElement("p");
+  p.setAttribute("role", "alert");
+  p.textContent = "Stand unbekannt. Die App konnte nicht vollständig geladen werden. Prüfe die Verbindung und versuche es erneut.";
+  var b = document.createElement("button");
+  b.type = "button";
+  b.className = "primary";
+  b.textContent = "Erneut versuchen";
+  b.onclick = function () { location.reload(); };
+  s.append(h, p, b);
+  m.replaceChildren(s);
+})();`;
+
+async function mitStartFehlerSkript(ereignis, pfad) {
+  let antwort;
+  try {
+    antwort = await ersteNetzDann(ereignis, pfad);
+  } catch (fehler) {
+    antwort = null;
+  }
+  if (antwort && antwort.type !== "error" && antwort.status < 500) return antwort;
+  if (pfad !== "/app.js" || ereignis.request.destination !== "script") {
+    if (antwort) return antwort;
+    throw new Error("Netzwerkfehler");
+  }
+  return new Response(FEHLER_SKRIPT, {
+    status: 200,
+    headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" },
+  });
+}
+
 self.addEventListener("fetch", (ereignis) => {
   const pfad = hullenPfad(ereignis.request);
-  if (pfad) ereignis.respondWith(ersteNetzDann(ereignis, pfad));
+  if (pfad) ereignis.respondWith(mitStartFehlerSkript(ereignis, pfad));
 });

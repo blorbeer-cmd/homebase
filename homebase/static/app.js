@@ -164,9 +164,22 @@ async function api(pfad, optionen = {}) {
 
 // Ändert sich die Oberfläche auf dem Server, bleibt eine offene Seite sonst beim alten Stand.
 let geladeneVersion = null;
+// Version der tatsächlich geladenen Oberfläche: Die Datei dieses Dokuments kommt (über den Service Worker) aus
+// demselben Satz bzw. frisch vom Server wie das Skript selbst. Fehlt die Angabe, gilt die erste API-Version.
+const eigeneVersion = (async () => {
+  try {
+    const antwort = await fetch("/app.js", { credentials: "same-origin" });
+    if (antwort.body && antwort.body.cancel) antwort.body.cancel().catch(() => {});
+    return antwort.ok ? antwort.headers.get("X-Homebase-Version") : null;
+  } catch { return null; }
+})();
 function versionPruefen(version) {
   if (!version) return;
-  if (geladeneVersion === null) { geladeneVersion = version; return; }
+  eigeneVersion.then((eigene) => versionVergleichen(version, eigene));
+}
+function versionVergleichen(version, eigene) {
+  if (eigene) geladeneVersion = eigene;
+  else if (geladeneVersion === null) { geladeneVersion = version; return; }
   if (version === geladeneVersion || document.getElementById("neue-version")) return;
   document.body.prepend(el("div", { id: "neue-version", class: "neue-version", role: "status" },
     el("span", {}, "Neue Version von homebase verfügbar."),
