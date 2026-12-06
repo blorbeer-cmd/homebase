@@ -450,7 +450,11 @@ input.datum-wahl { width: auto; background: var(--sheet); }
 .t-karte { margin: var(--space-1) 0 var(--space-2); }
 .timeline > li.offen .t-karte { background: var(--apricot); border-color: var(--alert); }
 /* Im Panel liegt der Tagesablauf auf der Fläche selbst: eine Linie je Eintrag statt Kasten im Kasten (offene bleiben amber) */
-.panel:not(.tag) .timeline > li:not(.offen) .t-karte, .panel:not(.tag) .ganztags-karte:not(.offen) { border-color: transparent; background: transparent; }
+.panel:not(.tag) .timeline > li:not(.offen):not(.entfaellt) .t-karte, .panel:not(.tag) .ganztags-karte:not(.offen):not(.entfaellt) { border-color: transparent; background: transparent; }
+/* Wochenkarten: ebenfalls ohne Kasten; der Kalenderstreifen links bleibt, offene und abgesagte Einträge behalten ihre Kennzeichnung */
+.tag .timeline > li:not(.offen):not(.entfaellt) > .t-karte, .tag .ganztags-karte:not(.offen):not(.entfaellt) {
+  background: transparent; border-top-color: transparent; border-right-color: transparent; border-bottom-color: transparent;
+}
 .timeline > li.offen .t-achse::after { border-color: var(--alert); background: var(--apricot); }
 .timeline > li.offen .t-zeit, .offen .t-titel { color: var(--alert); }
 .t-icon {
@@ -706,8 +710,9 @@ input[type="text"] {
   display: inline-flex; align-items: center; justify-content: center; min-height: var(--touch); min-width: var(--touch);
   padding: 0 var(--space-4); border-radius: calc(var(--radius-m) - 3px); color: var(--ink); text-decoration: none; font-weight: 600;
 }
-.umschalter-option:hover { background: var(--lilac); color: var(--plum); }
-.umschalter-option[aria-current="page"] { background: var(--lilac); color: var(--plum); }
+.umschalter-option:hover { background: var(--paper); color: var(--plum); }
+/* Auswahl und Mauszeiger unterscheiden sich: die Auswahl ist hell hinterlegt und hat einen Strich unten */
+.umschalter-option[aria-current="page"], .umschalter-option[aria-current="page"]:hover { background: var(--lilac); color: var(--plum); box-shadow: inset 0 -3px 0 var(--plum); }
 
 /* Tag bearbeiten */
 .tag-bearbeiten {
@@ -866,6 +871,9 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
   .persoenlicher-zugang main > .unter-reiter .umschalter-option { flex: 1 1 auto; padding-inline: var(--space-2); white-space: nowrap; }
   .persoenlicher-zugang main:has(> .unter-reiter + .handy-kopf) { padding-top: var(--space-1); }
   .handy-seitentitel { flex: 1; margin: 0; font-size: var(--text-xl); }
+  /* Neben „Zurück“ bricht der Titel nie mitten im Wort: bei Platzmangel steht er in einer eigenen Zeile */
+  .handy-kopf.profil-kopf { flex-wrap: wrap; }
+  .profil-kopf .handy-seitentitel { flex: 1 1 auto; white-space: nowrap; }
   .handy-essen-aufruf {
     display: flex; align-items: center; gap: var(--space-2); margin: var(--space-1) 0; padding: var(--space-2) var(--space-3);
   }
