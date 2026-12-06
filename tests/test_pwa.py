@@ -184,6 +184,28 @@ class PwaBrowser(unittest.TestCase):
         namen = seite.evaluate("caches.keys()")
         self.assertEqual(len(namen), 1, "genau ein vollständiger Satz, keine Reste des abgebrochenen Updates")
 
+    def test_aufraeumen_loescht_nur_aeltere_saetze(self):
+        """Ein neuerer, noch unvollständiger Satz (gleichzeitiges Update) bleibt beim Aufräumen eines fertigen Updates erhalten."""
+        sv = server_starten()
+        self.addCleanup(sv.server_close)
+        self.addCleanup(sv.shutdown)
+        kontext = self.browser.new_context(viewport={"width": 375, "height": 812}, locale="de-DE")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.goto(f"http://127.0.0.1:{sv.server_address[1]}/")
+        seite.get_by_label("Zugangscode").fill(CODE)
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.get_by_role("heading", name="Mein Tag").or_(seite.get_by_role("heading", name="Heute")).first.wait_for()
+        seite.evaluate("navigator.serviceWorker.ready.then(() => true)")
+        ersatz = seite.evaluate("caches.keys()")
+        self.assertEqual(len(ersatz), 1)
+        seite.evaluate("caches.open('homebase-huelle-9999999999999-noch-unvollstaendig').then(() => true)")
+        seite.reload()  # startet im Service Worker ein neues Update
+        # Abwarten, bis alle laufenden Updates fertig aufgeräumt haben: übrig bleiben der neue vollständige und der fremde, neuere Satz.
+        seite.wait_for_function(f"caches.keys().then(n => n.length === 2 && !n.includes({ersatz[0]!r}))")
+        namen = seite.evaluate("caches.keys()")
+        self.assertIn("homebase-huelle-9999999999999-noch-unvollstaendig", namen)
+
 
 if __name__ == "__main__":
     unittest.main()
