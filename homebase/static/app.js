@@ -26,6 +26,14 @@ function standLesen() {
   try {
     const roh = JSON.parse(localStorage.getItem(STAND_SCHLUESSEL) || "null");
     if (!roh || roh.v !== 1 || !roh.sitzung || typeof roh.eintraege !== "object" || !roh.eintraege) return null;
+    // Abgelaufene Einträge werden hier tatsächlich entfernt (nicht nur ignoriert); ein ganz abgelaufener Speicher wird gelöscht.
+    const frisch = Object.entries(roh.eintraege)
+      .filter(([, e]) => e && typeof e.abgerufen === "number" && Date.now() - e.abgerufen <= STAND_MAX_ALTER_MS);
+    if (!frisch.length) { standLoeschen(); return null; }
+    if (frisch.length !== Object.keys(roh.eintraege).length) {
+      roh.eintraege = Object.fromEntries(frisch);
+      localStorage.setItem(STAND_SCHLUESSEL, JSON.stringify(roh));
+    }
     return roh;
   } catch { return null; }
 }
@@ -217,7 +225,10 @@ async function api(pfad, optionen = {}) {
   let daten = null;
   try { daten = await antwort.json(); } catch { daten = null; }
   if (verwerfen()) return new Promise(() => {});
-  if (antwort.status === 401 && pfad !== "/api/anmelden") throw new NichtAngemeldet();
+  if (antwort.status === 401 && pfad !== "/api/anmelden") {
+    standLoeschen();  // auch wenn die Ansicht inzwischen gewechselt ist und die Anmeldeseite nicht mehr gezeigt wird
+    throw new NichtAngemeldet();
+  }
   if (!antwort.ok) {
     const fehler = new Error((daten && daten.fehler) || `Fehler ${antwort.status}`);
     fehler.status = antwort.status;

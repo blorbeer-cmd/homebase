@@ -209,6 +209,30 @@ class PwaBrowser(unittest.TestCase):
         namen = seite.evaluate("caches.keys()")
         self.assertEqual(len(namen), 1, "genau ein vollständiger Satz, keine Reste des abgebrochenen Updates")
 
+    def test_abgelaufener_stand_wird_aus_dem_speicher_entfernt(self):
+        sv = server_starten()
+        self.addCleanup(sv.server_close)
+        self.addCleanup(sv.shutdown)
+        kontext = self.browser.new_context(viewport={"width": 375, "height": 812}, locale="de-DE")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.goto(f"http://127.0.0.1:{sv.server_address[1]}/")
+        seite.get_by_label("Zugangscode").fill(CODE)
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.get_by_role("heading", name="Mein Tag").or_(seite.get_by_role("heading", name="Heute")).first.wait_for()
+        seite.wait_for_function("localStorage.getItem('homebase-letzter-stand') !== null")
+        seite.evaluate("navigator.serviceWorker.ready.then(() => true)")
+        # Alle Einträge auf 8 Tage zurückdatieren, dann ohne Netz starten: Es wird nichts gezeigt, der Speicher wird geleert.
+        seite.evaluate("""() => {
+            const roh = JSON.parse(localStorage.getItem('homebase-letzter-stand'));
+            for (const e of Object.values(roh.eintraege)) e.abgerufen -= 8 * 24 * 3600 * 1000;
+            localStorage.setItem('homebase-letzter-stand', JSON.stringify(roh));
+        }""")
+        kontext.set_offline(True)
+        seite.reload()
+        seite.get_by_text("Keine Verbindung zum homebase-Server. Stand unbekannt.").wait_for()
+        self.assertIsNone(seite.evaluate("localStorage.getItem('homebase-letzter-stand')"))
+
 
 if __name__ == "__main__":
     unittest.main()
