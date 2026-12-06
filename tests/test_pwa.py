@@ -33,6 +33,19 @@ def server_starten():
     return sv
 
 
+STAND_AUF_HEUTE = """(tage) => {
+    // Beispieldaten haben ein festes Datum: Der gespeicherte Stand wird so verschoben, dass sein „heute“ dem echten heute
+    // (Berlin) plus tage entspricht.
+    const schluessel = 'homebase-letzter-stand';
+    const tag = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+    const echt = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date());
+    const roh = localStorage.getItem(schluessel);
+    const gespeichert = Object.values(JSON.parse(roh).eintraege)[0].daten.heute;
+    const diff = Math.round((new Date(tag(echt, tage) + 'T12:00:00Z') - new Date(gespeichert + 'T12:00:00Z')) / 864e5);
+    localStorage.setItem(schluessel, roh.replace(/\\d{4}-\\d{2}-\\d{2}/g, (d) => tag(d, diff)));
+}"""
+
+
 class PwaDateien(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -411,13 +424,7 @@ class PwaBrowser(unittest.TestCase):
         seite.get_by_role("button", name="Anmelden").click()
         seite.get_by_role("heading", name="Heute", exact=True).wait_for()
         seite.evaluate("navigator.serviceWorker.ready.then(() => true)")
-        # Der Stand stammt von gestern: alle Datumsangaben um einen Tag zurück, „heute“ im Stand ist gestern.
-        seite.evaluate("""() => {
-            const schluessel = 'homebase-letzter-stand';
-            const minus = (iso) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); };
-            const roh = localStorage.getItem(schluessel).replace(/\\d{4}-\\d{2}-\\d{2}/g, minus);
-            localStorage.setItem(schluessel, roh);
-        }""")
+        seite.evaluate(STAND_AUF_HEUTE, -1)  # der Stand stammt von gestern
         kontext.set_offline(True)
         seite.reload()
         seite.get_by_text("angezeigt wird der Stand von").wait_for()
@@ -442,6 +449,61 @@ class PwaBrowser(unittest.TestCase):
         seite.get_by_role("link", name="Übersicht").first.click()
         seite.get_by_text("angezeigt wird der Stand von").wait_for()
         self.assertEqual(seite.get_by_text("Laden fehlgeschlagen").count(), 0)
+
+
+    def test_tageswechsel_im_offenen_offline_fenster_ordnet_heute_und_morgen_neu_zu(self):
+        sv = server_starten()
+        self.addCleanup(sv.server_close)
+        basis = f"http://127.0.0.1:{sv.server_address[1]}/"
+        kontext = self.browser.new_context(viewport={"width": 1366, "height": 800}, locale="de-DE")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.goto(basis)
+        seite.get_by_label("Zugangscode").fill("pwa-test-familie-01")
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.get_by_role("heading", name="Heute", exact=True).wait_for()
+        seite.evaluate("navigator.serviceWorker.ready.then(() => true)")
+        seite.evaluate(STAND_AUF_HEUTE, 0)
+        kontext.set_offline(True)
+        seite.reload()
+        seite.get_by_text("angezeigt wird der Stand von").wait_for()
+        self.assertEqual(seite.get_by_role("heading", name="Heute", exact=True).count(), 1)
+        # Mitternacht im offenen Fenster: die Uhr der Seite geht einen Tag vor, das Fenster zeichnet den Stand neu.
+        seite.evaluate("""() => {
+            const Echt = Date;
+            window.Date = class extends Echt {
+                constructor(...a) { if (a.length) super(...a); else super(Echt.now() + 864e5); }
+                static now() { return Echt.now() + 864e5; }
+            };
+            window.dispatchEvent(new Event('offline'));
+        }""")
+        seite.wait_for_function("document.querySelectorAll('h1').length && ![...document.querySelectorAll('h1')].some(h => h.textContent.trim() === 'Heute')")
+        self.assertEqual(seite.locator("h2", has_text="Morgen ·").count(), 0)
+
+    def test_zugangswechsel_in_zweitem_tab_speichert_nichts_unter_dem_falschen_zugang(self):
+        sv = server_starten()
+        self.addCleanup(sv.server_close)
+        basis = f"http://127.0.0.1:{sv.server_address[1]}/"
+        kontext = self.browser.new_context(viewport={"width": 1366, "height": 800}, locale="de-DE")
+        self.addCleanup(kontext.close)
+        eins = kontext.new_page()
+        eins.goto(basis)
+        eins.get_by_label("Zugangscode").fill(CODE)
+        eins.get_by_role("button", name="Anmelden").click()
+        eins.get_by_role("heading", name="Mein Tag").or_(eins.get_by_role("heading", name="Heute")).first.wait_for()
+        zwei = kontext.new_page()
+        zwei.goto(basis)
+        zwei.evaluate("""() => fetch('/api/anmelden', { method: 'POST', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: 'pwa-test-familie-01' }) }).then(r => r.status)""")
+        # Tab 1 kennt nur den alten Zugang; sein nächster Abruf liefert Daten des neuen. Gespeichert wird davon nichts unter „eltern“.
+        eins.evaluate("window.dispatchEvent(new Event('online'))")
+        eins.wait_for_function("""() => {
+            const roh = localStorage.getItem('homebase-letzter-stand');
+            if (!roh) return true;
+            const s = JSON.parse(roh);
+            return Object.values(s.eintraege).every(e => e.daten.rolle === s.sitzung.rolle);
+        }""")
+        eins.get_by_role("heading", name="Heute", exact=True).wait_for()  # die Seite hat die Sitzung neu eingelesen (Küchentablet)
 
 
 if __name__ == "__main__":

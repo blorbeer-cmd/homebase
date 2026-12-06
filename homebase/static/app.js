@@ -545,6 +545,14 @@ async function routeZeichnen({ hintergrund = false } = {}) {
     const daten = await api(pfad);
     // Eine unlesbare Antwort (z. B. HTML-Seite mit 200) ersetzt nie den letzten brauchbaren Stand: Sie gilt als Serverfehler.
     if (!ansichtLesbar(daten, wochenDaten)) throw new Error("Antwort des Servers nicht lesbar");
+    // Die Antwort gehört zum Zugang, den der Server gerade bestätigt. Wurde in einem anderen Tab ein anderer Zugang angemeldet
+    // (das Cookie gilt für alle Tabs), steht hier noch der alte: Nichts davon wird gespeichert oder gezeigt, die Seite liest die
+    // Sitzung neu ein.
+    if (daten.rolle !== zustand.rolle || (daten.person ?? null) !== (zustand.person?.id ?? null)) {
+      standLoeschen();
+      location.reload();
+      return;
+    }
     offeneAuftraegeAbgleichen(daten, abrufBeginn);
     if (!istAktuell()) return;
     // Eine Antwort auf einen Abruf, der vor einer Störung (Offline, Serverfehler) begann, kann überholt sein: Sie gibt nichts frei
@@ -748,6 +756,7 @@ function zeigeLetztenStand({ serverfehler = false } = {}) {
     ? `Der Abruf ist fehlgeschlagen (Server meldet einen Fehler) – angezeigt wird der Stand von ${zeit}. Aktuelle Angaben: Stand unbekannt.`
     : `Offline – angezeigt wird der Stand von ${zeit}. Aktuelle Angaben: Stand unbekannt.`);
   const { route: letzteRoute, daten } = zustand.letzteDaten;
+  standAufHeuteBeziehen(daten);  // über Mitternacht im offenen Fenster: „Heute“ und „Morgen“ neu zuordnen
   zustand.standUngeprueft = true;  // Bestätigungen bleiben gesperrt, bis ein Abruf erfolgreich war (auch für später eintreffende Vorschauen)
   zustand.offlineGrund = serverfehler ? "server" : "offline";
   bestaetigungenSperren();
