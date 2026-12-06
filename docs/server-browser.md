@@ -51,8 +51,9 @@ wird er beendet. Das passt zur VM `apps` (Home-Lab-Repo, ADR 0004).
 
 - `tests/test_mensamax_testportal.py`: Der Lesedienst startet den Browser selbst und arbeitet gegen ein frei erfundenes,
   lokales Portal (Anmeldung, Rahmen, Wochenseite): zwei Kinder lesen, falsches Kennwort betrifft nur ein Kind,
-  bestellen, abbestellen und wiederholtes Bestellen ohne zweiten Klick. Keine echten Konten, kein Netz nach außen (im CI-Job
-  „Docker“ technisch erzwungen mit `--network none`).
+  bestellen, abbestellen und wiederholtes Bestellen ohne zweiten Klick. Keine echten Konten, kein Netz nach außen: Jeder
+  Browserkontext lässt im Test nur die Adresse des Testportals zu (alle Läufe), im CI-Job „Docker“ zusätzlich
+  `--network none`. Eine Gegenprobe ohne Testadresse zeigt, dass der echte Anbieter nie erreicht wird.
 - CI-Job „Docker“: dieselben Tests **im gebauten Image**, mit `--network none`, `--read-only`, `--tmpfs /tmp`,
   `--cap-drop ALL`, `no-new-privileges` und als Benutzer 65534.
 - Lokal ohne Docker: `HOMEBASE_TEST_BROWSER=<Pfad zu chrome-headless-shell>` erlaubt einen Ersatz-Browser, wenn kein

@@ -201,6 +201,7 @@ class LesedienstGegenTestportal(unittest.TestCase):
         self.addCleanup(self.web.shutdown)
         self.start_url = f"http://127.0.0.1:{self.web.server_address[1]}/Login.aspx"
         self.geheim = Geheim({ANNA.geheimnis: KENNWOERTER["anna-test"], BEN.geheimnis: KENNWOERTER["ben-test"]})
+        self.netz_sperren()
         if self.ersatz:
             from playwright.sync_api._generated import BrowserType
             original = BrowserType.launch
@@ -212,6 +213,42 @@ class LesedienstGegenTestportal(unittest.TestCase):
             muster = patch.object(BrowserType, "launch", mit_ersatz)
             muster.start()
             self.addCleanup(muster.stop)
+
+    def netz_sperren(self):
+        """Jeder Browserkontext des Lesedienstes darf von der ersten Anfrage an nur das lokale Testportal erreichen; alles
+        andere wird abgebrochen und hier vermerkt. So landet der Test auch ohne Netzsperre (lokal, Linux, Windows) nie
+        beim echten Anbieter, selbst wenn start_url unterwegs verloren ginge (Review PR #17)."""
+        from playwright.sync_api._generated import Browser
+        erlaubt = f"http://127.0.0.1:{self.web.server_address[1]}/"
+        self.fremd = []
+        original = Browser.new_context
+
+        def nur_portal(browser, **optionen):
+            kontext = original(browser, **optionen)
+
+            def pruefen(route):
+                if route.request.url.startswith(erlaubt):
+                    route.continue_()
+                else:
+                    self.fremd.append(route.request.url)
+                    route.abort()
+
+            kontext.route("**/*", pruefen)
+            return kontext
+
+        muster = patch.object(Browser, "new_context", nur_portal)
+        muster.start()
+        self.addCleanup(muster.stop)
+        self.addCleanup(lambda: self.assertEqual(self.fremd, [], "Anfrage außerhalb des Testportals"))
+
+    def test_ohne_testadresse_wird_der_echte_anbieter_nie_erreicht(self):
+        # Gegenprobe zur Sperre: ohne start_url nimmt der Lesedienst die echte Adresse; die Anfrage wird abgebrochen.
+        with patch.object(mensamax, "ZEITLIMIT_MS", 2000):
+            ergebnis = mensamax.lesen([ANNA], self.geheim, [MO], browser_kanal())
+        self.assertNotIsInstance(ergebnis["anna"]["wochen"][MO], dict)
+        self.assertTrue(self.fremd and all(not u.startswith("http://127.0.0.1") for u in self.fremd), self.fremd)
+        self.assertEqual(self.portal.klicks, [])
+        self.fremd.clear()
 
     def lesen(self, konten, wochen):
         return mensamax.lesen(konten, self.geheim, wochen, browser_kanal(), start_url=self.start_url)
