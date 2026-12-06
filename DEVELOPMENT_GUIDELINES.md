@@ -24,7 +24,7 @@ Bei Zielkonflikten gewinnt die weiter oben stehende Priorität.
 | Bereich | Bestätigt | Vorschlag | Offen |
 |---|---|---|---|
 | Prototyp | Windows-App in Python 3.12 (Tkinter, Playwright mit Microsoft Edge, pywin32) bleibt Betriebsweg | – | Ablösung durch den Server-Dienst |
-| Datenquellen | Google Kalender für Termine (Calendar API, OAuth nur mit Leserechten für Termine und Kalenderliste), MensaMax für den Bestellstatus (Playwright mit Microsoft Edge, nur im Lesedienst `homebase/quellen/`); seit 12/2026 lesender Pilot lokal auf dem Windows-PC (`docs/lesender-pilot.md`) | – | Listen-App; Lesedienst auf dem Server |
+| Datenquellen | Google Kalender für Termine (Calendar API, OAuth nur mit Leserechten für Termine und Kalenderliste), MensaMax für den Bestellstatus (Playwright mit Microsoft Edge, im Container-Image mit dem zu Playwright gehörenden Chromium, `docs/server-browser.md`; nur im Lesedienst `homebase/quellen/`); seit 12/2026 lesender Pilot lokal auf dem Windows-PC (`docs/lesender-pilot.md`) | – | Listen-App; Lesedienst auf dem Server |
 | Datenhaltung | seit Etappe B SQLite (`homebase.sqlite3` im Datenordner) für Wochenrhythmus und Ausnahmen; jede Änderung wird vor dem Schreiben vollständig geprüft | ein Dienst mit SQLite auf dem Home-Lab-Server; je Eintrag Quelle, Abrufzeit, Gültigkeit | Rollen und Geräte |
 | Web-App (seit Etappe A) | Python 3.12 nur mit Standardbibliothek (`http.server`, `zoneinfo`), Zusatzpaket nur `tzdata`; Ordner `homebase/` | – | Framework erst bei belegtem Bedarf |
 | Oberfläche | eigene responsive Webansicht nach `DESIGN.md`: HTML, CSS und JavaScript ohne Framework, ohne fremde CDN, Systemschriften (keine Schriftdateien) | – | Basis eigene App oder Yuvomi-Modul (Prüfung laut Marktvergleich) |
