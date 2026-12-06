@@ -321,7 +321,7 @@ class ZeitplanDienst(unittest.TestCase):
         datei.write_text(json.dumps(familie_roh()), encoding="utf-8")
         self.ordner = Path(ordner.name)
         muster = patch.dict(os.environ, {"HOMEBASE_QUELLEN": "echt", "HOMEBASE_DATEN": str(datei),
-                                         "HOMEBASE_DATENORDNER": ordner.name, "HOMEBASE_GEHEIMORDNER": ordner.name})
+                                         "HOMEBASE_DATENORDNER": ordner.name})
         muster.start()
         self.addCleanup(muster.stop)
 
@@ -344,7 +344,9 @@ class ZeitplanDienst(unittest.TestCase):
 
         if letzter is not None:
             zeitplan.lauf_merken(self.ordner, letzter)
-        with patch.object(ende, "wait", lambda t: None), redirect_stdout(io.StringIO()):
+        # Die Ablage selbst prüft test_startet_nicht_ohne_ablage_fuer_zugangsdaten (unter Windows wäre es der Anmeldespeicher).
+        with patch.object(zeitplan.geheim_modul, "standard", lambda: None), patch.object(ende, "wait", lambda t: None), \
+                redirect_stdout(io.StringIO()):
             self.assertEqual(zeitplan.main([], uhr=uhr, ende=ende, ausfuehren=ausfuehren), 0)
         return aufrufe
 
@@ -380,13 +382,11 @@ class ZeitplanDienst(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "Windows nutzt den Anmeldespeicher")
     def test_startet_nicht_ohne_ablage_fuer_zugangsdaten(self):
         # Review PR #18: Nach einer Wiederherstellung ohne Geheimplatte nicht weiterlaufen und gesund wirken.
-        faelle = {"Keine Ablage": {"HOMEBASE_GEHEIMORDNER": ""},
-                  "kein eingehängter Datenträger": {"HOMEBASE_SERVER": "ein"}}
+        faelle = {"Keine Ablage": {},
+                  "kein eingehängter Datenträger": {"HOMEBASE_SERVER": "ein", "HOMEBASE_GEHEIMORDNER": str(self.ordner)}}
         for erwartet, umgebung in faelle.items():
             with self.subTest(erwartet=erwartet), patch.dict(os.environ, umgebung), \
                     redirect_stderr(io.StringIO()) as fehler:
-                if not umgebung.get("HOMEBASE_GEHEIMORDNER", "x"):
-                    del os.environ["HOMEBASE_GEHEIMORDNER"]
                 self.assertEqual(zeitplan.main([], ausfuehren=lambda was: self.fail("kein Abruf")), 2)
                 self.assertIn(erwartet, fehler.getvalue())
 
