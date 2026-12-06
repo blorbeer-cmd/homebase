@@ -53,10 +53,10 @@ docker compose exec homebase python -m homebase.einrichten status
 
 - **MensaMax:** Kennwort unsichtbar eingeben, je Kind.
 - **Google:** Mit `HOMEBASE_SERVER=ein` (oder `--einfuegen`) öffnet homebase keinen Browser. Es fragt nach dem Inhalt der
-  Client-Datei (`--client -`, eine Zeile) und zeigt die Anmeldeadresse von Google. Diese am PC im Browser öffnen,
+  Client-Datei (`--client -`, eine Zeile, Eingabe unsichtbar) und zeigt die Anmeldeadresse von Google. Diese am PC im Browser öffnen,
   zustimmen (nur die beiden Leserechte). Danach zeigt der Browser „Seite nicht erreichbar“ für `http://127.0.0.1:8799/…`:
-  Das ist richtig, auf dem PC lauscht nichts. Die ganze Adresse aus der Adresszeile kopieren und ins Terminal einfügen.
-  homebase prüft Adresse, `state` und löst den Code mit PKCE ein. Eine falsche oder fremde Adresse speichert nichts.
+  Das ist richtig, auf dem PC lauscht nichts. Die ganze Adresse aus der Adresszeile kopieren und ins Terminal einfügen
+  (auch unsichtbar: Sie enthält den einmaligen Code). homebase prüft Adresse, `state` und löst den Code mit PKCE ein. Eine falsche oder fremde Adresse speichert nichts.
 - In der Web-App bleibt das Einrichten auf „am PC selbst“ (`localhost`) beschränkt; auf dem Server geht es nur per SSH.
 
 ## Geplante Abrufe
@@ -70,7 +70,10 @@ Geheimordner):
 - Läuft gerade ein anderer Abruf, versucht der Zeitplan es eine Minute später erneut (`abruf` gibt dann 3 zurück).
 - War der Dienst um 6 oder 14 Uhr nicht aktiv (Neustart, Update), holt er den MensaMax-Abruf nach, wenn seit dieser
   Zeit kein geplanter Lauf vermerkt ist (Datei `zeitplan-mensamax` im Datenordner). Ein einzelner Abruf aus der App für
-  ein Kind oder eine Woche ersetzt den geplanten Lauf nicht.
+  ein Kind oder eine Woche ersetzt den geplanten Lauf nicht. Ein Lauf, der schon vor dem Lesen scheiterte (z. B.
+  Zugänge nicht lesbar), gilt nicht als gelaufen.
+- Ohne lesbare Ablage für Zugangsdaten (im Server-Betrieb: eingehängter eigener Datenträger) startet der Zeitplan nicht.
+  Docker zeigt ihn dann als neu startend statt gesund, etwa nach einer Wiederherstellung der VM ohne die Platte.
 - Der Zeitplan bucht nie. Offene Bestellaufträge klärt die Web-App selbst (nur lesend, auch bei ausgeschaltetem Buchen).
 - Docker-Prüfung: `python -m homebase.zeitplan --gesund` (Lebenszeichen in `/tmp`, höchstens 15 Minuten alt).
 

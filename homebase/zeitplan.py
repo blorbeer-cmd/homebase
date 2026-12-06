@@ -24,7 +24,7 @@ import time as time_
 from datetime import datetime, time, timedelta
 from pathlib import Path
 
-from . import abruf, regeln
+from . import abruf, geheim as geheim_modul, regeln
 
 GOOGLE_ABSTAND = timedelta(minutes=10)
 MENSAMAX_ZEITEN = (time(6, 0), time(14, 0))
@@ -145,7 +145,8 @@ def main(argv: list[str] | None = None, uhr=lambda: datetime.now(regeln.ZEITZONE
         return 2
     try:
         _, ordner = abruf.umgebung()
-    except abruf.AbrufFehler as fehler:
+        geheim_modul.standard()  # Server: Zugangsdaten-Datenträger eingehängt? Sonst nicht starten (Docker: nicht gesund)
+    except (abruf.AbrufFehler, geheim_modul.GeheimFehler) as fehler:
         print(f"Zeitplan startet nicht: {fehler}", file=sys.stderr, flush=True)
         return 2
     ende = ende or threading.Event()
@@ -161,8 +162,10 @@ def main(argv: list[str] | None = None, uhr=lambda: datetime.now(regeln.ZEITZONE
             ergebnis = ausfuehren(was)
             if ergebnis == BELEGT:
                 print("Ein anderer Abruf läuft gerade; neuer Versuch in einer Minute.", flush=True)
-            elif was == "mensamax":
-                lauf_merken(ordner, jetzt)  # auch nach einem Fehler: der nächste Versuch ist die nächste MensaMax-Zeit
+            elif was == "mensamax" and ergebnis in (0, 1):
+                # Gelesen (1: teils „Stand unbekannt“). Ein Lauf, der vor dem Lesen scheiterte (2), wird nicht vermerkt:
+                # Nach einem Neustart (z. B. Geheimplatte wieder da) holt der Dienst ihn nach.
+                lauf_merken(ordner, jetzt)
             plan.erledigt(was, uhr(), ergebnis == BELEGT)
         warten = (plan.warten_bis() - uhr()).total_seconds()
         ende.wait(min(max(warten, 1.0), 60.0))  # höchstens eine Minute am Stück: Uhrsprünge (Sommerzeit) fängt das ab

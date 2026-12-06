@@ -225,6 +225,9 @@ class GoogleEinfuegen(unittest.TestCase):
             "nicht die erwartete Adresse": lambda a: self.rueckleitung(a).replace("127.0.0.1", "angreifer.example"),
             "nicht die erwartete Adresse ": lambda a: self.rueckleitung(a).replace(":8799", ":8800"),
             "nicht die erwartete Adresse  ": lambda a: "irgendwas",
+            "nicht die erwartete Adresse   ": lambda a: self.rueckleitung(a).replace(":8799", ":abc"),  # Review PR #18
+            "nicht die erwartete Adresse    ": lambda a: self.rueckleitung(a).replace(":8799", ":99999"),
+            "nicht die erwartete Adresse     ": lambda a: self.rueckleitung(a) + "&x=" + "y" * 4000,
         }
         for erwartet, antwort in faelle.items():
             with self.subTest(erwartet=erwartet.strip()):
@@ -233,6 +236,23 @@ class GoogleEinfuegen(unittest.TestCase):
                     self.einrichten(antwort)
                 self.assertIsNone(self.geheim.lesen("google/standard"))
         self.assertEqual([a for a in self.sim.anfragen if a[0] == "POST"], [])  # nie ein Code eingelöst
+
+    def test_eingaben_erscheinen_nicht_im_terminal(self):
+        # Review PR #18: Client-Datei (mit client_secret) und Rückleitungsadresse (mit Code) ohne Anzeige einlesen.
+        gelesen = []
+
+        def verdeckt(frage):
+            gelesen.append(frage)
+            return "eingabe"
+
+        with patch.object(einrichten.getpass, "getpass", verdeckt), \
+                patch("builtins.input", side_effect=AssertionError("sichtbare Eingabe")):
+            _, abwarten = einrichten.rueckleitung_einfuegen("zustand")
+            with self.assertRaises(google_kalender.KalenderFehler):
+                abwarten()
+            with self.assertRaises(Exception):
+                einrichten.client_aus_text(einrichten.verdeckt("Client: "))
+        self.assertEqual(len(gelesen), 2)
 
 
 # ---------------------------------------------------------------- Zeitplan
@@ -301,7 +321,7 @@ class ZeitplanDienst(unittest.TestCase):
         datei.write_text(json.dumps(familie_roh()), encoding="utf-8")
         self.ordner = Path(ordner.name)
         muster = patch.dict(os.environ, {"HOMEBASE_QUELLEN": "echt", "HOMEBASE_DATEN": str(datei),
-                                         "HOMEBASE_DATENORDNER": ordner.name})
+                                         "HOMEBASE_DATENORDNER": ordner.name, "HOMEBASE_GEHEIMORDNER": ordner.name})
         muster.start()
         self.addCleanup(muster.stop)
 
@@ -348,6 +368,27 @@ class ZeitplanDienst(unittest.TestCase):
         self.assertEqual([a[0] for a in self.starten([t] * 6)], ["google", "mensamax"])
         self.assertEqual(zeitplan.letzter_lauf(self.ordner), t)
         self.assertEqual([a[0] for a in self.starten([berlin(7, 10)] * 6)], ["google"])
+
+    def test_vor_dem_lesen_gescheiterter_lauf_wird_nicht_vermerkt(self):
+        # Review PR #18: rc 2 (z. B. Zugänge nicht lesbar) zählt nicht als Lauf; rc 1 (teils „Stand unbekannt“) schon.
+        t = berlin(7, 9)
+        self.starten([t] * 6, ergebnisse=[0, 2])
+        self.assertIsNone(zeitplan.letzter_lauf(self.ordner))
+        self.starten([t] * 6, ergebnisse=[0, 1])
+        self.assertEqual(zeitplan.letzter_lauf(self.ordner), t)
+
+    @unittest.skipIf(os.name == "nt", "Windows nutzt den Anmeldespeicher")
+    def test_startet_nicht_ohne_ablage_fuer_zugangsdaten(self):
+        # Review PR #18: Nach einer Wiederherstellung ohne Geheimplatte nicht weiterlaufen und gesund wirken.
+        faelle = {"Keine Ablage": {"HOMEBASE_GEHEIMORDNER": ""},
+                  "kein eingehängter Datenträger": {"HOMEBASE_SERVER": "ein"}}
+        for erwartet, umgebung in faelle.items():
+            with self.subTest(erwartet=erwartet), patch.dict(os.environ, umgebung), \
+                    redirect_stderr(io.StringIO()) as fehler:
+                if not umgebung.get("HOMEBASE_GEHEIMORDNER", "x"):
+                    del os.environ["HOMEBASE_GEHEIMORDNER"]
+                self.assertEqual(zeitplan.main([], ausfuehren=lambda was: self.fail("kein Abruf")), 2)
+                self.assertIn(erwartet, fehler.getvalue())
 
     def test_belegter_mensamax_lauf_wird_nicht_vermerkt(self):
         t = berlin(7, 9)

@@ -103,18 +103,33 @@ def rueckleitung_abwarten(zustand: str, wartezeit: float = WARTEZEIT):
 EINFUEGEN_PORT = 8799  # nur Teil der Adresse; auf diesem Port lauscht nichts
 
 
-def rueckleitung_einfuegen(zustand: str, eingabe=input, port: int = EINFUEGEN_PORT):
+def verdeckt(frage: str) -> str:
+    """Eingabe ohne Anzeige im Terminal (wie beim MensaMax-Kennwort): Client-Secret und OAuth-Code landen so nicht in
+    einem Terminalmitschnitt. Spät gebunden, damit Tests getpass ersetzen können."""
+    return getpass.getpass(frage)
+
+
+def rueckleitung_einfuegen(zustand: str, eingabe=None, port: int = EINFUEGEN_PORT):
     """Server ohne Browser: Google leitet nach der Zustimmung auf http://127.0.0.1:<port>/ des PCs um. Dort lauscht nichts,
-    der Browser zeigt eine Fehlerseite; ihre Adresse (mit code und state) wird ins Terminal eingefügt. Gibt (Adresse,
-    Abwarten-Funktion) zurück wie rueckleitung_abwarten."""
+    der Browser zeigt eine Fehlerseite; ihre Adresse (mit code und state) wird ins Terminal eingefügt, ohne Anzeige.
+    Gibt (Adresse, Abwarten-Funktion) zurück wie rueckleitung_abwarten."""
     rueckleitung = f"http://127.0.0.1:{port}/"
+    eingabe = eingabe or verdeckt
 
     def abwarten() -> str:
-        text = eingabe("Adresse aus der Adresszeile des Browsers hier einfügen und Enter drücken: ").strip()
-        teile = urlsplit(text)
-        if teile.scheme != "http" or teile.hostname != "127.0.0.1" or teile.port != port or len(text) > 4000:
-            raise google_kalender.KalenderFehler("Das ist nicht die erwartete Adresse (http://127.0.0.1:"
-                                                 f"{port}/?…). Einrichtung bitte wiederholen.")
+        text = eingabe("Adresse aus der Adresszeile des Browsers hier einfügen (Eingabe unsichtbar) und Enter drücken: ")
+        text = text.strip()
+        falsch = google_kalender.KalenderFehler(f"Das ist nicht die erwartete Adresse (http://127.0.0.1:{port}/?…). "
+                                                "Einrichtung bitte wiederholen.")
+        if len(text) > 4000:
+            raise falsch
+        try:
+            teile = urlsplit(text)
+            passt = teile.scheme == "http" and teile.hostname == "127.0.0.1" and teile.port == port
+        except ValueError:  # z. B. Port keine Zahl oder außerhalb 0-65535
+            passt = False
+        if not passt:
+            raise falsch
         werte = parse_qs(teile.query)
         if werte.get("state", [""])[0] != zustand:
             raise google_kalender.KalenderFehler("Antwort passt nicht zu dieser Einrichtung (state).")
@@ -146,7 +161,7 @@ def schreiben_ohne_widerruf(geheim, speicher, name: str, wert: str, widerruf: st
 
 def google_einrichten(client_id: str, client_secret: str, konto: str, geheim, oeffnen=webbrowser.open, speicher=None,
                       auth_url: str = google_kalender.AUTH_URL, token_url: str = google_kalender.TOKEN_URL,
-                      einfuegen: bool = False, eingabe=input) -> None:
+                      einfuegen: bool = False, eingabe=None) -> None:
     zustand = secrets.token_urlsafe(24)
     pruefwert, herausforderung = google_kalender.pkce()
     widerruf = speicher.widerruf_stand() if speicher is not None else None
@@ -213,7 +228,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Kein Kalender in der Familiendatei nutzt das Google-Konto '{args.konto}'.", file=sys.stderr)
                 return 2
             if args.client == "-":
-                client_id, client_secret = client_aus_text(input("Inhalt der Client-Datei (client_secret….json) einfügen: "))
+                client_id, client_secret = client_aus_text(verdeckt("Inhalt der Client-Datei (client_secret….json) einfügen "
+                                                                    "(Eingabe unsichtbar), Enter: "))
             else:
                 client_id, client_secret = client_lesen(args.client)
             einfuegen = args.einfuegen or geheim_modul.server_betrieb()
