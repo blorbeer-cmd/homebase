@@ -166,26 +166,12 @@ async function api(pfad, optionen = {}) {
 let geladeneVersion = null;
 // Version der tatsächlich geladenen Oberfläche: Sie kommt vom Service Worker, der weiß, welche Startseite (und damit welches Skript)
 // dieses Fenster geladen hat. Ohne Service Worker oder ohne Angabe gilt die erste API-Version.
-let eigeneVersionAbruf = null;
-function eigeneVersion() {
-  if (!eigeneVersionAbruf) {
-    eigeneVersionAbruf = (async () => {
-      // Nur mit aktivem Service Worker (sonst gibt es nichts zu fragen); mit Zeitgrenze, damit nie etwas hängen bleibt.
-      if (!navigator.serviceWorker || !navigator.serviceWorker.controller) return null;
-      const abbruch = new AbortController();
-      const frist = setTimeout(() => abbruch.abort(), 3000);
-      try {
-        const antwort = await fetch("/__version", { credentials: "same-origin", signal: abbruch.signal });
-        if (!antwort.ok) return null;
-        return (await antwort.text()).trim() || null;
-      } catch { return null; } finally { clearTimeout(frist); }
-    })();
-  }
-  return eigeneVersionAbruf;
-}
+// Version der tatsächlich geladenen Oberfläche: Die Startseite trägt sie selbst (Meta-Angabe, vom Server beim Ausliefern gesetzt, auch
+// im Zwischenspeicher unverändert). Fehlt sie, gilt die erste API-Version.
+const eigeneVersion = () => document.querySelector('meta[name="homebase-version"]')?.getAttribute("content") || null;
 function versionPruefen(version) {
   if (!version) return;
-  eigeneVersion().then((eigene) => versionVergleichen(version, eigene));
+  versionVergleichen(version, eigeneVersion());
 }
 function versionVergleichen(version, eigene) {
   if (eigene) geladeneVersion = eigene;

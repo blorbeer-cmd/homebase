@@ -51,6 +51,16 @@ class PwaDateien(unittest.TestCase):
         antwort = verbindung.getresponse()
         return antwort.status, antwort.getheader("Content-Type"), antwort.getheader("Cache-Control"), antwort.read()
 
+    def test_startseite_traegt_die_version_der_oberflaeche_selbst(self):
+        verbindung = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        self.addCleanup(verbindung.close)
+        verbindung.request("GET", "/")
+        antwort = verbindung.getresponse()
+        version = antwort.getheader("X-Homebase-Version")
+        html = antwort.read().decode()
+        self.assertTrue(version)
+        self.assertIn(f'<meta name="homebase-version" content="{version}">', html)
+
     def test_manifest_ist_gueltig_und_alle_icons_sind_erreichbar(self):
         status, typ, _, koerper = self.holen("/manifest.webmanifest")
         self.assertEqual((status, typ), (200, "application/manifest+json"))
