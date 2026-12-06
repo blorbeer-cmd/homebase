@@ -252,15 +252,22 @@ class ZeitplanRechnung(unittest.TestCase):
         utc = datetime(2026, 12, 7, 5, 30, tzinfo=regeln.ZEITZONE).astimezone(__import__("datetime").timezone.utc)
         self.assertEqual(zeitplan.naechste_mensamax_zeit(utc), berlin(7, 6))
 
-    def test_nachholen_nur_ohne_abruf_seit_der_letzten_zeit(self):
+    def test_nachholen_nur_ohne_geplanten_lauf_seit_der_letzten_zeit(self):
         jetzt = berlin(7, 9)
-        self.assertTrue(zeitplan.mensamax_nachholen([], jetzt))
-        alt = {"quelle": "mensamax", "zeit": berlin(6, 14, 5).isoformat()}
-        neu = {"quelle": "mensamax", "zeit": berlin(7, 6, 2).isoformat()}
-        google = {"quelle": "google", "zeit": berlin(7, 8).isoformat()}
-        self.assertTrue(zeitplan.mensamax_nachholen([google, alt], jetzt))
-        self.assertFalse(zeitplan.mensamax_nachholen([google, neu, alt], jetzt))
-        self.assertTrue(zeitplan.mensamax_nachholen([{"quelle": "mensamax", "zeit": "kaputt"}], jetzt))
+        self.assertTrue(zeitplan.mensamax_nachholen(None, jetzt))
+        self.assertTrue(zeitplan.mensamax_nachholen(berlin(6, 14, 5), jetzt))
+        self.assertFalse(zeitplan.mensamax_nachholen(berlin(7, 6), jetzt))
+
+    def test_vermerk_im_datenordner(self):
+        with tempfile.TemporaryDirectory() as ordner:
+            ordner = Path(ordner)
+            self.assertIsNone(zeitplan.letzter_lauf(ordner))
+            zeitplan.lauf_merken(ordner, berlin(7, 6, 1))
+            self.assertEqual(zeitplan.letzter_lauf(ordner), berlin(7, 6, 1))
+            (ordner / zeitplan.MARKE).write_text("kaputt", encoding="utf-8")
+            self.assertIsNone(zeitplan.letzter_lauf(ordner))
+            (ordner / zeitplan.MARKE).write_text("2026-12-07T06:00:00", encoding="utf-8")  # ohne Zeitzone
+            self.assertIsNone(zeitplan.letzter_lauf(ordner))
 
     def test_plan_google_alle_zehn_minuten_und_wiederholen_bei_belegter_sperre(self):
         plan = zeitplan.Plan(berlin(7, 9), mensamax_sofort=False)
@@ -298,7 +305,7 @@ class ZeitplanDienst(unittest.TestCase):
         muster.start()
         self.addCleanup(muster.stop)
 
-    def starten(self, uhrzeiten, ergebnisse=None, protokoll=()):
+    def starten(self, uhrzeiten, ergebnisse=None, letzter=None):
         """Lässt den Dienst laufen, bis alle Uhrzeiten verbraucht sind. Gibt die ausgeführten Abrufe zurück."""
         ende = threading.Event()
         zeiten = list(uhrzeiten)
@@ -315,8 +322,9 @@ class ZeitplanDienst(unittest.TestCase):
             aufrufe.append((was, regeln.lokal(zeiten[0]).strftime("%d. %H:%M")))
             return ergebnisse.pop(0) if ergebnisse else 0
 
-        with patch.object(zeitplan, "protokoll_lesen", lambda: list(protokoll)), patch.object(ende, "wait", lambda t: None), \
-                redirect_stdout(io.StringIO()):
+        if letzter is not None:
+            zeitplan.lauf_merken(self.ordner, letzter)
+        with patch.object(ende, "wait", lambda t: None), redirect_stdout(io.StringIO()):
             self.assertEqual(zeitplan.main([], uhr=uhr, ende=ende, ausfuehren=ausfuehren), 0)
         return aufrufe
 
@@ -327,10 +335,24 @@ class ZeitplanDienst(unittest.TestCase):
         self.assertEqual([a[0] for a in aufrufe], ["google", "mensamax"])
 
     def test_ohne_verpassten_lauf_nur_google_und_belegt_heisst_gleich_nochmal(self):
-        schon = [{"quelle": "mensamax", "zeit": berlin(7, 6, 1).isoformat()}]
         zeiten = [berlin(7, 9)] * 4 + [berlin(7, 9, 1)] * 3
-        aufrufe = self.starten(zeiten, ergebnisse=[zeitplan.BELEGT, 0], protokoll=schon)
+        aufrufe = self.starten(zeiten, ergebnisse=[zeitplan.BELEGT, 0], letzter=berlin(7, 6, 1))
         self.assertEqual(aufrufe, [("google", "07. 09:00"), ("google", "07. 09:01")])
+
+    def test_einzelner_abruf_aus_der_app_verhindert_das_nachholen_nicht(self):
+        # Codex-Review PR #18: Ein Abruf für ein Kind und eine spätere Woche um 8 Uhr steht im Protokoll, ersetzt aber
+        # nicht den verpassten 6-Uhr-Lauf. Nach dem Lauf ist er vermerkt; ein zweiter Neustart holt nicht erneut nach.
+        sp = speicher_modul.Speicher(self.ordner, familie_roh(), echt=True)
+        sp.protokollieren("mensamax", "Kind 2026-12-21", True, "gelesen", berlin(7, 8))
+        t = berlin(7, 9)
+        self.assertEqual([a[0] for a in self.starten([t] * 6)], ["google", "mensamax"])
+        self.assertEqual(zeitplan.letzter_lauf(self.ordner), t)
+        self.assertEqual([a[0] for a in self.starten([berlin(7, 10)] * 6)], ["google"])
+
+    def test_belegter_mensamax_lauf_wird_nicht_vermerkt(self):
+        t = berlin(7, 9)
+        self.starten([t] * 6, ergebnisse=[0, zeitplan.BELEGT])
+        self.assertIsNone(zeitplan.letzter_lauf(self.ordner))
 
     def test_dienst_startet_nicht_im_beispielbetrieb(self):
         with patch.dict(os.environ, {"HOMEBASE_QUELLEN": "beispiel"}), redirect_stderr(io.StringIO()) as fehler:

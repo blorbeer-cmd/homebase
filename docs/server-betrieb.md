@@ -69,7 +69,8 @@ Geheimordner):
   abrufen“ und „MensaMax abrufen“ in der App, dieselben Regeln für „Stand unbekannt“, dasselbe Protokoll.
 - Läuft gerade ein anderer Abruf, versucht der Zeitplan es eine Minute später erneut (`abruf` gibt dann 3 zurück).
 - War der Dienst um 6 oder 14 Uhr nicht aktiv (Neustart, Update), holt er den MensaMax-Abruf nach, wenn seit dieser
-  Zeit keiner im Protokoll steht.
+  Zeit kein geplanter Lauf vermerkt ist (Datei `zeitplan-mensamax` im Datenordner). Ein einzelner Abruf aus der App für
+  ein Kind oder eine Woche ersetzt den geplanten Lauf nicht.
 - Der Zeitplan bucht nie. Offene Bestellaufträge klärt die Web-App selbst (nur lesend, auch bei ausgeschaltetem Buchen).
 - Docker-Prüfung: `python -m homebase.zeitplan --gesund` (Lebenszeichen in `/tmp`, höchstens 15 Minuten alt).
 

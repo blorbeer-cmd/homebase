@@ -11,7 +11,8 @@ Läuft dauerhaft als eigener Dienst neben der Web-App (gleiches Image, gleicher 
 Jeder Lauf ist genau ``python -m homebase.abruf google`` bzw. ``… mensamax`` (dieselbe Sperre ``abruf.allein``, dieselben
 Regeln für „Stand unbekannt“, dasselbe Protokoll). Läuft gerade ein anderer Abruf (z. B. „MensaMax abrufen“ in der App),
 wird es eine Minute später erneut versucht. War der Dienst zur MensaMax-Zeit nicht aktiv (Neustart, Update), holt er den
-Lauf nach, wenn seit dieser Zeit noch kein MensaMax-Abruf im Protokoll steht. Der Dienst bucht nie.
+Lauf nach, wenn seit dieser Zeit kein vollständiger geplanter MensaMax-Lauf vermerkt ist (Datei ``zeitplan-mensamax`` im
+Datenordner; ein einzelner Abruf aus der App für ein Kind oder eine Woche zählt nicht). Der Dienst bucht nie.
 """
 
 from __future__ import annotations
@@ -71,19 +72,33 @@ def naechste_mensamax_zeit(jetzt: datetime) -> datetime:
     raise AssertionError("unerreichbar")
 
 
-def mensamax_nachholen(protokoll: list[dict], jetzt: datetime) -> bool:
-    """True, wenn seit der letzten MensaMax-Zeit kein MensaMax-Abruf im Protokoll steht (z. B. Dienst war aus)."""
-    grenze = letzte_mensamax_zeit(jetzt)
-    for eintrag in protokoll:
-        if eintrag.get("quelle") != "mensamax":
-            continue
-        try:
-            zeit = datetime.fromisoformat(eintrag["zeit"])
-        except (KeyError, TypeError, ValueError):
-            continue
-        if zeit.tzinfo is not None and zeit >= grenze:
-            return False
-    return True
+MARKE = "zeitplan-mensamax"  # Zeitpunkt des letzten geplanten MensaMax-Laufs (im Datenordner, überlebt Neustarts)
+
+
+def letzter_lauf(ordner: Path) -> datetime | None:
+    try:
+        zeit = datetime.fromisoformat((ordner / MARKE).read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+    return zeit if zeit.tzinfo is not None else None
+
+
+def lauf_merken(ordner: Path, zeit: datetime) -> None:
+    ziel = ordner / MARKE
+    neu = ordner / (MARKE + ".neu")
+    try:
+        neu.write_text(zeit.isoformat(), encoding="utf-8")
+        os.replace(neu, ziel)
+    except OSError as fehler:  # dann wird nach einem Neustart einmal zu oft abgerufen, nie zu selten
+        print(f"Zeitpunkt des MensaMax-Laufs nicht gespeichert: {type(fehler).__name__}", file=sys.stderr, flush=True)
+
+
+def mensamax_nachholen(letzter: datetime | None, jetzt: datetime) -> bool:
+    """True, wenn seit der letzten MensaMax-Zeit kein geplanter Lauf vermerkt ist (z. B. Dienst war aus).
+
+    Bewusst nicht aus dem Abrufprotokoll abgeleitet: Dort steht je Kind und Woche ein Eintrag, auch von einzelnen Abrufen
+    aus der App; ein solcher Eintrag sagt nicht, dass laufende und nächste Woche aller Kinder gelesen wurden."""
+    return letzter is None or letzter < letzte_mensamax_zeit(jetzt)
 
 
 def lauf(was: str) -> int:
@@ -93,15 +108,6 @@ def lauf(was: str) -> int:
     except Exception as fehler:  # noqa: BLE001 - der Dienst läuft weiter; der Stand bleibt „unbekannt“, bis ein Lauf klappt
         print(f"Abruf {was} fehlgeschlagen: {type(fehler).__name__}", file=sys.stderr, flush=True)
         return 2
-
-
-def protokoll_lesen() -> list[dict]:
-    from . import speicher as speicher_modul
-    try:
-        roh, ordner = abruf.umgebung()
-        return speicher_modul.Speicher(ordner, roh, echt=True).protokoll(200)
-    except Exception:  # noqa: BLE001 - ohne lesbares Protokoll lieber einmal zu oft abrufen
-        return []
 
 
 class Plan:
@@ -138,13 +144,13 @@ def main(argv: list[str] | None = None, uhr=lambda: datetime.now(regeln.ZEITZONE
         print("Zeitplan startet nicht: nur im Lesebetrieb mit echten Quellen (HOMEBASE_QUELLEN=echt).", file=sys.stderr, flush=True)
         return 2
     try:
-        abruf.umgebung()
+        _, ordner = abruf.umgebung()
     except abruf.AbrufFehler as fehler:
         print(f"Zeitplan startet nicht: {fehler}", file=sys.stderr, flush=True)
         return 2
     ende = ende or threading.Event()
     jetzt = uhr()
-    plan = Plan(jetzt, mensamax_nachholen(protokoll_lesen(), jetzt))
+    plan = Plan(jetzt, mensamax_nachholen(letzter_lauf(ordner), jetzt))
     print(f"Zeitplan läuft: Google alle 10 Minuten, MensaMax um 6 und 14 Uhr; nächster MensaMax-Abruf "
           f"{regeln.lokal(plan.mensamax):%d.%m. %H:%M} Uhr.", flush=True)
     while not ende.is_set():
@@ -155,6 +161,8 @@ def main(argv: list[str] | None = None, uhr=lambda: datetime.now(regeln.ZEITZONE
             ergebnis = ausfuehren(was)
             if ergebnis == BELEGT:
                 print("Ein anderer Abruf läuft gerade; neuer Versuch in einer Minute.", flush=True)
+            elif was == "mensamax":
+                lauf_merken(ordner, jetzt)  # auch nach einem Fehler: der nächste Versuch ist die nächste MensaMax-Zeit
             plan.erledigt(was, uhr(), ergebnis == BELEGT)
         warten = (plan.warten_bis() - uhr()).total_seconds()
         ende.wait(min(max(warten, 1.0), 60.0))  # höchstens eine Minute am Stück: Uhrsprünge (Sommerzeit) fängt das ab
