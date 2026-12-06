@@ -21,7 +21,7 @@ import os
 import sys
 import threading
 import time as time_
-from datetime import datetime, time, timedelta
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 
 from . import abruf, geheim as geheim_modul, regeln
@@ -111,22 +111,28 @@ def lauf(was: str) -> int:
 
 
 class Plan:
-    """Wann ist was fällig? Reine Rechnung, ohne Uhr und ohne Abruf (testbar)."""
+    """Wann ist was fällig? Reine Rechnung, ohne Uhr und ohne Abruf (testbar).
+
+    Intern in UTC: Rechnen mit derselben ZoneInfo addiert Wandzeit, bei der Rückstellung auf Winterzeit lägen
+    „10 Minuten später“ sonst 70 Minuten später (Codex-Review PR #18)."""
 
     def __init__(self, jetzt: datetime, mensamax_sofort: bool):
+        jetzt = jetzt.astimezone(timezone.utc)
         self.google = jetzt  # sofort nach dem Start
-        self.mensamax = jetzt if mensamax_sofort else naechste_mensamax_zeit(jetzt)
+        self.mensamax = jetzt if mensamax_sofort else naechste_mensamax_zeit(jetzt).astimezone(timezone.utc)
 
     def faellig(self, jetzt: datetime) -> list[str]:
+        jetzt = jetzt.astimezone(timezone.utc)
         return [was for was, zeit in (("google", self.google), ("mensamax", self.mensamax)) if zeit <= jetzt]
 
     def erledigt(self, was: str, jetzt: datetime, belegt: bool) -> None:
+        jetzt = jetzt.astimezone(timezone.utc)
         if belegt:
             nachher = jetzt + WIEDERHOLEN
         elif was == "google":
             nachher = jetzt + GOOGLE_ABSTAND
         else:
-            nachher = naechste_mensamax_zeit(jetzt)
+            nachher = naechste_mensamax_zeit(jetzt).astimezone(timezone.utc)
         setattr(self, was, nachher)
 
     def warten_bis(self) -> datetime:

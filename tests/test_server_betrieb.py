@@ -10,7 +10,7 @@ import threading
 import unittest
 import urllib.parse
 from contextlib import redirect_stderr, redirect_stdout
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -301,6 +301,20 @@ class ZeitplanRechnung(unittest.TestCase):
         self.assertEqual(plan.faellig(berlin(7, 14)), ["google", "mensamax"])
         plan.erledigt("mensamax", berlin(7, 14, 3), belegt=False)
         self.assertEqual(plan.mensamax, berlin(8, 6))
+
+
+    def test_zehn_minuten_auch_bei_der_zeitumstellung(self):
+        # Codex-Review PR #18: 31.10.2027 02:50 Sommerzeit + 10 Minuten ist 02:00 Winterzeit (fold), nicht 03:00.
+        ende_sommerzeit = datetime(2027, 10, 31, 0, 50, tzinfo=timezone.utc).astimezone(Z)
+        plan = zeitplan.Plan(ende_sommerzeit, mensamax_sofort=False)
+        plan.erledigt("google", ende_sommerzeit, belegt=False)
+        self.assertEqual(plan.google - ende_sommerzeit, timedelta(minutes=10))
+        self.assertEqual(plan.faellig(datetime(2027, 10, 31, 1, 0, tzinfo=timezone.utc).astimezone(Z)), ["google"])
+        self.assertEqual(plan.faellig(datetime(2027, 10, 31, 0, 59, tzinfo=timezone.utc).astimezone(Z)), [])
+        # Vorstellen auf Sommerzeit: 01:55 + 10 Minuten ist 03:05, nicht 02:05 (gibt es nicht).
+        vor = datetime(2027, 3, 28, 0, 55, tzinfo=timezone.utc).astimezone(Z)
+        plan.erledigt("google", vor, belegt=False)
+        self.assertEqual(regeln.lokal(plan.google).strftime("%H:%M"), "03:05")
 
 
 class ZeitplanPuls(unittest.TestCase):
