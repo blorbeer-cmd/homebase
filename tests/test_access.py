@@ -8,6 +8,7 @@ import io
 import ipaddress
 import json
 import os
+import tempfile
 import threading
 import time
 import unittest
@@ -22,6 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from homebase import access, daten, server, zugang
 from homebase.ansicht import ELTERN, FAMILIE
 from tests.test_api import CODES
+from tests.test_quellen import JETZT, familie_roh
 
 try:
     from playwright.sync_api import sync_playwright
@@ -326,6 +328,57 @@ class Grenzen(unittest.TestCase):
     def test_vorerst_nicht_mit_echten_daten(self):
         with self.assertRaises(ValueError):
             server.Zustand(None, dict(CODES), None, None, basis_roh={}, echt=True, access=self.pruefer)
+
+
+class FamilieMitFernzugang(unittest.TestCase):
+    """Codex-Review PR #15: Die Zuordnung E-Mail → Elternteil gilt auch nach Änderungen an der Familie."""
+
+    def setUp(self):
+        ordner = tempfile.TemporaryDirectory()
+        self.addCleanup(ordner.cleanup)
+        roh = familie_roh()
+        for k in roh["kalender"]:
+            k.update(abgerufen="2026-12-03T06:55:00", abgedeckt_von="2026-11-30", abgedeckt_bis="2026-12-13")
+        pruefer = access.Pruefer(TEAM, AUD, PERSONEN, holen=Schluesselserver("k1"))
+        self.zustand = server.Zustand(daten.pruefen(roh), dict(CODES), JETZT, ordner.name, basis_roh=roh, access=pruefer)
+        self.ports = {}
+        for extern in (False, True):
+            sv = server.erzeugen(self.zustand, "127.0.0.1", 0, protokoll=False, extern=extern)
+            threading.Thread(target=sv.serve_forever, daemon=True).start()
+            self.addCleanup(sv.server_close)
+            self.addCleanup(sv.shutdown)
+            self.ports[extern] = sv.server_address[1]
+
+    def anfrage(self, methode, pfad, koerper=None, kopf=None, extern=False):
+        verbindung = http.client.HTTPConnection("127.0.0.1", self.ports[extern], timeout=10)
+        roh = json.dumps(koerper).encode() if koerper is not None else None
+        verbindung.request(methode, pfad, body=roh, headers={"Content-Type": "application/json", **(kopf or {})})
+        antwort = verbindung.getresponse()
+        inhalt = antwort.read().decode("utf-8")
+        verbindung.close()
+        return antwort, inhalt
+
+    def test_zugeordnete_person_bleibt_elternteil(self):
+        antwort, _ = self.anfrage("POST", "/api/anmelden", {"code": CODES[ELTERN]})
+        keks = {"Cookie": antwort.getheader("Set-Cookie").split(";")[0]}
+        f = json.loads(self.anfrage("GET", "/api/familie", kopf=keks)[1])
+        for p in f["personen"]:
+            if p["id"] == "papa":
+                p["art"] = "grosseltern"
+        koerper = {k: f[k] for k in ("stand", "personen", "kinder", "kalender")}
+        antwort, inhalt = self.anfrage("PUT", "/api/familie", koerper, kopf=keks)
+        self.assertEqual(antwort.status, 400, inhalt)
+        self.assertIn("Fernzugang", json.loads(inhalt)["fehler"])
+        papa = {access.KOPF: nachweis(email="papa@example.org")}
+        self.assertEqual(self.anfrage("GET", "/api/sitzung", kopf=papa, extern=True)[0].status, 200)
+
+    def test_fernzugang_prueft_die_rolle_bei_jeder_anfrage(self):
+        # Fällt die Rolle auf anderem Weg weg (z. B. Datenstand eines älteren Programms), lehnt der Eingang ab statt Elternrechte zu geben.
+        self.zustand.daten["personen"]["papa"]["art"] = "grosseltern"
+        antwort, inhalt = self.anfrage("GET", "/api/tag", kopf={access.KOPF: nachweis(email="papa@example.org")}, extern=True)
+        self.assertEqual(antwort.status, 401)
+        self.assertEqual(json.loads(inhalt)["access"], "abgelehnt")
+        self.assertEqual(self.anfrage("GET", "/api/tag", kopf={access.KOPF: nachweis()}, extern=True)[0].status, 200)
 
 
 class SperreJeGeraet(unittest.TestCase):

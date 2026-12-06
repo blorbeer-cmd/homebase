@@ -1655,6 +1655,9 @@ class Anfrage(BaseHTTPRequestHandler):
                 eltern = {PERSONEN_ZUGANG + p["id"] for p in neu["personen"] if p["art"] == "elternteil"}
                 if ELTERN not in z.pruefer and eltern != set(z.gespeichert):
                     raise daten_modul.DatenFehler("Die Personen mit persönlichen Zugängen müssen Elternteile bleiben.")
+                if z.access is not None and not {PERSONEN_ZUGANG + p for p in z.access.zuordnung.values()} <= eltern:
+                    # Codex-Review PR #15: Die Zuordnung E-Mail → Elternteil (HOMEBASE_ACCESS_PERSONEN) gilt nicht nur beim Start.
+                    raise daten_modul.DatenFehler("Personen mit Fernzugang (Cloudflare) müssen Elternteile bleiben.")
                 wirkung = familie_modul.wirkung(alt, neu, z.speicher.roh())
                 # Die Bestätigung gilt nur für genau die angezeigten Folgen: Kam inzwischen eine weitere Entfernung
                 # hinzu, wird nichts gespeichert und die neue Vorschau gezeigt.
@@ -1970,6 +1973,10 @@ class ExterneAnfrage(Anfrage):
             return False
         except access_modul.Abgelehnt:
             self._abgelehnt(HTTPStatus.UNAUTHORIZED, "Anmeldung abgelaufen oder nicht freigegeben. Bitte neu anmelden.", access=True)
+            return False
+        eintrag = self.zustand.daten["personen"].get(person)
+        if eintrag is None or eintrag.get("art") != "elternteil":  # zusätzlich zur Prüfung beim Start und beim Speichern
+            self._abgelehnt(HTTPStatus.UNAUTHORIZED, "Diese Anmeldung gehört zu keinem Elternteil. Bitte neu anmelden.", access=True)
             return False
         self._access_konto = PERSONEN_ZUGANG + person
         return True
