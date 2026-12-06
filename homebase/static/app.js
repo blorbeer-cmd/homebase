@@ -22,6 +22,39 @@ const STAND_SCHLUESSEL = "homebase-letzter-stand";
 const STAND_MAX_ALTER_MS = 7 * 24 * 3600 * 1000;
 const STAND_MAX_EINTRAEGE = 8;
 
+// ---------- Fernzugang über Cloudflare Access (ADR 0007) ----------
+// Am Fernzugang setzt der Server <meta name="homebase-zugang" content="access">. Angemeldet wird dort nur über Cloudflare: kein
+// Code, Abmelden beendet auch die Cloudflare-Sitzung. Den letzten Stand speichert die App am Fernzugang nur, wenn das in diesem
+// Browser eingeschaltet ist („Das ist mein Gerät“). Lehnt Cloudflare die Anmeldung ab (Umleitung zur Anmeldeseite, 401), wird er
+// sofort gelöscht; danach startet die App ohne Netz nicht mehr mit Familiendaten. Serverfehler (5xx) lassen ihn stehen.
+const FERNZUGANG = document.querySelector('meta[name="homebase-zugang"]')?.getAttribute("content") === "access";
+const OFFLINE_ERLAUBT_SCHLUESSEL = "homebase-offline-erlaubt";
+const ABGELEHNT_MARKE = "homebase-abgelehnt";  // setzt der Service Worker, wenn Cloudflare das Laden der Seite ablehnt
+
+function offlineErlaubt() {
+  if (!FERNZUGANG) return true;  // im Heimnetz wie bisher auf allen Geräten
+  try { return localStorage.getItem(OFFLINE_ERLAUBT_SCHLUESSEL) === "1"; } catch { return false; }
+}
+
+function offlineErlauben(an) {
+  try {
+    if (an) localStorage.setItem(OFFLINE_ERLAUBT_SCHLUESSEL, "1");
+    else localStorage.removeItem(OFFLINE_ERLAUBT_SCHLUESSEL);
+  } catch { /* ohne Browserspeicher bleibt es aus */ }
+  if (!an) standLoeschen();
+}
+
+async function abgelehntPruefen() {
+  // Hat der Service Worker eine Ablehnung durch Cloudflare gemerkt, ist der gespeicherte Stand nicht mehr gedeckt: löschen.
+  if (!FERNZUGANG || !("caches" in window)) return;
+  try { if (await caches.has(ABGELEHNT_MARKE)) standLoeschen(); } catch { /* Zwischenspeicher nicht lesbar */ }
+}
+
+async function abgelehntVergessen() {
+  if (!FERNZUGANG || !("caches" in window)) return;
+  try { await caches.delete(ABGELEHNT_MARKE); } catch { /* egal */ }
+}
+
 function standLesen() {
   try {
     const roh = JSON.parse(localStorage.getItem(STAND_SCHLUESSEL) || "null");
@@ -45,7 +78,7 @@ function standLoeschen() {
 function standSchluessel(r) { return `${r.ansicht}|${r.datum || ""}|${r.zeitraum ? 1 : 0}`; }
 
 function standSpeichern(r, daten) {
-  if (!DATENANSICHTEN.has(r.ansicht) || !zustand.rolle) return;
+  if (!DATENANSICHTEN.has(r.ansicht) || !zustand.rolle || !offlineErlaubt()) return;
   try {
     const alt = standLesen();
     const eintraege = alt && alt.sitzung.rolle === zustand.rolle && (alt.sitzung.person?.id ?? null) === (zustand.person?.id ?? null)
@@ -99,6 +132,7 @@ function standLaden(r) {
 
 // Zugang aus dem letzten Stand, wenn der Server beim Start nicht erreichbar ist (die Sitzung selbst lässt sich dann nicht prüfen).
 function standSitzung() {
+  if (!offlineErlaubt()) return null;
   const roh = standLesen();
   const sitzung = roh?.sitzung;
   const neuester = roh ? Math.max(0, ...Object.values(roh.eintraege).map((e) => Number(e?.abgerufen) || 0)) : 0;
@@ -234,22 +268,32 @@ async function api(pfad, optionen = {}) {
   const sitzung = zustand.sitzung;
   const verwerfen = () => !SITZUNGSUNABHAENGIG.has(pfad) && sitzung !== zustand.sitzung;
   let antwort;
+  const kopf = optionen.body ? { "Content-Type": "application/json" } : {};
+  // Am Fernzugang antwortet Cloudflare bei abgelaufener Anmeldung mit 401 statt mit einer Umleitung, wenn diese Kopfzeile gesetzt
+  // ist. Eine trotzdem gesendete Umleitung wird nicht verfolgt (sie sähe sonst wie „offline“ aus).
+  if (FERNZUGANG) kopf["X-Requested-With"] = "XMLHttpRequest";
   try {
     antwort = await fetch(pfad, {
       credentials: "same-origin",
-      headers: optionen.body ? { "Content-Type": "application/json" } : {},
+      ...(FERNZUGANG ? { redirect: "manual" } : {}),
       ...optionen,
+      headers: kopf,
     });
   } catch {
     if (verwerfen()) return new Promise(() => {});  // gehört zu einer beendeten Anmeldung
     throw new Verbindungsfehler("Keine Verbindung zum homebase-Server.");
   }
   if (verwerfen()) return new Promise(() => {});
+  if (FERNZUGANG && (antwort.type === "opaqueredirect" || antwort.status === 0)) {
+    standLoeschen();  // Cloudflare leitet zur Anmeldung um: Anmeldung abgelehnt, nicht offline
+    throw new NichtAngemeldet();
+  }
   versionPruefen(antwort.headers.get("X-Homebase-Version"));
   let daten = null;
   try { daten = await antwort.json(); } catch { daten = null; }
   if (verwerfen()) return new Promise(() => {});
-  if (antwort.status === 401 && pfad !== "/api/anmelden") {
+  // Fernzugang: auch eine 403 ohne Meldung von homebase (Sperrseite von Cloudflare) heißt „nicht angemeldet“.
+  if ((antwort.status === 401 && pfad !== "/api/anmelden") || (FERNZUGANG && antwort.status === 403 && !(daten && daten.fehler))) {
     standLoeschen();  // auch wenn die Ansicht inzwischen gewechselt ist und die Anmeldeseite nicht mehr gezeigt wird
     throw new NichtAngemeldet();
   }
@@ -316,6 +360,7 @@ function sitzungAusblenden() {
 
 function zeigeAnmeldung(meldung = "") {
   sitzungAusblenden();
+  if (FERNZUGANG) return zeigeCloudflareAnmeldung();
   const feld = el("input", { id: "code", type: "password", autocomplete: "current-password", required: true });
   const fehler = el("p", { class: "form-meldung", role: "alert" }, meldung);
   const form = el("form", { class: "panel", novalidate: true },
@@ -349,6 +394,16 @@ function zeigeAnmeldung(meldung = "") {
   });
   inhalt.replaceChildren(el("div", { class: "login" }, form));
   feld.focus();
+}
+
+// Am Fernzugang gibt es keine Code-Anmeldung: Neu laden führt zur Anmeldeseite von Cloudflare.
+function zeigeCloudflareAnmeldung() {
+  inhalt.replaceChildren(el("div", { class: "login" }, el("section", { class: "panel" },
+    el("h1", {}, "homebase"),
+    el("p", { role: "alert" }, "Anmeldung abgelaufen oder beendet. Bitte neu anmelden."),
+    el("p", { class: "muted" }, "Die Anmeldung läuft über Cloudflare (Google-Konto oder Code per E-Mail)."),
+    el("button", { type: "button", class: "primary", onclick: () => location.assign("/") }, "Neu anmelden"))));
+  inhalt.focus();
 }
 
 // lesebetrieb: echte Daten (lesender Pilot). Bestellen, Abbestellen und Umplanen sind dann ausgeblendet; der Server lehnt sie
@@ -390,16 +445,26 @@ async function abmelden() {
   abmeldungMerken(true);
   sitzungAusblenden();
   zeigeAbmeldung(true);
+  let weiter = null;
   try {
     const antwort = await api("/api/abmelden", { method: "POST", signal: AbortSignal.timeout(10000) });
     if (antwort?.ok !== true) throw new Error("Abmeldung nicht bestätigt.");
-  } catch {
-    zeigeAbmeldung(false);
-    return;
+    weiter = antwort.weiter || null;
+  } catch (fehler) {
+    // Am Fernzugang heißt „nicht angemeldet“: homebase-seitig schon abgemeldet; die Cloudflare-Sitzung wird trotzdem beendet.
+    if (!(FERNZUGANG && fehler instanceof NichtAngemeldet)) {
+      zeigeAbmeldung(false);
+      return;
+    }
   } finally {
     zustand.abmeldungLaeuft = false;
   }
   abmeldungMerken(false);
+  if (FERNZUGANG) {
+    offlineErlauben(false);  // ein anderes Gerät oder eine andere Person beginnt wieder mit „aus“
+    location.assign(weiter && weiter.startsWith("/cdn-cgi/access/logout") ? weiter : "/cdn-cgi/access/logout");
+    return;
+  }
   location.hash = "";
   zeigeAnmeldung();
 }
@@ -3022,14 +3087,36 @@ function zeichneZugang() {
     el("h2", { id: "konto-titel" }, "Angemeldet"),
     el("p", {}, zustand.person ? `Persönlicher Zugang · ${zustand.person.name}` :
       eltern ? "Zugang Eltern – alle Angaben und Einstellungen." : "Zugang Küchentablet – nur lesen."),
+    FERNZUGANG ? el("p", { class: "small muted" }, "Von unterwegs, angemeldet über Cloudflare. Abmelden beendet auch die Anmeldung bei Cloudflare.") : null,
     el("div", { class: "actions links" }, el("button", { type: "button", class: "ghost", onclick: abmelden }, "Abmelden")));
 
-  const zugang = eltern ? zugangKarte() : el("section", { class: "panel", "aria-labelledby": "zugang-titel" },
+  const zugang = FERNZUGANG ? geraetKarte() : eltern ? zugangKarte() : el("section", { class: "panel", "aria-labelledby": "zugang-titel" },
     el("h2", { id: "zugang-titel" }, "Zugangscode"),
     el("p", { class: "small" }, "Den Code des Familienbildschirms legen die Eltern beim Start von homebase fest."));
 
   inhalt.replaceChildren(...profilKopf("zugang", "Profil", "Dein Zugang und die Darstellung auf diesem Gerät"),
     el("div", { class: "profil-raster" }, konto, darstellung, zugang));
+}
+
+// Fernzugang: Offline-Stand nur auf eigenen Geräten, pro Browser eingeschaltet. Zugangscodes gibt es hier nicht.
+function geraetKarte() {
+  const feld = el("input", { type: "checkbox", id: "offline-erlaubt", checked: offlineErlaubt() });
+  const status = el("p", { class: "small", role: "status" });
+  const text = () => offlineErlaubt()
+    ? "Eingeschaltet: Ohne Netz zeigt homebase den letzten Stand (höchstens 7 Tage alt, als veraltet gekennzeichnet)."
+    : "Ausgeschaltet: Auf diesem Gerät wird nichts gespeichert. Ohne Netz zeigt homebase keine Familiendaten.";
+  status.textContent = text();
+  feld.addEventListener("change", () => {
+    offlineErlauben(feld.checked);
+    if (feld.checked && zustand.letzteDaten && !zustand.offlineAnzeige) standSpeichern(zustand.letzteDaten.route, zustand.letzteDaten.daten);
+    status.textContent = text();
+  });
+  return el("section", { class: "panel", "aria-labelledby": "geraet-titel" },
+    el("h2", { id: "geraet-titel" }, "Dieses Gerät"),
+    el("p", {}, el("span", { class: "haken" }, feld, el("label", { for: "offline-erlaubt" }, "Das ist mein Gerät: letzten Stand offline speichern"))),
+    status,
+    el("p", { class: "small muted" }, "Nur auf eigenen Geräten einschalten, nie an fremden Rechnern. Beim Abmelden wird es ausgeschaltet "
+      + "und der gespeicherte Stand gelöscht. Zugangscodes gibt es nur im Heimnetz."));
 }
 
 // Der Server prüft den bisherigen Code und speichert nur einen Hash.
@@ -4859,9 +4946,11 @@ for (const link of handyNav.querySelectorAll("[data-icon]")) {
     if (localStorage.getItem(ABMELDUNG_SCHLUESSEL)) return zeigeAbmeldung(false);
   } catch { /* Browserspeicher kann deaktiviert sein. */ }
   const sitzungsstand = zustand.sitzung;
+  await abgelehntPruefen();
   try {
     const sitzung = await api("/api/sitzung");
     if (sitzungsstand !== zustand.sitzung) return;
+    abgelehntVergessen();
     angemeldet(sitzung);
   } catch (e) {
     if (sitzungsstand !== zustand.sitzung) return;

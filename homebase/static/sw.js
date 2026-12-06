@@ -7,6 +7,11 @@
 // entsteht in einem eigenen Speicher und ersetzt den alten erst, wenn alle Dateien vollständig geladen und geschrieben sind
 // (Marke zuletzt; es bleiben die zwei neuesten Sätze). Ein unterbrochenes Update lässt den bisherigen, vollständigen Satz unberührt. Jeder Fehler des Speichers
 // (öffnen, schreiben, lesen) darf den Online-Start nie verhindern.
+// Fernzugang über Cloudflare Access (ADR 0007): Der Server setzt hier "access" ein. Lehnt Cloudflare dann das Laden der Seite ab
+// (Umleitung zur Anmeldeseite, 401 oder 403), merkt sich der Worker das in ABGELEHNT; die App löscht beim nächsten Start den
+// gespeicherten Stand, bevor sie ihn ohne Netz zeigen könnte. Ohne diese Erkennung sähe eine abgelaufene Anmeldung wie „offline“ aus.
+const ZUGANG = "code";
+const ABGELEHNT = "homebase-abgelehnt";
 const PRAEFIX = "homebase-huelle-";
 const MARKE = "/__vollstaendig";
 const HUELLE = ["/", "/index.html", "/app.css", "/app.js", "/icon.svg", "/manifest.webmanifest",
@@ -14,10 +19,22 @@ const HUELLE = ["/", "/index.html", "/app.css", "/app.js", "/icon.svg", "/manife
 
 let laufendesUpdate = null;
 
+async function abgelehntMerken() {
+  try { await (await caches.open(ABGELEHNT)).put("/abgelehnt", new Response(String(Date.now()))); } catch { /* Speicher gesperrt */ }
+}
+
+function abgelehnt(antwort) {
+  return ZUGANG === "access" && (antwort.type === "opaqueredirect" || antwort.status === 401 || antwort.status === 403);
+}
+
 async function satzLaden() {
   const antworten = [];
+  const fern = ZUGANG === "access"
+    ? { redirect: "manual", headers: { "X-Requested-With": "XMLHttpRequest" } }  // Cloudflare: 401 statt Umleitung
+    : {};
   for (const pfad of HUELLE) {
-    const antwort = await fetch(new Request(pfad, { cache: "no-cache" }));
+    const antwort = await fetch(new Request(pfad, { cache: "no-cache", ...fern }));
+    if (abgelehnt(antwort)) await abgelehntMerken();
     if (!antwort.ok) throw new Error(`${pfad}: ${antwort.status}`);
     antworten.push([pfad, antwort]);
   }
@@ -121,6 +138,22 @@ async function ersteNetzDann(ereignis, pfad) {
   let serverfehler = null;
   let netzfehler = null;
   try {
+    // Fernzugang: Die Startseite ohne Umleitung laden. Leitet Cloudflare zur Anmeldung um, ist das eine Ablehnung, kein Netzfehler:
+    // merken und die Umleitung an den Browser weitergeben (er öffnet die Anmeldeseite), statt die Hülle aus dem Speicher zu zeigen.
+    if (navigation && ZUGANG === "access") {
+      const antwort = await fetch(pfad, { cache: "no-cache", redirect: "manual" });
+      if (abgelehnt(antwort)) {
+        await abgelehntMerken();
+        return antwort.type === "opaqueredirect" ? fetch(anfrage) : antwort;
+      }
+      if (antwort.status < 500) {
+        dokumentMerken(ereignis.resultingClientId, false);
+        dokumentVersionMerken(ereignis.resultingClientId, antwort.headers.get("X-Homebase-Version"));
+        if (antwort.ok) ereignis.waitUntil(huelleEinmalAktualisieren());
+        return antwort;
+      }
+      throw Object.assign(new Error("Serverfehler"), { antwort });
+    }
     const antwort = await fetch(navigation ? pfad : anfrage, { cache: "no-cache" });
     if (antwort.status < 500) {
       if (!navigation && herkunft === false && pfad === "/app.js") {
@@ -138,7 +171,8 @@ async function ersteNetzDann(ereignis, pfad) {
     }
     serverfehler = antwort;
   } catch (fehler) {
-    netzfehler = fehler;
+    if (fehler && fehler.antwort) serverfehler = fehler.antwort;
+    else netzfehler = fehler;
   }
   if (herkunft !== false) {  // zu einem frisch geladenen Dokument kommt nie eine Datei aus einem Satz
     const treffer = await ausSatz(pfad);
