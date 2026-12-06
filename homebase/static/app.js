@@ -1528,7 +1528,7 @@ function handyWochenTag(tag, offline) {
         tag.ist_heute ? "Heute" : null].filter(Boolean).join(", ") },
     el("span", { class: "handy-wochendatum" }, wochentagKurz(tag.datum), " ", datumKurz(tag.datum),
       tag.ist_heute ? el("small", {}, "Heute") : null),
-    el("span", { class: aenderung || offen ? "handy-wochen-aenderung" : unklar ? "muted" : null }, beschreibung)),
+    el("span", { class: offen ? "handy-wochen-aenderung" : aenderung ? "handy-wochen-ruhig" : unklar ? "muted" : null }, beschreibung)),
     kuerzelReihe(tag));
 }
 
@@ -1762,7 +1762,7 @@ function wochenKopf(titel, daten, zusammenfassung, ziel) {
   return el("div", { class: "view-head" },
     el("div", {},
       el("h1", {}, titel),
-      el("p", { class: "sub" }, `${datumKurz(daten.start)} bis ${datumKurz(daten.ende)}${zusammenfassung ? ` · ${zusammenfassung}` : ""}`)),
+      el("p", { class: "sub" }, `${datumKurz(daten.start)} bis ${datumKurz(daten.ende)}${zusammenfassung ? `: ${zusammenfassung}` : ""}`)),
     el("div", { class: "view-nav" },
       el("div", { class: "datum-nav" },
         el("a", { class: "nav-btn ghost jetzt", href: `#/${ziel}/${daten.heute}`, "data-fokus": "heute-link", "aria-label": "Heute (diese Woche)",
@@ -1779,7 +1779,7 @@ function zeichneWoche(route, daten, offline) {
   const zusammenfassung = [
     offen ? `${offen} ${offen === 1 ? "Punkt" : "Punkte"} zu klären` : null,
     offline ? "Aktueller Stand unbekannt" : standUnklar ? "Datenstand teilweise unklar" : null,
-  ].filter(Boolean).join(" · ") || "alles geregelt";
+  ].filter(Boolean).join(", ") || "alles geregelt";
   const tagImUmschalter = daten.heute >= daten.start && daten.heute <= daten.ende ? daten.heute : daten.start;
   const kalenderUnklarWoche = daten.tage.some(kalenderstandUnklar);
   const kalenderHinweis = offline ? null : kalenderEinzel(kalenderUnklarWoche);
@@ -1898,7 +1898,7 @@ function zeichneEssen(daten, offline) {
         : el("p", { class: "muted" }, "In dieser Woche fehlt kein bestätigtes Mittagessen."),
       wochenMeldung, el("div", { class: "actions links" }, knopf, zumAbbestellen), wochenVorschau,
       el("p", { class: "small muted" }, buchenEin ? ECHT_BUCHEN_HINWEIS
-        : "Simulation mit Beispieldaten: Es wird nichts bei MensaMax bestellt. Nach dem Senden liest homebase jeden Tag erneut und meldet nur bestätigte Buchungen als gebucht. Für Urlaub oder längere Abwesenheit: „Für einen Zeitraum bestellen oder abbestellen“."),
+        : "Simulation mit Beispieldaten: Es wird nichts bei MensaMax bestellt. Für Urlaub oder längere Abwesenheit: „Für einen Zeitraum bestellen oder abbestellen“."),
       buchenEin ? mensaBereich("mensa", () => montagVon(daten.start)) : null);
     if (buchenEin) mensaStatusLaden();
   }
@@ -1914,7 +1914,7 @@ function zeichneEssen(daten, offline) {
     el("div", { class: "layout" },
       el("section", { class: "panel", "aria-labelledby": "essen-woche-titel" },
         el("h2", { id: "essen-woche-titel" }, "Mittagessen der Woche"),
-        el("p", { class: "small muted" }, `Quelle: ${daten.tage[0].kinder[0]?.essen.quelle || "–"}. Ein Kürzel öffnet die Details.`),
+        el("p", { class: "small muted" }, `Quelle: ${daten.tage[0].kinder[0]?.essen.quelle || "–"}`),
         kinder.length ? el("ol", { class: "essen-liste" }, zeilen) : el("p", { class: "muted" }, "Keine Kinder hinterlegt.")),
       el("div", { class: "side" }, guthaben, bestellen)),
     eltern && (!daten.lesebetrieb || buchenEin) ? zeitraumBestellen(daten) : null].filter(Boolean));
@@ -2563,7 +2563,7 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
         zustand.essenAuftragLaeuft ? "Ein Essensauftrag wird gesendet … Weitere Essensaktionen sind so lange gesperrt."
           : standVeraltet ? "Der aktuelle Stand konnte nicht geladen werden. Essensaktionen sind gesperrt, bis er geladen ist." : ""),
       el("p", { class: "small muted" }, zustand.buchen ? ECHT_BUCHEN_HINWEIS : zustand.lesebetrieb
-        ? "Lesebetrieb: Bestellen und Abbestellen bitte direkt in MensaMax oder im Programm Familienmensa."
+        ? "Bestellen und Abbestellen bitte direkt in MensaMax oder im Programm Familienmensa."
         : "Bestellen und Abbestellen laufen über den MensaMax-Simulator (Beispieldaten).")),
     terminAbschnitt(tag, standVeraltet)].filter(Boolean));
   if (!dialog.open) {
@@ -2979,7 +2979,7 @@ function einstellungenKarte() {
     gruppe("Erinnerung",
       el("label", { for: "e-erinnerung" }, "Erinnerung am Vortag um"),
       feld("e-erinnerung", "erinnerung_vortag", "time", {}),
-      el("p", { class: "small muted" }, "Erinnerungen werden erst in einer späteren Etappe verschickt.")),
+      el("p", { class: "small muted" }, "Erinnerungen werden noch nicht verschickt.")),
     gruppe("Kita-Fristen fürs Mittagessen",
       el("p", { class: "small muted" }, "Leer lassen, solange die Frist nicht bekannt ist. Die Vorschau beim Planen nennt sie dann."),
       el("div", { class: "fristen" },
@@ -3194,7 +3194,7 @@ async function zeichneFamilie(r) {
   let detail;
   if (!auswahl) {
     detail = el("section", { class: "panel familie-detail familie-leer" },
-      el("p", { class: "muted" }, "Wähle ein Kind, eine Person oder einen Kalender, um Angaben zu ändern."),
+      el("p", { class: "muted nur-pc" }, "Wähle ein Kind, eine Person oder einen Kalender, um Angaben zu ändern."),
       el("p", { class: "small muted" }, "Neue Kinder haben zunächst an keinem Tag Kita; den Wochenrhythmus unter Profil → Einstellungen pflegen. Termine erscheinen nach „Kalender abrufen“ beim Datenstand, das Essen nach „MensaMax abrufen“."));
   } else {
     detail = familieDetail(geladen, auswahl, aktuell, rueckmeldung);
@@ -3312,7 +3312,7 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
       return [el("p", { class: "small muted" }, "Kennwort: erst speichern, dann hier eingeben."), () => {}];
     }
     const zustandText = { gespeichert: "Kennwort gespeichert", fehlt: "Kennwort fehlt", unbekannt: "Kennwort: Ablage nicht verfügbar" }[alt.kennwort] || "";
-    if (!geladen.lesebetrieb) return [el("p", { class: "small muted" }, "Kennwörter nur im Lesebetrieb mit echten Daten, nicht in den Beispieldaten."), () => {}];
+    if (!geladen.lesebetrieb) return [el("p", { class: "small muted" }, "Kennwörter gibt es nur mit echten Daten, nicht in der Demo."), () => {}];
     if (!geladen.lokal) return [el("p", { class: "small" }, `${zustandText}. Eingeben nur direkt am PC (http://localhost).`), () => {}];
     const pw = el("input", { id: "fd-pw", type: "password", autocomplete: "off", maxlength: 200 });
     const rueck = el("span", { class: "small", role: "status" });
@@ -3775,7 +3775,7 @@ async function zeichneQuellen() {
       el("p", { class: "small muted" }, "homebase bekommt nur zwei Leserechte: Termine lesen und die Liste der Kalender lesen. Im Kalender wird nichts geändert. Welche Kalender gelesen werden, legst du unter „Familie“ bei der jeweiligen Person fest.")];
     if (!geladen.lesebetrieb) {
       // Beispielbetrieb: keine echten Zugänge (eigener Datenordner, darf ins Heimnetz).
-      teile.push(el("p", { class: "small" }, "Google verbinden geht nur im Lesebetrieb mit echten Daten (HOMEBASE_QUELLEN=echt), nicht mit den Beispieldaten."));
+      teile.push(el("p", { class: "small" }, "Google lässt sich nur mit echten Daten verbinden, nicht in der Demo."));
       return el("section", { class: "panel", "aria-labelledby": "google-titel" }, teile);
     }
     if (geladen.ablage_fehler) teile.push(el("p", { class: "small" }, `Ablage für Zugänge nicht verfügbar: ${geladen.ablage_fehler}`));
