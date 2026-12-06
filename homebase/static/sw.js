@@ -5,7 +5,7 @@
 // Strategie "erst Netz": Online kommt immer die aktuelle Version vom Server. Der Zwischenspeicher wird nur genutzt, wenn der
 // Server nicht erreichbar ist (Netzfehler oder Fehlerantwort 5xx). Er enthält immer einen zusammengehörigen Satz: Ein neuer Satz
 // entsteht in einem eigenen Speicher und ersetzt den alten erst, wenn alle Dateien vollständig geladen und geschrieben sind
-// (Marke zuletzt). Ein unterbrochenes Update lässt den bisherigen, vollständigen Satz unberührt. Jeder Fehler des Speichers
+// (Marke zuletzt; aufgeräumt werden nur ältere Sätze). Ein unterbrochenes Update lässt den bisherigen, vollständigen Satz unberührt. Jeder Fehler des Speichers
 // (öffnen, schreiben, lesen) darf den Online-Start nie verhindern.
 const PRAEFIX = "homebase-huelle-";
 const MARKE = "/__vollstaendig";
@@ -26,7 +26,7 @@ async function satzLaden() {
 
 async function huelleAktualisieren() {
   const antworten = await satzLaden();
-  const name = PRAEFIX + Date.now();
+  const name = `${PRAEFIX}${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const speicher = await caches.open(name);
   try {
     for (const [pfad, antwort] of antworten) await speicher.put(pfad, antwort);
@@ -35,7 +35,9 @@ async function huelleAktualisieren() {
     await caches.delete(name);
     throw fehler;
   }
-  for (const andere of await caches.keys()) if (andere !== name) await caches.delete(andere);
+  // Aufräumen nur von Sätzen, die älter sind als der eigene: Ein gleichzeitig laufendes Update (z. B. einer neuen Worker-Version)
+  // schreibt womöglich noch in einen neueren Satz, der nicht gelöscht werden darf. Die Namen sind nach Zeit geordnet.
+  for (const andere of await caches.keys()) if (andere.startsWith(PRAEFIX) && andere < name) await caches.delete(andere);
 }
 
 function huelleEinmalAktualisieren() {
