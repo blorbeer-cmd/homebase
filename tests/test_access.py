@@ -513,6 +513,8 @@ class CloudflareSimulator:
                 if self.path.startswith(access.ABMELDEN):
                     simulator.angemeldet = False
                     return self._antworten(200, [("Content-Type", "text/html; charset=utf-8")], "<p>Abgemeldet</p>".encode())
+                if self.path == "/__leer":  # nur für den Test: leere Seite derselben Herkunft, ohne App (Browserspeicher lesen)
+                    return self._antworten(200, [("Content-Type", "text/html; charset=utf-8")], b"<p>leer</p>")
                 if simulator.stoerung:
                     return self._antworten(502, [("Content-Type", "text/html")], b"Bad gateway")
                 if not simulator.angemeldet:
@@ -642,6 +644,46 @@ class FernzugangBrowser(unittest.TestCase):
         self.seite.goto(self.cf.adresse)
         self.seite.get_by_text("Keine Verbindung zum homebase-Server. Stand unbekannt.").wait_for()
         self.assertIsNone(self.stand())
+
+    def test_ablehnung_beim_laden_der_seite_loescht_den_stand_sofort(self):
+        # Codex-Review PR #15: Der Stand verschwindet schon bei der Ablehnung, nicht erst beim nächsten Start der App (die Löschseite
+        # des Service Workers läuft vor der Umleitung zur Anmeldung).
+        self.oeffnen()
+        self.offline_einschalten()
+        self.cf.angemeldet = False
+        with self.seite.expect_event("requestfailed", lambda r: r.url.startswith("http://127.0.0.1:9/")):
+            try:
+                self.seite.reload()
+            except Exception:  # noqa: BLE001 - die Umleitung endet auf der Fehlerseite des Browsers
+                pass
+        self.seite.goto(self.cf.adresse + "__leer")  # dieselbe Herkunft, ohne app.js
+        self.assertIsNone(self.stand())
+        self.assertEqual(self.seite.evaluate("localStorage.getItem('homebase-offline-erlaubt')"), "1")  # Gerät bleibt freigegeben
+
+    def test_wiederverbinden_prueft_die_anmeldung_auch_im_profil(self):
+        # Codex-Review PR #15: Der Aktualisierungstakt überspringt das Profil; die Sitzung wird beim Wiederverbinden trotzdem geprüft.
+        self.oeffnen()
+        self.offline_einschalten()
+        self.seite.goto(self.cf.adresse + "#/profil")
+        self.seite.get_by_role("heading", name="Dieses Gerät").wait_for()
+        self.kontext.set_offline(True)
+        self.cf.angemeldet = False  # inzwischen in Cloudflare widerrufen
+        self.kontext.set_offline(False)
+        self.seite.get_by_text("Anmeldung abgelaufen oder beendet. Bitte neu anmelden.").wait_for()
+        self.assertIsNone(self.stand())
+        self.assertEqual(self.fehler, [])
+
+    def test_ohne_einschalten_zeigt_auch_ein_offener_tab_offline_keine_daten(self):
+        # Codex-Review PR #15: Die Gerätefreigabe gilt auch für den Stand im Arbeitsspeicher eines schon geöffneten Tabs.
+        self.oeffnen()
+        self.kontext.set_offline(True)
+        self.seite.get_by_text("Keine Verbindung. Stand unbekannt.").wait_for()
+        self.assertEqual(self.seite.get_by_text("angezeigt wird der Stand von").count(), 0)
+        self.seite.goto(self.cf.adresse + "#/woche")
+        self.seite.get_by_text("Keine Verbindung. Stand unbekannt.").wait_for()
+        self.assertEqual(self.seite.get_by_text("angezeigt wird der Stand von").count(), 0)
+        self.assertIsNone(self.stand())
+        self.assertEqual(self.fehler, [])
 
     def test_abmelden_beendet_auch_die_cloudflare_sitzung(self):
         self.oeffnen()

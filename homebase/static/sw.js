@@ -8,10 +8,18 @@
 // (Marke zuletzt; es bleiben die zwei neuesten Sätze). Ein unterbrochenes Update lässt den bisherigen, vollständigen Satz unberührt. Jeder Fehler des Speichers
 // (öffnen, schreiben, lesen) darf den Online-Start nie verhindern.
 // Fernzugang über Cloudflare Access (ADR 0007): Der Server setzt hier "access" ein. Lehnt Cloudflare dann das Laden der Seite ab
-// (Umleitung zur Anmeldeseite, 401 oder 403), merkt sich der Worker das in ABGELEHNT; die App löscht beim nächsten Start den
-// gespeicherten Stand, bevor sie ihn ohne Netz zeigen könnte. Ohne diese Erkennung sähe eine abgelaufene Anmeldung wie „offline“ aus.
+// (Umleitung zur Anmeldeseite, 401 oder 403), merkt sich der Worker das in ABGELEHNT und antwortet mit einer kleinen Löschseite: Sie
+// entfernt den gespeicherten Stand sofort (auch wenn die App danach auf der Anmeldeseite geschlossen wird) und lädt die Seite mit
+// WEITER neu; diesen Aufruf gibt der Worker unverändert an den Browser weiter, der dann Cloudflares Umleitung zur Anmeldung folgt.
+// Zusätzlich löscht die App beim nächsten Start den Stand, wenn ABGELEHNT gesetzt ist. Ohne diese Erkennung sähe eine abgelaufene
+// Anmeldung wie „offline“ aus.
 const ZUGANG = "code";
 const ABGELEHNT = "homebase-abgelehnt";
+const WEITER = "anmelden";
+const LOESCHSEITE = `<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>homebase</title><p>Anmeldung abgelaufen. Weiter zur Anmeldung …</p>
+<script>try { localStorage.removeItem("homebase-letzter-stand"); } catch (e) {}
+location.replace("/?${WEITER}" + location.hash);</script></html>`;
 const PRAEFIX = "homebase-huelle-";
 const MARKE = "/__vollstaendig";
 const HUELLE = ["/", "/index.html", "/app.css", "/app.js", "/icon.svg", "/manifest.webmanifest",
@@ -141,10 +149,16 @@ async function ersteNetzDann(ereignis, pfad) {
     // Fernzugang: Die Startseite ohne Umleitung laden. Leitet Cloudflare zur Anmeldung um, ist das eine Ablehnung, kein Netzfehler:
     // merken und die Umleitung an den Browser weitergeben (er öffnet die Anmeldeseite), statt die Hülle aus dem Speicher zu zeigen.
     if (navigation && ZUGANG === "access") {
+      // Nach der Löschseite: Die Antwort (meist Cloudflares Umleitung zur Anmeldung) geht unverändert an den Browser.
+      if (new URL(anfrage.url).searchParams.has(WEITER)) return await fetch(anfrage);
       const antwort = await fetch(pfad, { cache: "no-cache", redirect: "manual" });
       if (abgelehnt(antwort)) {
         await abgelehntMerken();
-        return antwort.type === "opaqueredirect" ? fetch(anfrage) : antwort;
+        return new Response(LOESCHSEITE, {
+          status: 200,
+          headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
+            "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'" },
+        });
       }
       if (antwort.status < 500) {
         dokumentMerken(ereignis.resultingClientId, false);

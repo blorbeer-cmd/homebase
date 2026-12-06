@@ -816,6 +816,17 @@ function zeichnenMitVorschau(letzteRoute, daten, offline) {
 function zeigeLetztenStand({ serverfehler = false } = {}) {
   zustand.stoerNummer++;  // Abrufe, die vorher begannen, geben später nichts mehr frei (auch ein noch laufender Erstabruf)
   if (!zustand.letzteDaten || !DATENANSICHTEN.has(aktuelleRoute().ansicht)) return;
+  if (!offlineErlaubt()) {
+    // Fernzugang ohne „Das ist mein Gerät“: Auch ein schon offener Tab zeigt ohne Verbindung keine Familiendaten aus dem
+    // Arbeitsspeicher, nur „Stand unbekannt“ (Codex-Review PR #15). Der Tagesdialog mit seinen Angaben schließt sich.
+    document.getElementById("tag-dialog")?.close();
+    zustand.letzterAbruf = null;
+    zustand.standUngeprueft = true;
+    zustand.offlineGrund = serverfehler ? "server" : "offline";
+    verbindungsfehlerZeigen(!serverfehler, "Stand unbekannt.");
+    bestaetigungenSperren();
+    return;
+  }
   if (zustand.letzterAbruf && Date.now() - zustand.letzterAbruf.getTime() > STAND_MAX_ALTER_MS) {
     // Auch ein im offenen Fenster angezeigter Stand verfällt nach sieben Tagen: aus dem Speicher entfernen, danach „Stand unbekannt“.
     standLesen();
@@ -863,7 +874,26 @@ document.querySelector(".skip").addEventListener("click", (ereignis) => {
   ereignis.preventDefault();
   inhalt.focus();
 });
-window.addEventListener("online", aktualisieren);  // das Browserereignis meldet nur eine Verbindung; freigegeben wird nach einem erfolgreichen Abruf
+// Beim Wiederverbinden wird die Sitzung immer geprüft, unabhängig von Ansicht und Aktualisierungstakt (der z. B. im Profil oder bei
+// offenen Eingaben pausiert): Wurde die Anmeldung inzwischen widerrufen, verschwindet der Stand sofort (ADR 0007, Codex-Review PR #15).
+async function sitzungNachpruefen() {
+  if (!zustand.rolle) return;
+  const sitzungsstand = zustand.sitzung;
+  try {
+    const sitzung = await api("/api/sitzung");
+    if (sitzungsstand !== zustand.sitzung) return;
+    if (sitzung.rolle !== zustand.rolle || (sitzung.person?.id ?? null) !== (zustand.person?.id ?? null)) {
+      standLoeschen();  // inzwischen ein anderer Zugang (z. B. in einem anderen Tab): neu einlesen
+      location.reload();
+      return;
+    }
+    abgelehntVergessen();
+  } catch (e) {
+    if (sitzungsstand === zustand.sitzung && e instanceof NichtAngemeldet) zeigeAnmeldung("Bitte erneut anmelden.");
+  }
+}
+// Das Browserereignis meldet nur eine Verbindung; freigegeben wird nach einem erfolgreichen Abruf.
+window.addEventListener("online", () => { sitzungNachpruefen(); aktualisieren(); });
 window.addEventListener("offline", () => { zeigeLetztenStand(); tagDialogAuffrischen({ offeneBestaetigungBehalten: true, sofortVeraltet: true }); });
 document.addEventListener("visibilitychange", aktualisieren);
 setInterval(aktualisieren, AKTUALISIEREN_MS);
@@ -4942,6 +4972,8 @@ for (const link of handyNav.querySelectorAll("[data-icon]")) {
   link.replaceChildren(icon(link.dataset.icon), el("span", {}, link.textContent));
 }
 (async () => {
+  // Nach der Löschseite des Service Workers (Ablehnung durch Cloudflare) steht „?anmelden“ in der Adresse: entfernen.
+  if (FERNZUGANG && new URLSearchParams(location.search).has("anmelden")) history.replaceState(null, "", location.pathname + location.hash);
   try {
     if (localStorage.getItem(ABMELDUNG_SCHLUESSEL)) return zeigeAbmeldung(false);
   } catch { /* Browserspeicher kann deaktiviert sein. */ }
