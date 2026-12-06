@@ -12,6 +12,10 @@ funktioniert homebase weiter im Browser, nur Installation und Offline-Start entf
 - **iPhone/iPad (Safari):** Teilen-Knopf → „Zum Home-Bildschirm“.
 - **PC (Edge/Chrome):** Installationssymbol in der Adressleiste.
 
+Hinter Cloudflare Access (Fernzugriff, ADR 0007 im Home-Lab-Repo) braucht auch das Manifest das
+Anmelde-Cookie. Browser laden es sonst ohne Cookie, Access leitet zur Anmeldeseite um und die Installation
+scheitert („kann nicht installiert werden“). Deshalb trägt der Manifest-Link `crossorigin="use-credentials"`.
+
 ## Was gespeichert wird – und was nicht
 
 **Service Worker** (`homebase/static/sw.js`): speichert nur die Oberfläche (Startseite, CSS, JavaScript, Symbole). Diese Dateien
