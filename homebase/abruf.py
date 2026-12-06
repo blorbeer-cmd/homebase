@@ -5,6 +5,9 @@
     python -m homebase.abruf alle        beides
     python -m homebase.abruf protokoll   letzte Abrufe anzeigen (ohne Inhalte)
 
+Rückgabe: 0 alles gelesen, 1 teils „Stand unbekannt“, 2 Fehler vor dem Lesen, 3 anderer Abruf läuft,
+4 MensaMax: keine einzige Woche gelesen (z. B. Browser startet nicht).
+
 Braucht HOMEBASE_DATEN (lokale Familiendatei mit Zuordnung der Quellen) und HOMEBASE_DATENORDNER.
 Nur Lesen: Dieses Programm bestellt nichts, bestellt nichts ab und ändert keinen Kalender.
 Ausgaben nennen nur Quelle, Kalender bzw. Kind, Anzahl und Fehlerart, nie Termintitel oder Gerichte.
@@ -41,6 +44,10 @@ class AbrufBelegt(AbrufFehler):
 
 
 BELEGT = 3  # Rückgabe von main(), wenn gerade ein anderer Abruf läuft (der Zeitplan versucht es dann bald erneut)
+# Rückgabe von main(), wenn MensaMax gelesen werden sollte, aber keine einzige Woche gelesen wurde (z. B. Browser startet
+# nicht). Anders als 1 (teils „Stand unbekannt“) gilt der geplante Lauf dann nicht als erledigt (Codex-Review PR #18).
+NICHTS_GELESEN = 4
+GELESEN = "gelesen"  # Meldung einer gespeicherten MensaMax-Woche
 
 
 @contextmanager
@@ -225,7 +232,7 @@ def mensamax_speichern(speicher, konten, ergebnis: dict, wochen: list, jetzt: da
                 meldungen.append(f"{konto.kind}, Woche ab {start:%d.%m.}: Stand unbekannt – {text}")
                 continue
             unklar = sum(1 for t in wert["tage"] if t["status"] is None)
-            text = "gelesen" + (f", {unklar} Tage Stand unbekannt" if unklar else "")
+            text = GELESEN + (f", {unklar} Tage Stand unbekannt" if unklar else "")
             speicher.protokollieren("mensamax", f"{konto.kind} {start.isoformat()}", unklar == 0, text, jetzt)
             meldungen.append(f"{konto.kind}, Woche ab {start:%d.%m.}: {text}")
     return meldungen
@@ -297,12 +304,18 @@ def main(argv: list[str] | None = None) -> int:
         geheim = geheim_modul.fuer_datenordner(speicher)  # nur die Zugänge dieses Datenordners
         jetzt = datetime.now(regeln.ZEITZONE)
         meldungen = []
+        mensamax_nichts = False
         with allein(ordner):
             if was in ("google", "alle"):
                 meldungen += google_abrufen(speicher, quellen, geheim, jetzt) if quellen.kalender else ["Keine Google-Kalender zugeordnet."]
             if was in ("mensamax", "alle"):
                 kanal = os.environ.get("HOMEBASE_BROWSER_KANAL", "msedge") or None
-                meldungen += mensamax_abrufen(speicher, quellen, geheim, jetzt, kanal) if quellen.mensamax else ["Kein MensaMax-Konto zugeordnet."]
+                if quellen.mensamax:
+                    neu = mensamax_abrufen(speicher, quellen, geheim, jetzt, kanal)
+                    mensamax_nichts = not any(m.endswith(f": {GELESEN}") or f": {GELESEN}, " in m for m in neu)
+                    meldungen += neu
+                else:
+                    meldungen.append("Kein MensaMax-Konto zugeordnet.")
             speicher.aufraeumen(jetzt)
     except AbrufBelegt as fehler:
         print(f"Abruf nicht möglich: {fehler}", file=sys.stderr)
@@ -312,6 +325,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     for meldung in meldungen:
         print(meldung)
+    if mensamax_nichts:
+        return NICHTS_GELESEN
     return 1 if any("Stand unbekannt" in m for m in meldungen) else 0
 
 

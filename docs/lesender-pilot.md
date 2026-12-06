@@ -339,7 +339,8 @@ der Home-Lab-Server mit `HOMEBASE_SERVER=ein` und den Bedingungen aus [`server-b
 
 Beide Aufgaben brauchen dieselben Umgebungsvariablen `HOMEBASE_DATEN` und `HOMEBASE_DATENORDNER`
 und laufen nur, wenn der PC an ist und der Nutzer angemeldet ist (Anmeldespeicher). Zwei Abrufe
-gleichzeitig verhindert homebase. Ein Abruf mit Fehler endet mit Rückgabewert 1.
+gleichzeitig verhindert homebase. Ein Abruf mit Fehler endet mit einem Rückgabewert ungleich 0
+(Bedeutung der Werte: `python -m homebase.abruf` ohne Befehl).
 
 ### Widerruf und Löschen
 

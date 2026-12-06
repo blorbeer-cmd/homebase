@@ -169,8 +169,9 @@ def main(argv: list[str] | None = None, uhr=lambda: datetime.now(regeln.ZEITZONE
             if ergebnis == BELEGT:
                 print("Ein anderer Abruf läuft gerade; neuer Versuch in einer Minute.", flush=True)
             elif was == "mensamax" and ergebnis in (0, 1):
-                # Gelesen (1: teils „Stand unbekannt“). Ein Lauf, der vor dem Lesen scheiterte (2), wird nicht vermerkt:
-                # Nach einem Neustart (z. B. Geheimplatte wieder da) holt der Dienst ihn nach.
+                # Gelesen (1: teils „Stand unbekannt“, mindestens eine Woche gelesen). Ein Lauf, der vor dem Lesen scheiterte
+                # (2) oder keine Woche lesen konnte (4, z. B. Browser startet nicht), wird nicht vermerkt: Nach einem Neustart
+                # holt der Dienst ihn nach.
                 lauf_merken(ordner, jetzt)
             plan.erledigt(was, uhr(), ergebnis == BELEGT)
         warten = (plan.warten_bis() - uhr()).total_seconds()

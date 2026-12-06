@@ -390,6 +390,8 @@ class ZeitplanDienst(unittest.TestCase):
         t = berlin(7, 9)
         self.starten([t] * 6, ergebnisse=[0, 2])
         self.assertIsNone(zeitplan.letzter_lauf(self.ordner))
+        self.starten([t] * 6, ergebnisse=[0, abruf.NICHTS_GELESEN])  # Browser startet nicht: keine Woche gelesen
+        self.assertIsNone(zeitplan.letzter_lauf(self.ordner))
         self.starten([t] * 6, ergebnisse=[0, 1])
         self.assertEqual(zeitplan.letzter_lauf(self.ordner), t)
 

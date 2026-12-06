@@ -71,7 +71,8 @@ Geheimordner):
 - War der Dienst um 6 oder 14 Uhr nicht aktiv (Neustart, Update), holt er den MensaMax-Abruf nach, wenn seit dieser
   Zeit kein geplanter Lauf vermerkt ist (Datei `zeitplan-mensamax` im Datenordner). Ein einzelner Abruf aus der App für
   ein Kind oder eine Woche ersetzt den geplanten Lauf nicht. Ein Lauf, der schon vor dem Lesen scheiterte (z. B.
-  Zugänge nicht lesbar), gilt nicht als gelaufen.
+  Zugänge nicht lesbar) oder keine einzige Woche lesen konnte (z. B. Browser startet nicht, `abruf` gibt dann 4
+  zurück), gilt nicht als gelaufen. Ein Teilabruf (einzelne Wochen „Stand unbekannt“, Rückgabe 1) gilt als gelaufen.
 - Ohne lesbare Ablage für Zugangsdaten (im Server-Betrieb: eingehängter eigener Datenträger) startet der Zeitplan nicht.
   Docker zeigt ihn dann als neu startend statt gesund, etwa nach einer Wiederherstellung der VM ohne die Platte.
 - Der Zeitplan bucht nie. Offene Bestellaufträge klärt die Web-App selbst (nur lesend, auch bei ausgeschaltetem Buchen).
