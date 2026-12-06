@@ -260,13 +260,13 @@ async function api(pfad, optionen = {}) {
 
 // Ändert sich die Oberfläche auf dem Server, bleibt eine offene Seite sonst beim alten Stand.
 let geladeneVersion = null;
-// Version der tatsächlich geladenen Oberfläche: Die Datei dieses Dokuments kommt (über den Service Worker) aus
-// demselben Satz bzw. frisch vom Server wie das Skript selbst. Fehlt die Angabe, gilt die erste API-Version.
+// Version der tatsächlich geladenen Oberfläche: Sie kommt vom Service Worker, der weiß, welche Startseite (und damit welches Skript)
+// dieses Fenster geladen hat. Ohne Service Worker oder ohne Angabe gilt die erste API-Version.
 const eigeneVersion = (async () => {
   try {
-    const antwort = await fetch("/app.js", { credentials: "same-origin" });
-    if (antwort.body && antwort.body.cancel) antwort.body.cancel().catch(() => {});
-    return antwort.ok ? antwort.headers.get("X-Homebase-Version") : null;
+    const antwort = await fetch("/__version", { credentials: "same-origin" });
+    if (!antwort.ok) return null;
+    return (await antwort.text()).trim() || null;
   } catch { return null; }
 })();
 function versionPruefen(version) {
