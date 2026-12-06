@@ -14,9 +14,10 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
-from homebase import abruf, einrichten, geheim, regeln, speicher as speicher_modul, zeitplan
+from homebase import abruf, einrichten, geheim, regeln, server, speicher as speicher_modul, zeitplan
 from homebase.quellen import google_kalender
 
+from .test_api import CODES
 from .test_quellen import GoogleSimulator, familie_roh
 
 Z = regeln.ZEITZONE
@@ -79,6 +80,103 @@ class EigenerDatentraeger(unittest.TestCase):
         with patch.dict(os.environ, {**self.umgebung, "HOMEBASE_DATEN": str(datei)}), redirect_stderr(fehler):
             self.assertEqual(abruf.main(["google"]), 2)
         self.assertIn("kein eingehängter Datenträger", fehler.getvalue())
+
+
+# ---------------------------------------------------------------- Startregel für echte Daten im Netz
+@unittest.skipIf(os.name == "nt", "Server-Betrieb gibt es nur außerhalb von Windows")
+class Startregel(unittest.TestCase):
+    """Statt „echte Daten nur auf localhost“: auf dem Server nur mit HOMEBASE_SERVER, Proxy, persönlichen Codes, eigenem Datenträger."""
+
+    def setUp(self):
+        basis = tempfile.TemporaryDirectory()
+        self.addCleanup(basis.cleanup)
+        self.geheim_ordner = Path(basis.name) / "geheim"
+        self.geheim_ordner.mkdir(mode=0o700)
+        daten_ordner = Path(basis.name) / "daten"
+        daten_ordner.mkdir()
+        datei = daten_ordner / "familie.json"
+        datei.write_text(json.dumps(familie_roh()), encoding="utf-8")
+        self.umgebung = {
+            "HOMEBASE_QUELLEN": "echt", "HOMEBASE_DATEN": str(datei), "HOMEBASE_DATENORDNER": str(daten_ordner),
+            "HOMEBASE_HOST": "0.0.0.0", "HOMEBASE_SERVER": "ein", "HOMEBASE_PROXY": "172.18.0.0/16",
+            "HOMEBASE_GEHEIMORDNER": str(self.geheim_ordner), "HOMEBASE_CODE_FAMILIE": CODES["familie"],
+            "HOMEBASE_CODE_PERSONEN": json.dumps({"mama": "mama-code-123", "papa": "papa-code-123"}),
+        }
+
+    def eigener_datentraeger(self):
+        """Simuliert eine eingehängte eigene Platte für den Geheimordner (anderes Gerät als der Datenordner)."""
+        echt_stat = Path.stat
+        geheim_ordner = self.geheim_ordner
+
+        def stat(pfad, *a, **k):
+            ergebnis = echt_stat(pfad, *a, **k)
+            if Path(pfad) == geheim_ordner:
+                return os.stat_result((*ergebnis[:2], ergebnis.st_dev + 1, *ergebnis[3:]))
+            return ergebnis
+
+        for muster in (patch.object(geheim.os.path, "ismount", lambda p: Path(p) == geheim_ordner), patch.object(Path, "stat", stat)):
+            muster.start()
+            self.addCleanup(muster.stop)
+
+    def starten(self, **zusatz):
+        ausgabe = io.StringIO()
+        umgebung = {k: v for k, v in {**self.umgebung, **zusatz}.items() if v is not None}
+        with patch.dict(os.environ, umgebung, clear=True), patch.object(server, "erzeugen") as erzeugen, \
+                patch.object(server.threading, "Thread"), redirect_stdout(ausgabe), redirect_stderr(ausgabe):
+            code = server.main()
+        return code, ausgabe.getvalue(), erzeugen
+
+    def test_ohne_server_betrieb_nur_lokal(self):
+        code, ausgabe, erzeugen = self.starten(HOMEBASE_SERVER=None)
+        self.assertEqual(code, 2)
+        self.assertIn("nur eine lokale Adresse", ausgabe)
+        erzeugen.assert_not_called()
+
+    def test_ohne_proxy_kein_start(self):
+        self.eigener_datentraeger()
+        code, ausgabe, erzeugen = self.starten(HOMEBASE_PROXY=None)
+        self.assertEqual(code, 2)
+        self.assertIn("HOMEBASE_PROXY", ausgabe)
+        erzeugen.assert_not_called()
+
+    def test_ohne_eigenen_datentraeger_kein_start(self):
+        code, ausgabe, erzeugen = self.starten()
+        self.assertEqual(code, 2)
+        self.assertIn("kein eingehängter Datenträger", ausgabe)
+        erzeugen.assert_not_called()
+
+    def test_gemeinsamer_eltern_code_reicht_nicht(self):
+        self.eigener_datentraeger()
+        code, ausgabe, erzeugen = self.starten(HOMEBASE_CODE_PERSONEN=None, HOMEBASE_CODE_ELTERN=CODES["eltern"])
+        self.assertEqual(code, 2)
+        self.assertIn("persönlichen Elternzugängen", ausgabe)
+        erzeugen.assert_not_called()
+
+    def test_alles_erfuellt_startet_mit_proxy(self):
+        self.eigener_datentraeger()
+        code, ausgabe, erzeugen = self.starten()
+        self.assertEqual(code, 0, ausgabe)
+        zustand = erzeugen.call_args.args[0]
+        self.assertTrue(zustand.echt)
+        self.assertFalse(zustand.buchen)
+        self.assertEqual([str(n) for n in zustand.proxys], ["172.18.0.0/16"])
+
+    def test_lokal_bleibt_wie_auf_dem_windows_pc(self):
+        code, ausgabe, _ = self.starten(HOMEBASE_HOST="127.0.0.1", HOMEBASE_SERVER=None, HOMEBASE_PROXY=None, HOMEBASE_GEHEIMORDNER=None)
+        self.assertEqual(code, 0, ausgabe)
+
+    def test_fernzugang_mit_echten_daten_nur_im_server_betrieb(self):
+        try:
+            from . import test_access
+        except ImportError:  # PyJWT fehlt
+            self.skipTest("PyJWT nicht installiert")
+        self.eigener_datentraeger()
+        code, ausgabe, erzeugen = self.starten(**test_access.Startschalter.ACCESS)
+        self.assertEqual(code, 0, ausgabe)
+        self.assertEqual(erzeugen.call_count, 2)
+        code, ausgabe, _ = self.starten(**test_access.Startschalter.ACCESS, HOMEBASE_SERVER=None, HOMEBASE_HOST="127.0.0.1")
+        self.assertEqual(code, 2)
+        self.assertIn("nur auf dem Home-Lab-Server", ausgabe)
 
 
 # ---------------------------------------------------------------- Google-Einrichtung mit eingefügter Adresse
