@@ -349,5 +349,73 @@ class PwaBrowser(unittest.TestCase):
             seite.get_by_text("Neue Version von homebase verfügbar.").wait_for()
 
 
+    def test_fehlendes_startskript_404_zeigt_stand_unbekannt_mit_erneut_versuchen(self):
+        sv = server_starten()
+        self.addCleanup(sv.server_close)
+        self.addCleanup(sv.shutdown)
+        original = server.Anfrage._statisch
+
+        def statisch(selbst, pfad):
+            if pfad == "/app.js":
+                return selbst._fehler(404, "Nicht gefunden")
+            return original(selbst, pfad)
+
+        basis = f"http://127.0.0.1:{sv.server_address[1]}/"
+        kontext = self.browser.new_context(viewport={"width": 375, "height": 812}, locale="de-DE")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.goto(basis)
+        seite.get_by_label("Zugangscode").wait_for()
+        seite.evaluate("navigator.serviceWorker.ready.then(() => true)")
+        with mock.patch.object(server.Anfrage, "_statisch", statisch):
+            seite.reload()
+            seite.get_by_text("Stand unbekannt").wait_for()
+            seite.get_by_role("button", name="Erneut versuchen").wait_for()
+
+    def test_startseite_und_startskript_aus_verschiedenen_versionen_zeigen_startfehler(self):
+        sv = server_starten()
+        self.addCleanup(sv.server_close)
+        self.addCleanup(sv.shutdown)
+        original = server.Anfrage._statisch
+
+        def statisch(selbst, pfad):
+            if pfad == "/app.js":  # der Server wurde zwischen Startseite und Skript ausgetauscht
+                with mock.patch.object(server, "oberflaeche_version", return_value="andere-version"):
+                    return original(selbst, pfad)
+            return original(selbst, pfad)
+
+        basis = f"http://127.0.0.1:{sv.server_address[1]}/"
+        kontext = self.browser.new_context(viewport={"width": 375, "height": 812}, locale="de-DE")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.goto(basis)
+        seite.get_by_label("Zugangscode").wait_for()
+        seite.evaluate("navigator.serviceWorker.ready.then(() => true)")
+        with mock.patch.object(server.Anfrage, "_statisch", statisch):
+            seite.reload()
+            seite.get_by_text("Stand unbekannt").wait_for()
+            seite.get_by_role("button", name="Erneut versuchen").wait_for()
+
+    def test_hinweis_nutzt_die_version_der_geladenen_startseite_auch_online(self):
+        sv = server_starten()
+        self.addCleanup(sv.server_close)
+        self.addCleanup(sv.shutdown)
+        basis = f"http://127.0.0.1:{sv.server_address[1]}/"
+        kontext = self.browser.new_context(viewport={"width": 375, "height": 812}, locale="de-DE")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.goto(basis)
+        seite.get_by_label("Zugangscode").fill(CODE)
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.get_by_role("heading", name="Mein Tag").or_(seite.get_by_role("heading", name="Heute")).first.wait_for()
+        seite.evaluate("navigator.serviceWorker.ready.then(() => true)")
+        seite.reload()  # frisch vom Server, nicht aus dem Zwischenspeicher
+        seite.get_by_role("heading", name="Mein Tag").or_(seite.get_by_role("heading", name="Heute")).first.wait_for()
+        with mock.patch.object(server, "oberflaeche_version", return_value="v2-neu"):
+            # Ein erneuter Abruf von app.js würde jetzt schon v2 melden; maßgeblich ist die Version der geladenen Seite.
+            seite.evaluate("window.dispatchEvent(new Event('online'))")
+            seite.get_by_text("Neue Version von homebase verfügbar.").wait_for()
+
+
 if __name__ == "__main__":
     unittest.main()

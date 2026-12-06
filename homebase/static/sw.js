@@ -90,6 +90,16 @@ function dokumentMerken(clientId, herkunft) {
   if (dokumentHerkunft.size > 50) dokumentHerkunft.delete(dokumentHerkunft.keys().next().value);
 }
 
+// Version (X-Homebase-Version) der frisch geladenen Startseite je Fenster: Das Startskript muss dieselbe tragen.
+const dokumentVersion = new Map();
+
+function dokumentVersionMerken(clientId, version) {
+  if (!clientId) return;
+  dokumentVersion.delete(clientId);
+  dokumentVersion.set(clientId, version);
+  if (dokumentVersion.size > 50) dokumentVersion.delete(dokumentVersion.keys().next().value);
+}
+
 async function ausSatz(pfad, name) {
   try {
     if (name) {
@@ -113,8 +123,15 @@ async function ersteNetzDann(ereignis, pfad) {
   try {
     const antwort = await fetch(navigation ? pfad : anfrage, { cache: "no-cache" });
     if (antwort.status < 500) {
+      if (!navigation && herkunft === false && pfad === "/app.js") {
+        // Das Startskript gehört zur selben Auslieferung wie die Startseite (z. B. nicht bei einem Serverwechsel dazwischen).
+        const version = antwort.headers.get("X-Homebase-Version");
+        const dokument = dokumentVersion.get(ereignis.clientId);
+        if (antwort.ok && version && dokument && version !== dokument) return Response.error();
+      }
       if (navigation) {
         dokumentMerken(ereignis.resultingClientId, false);
+        dokumentVersionMerken(ereignis.resultingClientId, antwort.headers.get("X-Homebase-Version"));
         if (antwort.ok) ereignis.waitUntil(huelleEinmalAktualisieren());
       }
       return antwort;
@@ -162,8 +179,9 @@ async function mitStartFehlerSkript(ereignis, pfad) {
   } catch (fehler) {
     antwort = null;
   }
-  if (antwort && antwort.type !== "error" && antwort.status < 500) return antwort;
-  if (pfad !== "/app.js" || ereignis.request.destination !== "script") {
+  const skript = pfad === "/app.js" && ereignis.request.destination === "script";
+  if (antwort && antwort.type !== "error" && (skript ? antwort.ok : antwort.status < 500)) return antwort;
+  if (!skript) {
     if (antwort) return antwort;
     throw new Error("Netzwerkfehler");
   }
@@ -173,7 +191,27 @@ async function mitStartFehlerSkript(ereignis, pfad) {
   });
 }
 
+// Version der Oberfläche, die dieses Fenster tatsächlich geladen hat (für den Hinweis auf eine neue Version): bei einem Dokument
+// aus einem Satz die Version des Satzes, sonst die der frischen Startseite (das Startskript trägt dieselbe, siehe oben).
+async function oberflaechenVersion(ereignis) {
+  const herkunft = dokumentHerkunft.get(ereignis.clientId);
+  let version = null;
+  if (typeof herkunft === "string") {
+    const datei = await ausSatz("/app.js", herkunft);
+    version = datei && datei.headers.get("X-Homebase-Version");
+  } else if (herkunft === false) {
+    version = dokumentVersion.get(ereignis.clientId);
+  }
+  return new Response(version || "", { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+}
+
 self.addEventListener("fetch", (ereignis) => {
+  const url = new URL(ereignis.request.url);
+  if (url.origin === self.location.origin && url.pathname === "/__version" && ereignis.request.method === "GET"
+      && ereignis.request.mode !== "navigate") {
+    ereignis.respondWith(oberflaechenVersion(ereignis));
+    return;
+  }
   const pfad = hullenPfad(ereignis.request);
   if (pfad) ereignis.respondWith(mitStartFehlerSkript(ereignis, pfad));
 });
