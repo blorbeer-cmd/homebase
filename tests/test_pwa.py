@@ -240,6 +240,28 @@ class PwaBrowser(unittest.TestCase):
             seite.get_by_role("heading", name="Mein Tag").or_(seite.get_by_role("heading", name="Heute")).first.wait_for()
             self.assertIsNone(seite.evaluate("document.body.dataset.neuesJs ?? null"))
 
+    def test_vorheriger_satz_bleibt_fuer_fenster_mit_altem_dokument_erhalten(self):
+        """Nach einem Update bleiben die zwei neuesten, vollständigen Sätze: Ein Fenster mit Startseite aus dem alten Satz findet dort seine Dateien."""
+        sv = server_starten()
+        self.addCleanup(sv.server_close)
+        self.addCleanup(sv.shutdown)
+        kontext = self.browser.new_context(viewport={"width": 375, "height": 812}, locale="de-DE")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.goto(f"http://127.0.0.1:{sv.server_address[1]}/")
+        seite.get_by_label("Zugangscode").fill(CODE)
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.get_by_role("heading", name="Mein Tag").or_(seite.get_by_role("heading", name="Heute")).first.wait_for()
+        seite.evaluate("navigator.serviceWorker.ready.then(() => true)")
+        seite.reload()  # startet ein weiteres Update
+        seite.wait_for_function("caches.keys().then(n => n.length === 2)")
+        vollstaendig = seite.evaluate("""async () => {
+            const ergebnis = [];
+            for (const n of await caches.keys()) ergebnis.push(Boolean(await (await caches.open(n)).match('/__vollstaendig')));
+            return ergebnis;
+        }""")
+        self.assertEqual(vollstaendig, [True, True])
+
 
 if __name__ == "__main__":
     unittest.main()
