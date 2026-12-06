@@ -1,0 +1,294 @@
+# Abgeschlossene Aufträge
+
+Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
+
+## homebase als PWA
+
+**Auftrag vom 05.12.2026** (Nutzer: „Ja“ auf den Vorschlag): homebase lässt sich als App auf dem Startbildschirm
+installieren (Manifest, Symbole, Service Worker). Nur die Oberfläche wird zwischengespeichert, nie Daten:
+ohne Netz erscheint „Stand unbekannt“. Strategie „erst Netz“, damit nach einem Update keine alte Version hängen
+bleibt. Details und Prüfschritte: [`docs/pwa.md`](pwa.md). Nicht enthalten: Push. Abschluss als Draft-PR.
+
+## Profil aufräumen nachtragen
+
+**Auftrag vom 03.12.2026:** Der Bereich „Profil“ war unübersichtlich: alle Formulare von Kindern,
+Personen und Kalendern standen gleichzeitig offen, mit einem „Speichern“ ganz unten. Der Nutzer hat
+den Vorschlag freigegeben:
+
+- Unter-Reiter „Zugang / Familie / Quellen / Einstellungen“ wie in den anderen Bereichen
+  (Küchentablet: nur Zugang).
+- **Familie** als Liste mit Status als Text; jeder Eintrag hat eine eigene Seite mit eigenem
+  „Speichern“. Kalender stehen bei der Person, der sie gehören; der Familienkalender unter
+  „Gemeinsame Kalender“. Den Google-Kalender wählt man aus der Liste von Google, sobald verbunden.
+- **Quellen:** Google verbinden und trennen, Überblick MensaMax. **Einstellungen** in Gruppen.
+
+Der Server bleibt im Kern unverändert (gespeichert wird weiter die ganze Familie mit Prüfung des Stands);
+neu ist die Oberfläche, im Server nur Hinweistexte und die Kennzeichnung `stand_veraltet` beim
+Konflikt durch eine fremde Änderung (die Oberfläche lädt dann neu und behält die Eingaben). Dazu kommt
+eine Prüfung der Google-Verbindung (Codex-Review): `/api/familie` und die Kalenderliste nennen je Google-Zugang eine
+abgeleitete Kennung der Verbindung (nie die Verbindung selbst). Wird ein Kalender aus der Liste gewählt, sendet die
+Oberfläche diese Kennung mit (`google_verbindungen`); der Server prüft sie in derselben Datenbanktransaktion, in der er
+speichert, und lehnt bei einem inzwischen neu verbundenen Zugang mit 409 (`stand_veraltet`, `google_neu`) ab. Eine von Hand
+eingetippte Kalender-ID wird nicht geprüft. Das saubere Beenden abgelehnter Anfragen
+(zunächst hier für eine grüne CI ergänzt) kommt inzwischen mit der Basis (PR #20); dieser PR behält
+nur den Regressionstest dazu. Baut auf PR #15 auf. Abschluss als Draft-PR.
+
+**Nachtrag 04.12.2026:** PR #17 wurde in den Branch von PR #15 gemergt, nachdem PR #15 schon auf
+`main` war; die Änderungen fehlten deshalb auf `main` und kommen mit diesem PR nach. Dazu der
+liegengebliebene Fix aus Etappe B: Umplanen eines nicht vorhandenen Termins meldet einen Fehler.
+
+## Kompakte persönliche Handyansicht
+
+**Freigegebener Entwurf:** Persönliche Zugänge zeigen auf schmalen Geräten eigene Aufgaben
+vor dem Tagesablauf, ohne zusätzliche Karte für morgen. Übersicht, Organisieren und Profil
+stehen als Symbol und Kurzlabel unten. Die Tagesleiste lässt sich wischen oder mit Pfeilen
+verschieben. Oben gibt es den direkten Wechsel zwischen Tag und Woche und einen
+aufklappbaren Monatskalender. Rauten markieren Tage mit eigenen Änderungen.
+
+Die Wochenansicht zeigt sieben antippbare Zeilen. Die Essenskürzel stehen neben
+„Tagesablauf“. Eine vorhandene Endzeit steht unter der Startzeit ohne „bis“.
+Ein farbiges Etikett nennt den Kalender. Rechneransicht und Küchentablet behalten ihre
+Bedienung. Nur Beispieldaten, keine Freigabe für Betrieb oder Zugriff aus dem Netz.
+
+## Persönliche Zugänge und Küchentablet
+
+**Auftrag vom 03.12.2026:** Zwei persönliche Elternzugänge öffnen „Mein Tag“. Auf dem Handy
+stehen eigene Bring- und Abholaufgaben, Änderungen sowie offene Punkte zuerst. Am Rechner
+nutzt dieselbe Ansicht den zusätzlichen Platz. Der Gerätezugang zeigt Abholung und Essen
+für heute und morgen. Der gemeinsame Eltern-Code endet bei der Umstellung.
+
+Planung für beide Kinder bleibt über beide persönlichen Zugänge möglich. Der Server prüft
+die Sitzungen und liefert private Erwachsenentermine nur an zugeordnete Personen. Auf dem
+Küchentablet bleiben vertrauliche Details und schreibende Aktionen gesperrt. Einrichtung und
+Abnahme mit Beispieldaten stehen in [Persönliche Zugänge](persoenliche-zugaenge.md).
+Die Freigabe des Zugriffs aus dem Netz bleibt ein eigener Schritt.
+
+## Image nach jedem Merge automatisch veröffentlichen
+
+**Auftrag vom 03.12.2026** durch den Nutzer: Änderungen sollen nach dem Merge ohne Handarbeit auf
+den Home-Lab-Server kommen. Entscheidung des Nutzers: **ganz automatisch ab Merge**, ohne
+zusätzlichen Versions-PR im Home-Lab-Repo (dort ADR 0006, ersetzt den Update-Weg aus ADR 0005).
+
+**Umsetzung:**
+
+- Neuer CI-Ablauf `.github/workflows/image.yml`: startet, wenn „QA“ für einen Push auf `main` grün
+  ist (kein manueller Start; wiederholt wird per „Re-run“), baut das Image, prüft es kurz
+  (Startseite 200, API ohne Anmeldung 401) und legt es privat in der GitHub Container Registry ab:
+  `:main-JJJJMMTT-<commit>` (Datum des Commits) als feste Version, danach `:main` als Kanal, dem der
+  Server folgt.
+- Rechte des Ablaufs: nur `contents: read` und `packages: write`, kein weiteres Secret.
+- `:main` wird nur vorwärts verschoben (`.github/scripts/image-veroeffentlichen.sh`): Ein später wiederholter
+  Lauf für einen älteren Commit lädt nur seine feste Version hoch und setzt den Kanal nicht zurück
+  (Cross-Review Runde 1, Tests in `tests/test_image_veroeffentlichen.py`). Ein wiederholter Lauf für
+  denselben Commit lässt `:main` ebenfalls stehen, sonst rollt der Server dieselbe Version neu aus
+  (Review vom 04.12.2026). Eine schon veröffentlichte feste Version wird nicht neu hochgeladen,
+  sondern für `:main` weiterverwendet; trägt `:main` keine Revision, bricht der Lauf ab, statt den
+  Kanal zu überschreiben (zweites Review vom 04.12.2026). Ob ein Tag fehlt, entscheidet nur die
+  Antwort der Registry auf das Manifest des Tags selbst (200 oder 404, alles andere bricht ab; Review vom
+  04.12.2026: `docker manifest inspect` meldet auch ein fehlendes verlinktes Manifest als fehlenden Tag);
+  ein Fehler beim Laden eines vorhandenen Images bricht ab.
+- QA auf `main` läuft je Commit in einer eigenen Gruppe (`qa.yml`), damit kein Lauf den wartenden Lauf
+  eines neueren Merges verdrängt (Review vom 04.12.2026).
+- `DEVELOPMENT_GUIDELINES.md`: Auslieferung bestätigt; neue Regel, dass `main` jederzeit lauffähig
+  bleibt und Datenformate ohne Handarbeit übernommen werden.
+
+**Nicht in diesem Auftrag:** Betrieb auf dem Server (Home-Lab-Repo), Lesedienst auf dem Server
+(MensaMax braucht weiter den Windows-PC), Aufräumen alter Image-Versionen.
+
+**Grenzen:** Keine Zugangsdaten im Repo; der Ablauf nutzt nur das automatische `GITHUB_TOKEN`.
+Abschluss als Draft-PR.
+
+## Bestellen und Abbestellen bei echtem MensaMax (vorgezogene Etappe E)
+
+**Auftrag vom 03.12.2026** (Entscheidung des Nutzers; Folge zu PR #10 bis #14, alle gemergt). Die Reihenfolge ist
+bewusst geändert: Etappe E wird vor Etappe D (Erinnerungen/Push) umgesetzt. Diese Änderung bucht echtes Geld.
+
+**Entscheidungen des Nutzers (03.12.2026):**
+
+- homebase soll im Lesebetrieb Essen bei MensaMax **bestellen und abbestellen** können: Organisieren → Essen (einzelne Tage
+  und längere Zeiträume), „Tag bearbeiten“ und per Tipp auf das Essens-Symbol eines Kindes.
+- Der Windows-Prototyp „Familienmensa“ bleibt Betriebsweg, bis der Nutzer den Wechsel ausdrücklich beschließt. Echtes Buchen
+  ist deshalb **separat einschaltbar** (`HOMEBASE_BUCHEN=ein`, nur mit `HOMEBASE_QUELLEN=echt`), standardmäßig aus; ohne
+  Einschalten bleibt der Lesebetrieb unverändert (Aktionen 409). Prototyp und homebase sollen nicht gleichzeitig für dieselben
+  Tage buchen.
+
+**Umsetzung:** Ablauf, Zustände (geplant, gesendet, bestätigt, nicht gebucht, unklar) und Fehlerfälle in
+[`docs/mensamax-buchen.md`](mensamax-buchen.md); Bedienung, Datensteckbrief und Prüfschritte für die erste echte Buchung in
+[`docs/lesender-pilot.md`](lesender-pilot.md). Code: `homebase/quellen/mensamax.py` (`Portal.buchen_woche`, `buchen`),
+`homebase/buchen.py` (Aktionsprotokoll, Nachlesen), `homebase/server.py`.
+
+**Entscheidungen der Umsetzung (zur Prüfung im Review):**
+
+1. Die Anfrage (`POST /api/essen/bestellen`) bleibt eine Anfrage, die bis zum Ergebnis läuft (wie im Simulator); geht die Antwort
+   verloren, klärt die Oberfläche über die Kennung (`GET /api/essen/auftrag`), ein gleichzeitiges Erneut-Senden antwortet 202
+   „läuft“. Höchstens 40 Essen je Auftrag.
+2. Gesendet wird nur, was nach der bestätigten Vorschau unmittelbar vor dem Klick noch zu ihr passt (Ausgangszustand, Preis, ein
+   eindeutiger Knopf, bekannter Seitenaufbau); der Zustand „gesendet“ wird vor dem Klick gespeichert. Ist der Zielzustand schon
+   erreicht, wird nichts gesendet (kein Doppelklick auf einen Umschalter).
+3. „Gebucht“ gilt nur, wenn MensaMax den Zielzustand nach dem Neuladen zeigt. Zeigt es ihn lesbar nicht, steht „nicht gebucht“
+   mit Hinweis; ist die Seite nicht lesbar, „unklar“. Offene Tage zeigen „Stand unbekannt“.
+4. Nach Neustart oder Verbindungsabbruch liest homebase offene Aktionen nur nach (nie erneut senden). Für Tage, die MensaMax nicht
+   mehr zeigt (vergangene Wochen), bleibt die Aktion offen, bis sie in MensaMax geprüft ist.
+5. Im Lesebetrieb sind nur Tage mit belastbarem Stand, Menüzelle mit Knopf und bekanntem Preis bestellbar; das Gericht darf noch fehlen (weit in der Zukunft steht in MensaMax nur „Tagesessen“, Bestellen geht trotzdem, Hinweis des Nutzers 03.12.2026). Ohne Menüzelle („kein Angebot“) ist kein Klick möglich (Simulator: wie bisher).
+
+**Nicht in diesem Auftrag:** Erinnerungen/Push (Etappe D), Schreibzugriffe auf Kalender, doppelte Einladungen, Umplanen von
+Terminen im Lesebetrieb.
+
+**Grenzen:** Entwicklung und Tests nur gegen Simulatoren und eine lokale Testseite; **kein Zugriff auf echtes MensaMax, echte Konten
+oder Zugangsdaten durch den Agenten**. Die erste echte Buchung macht der Nutzer selbst. Abschluss als Draft-PR; wegen echter
+Buchungen wird ein Cross-Review (Codex) empfohlen.
+
+## Abrufe beim Datenstand (Kalender, MensaMax, Zeitraum, Neu abrufen)
+
+**Auftrag vom 03.12.2026** (Rückmeldung des Nutzers aus dem Test mit echten Daten; Folge zu PR #10, #11 und #13,
+alle gemergt). Nur lesend, im Lesebetrieb, nur Eltern.
+
+**Wünsche und Umsetzung:**
+
+1. **Beide Abrufe an einer Stelle:** Im Datenstand-Fenster (oben rechts) stehen „Kalender abrufen“ (früher „Jetzt
+   abrufen“) und „MensaMax abrufen“, je mit eigenem Lade- und Ergebnistext. Der MensaMax-Knopf unter Organisieren → Essen
+   bleibt; beide Stellen nutzen denselben Baustein (gleiche Begriffe, gleicher Zustand, gleiche Auswahl).
+2. **MensaMax-Zeitraum:** Auswahl 1, 2, 4 oder 9 Wochen ab der laufenden (Datenstand) bzw. angezeigten Woche (Essen). Die
+   Grenze „laufende Woche + 8“ aus PR #13 bleibt (Begründung: Kitas veröffentlichen Pläne nur wenige Wochen im Voraus; ein
+   größerer Bereich würde fast nur „Stand unbekannt“ erzeugen und lange dauern); der Server prüft auch die **letzte** Woche und
+   kürzt nie stillschweigend. Fortschritt als Text („Kind 1 von 2, Woche 3 von 4“) aus dem Lesedienst, **Abbrechen** nach der
+   gerade gelesenen Woche; nicht gelesene Wochen bleiben auf ihrem bisherigen Stand (kein „unbekannt“, kein „nicht bestellt“).
+3. **Neu abrufen:** Neben „Mittagessen prüfen“ / „Stand unbekannt“ (Hinweise in Heute, Tag und Woche, Essens-Detailfenster,
+   „Tag bearbeiten“) liest „Neu abrufen“ nur das betroffene Kind und die Woche des Tages; bei unbekanntem Kalenderstand steht dort
+   „Kalender abrufen“. Das Ergebnis steht als Text am selben Ort.
+
+**Schnittstelle:** `POST /api/quellen/mensamax/abrufen` mit `woche`, optional `anzahl` (1 bis 9) und `kind`; neu
+`POST /api/quellen/mensamax/abbrechen` (mit `nr` des angezeigten Laufs); Status mit `wochen`, `kind`, `fortschritt`, `abbruch`, Zustand auch „abgebrochen“.
+Rechte, Sperre (`abruf.allein`), Drosselung (eine Minute) und Hintergrundlauf unverändert.
+
+**Nicht in diesem Auftrag:** Bestellen oder Abbestellen bei echtem MensaMax („vorgezogene Etappe E“, eigener Auftrag danach),
+Schreibzugriffe auf Google, doppelte Einladungen.
+
+**Grenzen:** Nur Simulatoren und erfundene Daten; kein Zugriff auf echte Konten, Zugangsdaten oder lokale App-Daten.
+Abschluss als Draft-PR.
+
+## Google-Testkonto
+
+**Freigegeben am 02.12.2026 durch den Nutzer** als eigener PR auf Basis von PR #7 (gemergt); weitergeführt am 03.12.2026 auf `main`. Ziel: Lesen und
+Schreiben von homebase gegen das echte Google prüfen, mit einem eigenen Testkonto nur mit erfundenen
+Daten. Einrichtung, Schutzregeln und Datensteckbrief: [`docs/google-testkonto.md`](google-testkonto.md).
+
+**Entscheidungen des Nutzers (02.12.2026):**
+
+- Auf das Testkonto darf geschrieben werden, wie es später im Betrieb (Etappe E) gedacht ist.
+- Der Zugang mit Schreibrecht liegt nur als GitHub-Secret vor; der Familienbetrieb bleibt bis zur
+  Freigabe von Etappe E nur lesend.
+- Die Tests laufen in der CI (nachts und auf Knopfdruck), nicht in der Umgebung des Agenten.
+
+**Nicht in diesem Auftrag:** Schreiben in Familienkalender, Schreibfunktionen in homebase selbst
+(Etappe E), ein Testzugang für MensaMax.
+
+## „MensaMax abrufen“ für die angezeigte Woche (Folge zu PR #10)
+
+**Freigegeben am 03.12.2026 durch den Nutzer** nach dem Nutzertest des lesenden Pilots. Befund:
+MensaMax wurde nur über `python -m homebase.abruf mensamax` und nur für die laufende und die nächste
+Woche gelesen; nach dem Eintragen der Zugangsdaten zeigte „Essen“ „Stand unbekannt“, bis ein Abruf in der
+Konsole lief, spätere Wochen fehlten, und fehlende Programme (pywin32) wurden erst spät gemeldet.
+
+**Ziel:** Eltern rufen in der Webansicht (Organisieren → Essen) den MensaMax-Stand der angezeigten Woche
+auf Knopfdruck ab, auch jenseits der beiden Standardwochen.
+
+**Entscheidungen und Umsetzung:**
+
+1. **Abruf im Hintergrund mit Statusabfrage** statt blockierender Anfrage: `POST /api/quellen/mensamax/abrufen`
+   (`{"woche": "JJJJ-MM-TT"}`) startet und antwortet sofort (202, „läuft“), `GET /api/quellen/mensamax/abruf`
+   liefert „läuft / fertig / fehler“ mit Ergebnistext. Begründung: Der Browser braucht Sekunden bis Minuten;
+   eine lange Anfrage riskiert Zeitüberschreitungen und blockiert die Seite. Die Sperre `abruf.allein` wird
+   beim Start belegt, damit laufende Abrufe (Webansicht, Kommandozeile, Kalenderknopf) sofort eine Meldung
+   statt einer Wartezeit auslösen; höchstens ein Abruf je Minute.
+2. **Erlaubte Wochen:** laufende Woche (Berliner Zeit) bis 8 Wochen danach (`MENSAMAX_MAX_WOCHEN_VORAUS`);
+   Datum streng als `JJJJ-MM-TT` geprüft, vergangene und zu weit entfernte Wochen ergeben 400 mit Meldung.
+3. Vorhandene Logik wird wiederverwendet: `abruf.mensamax_abrufen` nimmt jetzt optional die Wochen,
+   Speichern und Zuordnungs-Kennzeichen bleiben in `abruf.mensamax_speichern`. Der geplante Abruf ist unverändert.
+4. Eine Woche ohne lesbaren Speiseplan bleibt ganz „Stand unbekannt“; das Ergebnis behauptet keinen Grund.
+5. Fehlendes Playwright oder pywin32 wird beim Start des Abrufs (Knopf und Kommandozeile) sofort mit dem
+   Befehl `python -m pip install -r requirements.txt` gemeldet; fehlendes Edge steht im Ergebnis.
+6. Hinweise in der Essensansicht und `docs/lesender-pilot.md` (inkl. Datensteckbrief MensaMax) angepasst.
+
+**Nicht in diesem Auftrag:** Bestellen, Abbestellen oder Umplanen bei MensaMax (Etappe E mit eigener
+Freigabe), Zugriff vom Handy, Server-Betrieb, Änderung des Google-Abrufs.
+
+**Grenzen:** Nur Simulatoren, die lokale Testseite und erfundene Daten; kein Zugriff auf echte Konten,
+Zugangsdaten oder lokale App-Daten, kein echter MensaMax-Abruf durch den Agenten (den ersten echten Lauf
+macht der Nutzer). Abschluss als Draft-PR.
+
+## Abgesagte Serienvorkommen als „Entfällt“ (PR #11)
+
+**Freigegeben am 02.12.2026 durch den Nutzer**; Voraussetzung PR #10 ist am 03.12.2026 gemergt.
+Anlass: Nutzertest mit einem Google-Testkalender (erfundene Termine): Ein gelöschtes Vorkommen einer
+wöchentlichen Serie verschwand einfach; der Nutzer möchte sehen, dass der Termin an diesem Tag entfällt.
+
+**Entscheidung des Nutzers:** Abgesagte Vorkommen einer Google-Serie werden als Ausnahme angezeigt,
+z. B. „Entfällt: <Titel> (15:00)“. **Nur** einzelne abgesagte Vorkommen von Serien (Google:
+`status: "cancelled"` mit `recurringEventId` und `originalStartTime`). Gelöschte Einzeltermine werden
+weiterhin nicht angezeigt.
+
+**Umsetzung:**
+
+- Abruf mit `showDeleted=true`; abgesagte Vorkommen liegen in einer eigenen Liste (`entfaellt`) und
+  zählen nie als Termin, Konflikt oder Anwesenheit.
+- Titel: eigener Titel, sonst Titel der Serie (andere Vorkommen im Abruf, sonst lesend per
+  `events.get`), sonst „Entfällt: Termin“. Google garantiert bei einem abgesagten Vorkommen nur Kennung,
+  Serienkennung und Originalzeitpunkt: Ist die Sichtbarkeit der Serie nicht aus dem Abruf zu klären,
+  fragt homebase sie per `events.get` nach (höchstens 20 je Abruf über alle Kalender); bleibt sie
+  ungeklärt, gilt das Vorkommen als vertraulich (Titel nur für Eltern).
+- Anzeige als Text „Entfällt: …“ in Tages- und Wochenansicht (gestrichelter Rand und Symbol nur
+  zusätzlich). Familienbildschirm: vertrauliche Serien nur als „Privater Termin entfällt“; der Server
+  liefert den Titel gar nicht erst aus.
+- Keine Aussage bei Abruffehler, unklarer Woche (PR #10), außerhalb des abgerufenen Zeitraums,
+  veraltetem Kalenderstand (die Absage kann inzwischen aufgehoben sein) oder im Offline-Zustand der
+  Oberfläche (Tag, Woche und „Tag bearbeiten“). Dieselbe Google-Kennung zugleich bestätigt und
+  abgesagt macht den Kalender unklar (Stand unbekannt). Ein Originalzeitpunkt ohne UTC-Offset gilt in
+  der angegebenen `timeZone`, ohne gültige Zeitzone wird das Vorkommen nicht angezeigt. Fehlt der Titel
+  der Serie im Abruf, wird er per `events.get` nachgefragt (gleiches Kontingent).
+- Datensteckbrief in `docs/lesender-pilot.md` ergänzt. **Offen:** Das tatsächliche Google-Verhalten
+  (Felder abgesagter Vorkommen bei `singleEvents=true` und `showDeleted=true`, Stand Doku 06/2026
+  unsicher) prüft der Nutzer mit seinem Testkalender (Prüfschritt 6 dort).
+
+**Nicht in diesem Auftrag:** Zusammenführen doppelter Einladungen aus Familien- und persönlichem
+Kalender (offener Thread an PR #7), Draft-PR #9 („Google-Testkonto: Lesen und Schreiben“),
+Schreibrechte in Google.
+
+**Grenzen:** Nur Simulator und erfundene Daten; kein Zugriff auf echte Konten, Zugangsdaten oder
+lokale App-Daten. Abschluss als Draft-PR.
+
+## Abrufzeitraum und „Jetzt abrufen“ (PR #10, gemergt 03.12.2026)
+
+**Freigegeben am 02.12.2026 durch den Nutzer** nach dem Test des lesenden Pilots auf dem
+Windows-PC mit einem Google-Testkalender (erfundene Termine). Befund: homebase rief nur die laufende
+und die nächste Woche ab; spätere Termine einer Serie fehlten, und ein neu angelegter Termin
+erschien erst nach dem nächsten geplanten Abruf.
+
+**Entscheidungen des Nutzers (02.12.2026):**
+
+1. **Abrufzeitraum konfigurierbar, Standard 12 Monate.** Einstellung der Eltern im Profil (wie die
+   Grenzwerte aus E4): 2 Wochen, 1, 3, 6 oder 12 Monate. Beginn bleibt der Montag der laufenden
+   Woche.
+2. **Manuell aktualisieren:** Eltern lösen in der Webansicht einen Kalenderabruf sofort aus („Jetzt
+   abrufen“), damit ein gerade angelegter Termin erscheint.
+3. Mehr gespeicherte Termine (bis 12 Monate, auch Titel persönlicher Kalender, lokal auf dem PC) sind
+   akzeptiert. Der Datensteckbrief in `docs/lesender-pilot.md` ist angepasst; der Familienbildschirm
+   erhält private Titel weiterhin nie.
+
+**Umsetzung (Abweichungen und Begründungen):**
+
+- Jeder Abruf holt den ganzen Zeitraum; ein Aufteilen in Nah- und Fernabruf entfällt, weil ein
+  Familienkalender nur einige hundert bis wenige tausend Termine im Jahr hat (wenige Anfragen).
+  Die Obergrenzen steigen auf 10 000 Termine bzw. 50 Seiten, bei Überschreitung bricht der Abruf ab.
+- Ein unlesbarer Termin macht nur seine Woche(n) „Stand unbekannt“. Ist kein Datum erkennbar, bleibt
+  der ganze Kalender unbekannt. Ein Abruffehler oder unklarer Stand zeigt nie „keine Termine“.
+- „Jetzt abrufen“ ist eine API nur für Eltern im Lesebetrieb (Familienbildschirm 403, ohne Anmeldung
+  401, Beispielbetrieb 409) mit derselben Sperre wie der Kommandozeilen-Abruf und höchstens einem
+  Abruf je Minute. MensaMax gehört nicht dazu. Abruf per Kommandozeile und geplante Aufgabe bleiben
+  unverändert nutzbar und lesen den Zeitraum aus den Einstellungen.
+
+**Nicht in diesem Auftrag:** Zusammenführen doppelter Einladungen aus Familien- und persönlichem
+Kalender (offener Thread an PR #7, eigener Folge-PR), Schreibrechte, MensaMax-Änderungen.
+
+**Grenzen:** Nur Simulatoren und erfundene Daten; kein Zugriff auf echte Konten, Zugangsdaten oder
+lokale App-Daten. Abschluss als Draft-PR.
