@@ -5,7 +5,7 @@
 // Strategie "erst Netz": Online kommt immer die aktuelle Version vom Server. Der Zwischenspeicher wird nur genutzt, wenn der
 // Server nicht erreichbar ist (Netzfehler oder Fehlerantwort 5xx). Er enthält immer einen zusammengehörigen Satz: Ein neuer Satz
 // entsteht in einem eigenen Speicher und ersetzt den alten erst, wenn alle Dateien vollständig geladen und geschrieben sind
-// (Marke zuletzt; aufgeräumt werden nur ältere Sätze). Ein unterbrochenes Update lässt den bisherigen, vollständigen Satz unberührt. Jeder Fehler des Speichers
+// (Marke zuletzt; es bleiben die zwei neuesten Sätze). Ein unterbrochenes Update lässt den bisherigen, vollständigen Satz unberührt. Jeder Fehler des Speichers
 // (öffnen, schreiben, lesen) darf den Online-Start nie verhindern.
 const PRAEFIX = "homebase-huelle-";
 const MARKE = "/__vollstaendig";
@@ -35,9 +35,11 @@ async function huelleAktualisieren() {
     await caches.delete(name);
     throw fehler;
   }
-  // Aufräumen nur von Sätzen, die älter sind als der eigene: Ein gleichzeitig laufendes Update (z. B. einer neuen Worker-Version)
-  // schreibt womöglich noch in einen neueren Satz, der nicht gelöscht werden darf. Die Namen sind nach Zeit geordnet.
-  for (const andere of await caches.keys()) if (andere.startsWith(PRAEFIX) && andere < name) await caches.delete(andere);
+  // Aufräumen: Es bleiben die zwei neuesten Sätze (die Namen sind nach Zeit geordnet). Ein neuerer, noch unvollständiger Satz eines
+  // gleichzeitigen Updates wird so nie gelöscht, und ein Fenster, das seine Startseite gerade aus dem vorherigen Satz bekam, findet
+  // seine nachgeladenen Dateien noch dort.
+  const saetze = (await caches.keys()).filter((n) => n.startsWith(PRAEFIX)).sort();
+  for (const andere of saetze.slice(0, -2)) await caches.delete(andere);
 }
 
 function huelleEinmalAktualisieren() {
@@ -45,11 +47,11 @@ function huelleEinmalAktualisieren() {
   return laufendesUpdate;
 }
 
-async function vollstaendigerSpeicher() {
+async function vollstaendigerSatz() {
   const namen = (await caches.keys()).filter((n) => n.startsWith(PRAEFIX)).sort().reverse();
   for (const name of namen) {
     const speicher = await caches.open(name);
-    if (await speicher.match(MARKE)) return speicher;
+    if (await speicher.match(MARKE)) return { name, speicher };
   }
   return null;
 }
@@ -70,21 +72,38 @@ function hullenPfad(anfrage) {
   return HUELLE.includes(url.pathname) ? url.pathname : null;
 }
 
-// Woher kam das Dokument eines Fensters (true = aus dem Zwischenspeicher, false = frisch vom Server)? Dateien, die ein frisch
-// geladenes Dokument nachlädt, dürfen nie aus einem älteren Satz kommen (neues HTML mit altem JavaScript passt nicht zusammen);
-// fällt dann eine Datei aus, bleibt der Fehler sichtbar. Nur zum Dokument aus dem Zwischenspeicher gehören Dateien daraus.
-const dokumentAusSpeicher = new Map();
+// Woher kam das Dokument eines Fensters? false = frisch vom Server, Name = aus diesem Satz des Zwischenspeichers. Seine nachgeladenen
+// Dateien stammen aus derselben Quelle: Zum Dokument aus einem Satz gehören nur Dateien aus genau diesem Satz (nie neueres
+// JavaScript zu altem HTML, auch wenn inzwischen ein neuer Satz fertig ist), zum frischen Dokument nur frische Dateien (nie Dateien
+// aus einem Satz; fällt eine aus, bleibt der Fehler sichtbar). Ist die Herkunft unbekannt (Worker neu gestartet), gilt „erst Netz,
+// sonst neuester Satz“.
+const dokumentHerkunft = new Map();
 
-function dokumentMerken(clientId, ausSpeicher) {
+function dokumentMerken(clientId, herkunft) {
   if (!clientId) return;
-  dokumentAusSpeicher.delete(clientId);
-  dokumentAusSpeicher.set(clientId, ausSpeicher);
-  if (dokumentAusSpeicher.size > 50) dokumentAusSpeicher.delete(dokumentAusSpeicher.keys().next().value);
+  dokumentHerkunft.delete(clientId);
+  dokumentHerkunft.set(clientId, herkunft);
+  if (dokumentHerkunft.size > 50) dokumentHerkunft.delete(dokumentHerkunft.keys().next().value);
+}
+
+async function ausSatz(pfad, name) {
+  try {
+    if (name) {
+      if (!(await caches.has(name))) return undefined;  // nicht neu anlegen
+      return await (await caches.open(name)).match(pfad);
+    }
+    const satz = await vollstaendigerSatz();
+    return satz ? { antwort: await satz.speicher.match(pfad), name: satz.name } : undefined;
+  } catch { return undefined; }  // Zwischenspeicher nicht lesbar: wie ohne Zwischenspeicher
 }
 
 async function ersteNetzDann(ereignis, pfad) {
   const anfrage = ereignis.request;
   const navigation = anfrage.mode === "navigate";
+  const herkunft = navigation ? undefined : dokumentHerkunft.get(ereignis.clientId);
+  if (typeof herkunft === "string") {  // Dokument aus einem Satz: Datei aus genau diesem Satz, sonst ein sichtbarer Fehler
+    return (await ausSatz(pfad, herkunft)) || Response.error();
+  }
   let serverfehler = null;
   let netzfehler = null;
   try {
@@ -100,19 +119,13 @@ async function ersteNetzDann(ereignis, pfad) {
   } catch (fehler) {
     netzfehler = fehler;
   }
-  // Eine Nachladedatei zu einem frisch vom Server geladenen Dokument kommt nicht aus dem Zwischenspeicher.
-  if (!navigation && dokumentAusSpeicher.get(ereignis.clientId) === false) {
-    if (serverfehler) return serverfehler;
-    throw netzfehler;
-  }
-  try {
-    const speicher = await vollstaendigerSpeicher();
-    const gemerkt = speicher && await speicher.match(pfad);
-    if (gemerkt) {
-      if (navigation) dokumentMerken(ereignis.resultingClientId, true);
-      return gemerkt;
+  if (herkunft !== false) {  // zu einem frisch geladenen Dokument kommt nie eine Datei aus einem Satz
+    const treffer = await ausSatz(pfad);
+    if (treffer && treffer.antwort) {
+      if (navigation) dokumentMerken(ereignis.resultingClientId, treffer.name);
+      return treffer.antwort;
     }
-  } catch { /* Zwischenspeicher nicht lesbar: wie ohne Zwischenspeicher */ }
+  }
   if (serverfehler) return serverfehler;
   throw netzfehler;
 }
