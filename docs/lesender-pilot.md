@@ -82,7 +82,8 @@ Aufgabenplanung ──► python -m homebase.abruf google|mensamax ──► hom
   häufigen Nah- und einen seltenen Fernabruf ist deshalb nicht nötig. Bricht ein Kalender die
   Obergrenze von 10 000 Terminen bzw. 50 Seiten, endet sein Abruf mit „Stand unbekannt“ und dem Hinweis,
   den Zeitraum zu verkürzen.
-- **Abrufe beim Datenstand:** Eltern öffnen das Fenster mit **Abrufen** oben rechts. Beide Knöpfe
+- **Abrufe beim Datenstand:** Eltern öffnen das Fenster mit dem Datenstand-Symbol oben rechts (Uhr, bei
+  Problemen amber Warnzeichen). Beide Knöpfe
   haben je einen eigenen Lade- und Ergebnistext. Im Beispielbetrieb sind sie deaktiviert. Die
   Abrufe sind auch direkt bei unklarem Stand verfügbar (siehe „Neu abrufen“ unten).
   - **„Kalender abrufen“** (früher „Jetzt abrufen“): liest die Google-Kalender sofort, damit ein gerade
@@ -405,7 +406,7 @@ gleichzeitig verhindert homebase. Ein Abruf mit Fehler endet mit Rückgabewert 1
 3. In „Woche“ je Kind drei Tage mit MensaMax vergleichen (bestellt, nicht bestellt, kein Angebot).
 4. Einen privaten Termin anlegen und als Familienbildschirm anmelden: Er erscheint nur als
    „Privater Termin“.
-5. Einen Termin in drei Monaten anlegen: Er erscheint nach **Abrufen → Kalender abrufen** in der
+5. Einen Termin in drei Monaten anlegen: Er erscheint nach **Datenstand-Symbol → Kalender abrufen** in der
    Wochenansicht dieses Tages. Den Abrufzeitraum im Profil auf 2 Wochen stellen und erneut abrufen:
    Der Tag zeigt „Stand unklar“, nicht „keine Termine“.
 6. **Prüfschritt zu „Entfällt“ (Google-Testkalender):** Das Google-Verhalten bei `singleEvents=true` und
@@ -422,7 +423,7 @@ gleichzeitig verhindert homebase. Ein Abruf mit Fehler endet mit Rückgabewert 1
    „Wird abgerufen …“, danach das Ergebnis als Text. Zeigt MensaMax für die Woche (noch) keinen
    Speiseplan, steht „Stand unbekannt“, nicht „nicht bestellt“. Danach in MensaMax einen Tag buchen und
    erneut abrufen: Der Tag zeigt „bestellt“.
-   Dann unter **Abrufen** „MensaMax abrufen“ mit Zeitraum „2 Wochen“ starten: Der Fortschritt
+   Dann über das **Datenstand-Symbol** „MensaMax abrufen“ mit Zeitraum „2 Wochen“ starten: Der Fortschritt
    („Kind 1 von 2, Woche 1 von 2 …“) steht als Text, „Abbrechen“ beendet den Lauf, nicht gelesene
    Wochen behalten ihren Stand. Wo „Mittagessen prüfen“ steht, „Neu abrufen“ wählen: Nur dieses
    Kind und diese Woche werden gelesen, das Ergebnis steht dort als Text.
