@@ -93,6 +93,9 @@ class PwaDateien(unittest.TestCase):
         text = seite.decode()
         for erwartet in ('rel="manifest" href="manifest.webmanifest"', 'rel="apple-touch-icon"', 'name="theme-color"'):
             self.assertIn(erwartet, text)
+        # Hinter Cloudflare Access lädt der Browser das Manifest sonst ohne Anmelde-Cookie: Access leitet zur
+        # Anmeldeseite um und die App lässt sich nicht installieren (Versuch ADR 0007, 06.12.2026).
+        self.assertIn('href="manifest.webmanifest" crossorigin="use-credentials"', text)
 
     def test_service_worker_wird_ohne_langes_zwischenspeichern_ausgeliefert(self):
         status, typ, cache, koerper = self.holen("/sw.js")
