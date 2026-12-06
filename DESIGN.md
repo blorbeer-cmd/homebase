@@ -12,7 +12,8 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
 
 - Bis 759 px stehen **Übersicht**, **Organisieren** und **Profil** als Symbole mit Kurzlabel
   unten. Die Übersicht beginnt mit Datum, **Heute** und Umschalter **Tag / Woche**. Das
-  Datenstand-Symbol oben rechts (Uhr, bei Problemen amber Warnzeichen) öffnet den Datenstand. Eigene Aufgaben und Tagesablauf stehen in getrennten Flächen.
+  Datenstand-Symbol oben rechts (Uhr, bei Problemen amber Warnzeichen) öffnet den Datenstand,
+  für Eltern mit „Kalender abrufen“ und „MensaMax abrufen“. Eigene Aufgaben und Tagesablauf stehen in getrennten Flächen.
 - Ein Tipp auf das Datum klappt darunter den Monatskalender auf. Pfeile und horizontales
   Wischen wechseln den Monat. Ein gewählter Tag schließt den Kalender und öffnet den Tag
   oder die entsprechende Woche. Heute ist unterstrichen, die Auswahl hervorgehoben.
