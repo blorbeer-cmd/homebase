@@ -901,7 +901,7 @@ function standSetzen(stand) {
   document.getElementById("stand-text").textContent = STAND_LABEL[stand.status];
   const eltern = zustand.rolle === "eltern";
   const abrufbar = abrufErlaubt();
-  const beschriftung = eltern ? "Datenstand und Abrufe" : "Datenstand";
+  const beschriftung = eltern ? "Abrufen und Datenstand" : "Datenstand";
   standKnopf.setAttribute("aria-label", `${beschriftung}: ${STAND_LABEL[stand.status] || "aktuell"}`);
   standKnopf.querySelector(".stand-symbol").replaceChildren(icon(stand.status === "aktuell" ? "stand" : "warnung"));
   standAbrufe.hidden = standAktion.hidden = !eltern;
@@ -979,11 +979,6 @@ function abrufZuruecksetzen() {
 // Text daneben. Das Symbol bleibt beim Abruf erhalten (nur die Attribute wechseln).
 function abrufIconKnopf(name, extra, onclick) {
   return el("button", { type: "button", class: "ghost icon-knopf", "aria-label": name, title: name, ...extra, onclick }, icon("aktualisieren"));
-}
-function kurzhilfe(titel, text) {
-  return el("details", { class: "kurzhilfe" },
-    el("summary", { title: titel, "aria-label": titel }, icon("info")),
-    el("p", { class: "small muted" }, text));
 }
 function abrufIconSetzen(knopf, laeuft) {
   if (laeuft) { knopf.setAttribute("aria-disabled", "true"); knopf.setAttribute("aria-busy", "true"); }
@@ -1980,11 +1975,15 @@ function zeichneEssen(daten, offline) {
   let bestellen = null;
   const buchenEin = Boolean(daten.lesebetrieb && daten.buchen);
   if (eltern && daten.lesebetrieb && !buchenEin) {
+    // Beim Neuzeichnen bleibt die Hilfe geöffnet. data-fokus erlaubt die Rückgabe des Tastaturfokus.
+    const hilfeTitel = "Hilfe zu MensaMax";
+    const hilfe = inhalt.querySelector(".kurzhilfe") ?? el("details", { class: "kurzhilfe" },
+      el("summary", { title: hilfeTitel, "aria-label": hilfeTitel, "data-fokus": "mensa-hilfe" }, icon("info")),
+      el("p", { class: "small muted" }, "Bestellungen ändern Sie in MensaMax oder Familienmensa. Mit „MensaMax abrufen“ aktualisieren Sie anschließend den Stand ab der angezeigten Woche."));
     bestellen = el("section", { class: "panel", "aria-labelledby": "bestellen-titel", "data-nur-lesen": "" },
       el("h2", { id: "bestellen-titel" }, "Bestellen und abbestellen"),
       el("p", {}, "homebase liest MensaMax nur."),
-      kurzhilfe("Hilfe zu MensaMax", "Bestellungen ändern Sie in MensaMax oder Familienmensa. Mit „MensaMax abrufen“ aktualisieren Sie anschließend den Stand ab der angezeigten Woche."),
-      mensaBereich("mensa", () => montagVon(daten.start)));
+      hilfe, mensaBereich("mensa", () => montagVon(daten.start)));
     mensaStatusLaden();
   } else if (eltern) {
     const offen = [];

@@ -1590,7 +1590,9 @@ class OberflaecheA6(unittest.TestCase):
 
     def test_datenabrufe_zeigen_beispielmodus_am_handy(self):
         seite = self.persoenliche_handyseite()
-        seite.get_by_role("button", name=re.compile("Datenstand und Abrufe")).tap()
+        knopf = seite.locator("#stand-knopf")
+        self.assertTrue(knopf.get_attribute("aria-label").startswith(seite.locator("#stand-abrufe").inner_text()))
+        knopf.tap()
         self.assertTrue(seite.get_by_text("Abrufe sind erst mit echten Daten verfügbar.").is_visible())
         for aktion in ("Kalender abrufen", "MensaMax abrufen"):
             knopf = seite.get_by_role("button", name=aktion, exact=True)
