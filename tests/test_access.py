@@ -674,10 +674,15 @@ class FernzugangBrowser(unittest.TestCase):
         self.assertEqual(self.fehler, [])
 
     def test_ohne_einschalten_zeigt_auch_ein_offener_tab_offline_keine_daten(self):
-        # Codex-Review PR #15: Die Gerätefreigabe gilt auch für den Stand im Arbeitsspeicher eines schon geöffneten Tabs.
+        # Codex-Review PR #15: Die Gerätefreigabe gilt auch für den Stand im Arbeitsspeicher eines schon geöffneten Tabs, auch für
+        # einen offenen Dialog (hier die Essensdetails).
         self.oeffnen()
+        self.seite.get_by_role("region", name="Tagesablauf").locator(".kuerzel").first.click()
+        dialog = self.seite.locator("#essen-dialog")
+        dialog.wait_for()
         self.kontext.set_offline(True)
         self.seite.get_by_text("Keine Verbindung. Stand unbekannt.").wait_for()
+        dialog.wait_for(state="hidden")
         self.assertEqual(self.seite.get_by_text("angezeigt wird der Stand von").count(), 0)
         self.seite.goto(self.cf.adresse + "#/woche")
         self.seite.get_by_text("Keine Verbindung. Stand unbekannt.").wait_for()

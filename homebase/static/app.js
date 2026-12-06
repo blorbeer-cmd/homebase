@@ -818,8 +818,8 @@ function zeigeLetztenStand({ serverfehler = false } = {}) {
   if (!zustand.letzteDaten || !DATENANSICHTEN.has(aktuelleRoute().ansicht)) return;
   if (!offlineErlaubt()) {
     // Fernzugang ohne „Das ist mein Gerät“: Auch ein schon offener Tab zeigt ohne Verbindung keine Familiendaten aus dem
-    // Arbeitsspeicher, nur „Stand unbekannt“ (Codex-Review PR #15). Der Tagesdialog mit seinen Angaben schließt sich.
-    document.getElementById("tag-dialog")?.close();
+    // Arbeitsspeicher, nur „Stand unbekannt“ (Codex-Review PR #15). Offene Dialoge (Tag, Essen …) mit ihren Angaben schließen sich.
+    for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
     zustand.letzterAbruf = null;
     zustand.standUngeprueft = true;
     zustand.offlineGrund = serverfehler ? "server" : "offline";
