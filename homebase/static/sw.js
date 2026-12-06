@@ -1,26 +1,64 @@
 // Service Worker von homebase: hält nur die Oberfläche (App-Hülle) für den Start ohne Netz bereit.
 // Nie zwischengespeichert werden die API (/api/…) und alles andere: Daten stammen immer vom Server,
 // ohne Verbindung zeigt die App "Stand unbekannt". Die Hülle enthält keine persönlichen Daten.
-// Strategie "erst Netz": Online kommt immer die aktuelle Version vom Server; der Zwischenspeicher
-// wird nur genutzt, wenn der Server nicht erreichbar ist (Netzfehler oder Fehlerantwort 5xx).
-const SPEICHER = "homebase-huelle";
+//
+// Strategie "erst Netz": Online kommt immer die aktuelle Version vom Server. Der Zwischenspeicher wird nur genutzt, wenn der
+// Server nicht erreichbar ist (Netzfehler oder Fehlerantwort 5xx). Er enthält immer einen zusammengehörigen Satz: Ein neuer Satz
+// entsteht in einem eigenen Speicher und ersetzt den alten erst, wenn alle Dateien vollständig geladen und geschrieben sind
+// (Marke zuletzt). Ein unterbrochenes Update lässt den bisherigen, vollständigen Satz unberührt. Jeder Fehler des Speichers
+// (öffnen, schreiben, lesen) darf den Online-Start nie verhindern.
+const PRAEFIX = "homebase-huelle-";
+const MARKE = "/__vollstaendig";
 const HUELLE = ["/", "/index.html", "/app.css", "/app.js", "/icon.svg", "/manifest.webmanifest",
   "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/apple-touch-icon.png"];
 
+let laufendesUpdate = null;
+
+async function satzLaden() {
+  const antworten = [];
+  for (const pfad of HUELLE) {
+    const antwort = await fetch(new Request(pfad, { cache: "no-cache" }));
+    if (!antwort.ok) throw new Error(`${pfad}: ${antwort.status}`);
+    antworten.push([pfad, antwort]);
+  }
+  return antworten;
+}
+
+async function huelleAktualisieren() {
+  const antworten = await satzLaden();
+  const name = PRAEFIX + Date.now();
+  const speicher = await caches.open(name);
+  try {
+    for (const [pfad, antwort] of antworten) await speicher.put(pfad, antwort);
+    await speicher.put(MARKE, new Response("ok"));
+  } catch (fehler) {
+    await caches.delete(name);
+    throw fehler;
+  }
+  for (const andere of await caches.keys()) if (andere !== name) await caches.delete(andere);
+}
+
+function huelleEinmalAktualisieren() {
+  if (!laufendesUpdate) laufendesUpdate = huelleAktualisieren().catch(() => {}).finally(() => { laufendesUpdate = null; });
+  return laufendesUpdate;
+}
+
+async function vollstaendigerSpeicher() {
+  const namen = (await caches.keys()).filter((n) => n.startsWith(PRAEFIX)).sort().reverse();
+  for (const name of namen) {
+    const speicher = await caches.open(name);
+    if (await speicher.match(MARKE)) return speicher;
+  }
+  return null;
+}
+
 self.addEventListener("install", (ereignis) => {
-  ereignis.waitUntil(
-    caches.open(SPEICHER)
-      .then((speicher) => speicher.addAll(HUELLE.map((pfad) => new Request(pfad, { cache: "reload" }))))
-      .then(() => self.skipWaiting()),
-  );
+  // Schlägt das Vorhalten fehl (z. B. Speicher nicht verfügbar), läuft die App weiter online; nur der Start ohne Netz fehlt.
+  ereignis.waitUntil(huelleEinmalAktualisieren().then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (ereignis) => {
-  ereignis.waitUntil(
-    caches.keys()
-      .then((namen) => Promise.all(namen.filter((n) => n !== SPEICHER).map((n) => caches.delete(n))))
-      .then(() => self.clients.claim()),
-  );
+  ereignis.waitUntil(self.clients.claim());
 });
 
 function hullenPfad(anfrage) {
@@ -30,27 +68,30 @@ function hullenPfad(anfrage) {
   return HUELLE.includes(url.pathname) ? url.pathname : null;
 }
 
-async function ersteNetzDann(anfrage, pfad) {
-  const speicher = await caches.open(SPEICHER);
+async function ersteNetzDann(ereignis, pfad) {
+  const anfrage = ereignis.request;
+  let serverfehler = null;
+  let netzfehler = null;
   try {
     const antwort = await fetch(anfrage.mode === "navigate" ? pfad : anfrage, { cache: "no-cache" });
-    if (antwort.ok) {
-      try {  // ein voller Speicher darf die aktuelle Antwort vom Server nicht verdrängen
-        await speicher.put(pfad, antwort.clone());
-        if (pfad === "/index.html") await speicher.put("/", antwort.clone());
-      } catch { /* Zwischenspeicher nicht beschreibbar: die Netzantwort wird trotzdem ausgeliefert */ }
+    if (antwort.status < 500) {
+      if (anfrage.mode === "navigate" && antwort.ok) ereignis.waitUntil(huelleEinmalAktualisieren());
       return antwort;
     }
-    if (antwort.status < 500) return antwort;
-    throw new Error(`Serverfehler ${antwort.status}`);
+    serverfehler = antwort;
   } catch (fehler) {
-    const gemerkt = await speicher.match(pfad);
-    if (gemerkt) return gemerkt;
-    throw fehler;
+    netzfehler = fehler;
   }
+  try {
+    const speicher = await vollstaendigerSpeicher();
+    const gemerkt = speicher && await speicher.match(pfad);
+    if (gemerkt) return gemerkt;
+  } catch { /* Zwischenspeicher nicht lesbar: wie ohne Zwischenspeicher */ }
+  if (serverfehler) return serverfehler;
+  throw netzfehler;
 }
 
 self.addEventListener("fetch", (ereignis) => {
   const pfad = hullenPfad(ereignis.request);
-  if (pfad) ereignis.respondWith(ersteNetzDann(ereignis.request, pfad));
+  if (pfad) ereignis.respondWith(ersteNetzDann(ereignis, pfad));
 });
