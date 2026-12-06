@@ -70,9 +70,10 @@ function hullenPfad(anfrage) {
   return HUELLE.includes(url.pathname) ? url.pathname : null;
 }
 
-// Woher kam das Dokument eines Fensters (true = aus dem Zwischenspeicher, false = frisch vom Server)? Dateien, die ein frisch
-// geladenes Dokument nachlädt, dürfen nie aus einem älteren Satz kommen (neues HTML mit altem JavaScript passt nicht zusammen);
-// fällt dann eine Datei aus, bleibt der Fehler sichtbar. Nur zum Dokument aus dem Zwischenspeicher gehören Dateien daraus.
+// Woher kam das Dokument eines Fensters (true = aus dem Zwischenspeicher, false = frisch vom Server)? Seine nachgeladenen Dateien
+// stammen aus derselben Quelle: Zum Dokument aus dem Zwischenspeicher gehören nur Dateien aus diesem Satz (nie neueres JavaScript
+// zu altem HTML), zum frischen Dokument nur frische Dateien (nie alte Dateien aus dem Satz; fällt eine aus, bleibt der Fehler
+// sichtbar). Ist die Herkunft unbekannt (Worker neu gestartet), gilt „erst Netz, sonst Speicher“.
 const dokumentAusSpeicher = new Map();
 
 function dokumentMerken(clientId, ausSpeicher) {
@@ -82,9 +83,21 @@ function dokumentMerken(clientId, ausSpeicher) {
   if (dokumentAusSpeicher.size > 50) dokumentAusSpeicher.delete(dokumentAusSpeicher.keys().next().value);
 }
 
+async function ausSatz(pfad) {
+  try {
+    const speicher = await vollstaendigerSpeicher();
+    return speicher ? await speicher.match(pfad) : undefined;
+  } catch { return undefined; }  // Zwischenspeicher nicht lesbar: wie ohne Zwischenspeicher
+}
+
 async function ersteNetzDann(ereignis, pfad) {
   const anfrage = ereignis.request;
   const navigation = anfrage.mode === "navigate";
+  const herkunft = navigation ? undefined : dokumentAusSpeicher.get(ereignis.clientId);
+  if (herkunft === true) {  // Dokument aus dem Zwischenspeicher: Datei aus demselben Satz, nur ohne sie notfalls frisch
+    const gemerkt = await ausSatz(pfad);
+    if (gemerkt) return gemerkt;
+  }
   let serverfehler = null;
   let netzfehler = null;
   try {
@@ -100,19 +113,13 @@ async function ersteNetzDann(ereignis, pfad) {
   } catch (fehler) {
     netzfehler = fehler;
   }
-  // Eine Nachladedatei zu einem frisch vom Server geladenen Dokument kommt nicht aus dem Zwischenspeicher.
-  if (!navigation && dokumentAusSpeicher.get(ereignis.clientId) === false) {
-    if (serverfehler) return serverfehler;
-    throw netzfehler;
-  }
-  try {
-    const speicher = await vollstaendigerSpeicher();
-    const gemerkt = speicher && await speicher.match(pfad);
+  if (herkunft !== false) {  // zu einem frisch geladenen Dokument kommt nie eine Datei aus einem Satz
+    const gemerkt = await ausSatz(pfad);
     if (gemerkt) {
       if (navigation) dokumentMerken(ereignis.resultingClientId, true);
       return gemerkt;
     }
-  } catch { /* Zwischenspeicher nicht lesbar: wie ohne Zwischenspeicher */ }
+  }
   if (serverfehler) return serverfehler;
   throw netzfehler;
 }

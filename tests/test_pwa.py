@@ -208,6 +208,38 @@ class PwaBrowser(unittest.TestCase):
         namen = seite.evaluate("caches.keys()")
         self.assertIn("homebase-huelle-9999999999999-noch-unvollstaendig", namen)
 
+    def test_dokument_aus_dem_speicher_laedt_dateien_aus_demselben_satz(self):
+        """Startseite fällt aus (503), app.js ist erreichbar und neu: Zum alten HTML aus dem Satz gehört das alte JavaScript."""
+        sv = server_starten()
+        self.addCleanup(sv.server_close)
+        self.addCleanup(sv.shutdown)
+        original = server.Anfrage._statisch
+        zustand = {"aktiv": False}
+
+        def statisch(selbst, pfad):
+            if zustand["aktiv"] and pfad in ("/", "/index.html"):
+                return selbst._fehler(503, "Dienst nicht verfügbar")
+            if zustand["aktiv"] and pfad == "/app.js":  # neues JavaScript, zum alten HTML aus dem Satz unpassend
+                js = b"document.body.setAttribute('data-neues-js', '1');"
+                selbst._kopfzeilen(200, server.STATIC_TYPEN[".js"], len(js), {"Cache-Control": "no-cache"})
+                return selbst.wfile.write(js)
+            return original(selbst, pfad)
+
+        kontext = self.browser.new_context(viewport={"width": 375, "height": 812}, locale="de-DE")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.goto(f"http://127.0.0.1:{sv.server_address[1]}/")
+        seite.get_by_label("Zugangscode").fill(CODE)
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.get_by_role("heading", name="Mein Tag").or_(seite.get_by_role("heading", name="Heute")).first.wait_for()
+        seite.evaluate("navigator.serviceWorker.ready.then(() => true)")
+        with mock.patch.object(server.Anfrage, "_statisch", statisch):
+            zustand["aktiv"] = True
+            seite.reload()  # Startseite 503 → Satz; app.js käme neu vom Server, darf aber nicht verwendet werden
+            # Die App läuft mit dem alten, zum Satz gehörenden JavaScript (sie zeigt die angemeldete Ansicht), das neue läuft nicht.
+            seite.get_by_role("heading", name="Mein Tag").or_(seite.get_by_role("heading", name="Heute")).first.wait_for()
+            self.assertIsNone(seite.evaluate("document.body.dataset.neuesJs ?? null"))
+
 
 if __name__ == "__main__":
     unittest.main()
