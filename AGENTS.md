@@ -36,6 +36,8 @@ nachts und auf Knopfdruck (`DEVELOPMENT_GUIDELINES.md`, Abschnitt 4).
 - `Dockerfile`, `compose.yaml`: lokaler Start der Web-App, Bedienung in `docs/etappe-a.md` und
   `docs/etappe-b.md` (Planen)
 - `*.py`, `familienmensa.pyw`, `test_mensa.py`: Windows-Prototyp „Familienmensa“ und Offline-Tests
+- `homebase/static/sw.js`, `manifest.webmanifest`, `docs/pwa.md`: Installation als App und Start ohne Netz (nur Oberfläche
+  im Zwischenspeicher, nie Daten)
 - `docs/windows-prototyp.md`: Bedienung des Prototyps (nur für Betriebsaufträge)
 - `docs/manual-pr-review.md`: Ablauf für Review und Merge
 - `scripts/`: Prüfbefehl

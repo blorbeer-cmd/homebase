@@ -164,9 +164,18 @@ async function api(pfad, optionen = {}) {
 
 // Ändert sich die Oberfläche auf dem Server, bleibt eine offene Seite sonst beim alten Stand.
 let geladeneVersion = null;
+// Version der tatsächlich geladenen Oberfläche: Sie kommt vom Service Worker, der weiß, welche Startseite (und damit welches Skript)
+// dieses Fenster geladen hat. Ohne Service Worker oder ohne Angabe gilt die erste API-Version.
+// Version der tatsächlich geladenen Oberfläche: Die Startseite trägt sie selbst (Meta-Angabe, vom Server beim Ausliefern gesetzt, auch
+// im Zwischenspeicher unverändert). Fehlt sie, gilt die erste API-Version.
+const eigeneVersion = () => document.querySelector('meta[name="homebase-version"]')?.getAttribute("content") || null;
 function versionPruefen(version) {
   if (!version) return;
-  if (geladeneVersion === null) { geladeneVersion = version; return; }
+  versionVergleichen(version, eigeneVersion());
+}
+function versionVergleichen(version, eigene) {
+  if (eigene) geladeneVersion = eigene;
+  else if (geladeneVersion === null) { geladeneVersion = version; return; }
   if (version === geladeneVersion || document.getElementById("neue-version")) return;
   document.body.prepend(el("div", { id: "neue-version", class: "neue-version", role: "status" },
     el("span", {}, "Neue Version von homebase verfügbar."),
@@ -4732,3 +4741,8 @@ for (const link of handyNav.querySelectorAll("[data-icon]")) {
       el("button", { type: "button", class: "primary", onclick: () => location.reload() }, "Erneut versuchen")));
   }
 })();
+
+// App-Hülle für den Start ohne Netz (sw.js): nur Oberfläche, nie Daten. Ohne HTTPS gibt es keinen Service Worker.
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => { navigator.serviceWorker.register("/sw.js").catch(() => {}); });
+}

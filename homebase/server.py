@@ -33,7 +33,8 @@ from .ansicht import ELTERN, FAMILIE
 from .regeln import Einstellungen
 
 STATIC = Path(__file__).parent / "static"
-STATIC_TYPEN = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml"}
+STATIC_TYPEN = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml",
+                ".png": "image/png", ".webmanifest": "application/manifest+json"}
 COOKIE = "homebase_sitzung"
 SITZUNGSDAUER = {ELTERN: 12 * 3600, FAMILIE: 90 * 24 * 3600}
 MAX_KOERPER = 16384
@@ -1870,7 +1871,11 @@ class Anfrage(BaseHTTPRequestHandler):
         if STATIC.resolve() not in datei.parents or not datei.is_file() or datei.suffix not in STATIC_TYPEN:
             return self._fehler(HTTPStatus.NOT_FOUND, "Nicht gefunden.")
         inhalt = datei.read_bytes()
-        self._kopfzeilen(HTTPStatus.OK, STATIC_TYPEN[datei.suffix], len(inhalt), {"Cache-Control": "no-cache"})
+        version = oberflaeche_version()
+        if datei.name == "index.html":  # die Startseite trägt ihre Version selbst: bleibt auch aus dem Zwischenspeicher richtig
+            inhalt = inhalt.replace(b'name="homebase-version" content=""', f'name="homebase-version" content="{version}"'.encode(), 1)
+        self._kopfzeilen(HTTPStatus.OK, STATIC_TYPEN[datei.suffix], len(inhalt),
+                        {"Cache-Control": "no-cache", "X-Homebase-Version": version})
         if self.command != "HEAD":
             self.wfile.write(inhalt)
 

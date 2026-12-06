@@ -1,4 +1,11 @@
-# Aktueller Auftrag: Profil aufräumen nachtragen
+# Aktueller Auftrag: homebase als PWA
+
+**Auftrag vom 05.12.2026** (Nutzer: „Ja“ auf den Vorschlag): homebase lässt sich als App auf dem Startbildschirm
+installieren (Manifest, Symbole, Service Worker). Nur die Oberfläche wird zwischengespeichert, nie Daten:
+ohne Netz erscheint „Stand unbekannt“. Strategie „erst Netz“, damit nach einem Update keine alte Version hängen
+bleibt. Details und Prüfschritte: [`docs/pwa.md`](docs/pwa.md). Nicht enthalten: Push. Abschluss als Draft-PR.
+
+## Vorheriger Auftrag: Profil aufräumen nachtragen
 
 **Auftrag vom 03.12.2026:** Der Bereich „Profil“ war unübersichtlich: alle Formulare von Kindern,
 Personen und Kalendern standen gleichzeitig offen, mit einem „Speichern“ ganz unten. Der Nutzer hat
