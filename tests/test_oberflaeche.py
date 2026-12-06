@@ -341,9 +341,17 @@ class OberflaecheA6(unittest.TestCase):
                     lage = seite.evaluate("""() => { const k = document.querySelector('.kopfzeile');
                         const reiter = k.querySelector('.unter-reiter').getBoundingClientRect();
                         return { nav: k.querySelector('.view-nav').getBoundingClientRect().y, h1: k.querySelector('h1').getBoundingClientRect().y,
+                                 reiterMitte: reiter.y + reiter.height / 2,
                                  reiterUnten: reiter.y + reiter.height, hoehe: k.getBoundingClientRect().height }; }""")
+                    for reiter in seite.locator(".kopfzeile .umschalter-option").all():
+                        self.assertEqual(reiter.evaluate("""e => {
+                            const text = document.createRange();
+                            text.selectNodeContents(e);
+                            return text.getClientRects().length;
+                        }"""), 1, "Reiterbeschriftung bleibt in einer Zeile")
                     if einzeilig:
                         self.assertLess(lage["hoehe"], 80)
+                        self.assertAlmostEqual(lage["reiterMitte"], lage["nav"] + 22, delta=1)
                         self.assertLess(abs(lage["nav"] + 22 - (lage["h1"] + 13)), 6)  # Datumsleiste und Titel in einer Zeile
                     else:
                         self.assertGreater(lage["h1"], lage["nav"] + 40, "Titel unter der Datumsleiste")
@@ -1544,6 +1552,51 @@ class OberflaecheA6(unittest.TestCase):
             seite.context.set_offline(True)
             leiste.get_by_text("Änderungen offline unbekannt.", exact=True).wait_for(state="attached")
             self.assertGreaterEqual(mitteilung.bounding_box()["height"], 14)
+
+    def test_am_handy_durch_den_tagesablauf_wischen(self):
+        seite = self.persoenliche_handyseite()
+        ansicht_oeffnen(seite, "#/tag/2026-12-02")
+        ablauf = seite.get_by_role("region", name="Tagesablauf")
+        self.wischen(seite, ablauf, -84)
+        seite.locator("main[data-route='#/tag/2026-12-03']").wait_for()
+        self.wischen(seite, ablauf, 84)
+        seite.locator("main[data-route='#/tag/2026-12-02']").wait_for()
+
+    def test_am_handy_zu_heute_springen(self):
+        seite = self.persoenliche_handyseite()
+        for vorher, heute in (("#/tag/2026-12-02", "#/heute"),
+                              ("#/woche/2026-12-09", "#/woche/2026-11-30"),
+                              ("#/organisieren/essen/2026-12-09", "#/organisieren/essen/2026-11-30")):
+            with self.subTest(pfad=vorher):
+                ansicht_oeffnen(seite, vorher)
+                knopf = seite.locator(".handy-datumkopf").get_by_role("button", name="Heute", exact=True)
+                self.assertGreaterEqual(knopf.bounding_box()["height"], 44)
+                knopf.tap()
+                seite.locator(f"main[data-route='{heute}']").wait_for()
+                self.assertEqual(knopf.get_attribute("aria-current"), "date")
+
+    def test_am_handy_ohne_persoenlichen_zugang_wischt_man_tag_und_woche(self):
+        seite = self.persoenliche_handyseite()
+        # Auf einem Touch-Gerät denselben alten Elternzugang nutzen wie in den übrigen Tests.
+        seite.goto(self.basis)
+        seite.get_by_label("Zugangscode").fill(CODES[ELTERN])
+        seite.get_by_role("button", name="Anmelden").tap()
+        ansicht_oeffnen(seite, "#/tag/2026-12-02")
+        self.wischen(seite, seite.locator("main .handy-wischflaeche > .panel").first, -84)
+        seite.locator("main[data-route='#/tag/2026-12-03']").wait_for()
+        ansicht_oeffnen(seite, "#/woche/2026-12-09")
+        self.wischen(seite, seite.locator(".woche > li").first, 84)
+        seite.locator("main[data-route='#/woche/2026-12-02']").wait_for()
+
+    def test_datenabrufe_zeigen_beispielmodus_am_handy(self):
+        seite = self.persoenliche_handyseite()
+        seite.get_by_role("button", name=re.compile("Datenstand und Abrufe")).tap()
+        self.assertTrue(seite.get_by_text("Abrufe sind erst mit echten Daten verfügbar.").is_visible())
+        for aktion in ("Kalender abrufen", "MensaMax abrufen"):
+            knopf = seite.get_by_role("button", name=aktion, exact=True)
+            self.assertTrue(knopf.is_visible())
+            self.assertTrue(knopf.is_disabled())
+        self.pruefe_ohne_ueberlauf(seite, "Datenabrufe im Beispielmodus")
 
     def pruefe_wochenkopf(self, seite, name, pfeile=None):
         """Der Wochentitel ist nie abgeschnitten oder überlagert; sichtbare Pfeile haben 44 px."""

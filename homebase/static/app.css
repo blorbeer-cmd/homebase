@@ -127,11 +127,15 @@ a { color: var(--plum); }
 }
 .stand-knopf:hover { background: var(--lilac); }
 .stand-symbol { display: inline-flex; }
+@media (min-width: 760px) {
+  #stand-abrufe:not([hidden]) + .stand-text:not(:empty)::before { content: "·"; margin-inline-end: var(--space-1); }
+}
 .stand-wrap[data-stand="veraltet"] .stand-knopf,
 .stand-wrap[data-stand="unbekannt"] .stand-knopf { color: var(--alert); background: var(--apricot); }
 .stand-info {
   display: none; position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: 20;
   width: max-content; max-width: min(340px, calc(100vw - 2 * var(--space-3)));
+  max-height: 60dvh; overflow-y: auto;
   padding: var(--space-3) var(--space-4); border-radius: var(--radius-m);
   background: var(--sheet); color: var(--ink); border: 1px solid var(--edge);
   box-shadow: 0 8px 24px var(--shadow); font-size: var(--text-s);
@@ -147,15 +151,32 @@ a { color: var(--plum); }
   .stand-wrap { position: static; }
   .stand-info { left: var(--space-3); right: var(--space-3); top: 100%; width: auto; max-width: none; }
 }
-.stand-aktion { margin-top: var(--space-3); display: grid; gap: var(--space-2); justify-items: start; }
+.stand-aktion {
+  display: grid; gap: var(--space-2); min-width: 0; margin: 0 0 var(--space-3);
+  padding: 0 0 var(--space-3); border: 0; border-bottom: 1px solid var(--edge);
+}
 .stand-aktion button { min-height: var(--touch); }
 .stand-aktion p, .stand-aktion ul { margin: 0; }
+.stand-aktion:disabled :is(.abruf-zeitraum, [role="status"]) { display: none; }
+.stand-aktion button:disabled {
+  background: var(--paper); border-color: var(--edge); color: var(--muted-ink); cursor: not-allowed;
+}
 .stand-aktion ul { padding-left: var(--space-4); }
 .stand-aktion .problem { color: var(--berry); font-weight: 600; }
 .stand-aktion .abruf-gruppe { display: grid; gap: var(--space-2); justify-items: start; width: 100%; }
 .abruf-zeitraum { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .abruf-zeitraum select { min-height: var(--touch); max-width: 100%; }
 .abruf-gruppe .actions { margin: 0; }
+.panel[data-nur-lesen] { position: relative; }
+.panel[data-nur-lesen] > h2 { padding-inline-end: var(--touch); }
+.kurzhilfe summary {
+  position: absolute; inset: var(--space-2) var(--space-2) auto auto;
+  display: grid; place-items: center; width: var(--touch); height: var(--touch);
+  border-radius: var(--radius-s); color: var(--plum); cursor: pointer; list-style: none;
+}
+.kurzhilfe summary::-webkit-details-marker { display: none; }
+.kurzhilfe summary:hover, .kurzhilfe[open] summary { background: var(--lilac); }
+.kurzhilfe p { margin-block: var(--space-2); padding: var(--space-2); background: var(--paper); border-radius: var(--radius-s); }
 .abruf-einzel { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-1); }
 .icon-knopf { display: inline-flex; align-items: center; justify-content: center; min-width: var(--touch); min-height: var(--touch); padding: 0; }
 .icon-knopf .icon { width: 1.25em; height: 1.25em; }
@@ -288,7 +309,6 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   .persoenlicher-zugang .appbar:not(:has(.stand-wrap:not([hidden]))) { display: none; }
   .persoenlicher-zugang .appbar :is(.brand, nav, .profil-link) { display: none; }
   .persoenlicher-zugang main { padding-bottom: calc(var(--handy-nav-hoehe) + var(--space-3)); }
-  .persoenlicher-zugang:has(.handy-kopf) { background: var(--sheet); }
   .persoenlicher-zugang main:has(> .handy-kopf) { padding: 0 var(--space-3) calc(var(--handy-nav-hoehe) + var(--space-3)); }
   .persoenlicher-zugang main:has(> .handy-datumsleiste:not([hidden])) {
     padding-bottom: calc(var(--handy-nav-hoehe) + var(--handy-leisten-hoehe) + var(--space-3));
@@ -308,18 +328,31 @@ input.datum-wahl { width: auto; background: var(--sheet); }
     position: relative; display: flex; align-items: center; justify-content: space-between;
     gap: var(--space-1); min-height: 52px;
   }
+  .handy-datumkopf { margin-bottom: var(--space-2); border-bottom: 1px solid var(--edge); touch-action: manipulation; }
+  .handy-heute {
+    flex: none; min-width: var(--touch); padding-inline: var(--space-1);
+    color: var(--plum); font-size: var(--text-s); font-weight: 650;
+  }
+  .handy-heute[aria-current="date"] { border-color: var(--plum); background: var(--lilac); }
   .handy-datumwahl {
     display: flex; align-items: center; gap: var(--space-1); min-width: 0; text-align: left;
     font-weight: 650; font-size: 0.9375rem;
   }
-  .handy-datumwahl > span { white-space: nowrap; }
+  .handy-datumwahl > span { overflow-wrap: normal; }
+  .handy-wochenpfeil + .handy-datumwahl > span { white-space: nowrap; }
+  .ohne-wochenpfeile .handy-datumwahl > span { white-space: normal; }
+  @media (max-width: 359px) {
+    .handy-datumwahl { font-size: var(--text-s); }
+  }
   .handy-datumwahl .icon { width: 14px; height: 14px; color: var(--plum); }
   .handy-datumwahl[aria-expanded="true"] .icon { transform: rotate(180deg); }
-  .handy-kopf .stand-knopf {
+  :is(.appbar, .handy-kopf) .stand-knopf {
     display: grid; align-content: center; justify-items: center; gap: 1px; width: var(--touch);
     padding: 0 2px; font-size: 0.625rem; line-height: 1.05;
   }
-  .handy-kopf .stand-text:empty { display: none; }
+  .appbar .stand-knopf { width: auto; padding-inline: var(--space-1); white-space: nowrap; }
+  :is(.appbar, .handy-kopf) .stand-symbol .icon { width: 14px; height: 14px; }
+  :is(.appbar, .handy-kopf) .stand-text:empty { display: none; }
   .handy-kopf .stand-info { inset-inline: 0; }
   .handy-umschalter { display: flex; min-width: 0; flex: none; border: 0; padding: 0; margin: 0 0 0 auto; }
   .handy-umschalter label { display: grid; place-items: center; min-height: var(--touch); min-width: var(--touch); cursor: pointer; }
@@ -332,7 +365,7 @@ input.datum-wahl { width: auto; background: var(--sheet); }
     padding: 0 5px var(--space-2); margin: 0 calc(-1 * var(--space-3)) var(--space-3);
     background: var(--paper); border-block: 1px solid var(--edge);
   }
-  :is(.handy-monatstage, .handy-streifentage, .handy-woche) { touch-action: pan-y pinch-zoom; }
+  :is(.handy-monatstage, .handy-streifentage, .handy-wischflaeche) { touch-action: pan-y pinch-zoom; }
   :is(.handy-monatstage, .handy-streifentage) { user-select: none; }
   .handy-streifentage .handy-datum[data-aenderung]::after { inset: 8px 7px auto auto; }
   .handy-datum[data-stand-unklar]::before {
@@ -350,7 +383,10 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   .handy-kopf.ohne-wochenpfeile .handy-wochenpfeil:not(:focus-visible) {
     position: absolute; width: 1px; height: 1px; min-width: 0; min-height: 0; overflow: hidden; clip-path: inset(50%);
   }
-  .handy-woche { list-style: none; margin: 0; padding: 0; font-size: 0.875rem; }
+  .handy-woche {
+    list-style: none; margin: 0; padding: 0 var(--space-1); font-size: 0.875rem;
+    background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m);
+  }
   .handy-woche > li + li { border-top: 1px solid var(--edge); }
   /* Reicht der Platz neben dem Datum nicht (viele Kinder), rutschen die Kürzel in eine eigene Zeile statt den Text zu verdecken. */
   .handy-wochenzeile { display: flex; flex-wrap: wrap; align-items: center; }
@@ -368,13 +404,14 @@ input.datum-wahl { width: auto; background: var(--sheet); }
     content: "?"; position: absolute; inset: var(--space-1) auto auto 2px; font-size: 0.6875rem; font-weight: 650;
   }
   .handy-wochenstatus { margin: 0 0 var(--space-1); color: var(--alert); font-size: 0.75rem; }
-  .handy-wischhinweis { margin: var(--space-2) 0 0; color: var(--muted-ink); font-size: 0.75rem; text-align: center; }
   .handy-wochen-aenderung { color: var(--alert); }
   .handy-wochen-ruhig { font-weight: 600; }  /* eine bekannte Änderung ist keine offene Frage: neutral, nur kräftiger */
   .handy-wochenhinweis { margin-top: var(--space-2); }
   .handy-tag { display: grid; gap: var(--space-3); font-size: 0.9375rem; }
-  .handy-tag > .panel { padding: 0; border: 0; }
-  .handy-tag :is(h2, h3) { color: var(--muted-ink); font-size: var(--text-s); }
+  .handy-tag > .panel { padding: var(--space-3); }
+  .handy-tag h2 { font-size: var(--text-m); }
+  .handy-tag h3 { font-size: var(--text-s); }
+  .handy-tag .mein-tag > div { margin-top: var(--space-3); border-top: 1px solid var(--edge); }
   .handy-tag .mein-tag h2 { margin-bottom: var(--space-1); }
   .handy-tag .meine-aufgaben { gap: var(--space-1); }
   .handy-tag .meine-aufgaben > li {
@@ -708,7 +745,8 @@ input[type="text"] {
 }
 .umschalter-option {
   display: inline-flex; align-items: center; justify-content: center; min-height: var(--touch); min-width: var(--touch);
-  padding: 0 var(--space-4); border-radius: calc(var(--radius-m) - 3px); color: var(--ink); text-decoration: none; font-weight: 600;
+  padding: 0 var(--space-3); border-radius: calc(var(--radius-m) - 3px); color: var(--ink); text-decoration: none; font-weight: 600;
+  white-space: nowrap;
 }
 .umschalter-option:hover { background: var(--paper); color: var(--plum); }
 /* Auswahl und Mauszeiger unterscheiden sich: die Auswahl ist hell hinterlegt und hat einen Strich unten */
@@ -760,7 +798,6 @@ input[type="text"] {
   padding: var(--space-2) var(--space-4); background: var(--lilac); color: var(--plum); font-weight: 600;
 }
 @media (max-width: 479px) {
-  .unter-reiter { flex-wrap: nowrap; }
   .umschalter-option { padding: 0 var(--space-3); font-size: var(--text-s); }
 }
 
@@ -776,13 +813,12 @@ input[type="text"] {
 .datum-wahl { flex: none; width: 10rem; min-width: 0; }
 input.datum-wahl { width: 10rem; }
 @media (max-width: 479px) {
-  .nav-btn.jetzt { width: 6rem; }
+  .nav-btn.jetzt { width: auto; padding-inline: var(--space-2); }
   .datum-wahl, input.datum-wahl { width: 8.25rem; padding: 0 6px; }
 }
 @media (max-width: 359px) {
   /* Sehr schmale Handys: Heute und Pfeile behalten ihre Breite, das Datum füllt den Rest. */
   .datum-nav { gap: var(--space-1); width: 100%; }
-  .nav-btn.jetzt { width: 4.5rem; }
   .datum-wahl, input.datum-wahl { flex: 1 1 0; width: auto; padding: 0 4px; font-size: var(--text-s); }
 }
 .view-nav { align-items: flex-start; }
@@ -868,14 +904,15 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
     display: flex; width: 100%; margin: 0; padding: var(--space-1) 0; border: 0; border-bottom: 1px solid var(--edge);
     border-radius: 0; background: transparent;
   }
-  .persoenlicher-zugang main > .unter-reiter .umschalter-option { flex: 1 1 auto; padding-inline: var(--space-2); white-space: nowrap; }
+  .persoenlicher-zugang main > .unter-reiter .umschalter-option { flex: 1 1 auto; padding-inline: var(--space-2); }
   .persoenlicher-zugang main:has(> .unter-reiter + .handy-kopf) { padding-top: var(--space-1); }
   .handy-seitentitel { flex: 1; margin: 0; font-size: var(--text-xl); }
   /* Neben „Zurück“ bricht der Titel nicht mitten im Wort: passt er nicht daneben, steht er in einer eigenen Zeile */
   .handy-kopf.profil-kopf { flex-wrap: wrap; }
   .profil-kopf .handy-seitentitel { flex: 1 1 auto; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }  /* getrennt wird nur, wenn das Wort auch allein in der Zeile nicht passt */
   .handy-essen-aufruf {
-    display: flex; align-items: center; gap: var(--space-2); margin: var(--space-1) 0; padding: var(--space-2) var(--space-3);
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
+    margin: 0 0 var(--space-2); padding: var(--space-2) var(--space-3);
   }
   .handy-essen-aufruf > div { display: grid; flex: 1; font-size: 0.875rem; }
   .handy-woche .handy-wochentag > span:last-child { display: grid; }
@@ -884,12 +921,13 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
   .handy-woche .handy-wochentag > span:last-child small.handy-wochen-aenderung { color: var(--alert); }
   .handy-zeile {
     display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-2); align-items: center;
-    margin: 0; padding: var(--space-2) 0; border-top: 1px solid var(--edge); font-size: 0.875rem;
+    margin: var(--space-2) 0 0; padding: var(--space-2) var(--space-3); font-size: 0.875rem;
+    background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-s);
   }
   .handy-zeile > span { grid-column: 1; color: var(--muted-ink); }
   .handy-zeilenlink { min-height: var(--touch); color: var(--ink); text-decoration: none; }
   .handy-zeilenlink strong { color: var(--plum); }
-  .handy-zeilenlink .icon { grid-column: 2; grid-row: 1 / span 2; color: var(--muted-ink); }
+  .handy-zeilenlink .icon { grid-column: 2; grid-row: 1; color: var(--muted-ink); }
   .handy-zeilenlink:hover { background: var(--lilac); }
   .handy-essen-bestellen { margin-top: var(--space-3); }
   /* Auf 320 px bleiben die Tage mit 308 px Raster mindestens 44 px breit (Seitenrand 12 px, Raster darf 6 px hinein). */
@@ -970,10 +1008,8 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
 @media (min-width: 1000px) { .mit-kalender .woche { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); } }
 @media (min-width: 1400px) { .mit-kalender .woche { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 /* Tag/Woche und die Reiter von Organisieren sind gleich breit, damit die Datumsleiste daneben überall an derselben Stelle steht */
-.kopfzeile > .unter-reiter { flex: none; width: 14rem; }  /* breit genug für „Ausnahmen“ ohne Umbruch im Wort */
+.kopfzeile > .unter-reiter { flex: none; width: 14rem; margin: 0; }
 .kopfzeile > .unter-reiter .umschalter-option { flex: 1 1 0; justify-content: center; }
-.kopfzeile > .unter-reiter { box-sizing: border-box; height: 3.25rem; }
-.kopfzeile > .view-head { min-height: 3.25rem; }
 /* Unter 1360 px brechen Mein Tag, Woche und Essen gleich um: Reiter, dann Datumsleiste, dann Titel über Untertitel
    (ein Umbruchpunkt für alle drei Ansichten, kein Springen bei 1000 px; die Grenze lässt Reserve für breitere Schriften). */
 @media (max-width: 1359px) {

@@ -160,6 +160,7 @@ const ICONS = {
   links: ["M15 6l-6 6 6 6"],
   rechts: ["M9 6l6 6-6 6"],
   unten: ["M6 9l6 6 6-6"],
+  info: ["M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18", "M12 11v5", "M12 8v.1"],
   ok: ["M5 12l5 5 9-10"],
   aktualisieren: ["M20 11a8 8 0 0 0-14-4", "M4 4v4h4", "M4 13a8 8 0 0 0 14 4", "M20 20v-4h-4"],
   entfaellt: ["M4 6h16v14H4Z", "M4 10h16", "M8 3v4", "M16 3v4", "M9 13l6 5", "M15 13l-6 5"],
@@ -813,6 +814,8 @@ const standKnopf = document.getElementById("stand-knopf");
 const standInfo = document.getElementById("stand-info");
 const standListe = document.getElementById("stand-liste");
 const standAktion = document.getElementById("stand-aktion");
+const standAbrufe = document.getElementById("stand-abrufe");
+const standBeispiel = document.getElementById("stand-beispiel");
 const standPlatz = document.querySelector(".appbar-rechts");
 function standPlatzieren(ziel = standPlatz) {
   if (standWrap.parentElement === ziel) return;
@@ -896,10 +899,17 @@ function standSetzen(stand) {
   standWrap.hidden = false;
   standWrap.dataset.stand = stand.status;
   document.getElementById("stand-text").textContent = STAND_LABEL[stand.status];
-  standKnopf.setAttribute("aria-label", `Datenstand: ${stand.status === "aktuell" ? "aktuell" : STAND_LABEL[stand.status]}`);
+  const eltern = zustand.rolle === "eltern";
+  const abrufbar = abrufErlaubt();
+  const beschriftung = eltern ? "Datenstand und Abrufe" : "Datenstand";
+  standKnopf.setAttribute("aria-label", `${beschriftung}: ${STAND_LABEL[stand.status] || "aktuell"}`);
   standKnopf.querySelector(".stand-symbol").replaceChildren(icon(stand.status === "aktuell" ? "stand" : "warnung"));
-  standAktion.hidden = !abrufErlaubt();  // Abrufen darf nur Eltern, nur im Lesebetrieb
-  if (abrufErlaubt()) { mensaStatusLaden(); abrufAktualisieren(); }
+  standAbrufe.hidden = standAktion.hidden = !eltern;
+  const beispiel = eltern && !abrufbar;
+  standBeispiel.hidden = !beispiel;
+  standBeispiel.textContent = beispiel ? "Beispieldaten · Abrufe sind erst mit echten Daten verfügbar." : "";
+  standAktion.disabled = !abrufbar;
+  if (abrufbar) { mensaStatusLaden(); abrufAktualisieren(); }
   standListe.replaceChildren(
     el("strong", {}, "Datenstand"),
     el("ul", {}, stand.zeilen.map((z) => typeof z === "string"
@@ -970,6 +980,11 @@ function abrufZuruecksetzen() {
 function abrufIconKnopf(name, extra, onclick) {
   return el("button", { type: "button", class: "ghost icon-knopf", "aria-label": name, title: name, ...extra, onclick }, icon("aktualisieren"));
 }
+function kurzhilfe(titel, text) {
+  return el("details", { class: "kurzhilfe" },
+    el("summary", { title: titel, "aria-label": titel }, icon("info")),
+    el("p", { class: "small muted" }, text));
+}
 function abrufIconSetzen(knopf, laeuft) {
   if (laeuft) { knopf.setAttribute("aria-disabled", "true"); knopf.setAttribute("aria-busy", "true"); }
   else { knopf.removeAttribute("aria-disabled"); knopf.removeAttribute("aria-busy"); }
@@ -1019,7 +1034,7 @@ function kalenderBereich(id) {
     onclick: () => { if (!kalenderAbruf.laeuft) kalenderEinzelGestartet = false; kalenderAbrufen(); } }, "Kalender abrufen");
   const status = el("p", { role: "status", id: `${id}-status` });
   const huelle = el("div", { class: "abruf-gruppe", role: "group", "aria-label": "Kalender abrufen" },
-    el("strong", {}, "Kalender"), knopf, status);
+    knopf, status);
   return abrufRegistrieren(huelle, () => {
     abrufKnopfSetzen(knopf, kalenderAbruf.laeuft, "Kalender abrufen");
     status.className = kalenderAbruf.problem ? "small problem" : "small muted";
@@ -1082,7 +1097,6 @@ function mensaBereich(praefix, start) {
   const abbrechen = el("button", { type: "button", class: "ghost", id: `${praefix}-abbrechen`, onclick: mensaAbbrechen }, "Abbrechen");
   const status = el("div", { id: `${praefix}-abruf-status`, role: "status" });
   const huelle = el("div", { id: `${praefix}-abruf`, class: "abruf-gruppe", role: "group", "aria-label": "MensaMax abrufen" },
-    el("strong", {}, "MensaMax"),
     el("div", { class: "abruf-zeitraum" }, el("label", { for: `${praefix}-zeitraum` }, "Zeitraum"), zeitraum, woche),
     el("div", { class: "actions links" }, knopf, abbrechen), status);
   let optionen = "";
@@ -1099,7 +1113,7 @@ function mensaBereich(praefix, start) {
     const gewaehlt = [...frei].reverse().find(([n]) => n <= mensaAnzahl)?.[0];
     if (gewaehlt !== undefined) zeitraum.value = String(gewaehlt);
     zeitraum.disabled = laeuft || !frei.length;
-    woche.textContent = montag ? `ab der Woche vom ${datumLang(montag)}` : "";
+    woche.textContent = montag ? `Ab ${datumLang(montag)}` : "";
     const fokusAufAbbrechen = !laeuft && document.activeElement === abbrechen;  // wird gleich ausgeblendet
     abrufKnopfSetzen(knopf, laeuft, "MensaMax abrufen");
     if (!frei.length || !montag) knopf.setAttribute("aria-disabled", "true");
@@ -1380,17 +1394,17 @@ function navKnopf(href, text, richtung, beschriftung, aktiv = true) {
 const handyDatumFormat = new Intl.DateTimeFormat("de-DE", {
   weekday: "short", day: "numeric", month: "short", timeZone: "UTC",
 });
-const handyDatumKurz = new Intl.DateTimeFormat("de-DE", { day: "numeric", month: "short", timeZone: "UTC" });
 const handyMonatFormat = new Intl.DateTimeFormat("de-DE", { month: "long", year: "numeric", timeZone: "UTC" });
 const datumUTC = (iso) => new Date(`${iso}T00:00:00Z`);
 const tagPfad = (datum, heute) => datum === heute ? "#/heute" : `#/tag/${datum}`;
 const erlaubtesDatum = (datum) => datum >= ERSTES_DATUM && datum <= LETZTES_DATUM;
 
-function handyWischen(flaeche, weiter) {
+function handyWischen(flaeche, weiter, { nurHandy = false } = {}) {
   let start, klickSperre = 0;
   flaeche.addEventListener("pointerdown", (e) => {
-    klickSperre = 0;
     if (!e.isPrimary || e.pointerType !== "touch" || e.clientX < 20 || e.clientX > document.documentElement.clientWidth - 20) return;
+    if (nurHandy && !handyBreite.matches) return;
+    klickSperre = 0;
     start = { id: e.pointerId, x: e.clientX, y: e.clientY };
   });
   flaeche.addEventListener("pointermove", (e) => {
@@ -1440,9 +1454,23 @@ async function handyAenderungen(tage, status, offline) {
   }
 }
 
-// Gemeinsamer Kopf der kompakten Handyansichten: Datumsknopf mit Monatskalender, Tag/Woche-Umschalter und Datenstand,
-// unten die Tagesleiste (nur Tage). pfad: Ziel eines gewählten Tages (Standard: Tag bzw. Woche der Übersicht);
-// umschalter: Tag/Woche anzeigen. wochenWechsel(±1) wechselt die Woche (für Wischen über eine Wochenliste).
+function wochenZiel(datum, richtung) {
+  const start = plusTage(montagVon(datum), richtung * 7);
+  if (start > LETZTES_DATUM || plusTage(start, 6) < ERSTES_DATUM) return null;
+  return begrenzterTag(plusTage(datum, richtung * 7));
+}
+
+function datumWischflaeche(flaeche, datum, pfad, woche = false) {
+  flaeche.classList.add("handy-wischflaeche");
+  handyWischen(flaeche, (richtung) => {
+    const ziel = woche ? wochenZiel(datum, richtung) : plusTage(datum, richtung);
+    if (ziel && erlaubtesDatum(ziel)) location.hash = pfad(ziel);
+  }, { nurHandy: true });
+  return flaeche;
+}
+
+// Gemeinsamer Kopf der kompakten Handyansichten: Datumsknopf mit Monatskalender, Heute, Tag/Woche-Umschalter und Datenstand,
+// unten die Tagesleiste (nur Tage). pfad legt das Ziel eines gewählten Tages fest.
 // fest: PC-Variante – der Monatskalender steht dauerhaft offen in einer Spalte (kein Datumsknopf, keine Tagesleiste, Datenstand bleibt oben).
 // Ein Monat lässt sich im Kalender nur ansteuern, wenn er mindestens einen wählbaren Tag hat (gilt für Pfeile und Wischen,
 // im Tageskalender wie im Zeitraumkalender).
@@ -1458,7 +1486,7 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
   const wochenstart = montagVon(datum);
   const titel = woche
     ? `${datumKurz(wochenstart)} – ${datumKurz(plusTage(wochenstart, 6))}`
-    : datum === heute ? `Heute · ${handyDatumKurz.format(datumUTC(datum))}` : handyDatumFormat.format(datumUTC(datum));
+    : handyDatumFormat.format(datumUTC(datum));
   const oeffnen = el("button", {
     class: "handy-datumwahl", type: "button", "aria-expanded": "false", "aria-controls": "handy-monat",
     "aria-describedby": "handy-datum-hilfe", "data-fokus": "handy-datumwahl",
@@ -1470,23 +1498,18 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
       "data-fokus": istWoche ? "handy-woche" : "handy-tag",
       onchange: () => { location.hash = istWoche ? `#/woche/${datum}` : tagPfad(datum, heute); },
     }), el("span", {}, istWoche ? "Woche" : "Tag"))));
-  // Woche: Wechsel durch Wischen über die Liste (wochenWechsel), dazu kleine Pfeile neben dem Datum für Tastatur
-  // und Screenreader. Eine untere Leiste gibt es nur für Tage.
-  const wochenZiel = (richtung) => {
-    const start = plusTage(wochenstart, richtung * 7);
-    if (start > LETZTES_DATUM || plusTage(start, 6) < ERSTES_DATUM) return null;
-    const tag = plusTage(datum, richtung * 7);
-    return tag < ERSTES_DATUM ? ERSTES_DATUM : tag > LETZTES_DATUM ? LETZTES_DATUM : tag;
-  };
+  // In der Woche ergänzen Pfeile am Datum die Wischgeste. Eine untere Leiste gibt es nur für Tage.
   const wochenPfeil = (richtung, name) => {
-    const d = wochenZiel(richtung);
+    const d = wochenZiel(datum, richtung);
     return d
       ? el("a", { class: "handy-pfeil handy-wochenpfeil", href: springen(d), "aria-label": name }, icon(richtung < 0 ? "links" : "rechts"))
       : el("span", { class: "handy-pfeil handy-wochenpfeil", "aria-hidden": "true" });
   };
-  const kopf = el("header", { class: "handy-kopf" },
+  const kopf = el("header", { class: "handy-kopf handy-datumkopf" },
     el("h1", { class: "visually-hidden" }, woche ? "Woche" : "Mein Tag"),
     woche ? wochenPfeil(-1, "Vorige Woche") : null, oeffnen, woche ? wochenPfeil(1, "Nächste Woche") : null,
+    el("button", { class: "ghost handy-heute", type: "button", "data-fokus": "heute-link",
+      "aria-current": datum === heute ? "date" : null, onclick: () => waehlen(heute) }, "Heute"),
     mitUmschalter ? umschalter : null,
     el("span", { id: "handy-datum-hilfe", hidden: true }, "Monatskalender"));
   if (!fest) standPlatzieren(kopf);
@@ -1609,10 +1632,6 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
   }
   handyWischen(tageRaster, monatWechseln);
 
-  const wochenWechsel = (richtung) => {
-    const tag = wochenZiel(richtung);
-    if (tag) location.hash = springen(tag);
-  };
   if (!woche && !fest) {
     const letzterStart = plusTage(LETZTES_DATUM, -4);
     const begrenzterStart = (d) => d < ERSTES_DATUM ? ERSTES_DATUM : d > letzterStart ? letzterStart : d;
@@ -1635,7 +1654,7 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
     handyWischen(raster, weiter);
     zeigeTage();
   }
-  return { kopf, monat, leiste: fest ? null : leiste, wochenWechsel };
+  return { kopf, monat, leiste: fest ? null : leiste };
 }
 
 // Eine Tageszeile der Woche: Datum und Änderungen als Link zum Tag, daneben die Essenskürzel (eigene Knöpfe).
@@ -1762,7 +1781,7 @@ function tagesablauf(tag, offline, handy = false) {
   const eintraege = ablaufEintraege(tag, false, handy, !handy);
   if (!eintraege.length) {
     return offline || tagStandUnklar(tag)
-      ? el("p", { class: "muted small" }, "Keine bekannten Termine. Der Datenstand ist unklar (Symbol oben rechts).")
+      ? el("p", { class: "muted small" }, "Datenstand ist unklar.")
       : el("p", { class: "muted" }, "Keine Kita und keine Termine.");
   }
   return zeitachse(eintraege, false, handy, !handy);
@@ -1812,6 +1831,7 @@ function zeichneTag(route, daten, offline) {
   const familientablet = zustand.rolle === "familie";
   const handy = persoenlich && persoenlichesHandy();
   const istHeute = tag.ist_heute;
+  const springen = (d) => tagPfad(d, daten.heute);
   standSetzen(datenstand(handy ? [tag] : [tag, daten.morgen], daten, offline));
   const bearbeiten = zustand.rolle === "eltern"
     ? el("button", { type: "button", class: "nav-btn ghost", onclick: () => tagBearbeiten(tag) },
@@ -1840,7 +1860,8 @@ function zeichneTag(route, daten, offline) {
     offline ? null : kalenderEinzel(kalenderstandUnklar(tag)));
   if (handy) {
     const datum = handyDatum(tag.datum, daten.heute, false, offline);
-    inhalt.replaceChildren(datum.kopf, datum.monat, el("div", { class: "handy-tag" }, meinTag(tag, offline, true), haupt), datum.leiste);
+    const tagInhalt = el("div", { class: "handy-tag" }, meinTag(tag, offline, true), haupt);
+    inhalt.replaceChildren(datum.kopf, datum.monat, datumWischflaeche(tagInhalt, tag.datum, springen), datum.leiste);
     return;
   }
   const morgen = abholKarte(daten.morgen, offline, true, familientablet);
@@ -1852,7 +1873,7 @@ function zeichneTag(route, daten, offline) {
   // PC, persönlicher Zugang: der Monatskalender steht fest in einer Spalte neben dem Tag.
   const kalender = persoenlich ? handyDatum(tag.datum, daten.heute, false, offline, { umschalter: false, fest: true }) : null;
   inhalt.replaceChildren(kopfzeile(ansichtUmschalter("tag", tag.datum, daten.heute), kopf),
-    kalender ? mitKalenderSpalte(kalender.monat, inhaltTag) : inhaltTag);
+    kalender ? mitKalenderSpalte(kalender.monat, inhaltTag) : datumWischflaeche(inhaltTag, tag.datum, springen));
 }
 
 // Einzeilige Kopfzeile am PC und Tablet: Tag/Woche, Datum und Titel nebeneinander (bricht bei wenig Platz um).
@@ -1911,29 +1932,30 @@ function zeichneWoche(route, daten, offline) {
     offline ? "Aktueller Stand unbekannt" : standUnklar ? "Datenstand teilweise unklar" : null,
   ].filter(Boolean).join(", ") || "alles geregelt";
   const tagImUmschalter = daten.heute >= daten.start && daten.heute <= daten.ende ? daten.heute : daten.start;
+  const auswahl = route.datum || begrenzterTag(tagImUmschalter);
+  const springen = (d) => `#/woche/${d}`;
   const kalenderUnklarWoche = daten.tage.some(kalenderstandUnklar);
   const kalenderHinweis = offline ? null : kalenderEinzel(kalenderUnklarWoche);
   if (persoenlichesHandy()) {
-    const datum = handyDatum(route.datum || tagImUmschalter, daten.heute, true, offline);
+    const datum = handyDatum(auswahl, daten.heute, true, offline);
     const liste = el("ol", { class: "handy-woche", "aria-label": "Tage der Woche" }, daten.tage.map((t) => handyWochenTag(t, offline)));
-    handyWischen(liste, datum.wochenWechsel);
     const unklar = offline ? `? ${zustand.offlineGrund === "server" ? "Abruf fehlgeschlagen" : "Offline"}: Stand unbekannt` : standUnklar ? "? Stand für einzelne Tage unklar" : null;
     inhalt.replaceChildren(...[datum.kopf, datum.monat,
-      unklar ? el("p", { class: "handy-wochenstatus" }, unklar) : null, liste,
-      kalenderHinweis ? el("div", { class: "handy-wochenhinweis" }, kalenderHinweis) : null,
-      el("p", { class: "handy-wischhinweis", "aria-hidden": "true" }, "← Wischen für andere Wochen →")].filter(Boolean));
+      unklar ? el("p", { class: "handy-wochenstatus" }, unklar) : null, datumWischflaeche(liste, auswahl, springen, true),
+      kalenderHinweis ? el("div", { class: "handy-wochenhinweis" }, kalenderHinweis) : null].filter(Boolean));
     return;
   }
   const wochenInhalt = el("div", { class: "wochen-inhalt" }, ...[
     kalenderHinweis && el("div", { class: "panel" },
       kalenderUnklarWoche ? el("p", { class: "small" }, "Der Kalenderstand ist für einzelne Tage unklar.") : null, kalenderHinweis),
     el("ol", { class: "woche", "aria-label": "Tage der Woche" }, daten.tage.map(tagKarte))].filter(Boolean));
-  const kalender = zustand.person ? handyDatum(route.datum || tagImUmschalter, daten.heute, true, offline, { umschalter: false, fest: true }) : null;
+  const kalender = zustand.person ? handyDatum(auswahl, daten.heute, true, offline, { umschalter: false, fest: true }) : null;
   inhalt.replaceChildren(kopfzeile(ansichtUmschalter("woche", tagImUmschalter, daten.heute), wochenKopf("Woche", daten, zusammenfassung, "woche")),
-    kalender ? mitKalenderSpalte(kalender.monat, wochenInhalt) : wochenInhalt);
+    kalender ? mitKalenderSpalte(kalender.monat, wochenInhalt) : datumWischflaeche(wochenInhalt, auswahl, springen, true));
 }
 
 // ---------- Essen ----------
+const essenPfad = (d) => `#/organisieren/essen/${d}`;
 function zeichneEssen(daten, offline) {
   standSetzen(datenstand(daten.tage, daten, offline));
   const eltern = daten.rolle === "eltern";
@@ -1960,8 +1982,8 @@ function zeichneEssen(daten, offline) {
   if (eltern && daten.lesebetrieb && !buchenEin) {
     bestellen = el("section", { class: "panel", "aria-labelledby": "bestellen-titel", "data-nur-lesen": "" },
       el("h2", { id: "bestellen-titel" }, "Bestellen und abbestellen"),
-      el("p", {}, "homebase liest MensaMax nur. Bestellen und abbestellen bitte direkt in MensaMax oder im Programm Familienmensa."),
-      el("p", { class: "small muted" }, "Danach hier „MensaMax abrufen“ wählen: homebase liest den gewählten Zeitraum ab der angezeigten Woche neu."),
+      el("p", {}, "homebase liest MensaMax nur."),
+      kurzhilfe("Hilfe zu MensaMax", "Bestellungen ändern Sie in MensaMax oder Familienmensa. Mit „MensaMax abrufen“ aktualisieren Sie anschließend den Stand ab der angezeigten Woche."),
       mensaBereich("mensa", () => montagVon(daten.start)));
     mensaStatusLaden();
   } else if (eltern) {
@@ -2023,12 +2045,11 @@ function zeichneEssen(daten, offline) {
     bestellen = el("section", { class: "panel", "aria-labelledby": "bestellen-titel" },
       el("h2", { id: "bestellen-titel" }, "Bestellen und abbestellen"),
       offen.length
-        ? [el("p", { class: "small muted" }, "Diese Tage haben Kita mit Mittagessen, laut MensaMax ist aber nichts bestellt."),
-          el("ul", { class: "auswahl" }, auswahl.map((a) => a.zeile)), summe]
+        ? [el("ul", { class: "auswahl" }, auswahl.map((a) => a.zeile)), summe]
         : el("p", { class: "muted" }, "In dieser Woche fehlt kein bestätigtes Mittagessen."),
       wochenMeldung, el("div", { class: "actions links" }, knopf, zumAbbestellen), wochenVorschau,
       el("p", { class: "small muted" }, buchenEin ? ECHT_BUCHEN_HINWEIS
-        : "Simulation mit Beispieldaten: Es wird nichts bei MensaMax bestellt. Für Urlaub oder längere Abwesenheit: „Für einen Zeitraum bestellen oder abbestellen“."),
+        : "Beispieldaten · Bestellung wird simuliert."),
       buchenEin ? mensaBereich("mensa", () => montagVon(daten.start)) : null);
     if (buchenEin) mensaStatusLaden();
   }
@@ -2045,7 +2066,8 @@ function zeichneEssen(daten, offline) {
       el("section", { class: "panel", "aria-labelledby": "essen-woche-titel" },
         el("h2", { id: "essen-woche-titel" }, "Mittagessen der Woche"),
         el("p", { class: "small muted" }, `Quelle: ${daten.tage[0].kinder[0]?.essen.quelle || "–"}`),
-        kinder.length ? el("ol", { class: "essen-liste" }, zeilen) : el("p", { class: "muted" }, "Keine Kinder hinterlegt.")),
+        kinder.length ? datumWischflaeche(el("ol", { class: "essen-liste" }, zeilen), begrenzterTag(daten.start), essenPfad, true)
+          : el("p", { class: "muted" }, "Keine Kinder hinterlegt.")),
       el("div", { class: "side" }, guthaben, bestellen)),
     eltern && (!daten.lesebetrieb || buchenEin) ? zeitraumBestellen(daten) : null].filter(Boolean));
   if (mensaFokus) document.getElementById(mensaFokus)?.focus({ preventScroll: true });  // Neuzeichnen im Hintergrund
@@ -2069,8 +2091,8 @@ function essenHandy(daten, offline, { guthaben, bestellen, zeitraum }) {
     return;
   }
   const tagImKopf = daten.heute >= daten.start && daten.heute <= daten.ende ? daten.heute : daten.start;
-  const datum = handyDatum(zustand.ansicht?.datum || tagImKopf, daten.heute, true, offline,
-    { pfad: (d) => `#/organisieren/essen/${d}`, umschalter: false });
+  const auswahl = zustand.ansicht?.datum || begrenzterTag(tagImKopf);
+  const datum = handyDatum(auswahl, daten.heute, true, offline, { pfad: essenPfad, umschalter: false });
   datum.kopf.querySelector("h1").textContent = "Essen";
   const fehlt = daten.tage.flatMap((tag) => tag.kinder.filter((k) => k.essen.hinweis_art === "essen_fehlt").map((k) => ({ tag, k })));
   const aufruf = bestellen && fehlt.length ? el("div", { class: "hinweis handy-essen-aufruf" },
@@ -2095,17 +2117,16 @@ function essenHandy(daten, offline, { guthaben, bestellen, zeitraum }) {
         tag.kinder.map((k) => el("small", { class: k.essen.hinweis ? "handy-wochen-aenderung" : null }, kindText(k))))),
       kuerzelReihe(tag));
   }));
-  handyWischen(liste, datum.wochenWechsel);
   const guthabenZeile = guthaben?.length ? el("p", { class: "handy-zeile" }, el("strong", {}, "Guthaben"),
     el("span", {}, new Set(guthaben.map((g) => g.abgerufen)).size === 1
       ? `${guthaben.map((g) => `${g.name} ${euro(g.betrag_cent)}`).join(" · ")} · Stand ${standText(guthaben[0].abgerufen)}`
       : guthaben.map((g) => `${g.name} ${euro(g.betrag_cent)} (Stand ${standText(g.abgerufen)})`).join(" · "))) : null;
   const zeitraumZeile = zeitraum ? el("a", { class: "handy-zeile handy-zeilenlink", href: zeitraumPfad(begrenzterTag(daten.start)) },
-    el("strong", {}, "Für einen Zeitraum bestellen oder abbestellen"), el("span", {}, "Urlaub, längere Abwesenheit"), icon("rechts")) : null;
+    el("strong", {}, "Für einen Zeitraum bestellen oder abbestellen"), icon("rechts")) : null;
   inhalt.replaceChildren(...[organisierenTabs("essen"), datum.kopf, datum.monat,
     zustand.bestellErgebnis ? ergebnisKarte(zustand.bestellErgebnis) : null, aufruf,
     offline ? el("p", { class: "handy-wochenstatus" }, `? ${zustand.offlineGrund === "server" ? "Abruf fehlgeschlagen" : "Offline"}: Stand unbekannt`) : null,
-    liste, el("p", { class: "handy-wischhinweis", "aria-hidden": "true" }, "← Wischen für andere Wochen →"),
+    datumWischflaeche(liste, auswahl, essenPfad, true),
     guthabenZeile, zeitraumZeile, bestellen ? el("div", { class: "handy-essen-bestellen" }, bestellen) : null].filter(Boolean));
 }
 
@@ -4341,9 +4362,7 @@ async function zeichnePlanen(vorgabe = null, bereich = "ausnahmen") {
     : handy ? [organisierenTabs(bereich), el("header", { class: "handy-kopf" },
     formularSeite ? el("a", { class: "handy-zurueck", href: "#/organisieren/ausnahmen" }, icon("links"), "Ausnahmen") : null,
     el("h1", { class: "handy-seitentitel" }, formularSeite ? "Neue Ausnahme" : "Ausnahmen"))]
-    : [organisierenTabs(bereich), el("div", { class: "view-head" },
-      el("div", {}, el("h1", {}, "Ausnahmen"),
-        el("p", { class: "sub" }, "Abweichungen der Kinder eintragen; Termine der Erwachsenen kommen aus dem Kalender")))];
+    : [organisierenTabs(bereich), el("div", { class: "view-head" }, el("h1", {}, "Ausnahmen"))];
   if (!planung.aenderbar) {
     inhalt.replaceChildren(...kopf, el("section", { class: "panel" },
       el("h2", {}, "Planen ist noch nicht eingerichtet"),

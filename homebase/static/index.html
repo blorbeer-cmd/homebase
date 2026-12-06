@@ -27,16 +27,19 @@
     </nav>
     <div class="appbar-rechts">
       <div class="stand-wrap" id="stand-wrap" hidden>
-        <button type="button" class="stand-knopf" id="stand-knopf" aria-expanded="false" aria-controls="stand-info" aria-describedby="stand-info">
+        <button type="button" class="stand-knopf" id="stand-knopf" aria-expanded="false" aria-controls="stand-info">
           <span class="stand-symbol" aria-hidden="true"></span>
+          <span id="stand-abrufe" hidden>Abrufen</span>
           <span class="stand-text" id="stand-text"></span>
         </button>
         <div class="stand-info" id="stand-info" role="group" aria-label="Datenstand">
-          <div id="stand-liste"></div>
-          <div class="stand-aktion" id="stand-aktion" hidden>
+          <fieldset class="stand-aktion" id="stand-aktion" hidden>
+            <legend class="visually-hidden">Daten abrufen</legend>
+            <p id="stand-beispiel" class="small muted" hidden></p>
             <div id="stand-kalender"></div>
             <div id="stand-mensa"></div>
-          </div>
+          </fieldset>
+          <div id="stand-liste"></div>
         </div>
       </div>
       <a href="#/profil" class="profil-link" data-nav="profil">
