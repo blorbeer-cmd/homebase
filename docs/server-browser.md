@@ -11,7 +11,7 @@ kann. Auf dem Windows-PC bleibt Microsoft Edge der Browser.
 | Playwright für Python | 1.65.2 (gleich wie `requirements.txt` des Windows-PCs) | Apache-2.0 | PyPI |
 | greenlet (von Playwright benötigt) | 3.5.6 | MIT und PSF-2.0 | PyPI |
 | Chromium „Headless Shell“ | 159.0.8154.6 (Chrome for Testing, Build 1255), genau die zu Playwright 1.65.2 gehörende Version | BSD-3-Clause (Chromium) | `python -m playwright install --only-shell chromium` |
-| Systembibliotheken für Chromium | aus Debian trixie beim Bauen | jeweilige Debian-Lizenzen | `--with-deps` |
+| Systembibliotheken für Chromium | aus Debian trixie beim Bauen | jeweilige Debian-Lizenzen | Chromium-Liste von Playwright für Debian 13, ohne Xvfb und Testschriften |
 
 Warum diese Wahl:
 
@@ -25,8 +25,11 @@ Warum diese Wahl:
   keine beliebigen Seiten. Updates von Playwright kommen per PR (wie alle fremden Pakete); dabei
   `homebase/requirements.txt` und `requirements.txt` gemeinsam anheben.
 
-Größe: Das Image wächst durch Browser und Bibliotheken deutlich (die genaue Zahl steht im CI-Lauf „Docker“ im
-Schritt „Image-Größe“). Beim Abruf braucht der Browser kurzzeitig etwa 200 bis 400 MB Arbeitsspeicher; danach
+Größe: Das Image wächst durch Browser und Bibliotheken deutlich. `docker image ls` zeigt im CI-Lauf rund 1,2 GB statt
+rund 0,2 GB (Stand 06.12.2026; die aktuelle Zahl steht in jedem CI-Lauf „Docker“ im Schritt „Image-Größe“). Davon sind
+etwa 280 MB der Browser und 160 MB Playwright samt Node-Treiber; heruntergeladen wird komprimiert deutlich weniger, und
+nur beim ersten Update mit Browser. `--with-deps` hätte zusätzlich Xvfb und große Schriftpakete für Testläufe geholt
+(rund 150 MB mehr) und wird deshalb nicht genutzt. Beim Abruf braucht der Browser kurzzeitig etwa 200 bis 400 MB Arbeitsspeicher; danach
 wird er beendet. Das passt zur VM `apps` (Home-Lab-Repo, ADR 0004).
 
 ## Laufzeit im Container
