@@ -36,6 +36,13 @@ class AbrufFehler(RuntimeError):
     pass
 
 
+class AbrufBelegt(AbrufFehler):
+    """Ein anderer Abruf hält die Sperre (abruf.allein)."""
+
+
+BELEGT = 3  # Rückgabe von main(), wenn gerade ein anderer Abruf läuft (der Zeitplan versucht es dann bald erneut)
+
+
 @contextmanager
 def allein(ordner: Path):
     """Verhindert zwei gleichzeitige Abrufe (z. B. geplante Aufgabe und Handstart)."""
@@ -49,7 +56,7 @@ def allein(ordner: Path):
                 import fcntl
                 fcntl.flock(datei.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
-            raise AbrufFehler("Ein anderer Abruf läuft gerade. Bitte später erneut starten.") from None
+            raise AbrufBelegt("Ein anderer Abruf läuft gerade. Bitte später erneut starten.") from None
         try:
             yield
         finally:
@@ -297,6 +304,9 @@ def main(argv: list[str] | None = None) -> int:
                 kanal = os.environ.get("HOMEBASE_BROWSER_KANAL", "msedge") or None
                 meldungen += mensamax_abrufen(speicher, quellen, geheim, jetzt, kanal) if quellen.mensamax else ["Kein MensaMax-Konto zugeordnet."]
             speicher.aufraeumen(jetzt)
+    except AbrufBelegt as fehler:
+        print(f"Abruf nicht möglich: {fehler}", file=sys.stderr)
+        return BELEGT
     except (AbrufFehler, daten_modul.DatenFehler, geheim_modul.GeheimFehler) as fehler:
         print(f"Abruf nicht möglich: {fehler}", file=sys.stderr)
         return 2

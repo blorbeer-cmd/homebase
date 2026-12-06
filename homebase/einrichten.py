@@ -1,9 +1,13 @@
 """Zugänge für den lesenden Pilot einrichten, prüfen und widerrufen.
 
     python -m homebase.einrichten status
-    python -m homebase.einrichten google --client client_secret.json [--konto standard]
+    python -m homebase.einrichten google --client client_secret.json [--konto standard] [--einfuegen]
     python -m homebase.einrichten mensamax [--kind ID]
     python -m homebase.einrichten loeschen
+
+Auf dem Home-Lab-Server (HOMEBASE_SERVER=ein, docs/server-betrieb.md) läuft die Google-Zustimmung mit
+"--einfuegen": Die Rückleitung von Google endet im Browser des PCs auf einer Fehlerseite; deren Adresse wird ins
+Terminal eingefügt. "--client -" fragt dort statt einer Datei nach dem Inhalt der Client-Datei (eine Zeile).
 
 Zugangsdaten landen nur im Windows-Anmeldespeicher (bzw. HOMEBASE_GEHEIMORDNER) und werden nie
 angezeigt. "loeschen" entfernt alle gespeicherten Zugänge und alle abgerufenen Daten (Widerruf, E7);
@@ -96,6 +100,34 @@ def rueckleitung_abwarten(zustand: str, wartezeit: float = WARTEZEIT):
     return f"http://127.0.0.1:{server.server_address[1]}", abwarten
 
 
+EINFUEGEN_PORT = 8799  # nur Teil der Adresse; auf diesem Port lauscht nichts
+
+
+def rueckleitung_einfuegen(zustand: str, eingabe=input, port: int = EINFUEGEN_PORT):
+    """Server ohne Browser: Google leitet nach der Zustimmung auf http://127.0.0.1:<port>/ des PCs um. Dort lauscht nichts,
+    der Browser zeigt eine Fehlerseite; ihre Adresse (mit code und state) wird ins Terminal eingefügt. Gibt (Adresse,
+    Abwarten-Funktion) zurück wie rueckleitung_abwarten."""
+    rueckleitung = f"http://127.0.0.1:{port}/"
+
+    def abwarten() -> str:
+        text = eingabe("Adresse aus der Adresszeile des Browsers hier einfügen und Enter drücken: ").strip()
+        teile = urlsplit(text)
+        if teile.scheme != "http" or teile.hostname != "127.0.0.1" or teile.port != port or len(text) > 4000:
+            raise google_kalender.KalenderFehler("Das ist nicht die erwartete Adresse (http://127.0.0.1:"
+                                                 f"{port}/?…). Einrichtung bitte wiederholen.")
+        werte = parse_qs(teile.query)
+        if werte.get("state", [""])[0] != zustand:
+            raise google_kalender.KalenderFehler("Antwort passt nicht zu dieser Einrichtung (state).")
+        if "error" in werte:
+            raise google_kalender.KalenderFehler("Zustimmung bei Google abgelehnt oder abgebrochen.")
+        code = werte.get("code", [""])[0]
+        if not code:
+            raise google_kalender.KalenderFehler("Google hat keinen Code geliefert.")
+        return code
+
+    return rueckleitung, abwarten
+
+
 def schreiben_ohne_widerruf(geheim, speicher, name: str, wert: str, widerruf: str | None) -> bool:
     """Speichert einen Zugang nur, wenn seit Beginn der Einrichtung (widerruf: Stand von speicher.widerruf_stand())
     kein vollständiger Widerruf lief. Erst schreiben, dann erneut prüfen: Lief der Widerruf genau dazwischen, wird
@@ -113,15 +145,22 @@ def schreiben_ohne_widerruf(geheim, speicher, name: str, wert: str, widerruf: st
 
 
 def google_einrichten(client_id: str, client_secret: str, konto: str, geheim, oeffnen=webbrowser.open, speicher=None,
-                      auth_url: str = google_kalender.AUTH_URL, token_url: str = google_kalender.TOKEN_URL) -> None:
+                      auth_url: str = google_kalender.AUTH_URL, token_url: str = google_kalender.TOKEN_URL,
+                      einfuegen: bool = False, eingabe=input) -> None:
     zustand = secrets.token_urlsafe(24)
     pruefwert, herausforderung = google_kalender.pkce()
     widerruf = speicher.widerruf_stand() if speicher is not None else None
-    rueckleitung, abwarten = rueckleitung_abwarten(zustand)
+    rueckleitung, abwarten = rueckleitung_einfuegen(zustand, eingabe) if einfuegen else rueckleitung_abwarten(zustand)
     adresse = google_kalender.anmeldeadresse(client_id, rueckleitung, zustand, herausforderung, auth_url)
-    print("Im Browser mit dem Google-Konto anmelden und nur die beiden Leserechte (Termine, Kalenderliste) erlauben.")
-    print("Falls sich kein Browser öffnet, diese Adresse öffnen:\n" + adresse)
-    oeffnen(adresse)
+    if einfuegen:
+        print("1. Diese Adresse am PC im Browser öffnen, mit dem Google-Konto anmelden und nur die beiden Leserechte "
+              "(Termine, Kalenderliste) erlauben:\n" + adresse)
+        print("2. Danach zeigt der Browser „Seite nicht erreichbar“ (127.0.0.1). Das ist richtig: die ganze Adresse aus der "
+              "Adresszeile kopieren.")
+    else:
+        print("Im Browser mit dem Google-Konto anmelden und nur die beiden Leserechte (Termine, Kalenderliste) erlauben.")
+        print("Falls sich kein Browser öffnet, diese Adresse öffnen:\n" + adresse)
+        oeffnen(adresse)
     code = abwarten()
     zugang = google_kalender.code_einloesen(client_id, client_secret, code, rueckleitung, pruefwert, token_url)
     google_kalender.zugriffstoken(zugang, token_url)  # sofort prüfen, dass der Zugang funktioniert
@@ -150,8 +189,9 @@ def main(argv: list[str] | None = None) -> int:
     befehle = parser.add_subparsers(dest="befehl", required=True)
     befehle.add_parser("status")
     g = befehle.add_parser("google")
-    g.add_argument("--client", required=True, help="von Google heruntergeladene Client-Datei (Desktop-App)")
+    g.add_argument("--client", required=True, help="von Google heruntergeladene Client-Datei (Desktop-App); '-' = Inhalt einfügen")
     g.add_argument("--konto", default="standard")
+    g.add_argument("--einfuegen", action="store_true", help="ohne Browser auf diesem Rechner (Server): Rückleitungsadresse einfügen")
     m = befehle.add_parser("mensamax")
     m.add_argument("--kind")
     befehle.add_parser("loeschen")
@@ -172,8 +212,12 @@ def main(argv: list[str] | None = None) -> int:
             if args.konto not in quellen.google_konten:
                 print(f"Kein Kalender in der Familiendatei nutzt das Google-Konto '{args.konto}'.", file=sys.stderr)
                 return 2
-            client_id, client_secret = client_lesen(args.client)
-            google_einrichten(client_id, client_secret, args.konto, geheim, speicher=speicher)
+            if args.client == "-":
+                client_id, client_secret = client_aus_text(input("Inhalt der Client-Datei (client_secret….json) einfügen: "))
+            else:
+                client_id, client_secret = client_lesen(args.client)
+            einfuegen = args.einfuegen or geheim_modul.server_betrieb()
+            google_einrichten(client_id, client_secret, args.konto, geheim, speicher=speicher, einfuegen=einfuegen)
             print(f"Google-Zugang '{args.konto}' gespeichert (nur Leserechte).")
             return 0
         if args.befehl == "mensamax":

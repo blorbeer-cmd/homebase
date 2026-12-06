@@ -326,9 +326,9 @@ python -m homebase
 Der Abruf nennt je Kalender die Anzahl der Termine und je Kind und Woche „gelesen“ oder den
 Fehler, nie Titel oder Gerichte. `python -m homebase.abruf protokoll` zeigt die letzten Abrufe.
 homebase ist im Lesebetrieb nur auf diesem PC erreichbar. Ist `HOMEBASE_HOST` auf etwas anderes
-als `127.0.0.1` oder `localhost` gesetzt, startet homebase im Lesebetrieb nicht (auch nicht
-im Docker-Container, der dafür nicht vorgesehen ist). Zugriff vom Handy im Heimnetz ist eine eigene
-Entscheidung und nicht Teil dieses Schritts.
+als `127.0.0.1` oder `localhost` gesetzt, startet homebase im Lesebetrieb nicht. Einzige Ausnahme ist
+der Home-Lab-Server mit `HOMEBASE_SERVER=ein` und den Bedingungen aus [`server-betrieb.md`](server-betrieb.md)
+(hinter Traefik, persönliche Codes, Zugangsdaten auf eigenem Datenträger).
 
 ### 5. Abruf planen (Windows-Aufgabenplanung)
 
