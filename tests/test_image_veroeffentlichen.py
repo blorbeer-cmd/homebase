@@ -87,6 +87,9 @@ class KanalNurVorwaerts(unittest.TestCase):
             self._git("-c", "user.name=Test", "-c", "user.email=t@example.org", "commit", "-qm", f"Stand {nr}")
             self.commits.append(self._git("rev-parse", "HEAD").strip())
 
+        # Simulierte letzte Revision aus dem alten Repo (im Test-Repo unbekannt).
+        self.alt = "7" * 40
+
     def _git(self, *args):
         return subprocess.run(["git", *args], cwd=self.git, check=True, capture_output=True, text=True).stdout
 
@@ -105,6 +108,7 @@ class KanalNurVorwaerts(unittest.TestCase):
             COMMIT=kandidat,
             GH_TOKEN="test-token-kein-echter",
             GITHUB_STEP_SUMMARY="",
+            ALT_REVISION=self.alt[:7],
         )
         if erstellt is not None:
             env["FAKE_ERSTELLT"] = erstellt
@@ -145,25 +149,33 @@ class KanalNurVorwaerts(unittest.TestCase):
         self.assertFalse(self._main_gepusht(aufrufe))
 
     def test_unbekannter_veroeffentlichter_commit_laesst_main_stehen(self):
-        # Fremder Commit, dessen Image nach dem neuen Commit gebaut wurde (Standard: 2099).
-        ergebnis, aufrufe = self._lauf(self.commits[2], "f" * 40)
+        # Altes Image, aber nach dem neuen Commit gebaut (Standard: 2099).
+        ergebnis, aufrufe = self._lauf(self.commits[2], self.alt)
         self.assertEqual(ergebnis.returncode, 0, ergebnis.stderr)
         self.assertFalse(self._main_gepusht(aufrufe))
 
-    def test_fremder_commit_mit_aelterem_image_verschiebt_main(self):
-        # Umzug ins neue Repo (05.12.2026): :main zeigte auf einen Commit des alten Repos, dessen
-        # Image vor dem neuen Commit gebaut wurde. Sonst rückte :main nie mehr vor.
-        ergebnis, aufrufe = self._lauf(self.commits[2], "f" * 40, erstellt="2000-01-01T00:00:00.5Z")
+    def test_altes_image_aus_dem_umzug_wird_ersetzt(self):
+        # Umzug ins neue Repo (05.12.2026): :main zeigte auf das letzte Image des alten Repos, das
+        # vor dem neuen Commit gebaut wurde. Sonst rückte :main nie mehr vor.
+        ergebnis, aufrufe = self._lauf(self.commits[2], self.alt, erstellt="2000-01-01T00:00:00.5Z")
         self.assertEqual(ergebnis.returncode, 0, ergebnis.stderr)
         self.assertTrue(self._main_gepusht(aufrufe))
-        self.assertIn("fremder Historie", ergebnis.stdout)
+        self.assertIn("alten Repo", ergebnis.stdout)
         self.assertLess(aufrufe.index(f"push {REPO}:main-20261204-{self.commits[2][:7]}"),
                         aufrufe.index(f"push {REPO}:main"))
 
-    def test_fremder_commit_ohne_lesbaren_bauzeitpunkt_laesst_main_stehen(self):
+    def test_anderer_unbekannter_revisionswert_laesst_main_stehen(self):
+        # Review PR #16: nur das bekannte Alt-Image ist ausgenommen, kein beliebiger fremder Wert.
+        for wert in ("unknown", "f" * 40, self.alt[:7], self.alt[:7] + "x" * 33):
+            with self.subTest(wert=wert):
+                ergebnis, aufrufe = self._lauf(self.commits[2], wert, erstellt="2000-01-01T00:00:00Z")
+                self.assertEqual(ergebnis.returncode, 0, ergebnis.stderr)
+                self.assertFalse(self._main_gepusht(aufrufe))
+
+    def test_altes_image_ohne_lesbaren_bauzeitpunkt_laesst_main_stehen(self):
         for erstellt in ("FEHLER", "kein Datum", ""):
             with self.subTest(erstellt=erstellt):
-                ergebnis, aufrufe = self._lauf(self.commits[2], "f" * 40, erstellt=erstellt)
+                ergebnis, aufrufe = self._lauf(self.commits[2], self.alt, erstellt=erstellt)
                 self.assertEqual(ergebnis.returncode, 0, ergebnis.stderr)
                 self.assertFalse(self._main_gepusht(aufrufe))
 

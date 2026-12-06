@@ -8,14 +8,15 @@
 #      Server würde sonst auf alten Code wechseln (ADR 0006 im Home-Lab-Repo). Bei demselben
 #      Commit bleibt :main ebenfalls stehen, sonst würde der Server dieselbe Version neu ausrollen.
 #      Trägt :main keine Revision, bricht der Lauf ab, statt den Kanal blind zu überschreiben.
-#      Ist der veröffentlichte Commit hier unbekannt (fremde Historie, z. B. aus dem alten Repo vor
-#      dem Umzug am 05.12.2026), wird :main nur verschoben, wenn sein Image nachweislich vor dem
-#      neuen Commit gebaut wurde; sonst bleibt der Kanal stehen.
+#      Einzige Ausnahme: das letzte Image aus dem alten Repo vor dem Umzug am 05.12.2026 (Commit
+#      ALT_REVISION, im neuen Repo unbekannt). Es wird ersetzt, wenn es vor dem neuen Commit gebaut
+#      wurde. Jeder andere unbekannte Revisionswert lässt den Kanal stehen.
 # DOCKER und CURL können für Tests ersetzt werden.
 set -euo pipefail
 DOCKER="${DOCKER:-docker}"
 CURL="${CURL:-curl}"
 LABEL='{{index .Config.Labels "org.opencontainers.image.revision"}}'
+ALT_REVISION="${ALT_REVISION:-72b4ab7}"  # Kurzform; verlangt wird zusätzlich eine volle 40-stellige Kennung
 
 printf '%s' "$GH_TOKEN" | "$DOCKER" login ghcr.io -u "${GITHUB_ACTOR:-github-actions}" --password-stdin
 trap '"$DOCKER" logout ghcr.io >/dev/null 2>&1 || true' EXIT
@@ -105,9 +106,10 @@ elif [ "$veroeffentlicht" = "$COMMIT" ]; then
   kanal="unverändert (derselbe Commit)"
 elif git merge-base --is-ancestor "$veroeffentlicht" "$COMMIT" 2>/dev/null; then
   "$DOCKER" push "${REPO}:main"; kanal="verschoben"
-elif ! git cat-file -e "${veroeffentlicht}^{commit}" 2>/dev/null && vor_commit_gebaut "$main_erstellt" "$COMMIT"; then
-  echo "::notice:::main zeigte auf ${veroeffentlicht:0:7} aus fremder Historie, gebaut vor ${COMMIT:0:7}. :main wird verschoben."
-  "$DOCKER" push "${REPO}:main"; kanal="verschoben (vorher Commit aus fremder Historie)"
+elif [[ "$veroeffentlicht" =~ ^[0-9a-f]{40}$ ]] && [ "${veroeffentlicht:0:${#ALT_REVISION}}" = "$ALT_REVISION" ] \
+    && ! git cat-file -e "${veroeffentlicht}^{commit}" 2>/dev/null && vor_commit_gebaut "$main_erstellt" "$COMMIT"; then
+  echo "::notice:::main zeigte auf ${veroeffentlicht:0:7} aus dem alten Repo, gebaut vor ${COMMIT:0:7}. :main wird verschoben."
+  "$DOCKER" push "${REPO}:main"; kanal="verschoben (vorher letztes Image aus dem alten Repo)"
 else
   echo "::notice:::main zeigt schon auf ${veroeffentlicht:0:7}, der nicht älter als ${COMMIT:0:7} ist. :main bleibt unverändert."
 fi
