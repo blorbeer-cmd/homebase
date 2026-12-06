@@ -1871,7 +1871,8 @@ class Anfrage(BaseHTTPRequestHandler):
         if STATIC.resolve() not in datei.parents or not datei.is_file() or datei.suffix not in STATIC_TYPEN:
             return self._fehler(HTTPStatus.NOT_FOUND, "Nicht gefunden.")
         inhalt = datei.read_bytes()
-        self._kopfzeilen(HTTPStatus.OK, STATIC_TYPEN[datei.suffix], len(inhalt), {"Cache-Control": "no-cache"})
+        self._kopfzeilen(HTTPStatus.OK, STATIC_TYPEN[datei.suffix], len(inhalt),
+                        {"Cache-Control": "no-cache", "X-Homebase-Version": oberflaeche_version()})
         if self.command != "HEAD":
             self.wfile.write(inhalt)
 

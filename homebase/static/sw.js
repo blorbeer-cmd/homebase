@@ -21,6 +21,10 @@ async function satzLaden() {
     if (!antwort.ok) throw new Error(`${pfad}: ${antwort.status}`);
     antworten.push([pfad, antwort]);
   }
+  // Alle Dateien eines Satzes müssen zur selben Auslieferung gehören: Wird mitten im Laden eine neue Version ausgeliefert, bricht
+  // das Update ab, und der bisherige zusammengehörige Satz bleibt erhalten.
+  const versionen = new Set(antworten.map(([, antwort]) => antwort.headers.get("X-Homebase-Version")));
+  if (versionen.size !== 1 || versionen.has(null)) throw new Error("Dateien aus verschiedenen Versionen");
   return antworten;
 }
 
