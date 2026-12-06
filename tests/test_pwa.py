@@ -290,10 +290,6 @@ class PwaBrowser(unittest.TestCase):
             seite.wait_for_timeout(1000)  # ein abgebrochenes Update hinterlässt nichts Sichtbares, auf das sich warten ließe
         self.assertEqual(seite.evaluate("caches.keys()"), vorher, "kein neuer Satz aus gemischten Versionen")
 
-
-if __name__ == "__main__":
-    unittest.main()
-
     def test_ausfall_des_startskripts_zeigt_stand_unbekannt_mit_erneut_versuchen(self):
         """Startseite 200, app.js 503: Statt "Lädt …" erscheint eine verständliche Meldung mit Knopf."""
         sv = server_starten()
@@ -351,3 +347,7 @@ if __name__ == "__main__":
             zustand["startseite_aus"] = True
             seite.reload()  # Startseite 503 → Dokument und Dateien aus dem Satz
             seite.get_by_text("Neue Version von homebase verfügbar.").wait_for()
+
+
+if __name__ == "__main__":
+    unittest.main()
