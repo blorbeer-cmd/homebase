@@ -303,13 +303,41 @@ class PwaBrowser(unittest.TestCase):
         seite.get_by_role("heading", name="Mein Tag").or_(seite.get_by_role("heading", name="Heute")).first.wait_for()
         seite.evaluate("navigator.serviceWorker.ready.then(() => true)")
         seite.reload()  # startet ein weiteres Update
-        seite.wait_for_function("caches.keys().then(n => n.length === 2)")
-        vollstaendig = seite.evaluate("""async () => {
-            const ergebnis = [];
-            for (const n of await caches.keys()) ergebnis.push(Boolean(await (await caches.open(n)).match('/__vollstaendig')));
-            return ergebnis;
+        seite.wait_for_function("""async () => {
+            const namen = await caches.keys();
+            if (namen.length !== 2) return false;
+            for (const n of namen) if (!(await (await caches.open(n)).match('/__vollstaendig'))) return false;
+            return true;
         }""")
-        self.assertEqual(vollstaendig, [True, True])
+        # Die Bedingung der Wartefunktion ist die Aussage: zwei Sätze, beide vollständig (spätere Updates ändern daran nichts Wesentliches).
+
+    def test_update_mit_wechselnder_serverversion_bricht_ab_und_behaelt_den_alten_satz(self):
+        """Wird mitten im Laden eine neue Version ausgeliefert (HTML alt, JavaScript neu), entsteht kein neuer Satz."""
+        sv = server_starten()
+        self.addCleanup(sv.server_close)
+        self.addCleanup(sv.shutdown)
+        kontext = self.browser.new_context(viewport={"width": 375, "height": 812}, locale="de-DE")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.goto(f"http://127.0.0.1:{sv.server_address[1]}/")
+        seite.get_by_label("Zugangscode").fill(CODE)
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.get_by_role("heading", name="Mein Tag").or_(seite.get_by_role("heading", name="Heute")).first.wait_for()
+        seite.evaluate("navigator.serviceWorker.ready.then(() => true)")
+        # Alle früheren Updates (Installation, Seitenaufruf) sind abgeschlossen, bevor die Version zu wechseln beginnt.
+        seite.wait_for_function("caches.keys().then(n => n.length >= 1)")
+        vorher = seite.evaluate("caches.keys()")
+        aufrufe = {"n": 0}
+
+        def version():
+            aufrufe["n"] += 1
+            return "v1" if aufrufe["n"] % 10 < 5 else "v2"  # innerhalb jedes Satzes von 10 Dateien wechselt die Version
+
+        with mock.patch.object(server, "oberflaeche_version", version):
+            seite.reload()
+            seite.wait_for_function("true")
+            seite.wait_for_timeout(1000)  # ein abgebrochenes Update hinterlässt nichts Sichtbares, auf das sich warten ließe
+        self.assertEqual(seite.evaluate("caches.keys()"), vorher, "kein neuer Satz aus gemischten Versionen")
 
 
 if __name__ == "__main__":
