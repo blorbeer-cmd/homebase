@@ -8,11 +8,15 @@
 #      Server würde sonst auf alten Code wechseln (ADR 0006 im Home-Lab-Repo). Bei demselben
 #      Commit bleibt :main ebenfalls stehen, sonst würde der Server dieselbe Version neu ausrollen.
 #      Trägt :main keine Revision, bricht der Lauf ab, statt den Kanal blind zu überschreiben.
+#      Einzige Ausnahme: das letzte Image aus dem alten Repo vor dem Umzug am 05.12.2026 (Commit
+#      ALT_REVISION, im neuen Repo unbekannt). Es wird ersetzt, wenn es vor dem neuen Commit gebaut
+#      wurde. Jeder andere unbekannte Revisionswert lässt den Kanal stehen.
 # DOCKER und CURL können für Tests ersetzt werden.
 set -euo pipefail
 DOCKER="${DOCKER:-docker}"
 CURL="${CURL:-curl}"
 LABEL='{{index .Config.Labels "org.opencontainers.image.revision"}}'
+ALT_REVISION="${ALT_REVISION:-72b4ab7}"  # Kurzform; verlangt wird zusätzlich eine volle 40-stellige Kennung
 
 printf '%s' "$GH_TOKEN" | "$DOCKER" login ghcr.io -u "${GITHUB_ACTOR:-github-actions}" --password-stdin
 trap '"$DOCKER" logout ghcr.io >/dev/null 2>&1 || true' EXIT
@@ -40,6 +44,15 @@ tag_da() {
     *) printf '%s nicht lesbar (HTTP %s).\n' "$ref" "$code" >&2; return 2 ;;
   esac
 }
+# Liegt der Bauzeitpunkt $1 (Feld Created eines Images) vor dem Commit $2? Nur bei lesbaren
+# Zeitangaben 0, sonst 1.
+vor_commit_gebaut() {
+  local sek commit_sek
+  [ -n "$1" ] || return 1
+  sek="$(date -d "$1" +%s 2>/dev/null)" || return 1
+  commit_sek="$(git show -s --format=%ct "$2" 2>/dev/null)" || return 1
+  [ -n "$sek" ] && [ -n "$commit_sek" ] && [ "$sek" -lt "$commit_sek" ]
+}
 holen() { # vorhandenes Image laden; jeder Fehler bricht ab
   "$DOCKER" pull --quiet "$1" >/dev/null 2>&1 && return 0
   printf '%s ist vorhanden, lässt sich aber nicht laden. Abbruch.\n' "$1" >&2
@@ -66,6 +79,7 @@ fi
 
 # 2. Kanal :main: bisher veröffentlichten Commit aus dem Label lesen.
 veroeffentlicht=""
+main_erstellt=""
 tag_da "${REPO}:main" && status=0 || status=$?
 if [ "$status" -eq 0 ]; then
   holen "${REPO}:main"
@@ -74,6 +88,8 @@ if [ "$status" -eq 0 ]; then
     echo "Kanal :main ist vorhanden, trägt aber keine Revision. :main bleibt unverändert; bitte von Hand prüfen." >&2
     exit 1
   fi
+  # Bauzeitpunkt vor dem Umtaggen merken (danach zeigt das lokale :main auf das neue Image).
+  main_erstellt="$("$DOCKER" image inspect --format '{{.Created}}' "${REPO}:main" 2>/dev/null)" || main_erstellt=""
 elif [ "$status" -eq 1 ]; then
   echo "Noch kein :main veröffentlicht."
 else
@@ -90,6 +106,10 @@ elif [ "$veroeffentlicht" = "$COMMIT" ]; then
   kanal="unverändert (derselbe Commit)"
 elif git merge-base --is-ancestor "$veroeffentlicht" "$COMMIT" 2>/dev/null; then
   "$DOCKER" push "${REPO}:main"; kanal="verschoben"
+elif [[ "$veroeffentlicht" =~ ^[0-9a-f]{40}$ ]] && [ "${veroeffentlicht:0:${#ALT_REVISION}}" = "$ALT_REVISION" ] \
+    && ! git cat-file -e "${veroeffentlicht}^{commit}" 2>/dev/null && vor_commit_gebaut "$main_erstellt" "$COMMIT"; then
+  echo "::notice:::main zeigte auf ${veroeffentlicht:0:7} aus dem alten Repo, gebaut vor ${COMMIT:0:7}. :main wird verschoben."
+  "$DOCKER" push "${REPO}:main"; kanal="verschoben (vorher letztes Image aus dem alten Repo)"
 else
   echo "::notice:::main zeigt schon auf ${veroeffentlicht:0:7}, der nicht älter als ${COMMIT:0:7} ist. :main bleibt unverändert."
 fi
