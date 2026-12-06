@@ -121,13 +121,22 @@ jobs:
     needs: qa
     if: needs.qa.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           persist-credentials: false
       - name: Build image
         run: docker build -t homebase:ci .
+      - name: Image-Größe
+        run: |
+          docker image ls homebase:ci --format 'Image homebase:ci: {{.Size}}' | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: MensaMax-Lesedienst mit dem Browser im Image (lokales Testportal)
+        run: |
+          # Wie im Betrieb: ohne Root, schreibgeschützt, nur /tmp beschreibbar. Tests nur hineingereicht, nicht im Image.
+          docker run --rm --read-only --tmpfs /tmp:size=256m --cap-drop ALL --security-opt no-new-privileges:true \
+            -v "$PWD/tests:/app/tests:ro" -e HOMEBASE_UI_PFLICHT=1 homebase:ci \
+            sh -c 'test "$(id -u)" = 65534 && python -m unittest tests.test_mensamax_testportal -v'
       - name: Start container and check access rules
         run: |
           docker run -d --name homebase -p 127.0.0.1:8080:8080 --read-only --cap-drop ALL \

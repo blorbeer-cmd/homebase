@@ -1,0 +1,268 @@
+"""MensaMax-Lesedienst Ende zu Ende gegen ein erfundenes, lokales Portal (Anmeldung, Rahmen, Wochenseite, Buchen).
+
+Anders als die übrigen Browsertests startet hier der Lesedienst selbst den Browser (``mensamax.lesen`` und
+``mensamax.buchen`` mit dem Kanal aus ``HOMEBASE_BROWSER_KANAL``). So prüft die CI im Container-Image, dass der
+dort installierte Chromium als Nutzer ohne Root-Rechte, mit schreibgeschütztem Dateisystem und nur ``/tmp`` als
+beschreibbarem Ordner lesen, bestellen und abbestellen kann (``.github/workflows/qa.yml``, Job „Docker“).
+
+Das Portal ist frei erfunden und bildet nur die Merkmale nach, auf die sich ``homebase/quellen/mensamax.py`` stützt.
+Keine echten Konten, keine Netzwerkzugriffe nach außen.
+"""
+from __future__ import annotations
+
+import html
+import os
+import secrets
+import threading
+import unittest
+from datetime import date, timedelta
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+
+from homebase import regeln
+from homebase.quellen import mensamax
+from homebase.quellen.konfiguration import MensaMaxKonto
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:  # pragma: no cover - abhängig von der Umgebung
+    sync_playwright = None
+
+PFLICHT = os.environ.get("HOMEBASE_UI_PFLICHT") == "1"
+MO = date(2026, 12, 7)
+PREIS = 380
+ANNA = MensaMaxKonto("anna", "Testprojekt", "Kita Sonnenschein", "anna-test")
+BEN = MensaMaxKonto("ben", "Testprojekt", "Kita Sonnenschein", "ben-test")
+KENNWOERTER = {"anna-test": "kennwort-anna", "ben-test": "kennwort-ben"}
+GIF = "data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=="
+
+
+class Portal:
+    """Zustand des erfundenen Portals: bestellte Tage je Benutzer und jeder Klick auf Bestellen/Stornieren."""
+
+    def __init__(self):
+        self.bestellt: dict[str, set[date]] = {b: set() for b in KENNWOERTER}
+        self.klicks: list[tuple[str, date]] = []
+        self.sitzungen: dict[str, str] = {}
+        self.sperre = threading.Lock()
+
+
+def _woche_text(start: date) -> str:
+    return f"{start:%d.%m.%Y} - {start + timedelta(days=6):%d.%m.%Y}"
+
+
+class Anfrage(BaseHTTPRequestHandler):
+    portal: Portal
+
+    def log_message(self, *args):  # Testausgabe ruhig halten
+        pass
+
+    def _senden(self, status: int, inhalt: str = "", kopf: dict | None = None):
+        daten = inhalt.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(daten)))
+        for name, wert in (kopf or {}).items():
+            self.send_header(name, wert)
+        self.end_headers()
+        self.wfile.write(daten)
+
+    def _benutzer(self) -> str | None:
+        keks = SimpleCookie(self.headers.get("Cookie", ""))
+        return self.portal.sitzungen.get(keks["sid"].value) if "sid" in keks else None
+
+    def _anmeldeseite(self, hinweis: str = ""):
+        felder = "".join(f'<label>{n}<input id="{n}" name="{n}"></label>' for n in ("tbxProjekt", "tbxEinrichtung", "tbxBenutzername"))
+        self._senden(200, f"""<!doctype html><html><body><form method="post" action="/Login.aspx">{felder}
+            <label>Kennwort<input id="tbxKennwort" name="tbxKennwort" type="password"></label>
+            <input type="submit" id="btnLogin" value="Anmelden"><p>{html.escape(hinweis)}</p></form></body></html>""")
+
+    def do_GET(self):
+        teile = urlsplit(self.path)
+        if teile.path == "/Login.aspx":
+            return self._anmeldeseite()
+        benutzer = self._benutzer()
+        if benutzer is None:
+            return self._senden(303, kopf={"Location": "/Login.aspx"})
+        if teile.path == "/Main.aspx":
+            return self._senden(200, """<!doctype html><html><frameset rows="60,*">
+                <frame name="logoFrame" src="/Logo.aspx"><frameset cols="180,*">
+                <frame name="navigationFrame" src="/Nav.aspx"><frame name="contentFrame" src="/Start.aspx">
+                </frameset></frameset></html>""")
+        if teile.path == "/Logo.aspx":
+            return self._senden(200, f"""<!doctype html><html><body><a href="/PlanForm.aspx" target="contentFrame">
+                <img alt="Essen bestellen / stornieren" src="{GIF}" width="40" height="40"></a></body></html>""")
+        if teile.path == "/Nav.aspx":
+            return self._senden(200, f"""<!doctype html><html><body><table><tr><td>Ihr Benutzername:</td></tr>
+                <tr><td>{html.escape(benutzer)}</td></tr></table></body></html>""")
+        if teile.path == "/Start.aspx":
+            return self._senden(200, "<!doctype html><html><body>Willkommen</body></html>")
+        if teile.path == "/PlanForm.aspx":
+            woche = parse_qs(teile.query).get("woche", [MO.isoformat()])[0]
+            return self._wochenseite(benutzer, mensamax.montag(date.fromisoformat(woche)))
+        return self._senden(404, "nicht gefunden")
+
+    def _wochenseite(self, benutzer: str, start: date):
+        with self.portal.sperre:
+            bestellt = set(self.portal.bestellt[benutzer])
+        zellen = ""
+        for i in range(5):
+            tag = start + timedelta(days=i)
+            gewaehlt = tag in bestellt
+            zellen += (f'<td id="td{tag:%Y%m%d}_{i + 1}" class="speiseplan-menue{" tdSelected" if gewaehlt else ""}">'
+                       f'<ul><li>Gemüsesuppe {i + 1}<sup class="zusatzstoffe">1</sup></li></ul>'
+                       f'<span class="menue-preis">{PREIS // 100},{PREIS % 100:02d} €</span>'
+                       f'<table><tr><td title="{"Stornieren" if gewaehlt else "Bestellen"}" onclick="klick(this)">●</td></tr></table></td>')
+        self._senden(200, f"""<!doctype html><html><body>
+            <form method="get" action="/PlanForm.aspx">
+              <button id="btnZurueck" name="woche" value="{start - timedelta(days=7)}">Zurück</button>
+              <span id="lblWoche">{_woche_text(start)}</span>
+              <button id="btnVor" name="woche" value="{start + timedelta(days=7)}">Vor</button>
+            </form>
+            <span class="tdselected"></span><span>= bereits bestellt</span>
+            <span id="lblKontostand">Guthaben 40,00 €</span>
+            <table><tr><td class="menueCell">Tagesessen Kita</td>{zellen}</tr></table>
+            <script>
+              async function klick(knopf) {{
+                const zelle = knopf.closest('.speiseplan-menue');
+                const bestellt = zelle.classList.contains('tdSelected');
+                if (!confirm(bestellt ? 'Wollen Sie die Bestellung wirklich stornieren?' : 'Wollen Sie wirklich bestellen?')) return;
+                await fetch('/Klick.aspx?id=' + zelle.id, {{method: 'POST'}});
+                location.reload();
+              }}
+            </script></body></html>""")
+
+    def do_POST(self):
+        teile = urlsplit(self.path)
+        laenge = int(self.headers.get("Content-Length") or 0)
+        roh = self.rfile.read(laenge).decode("utf-8") if laenge else ""
+        if teile.path == "/Login.aspx":
+            werte = {k: v[0] for k, v in parse_qs(roh).items()}
+            benutzer = werte.get("tbxBenutzername", "")
+            if (werte.get("tbxProjekt"), werte.get("tbxEinrichtung")) != ("Testprojekt", "Kita Sonnenschein") \
+                    or KENNWOERTER.get(benutzer) != werte.get("tbxKennwort"):
+                return self._anmeldeseite("Anmeldung fehlgeschlagen")
+            sid = secrets.token_hex(16)
+            self.portal.sitzungen[sid] = benutzer
+            return self._senden(303, kopf={"Location": "/Main.aspx", "Set-Cookie": f"sid={sid}; Path=/; HttpOnly"})
+        benutzer = self._benutzer()
+        if teile.path == "/Klick.aspx" and benutzer:
+            zelle = parse_qs(teile.query).get("id", [""])[0]
+            tag = date(int(zelle[2:6]), int(zelle[6:8]), int(zelle[8:10]))
+            with self.portal.sperre:
+                self.portal.klicks.append((benutzer, tag))
+                self.portal.bestellt[benutzer].symmetric_difference_update({tag})
+            return self._senden(200, "ok")
+        return self._senden(403, "verboten")
+
+
+class Geheim:
+    """Erfundener Kennwortspeicher: Namen wie im echten Speicher, Werte nur für das Testportal."""
+
+    def __init__(self, werte: dict[str, str]):
+        self.werte = werte
+
+    def lesen(self, name: str) -> str | None:
+        return self.werte.get(name)
+
+
+def browser_kanal() -> str | None:
+    """Wie im Betrieb (abruf.py, server.py): HOMEBASE_BROWSER_KANAL, Standard Microsoft Edge, leer = Chromium von Playwright."""
+    return os.environ.get("HOMEBASE_BROWSER_KANAL", "msedge") or None
+
+
+@unittest.skipIf(sync_playwright is None and not PFLICHT, "Playwright nicht installiert")
+class LesedienstGegenTestportal(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        kanal = browser_kanal()
+        with sync_playwright() as pw:
+            try:
+                pw.chromium.launch(channel=kanal, headless=True).close()
+                cls.ersatz = None
+            except Exception:  # noqa: BLE001
+                # Lokal ohne Edge: ersatzweise ein angegebener Chromium (HOMEBASE_TEST_BROWSER). Im Image und in der CI Pflicht.
+                eigener = os.environ.get("HOMEBASE_TEST_BROWSER")
+                if PFLICHT or not eigener:
+                    if PFLICHT:
+                        raise
+                    raise unittest.SkipTest("Kein Browser startbar")
+                cls.ersatz = eigener
+
+    def setUp(self):
+        self.portal = Portal()
+        handler = type("PortalAnfrage", (Anfrage,), {"portal": self.portal})
+        self.web = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        self.web.daemon_threads = True
+        threading.Thread(target=self.web.serve_forever, daemon=True).start()
+        self.addCleanup(self.web.server_close)
+        self.addCleanup(self.web.shutdown)
+        self.start_url = f"http://127.0.0.1:{self.web.server_address[1]}/Login.aspx"
+        self.geheim = Geheim({ANNA.geheimnis: KENNWOERTER["anna-test"], BEN.geheimnis: KENNWOERTER["ben-test"]})
+        if self.ersatz:
+            from playwright.sync_api._generated import BrowserType
+            original = BrowserType.launch
+
+            def mit_ersatz(browsertyp, **optionen):
+                optionen.pop("channel", None)
+                return original(browsertyp, executable_path=self.ersatz, **optionen)
+
+            muster = patch.object(BrowserType, "launch", mit_ersatz)
+            muster.start()
+            self.addCleanup(muster.stop)
+
+    def lesen(self, konten, wochen):
+        return mensamax.lesen(konten, self.geheim, wochen, browser_kanal(), start_url=self.start_url)
+
+    def buchen(self, kind_konto, tage, aktion):
+        gesendet = []
+        auftraege = {kind_konto.kind: {MO: {t: PREIS for t in tage}}}
+        ergebnis = mensamax.buchen([kind_konto], self.geheim, auftraege, aktion, lambda kind, tag: gesendet.append((kind, tag)),
+                                   browser_kanal(), start_url=self.start_url)
+        return ergebnis[kind_konto.kind]["wochen"][MO], gesendet
+
+    def test_liest_zwei_kinder_und_zwei_wochen(self):
+        self.portal.bestellt["anna-test"] = {MO, MO + timedelta(days=2)}
+        self.portal.bestellt["ben-test"] = {MO + timedelta(days=8)}
+        ergebnis = self.lesen([ANNA, BEN], [MO, MO + timedelta(days=7)])
+        anna = ergebnis["anna"]["wochen"][MO]
+        B, N, K = regeln.BESTELLT, regeln.NICHT_BESTELLT, regeln.KEIN_ANGEBOT
+        self.assertIsInstance(anna, dict, anna)
+        self.assertEqual([t["status"] for t in anna["tage"]],
+                         [B, N, B, N, N, K, K])
+        self.assertEqual((anna["tage"][0]["gericht"], anna["tage"][0]["preis_cent"], anna["guthaben_cent"]), ("Gemüsesuppe 1", PREIS, 4000))
+        ben = ergebnis["ben"]["wochen"]
+        self.assertEqual(ben[MO]["tage"][1]["status"], regeln.NICHT_BESTELLT)
+        self.assertEqual(ben[MO + timedelta(days=7)]["tage"][1]["status"], regeln.BESTELLT)
+        self.assertEqual(self.portal.klicks, [])  # Lesen klickt nie auf Bestellen oder Stornieren
+
+    def test_falsches_kennwort_betrifft_nur_dieses_kind(self):
+        self.geheim.werte[BEN.geheimnis] = "falsch"
+        with patch.object(mensamax, "ZEITLIMIT_MS", 2000):
+            ergebnis = self.lesen([ANNA, BEN], [MO])
+        self.assertIsInstance(ergebnis["anna"]["wochen"][MO], dict)
+        self.assertIn("Anmeldung fehlgeschlagen", ergebnis["ben"]["wochen"][MO])
+
+    def test_bestellen_abbestellen_und_wiederholen_ohne_zweiten_klick(self):
+        dienstag, mittwoch = MO + timedelta(days=1), MO + timedelta(days=2)
+        woche, gesendet = self.buchen(ANNA, [dienstag, mittwoch], "bestellen")
+        self.assertEqual({t: e["ergebnis"] for t, e in woche["tage"].items()}, {dienstag: "bestaetigt", mittwoch: "bestaetigt"})
+        self.assertEqual(gesendet, [("anna", dienstag), ("anna", mittwoch)])
+        self.assertEqual(self.portal.bestellt["anna-test"], {dienstag, mittwoch})
+        self.assertEqual(self.portal.bestellt["ben-test"], set())  # anderes Kind unberührt
+
+        woche, gesendet = self.buchen(ANNA, [dienstag], "bestellen")  # wiederholt: schon bestellt, kein zweiter Klick
+        self.assertEqual((woche["tage"][dienstag]["ergebnis"], gesendet), ("nicht_gebucht", []))
+        self.assertIn("schon", woche["tage"][dienstag]["grund"])
+        self.assertEqual(len(self.portal.klicks), 2)
+
+        woche, gesendet = self.buchen(ANNA, [mittwoch], "abbestellen")
+        self.assertEqual((woche["tage"][mittwoch]["ergebnis"], gesendet), ("bestaetigt", [("anna", mittwoch)]))
+        self.assertEqual(self.portal.bestellt["anna-test"], {dienstag})
+        self.assertEqual(len(self.portal.klicks), 3)
+
+
+if __name__ == "__main__":
+    unittest.main()
