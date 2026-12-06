@@ -13,6 +13,7 @@ from __future__ import annotations
 import html
 import os
 import secrets
+import socket
 import threading
 import unittest
 from datetime import date, timedelta
@@ -83,6 +84,8 @@ class Anfrage(BaseHTTPRequestHandler):
         teile = urlsplit(self.path)
         if teile.path == "/Login.aspx":
             return self._anmeldeseite()
+        if teile.path == "/Umleiten.aspx" and self.portal.umleiten:  # nur für den Test der Netzsperre
+            return self._senden(302, kopf={"Location": self.portal.umleiten})
         benutzer = self._benutzer()
         if benutzer is None:
             return self._senden(303, kopf={"Location": "/Login.aspx"})
@@ -201,23 +204,36 @@ class LesedienstGegenTestportal(unittest.TestCase):
         self.addCleanup(self.web.shutdown)
         self.start_url = f"http://127.0.0.1:{self.web.server_address[1]}/Login.aspx"
         self.geheim = Geheim({ANNA.geheimnis: KENNWOERTER["anna-test"], BEN.geheimnis: KENNWOERTER["ben-test"]})
+        self.browser_sperren()
         self.netz_sperren()
-        if self.ersatz:
-            from playwright.sync_api._generated import BrowserType
-            original = BrowserType.launch
 
-            def mit_ersatz(browsertyp, **optionen):
+    def browser_sperren(self):
+        """Sperre im Browser selbst, unabhängig von Playwright-Routen (die Weiterleitungen nicht sehen, Review PR #17):
+        Jede Verbindung außer zum Testportal geht an einen Proxy, der keine Verbindung annimmt, auch zu anderen lokalen
+        Ports und nach einer HTTP-Weiterleitung. Gilt in jedem Lauf (lokal, Linux, Windows); der Docker-Job sperrt das Netz
+        zusätzlich."""
+        from playwright.sync_api._generated import BrowserType
+        tot = socket.socket()  # gebunden, aber ohne listen(): jede Verbindung wird sofort abgelehnt
+        tot.bind(("127.0.0.1", 0))
+        self.addCleanup(tot.close)
+        sperre = [f"--proxy-server=http://127.0.0.1:{tot.getsockname()[1]}",
+                  f"--proxy-bypass-list=<-loopback>;127.0.0.1:{self.web.server_address[1]}"]
+        original, ersatz = BrowserType.launch, self.ersatz
+
+        def gesperrt(browsertyp, **optionen):
+            optionen["args"] = [*optionen.get("args", []), *sperre]
+            if ersatz:  # lokal ohne Edge: angegebener Chromium
                 optionen.pop("channel", None)
-                return original(browsertyp, executable_path=self.ersatz, **optionen)
+                optionen["executable_path"] = ersatz
+            return original(browsertyp, **optionen)
 
-            muster = patch.object(BrowserType, "launch", mit_ersatz)
-            muster.start()
-            self.addCleanup(muster.stop)
+        muster = patch.object(BrowserType, "launch", gesperrt)
+        muster.start()
+        self.addCleanup(muster.stop)
 
     def netz_sperren(self):
-        """Jeder Browserkontext des Lesedienstes darf von der ersten Anfrage an nur das lokale Testportal erreichen; alles
-        andere wird abgebrochen und hier vermerkt. So landet der Test auch ohne Netzsperre (lokal, Linux, Windows) nie
-        beim echten Anbieter, selbst wenn start_url unterwegs verloren ginge (Review PR #17)."""
+        """Zweite Sperre mit Protokoll: Jeder Browserkontext des Lesedienstes darf von der ersten Anfrage an nur das lokale
+        Testportal erreichen; alles andere wird abgebrochen und hier vermerkt (lässt den Test scheitern)."""
         from playwright.sync_api._generated import Browser
         erlaubt = f"http://127.0.0.1:{self.web.server_address[1]}/"
         self.fremd = []
@@ -241,14 +257,31 @@ class LesedienstGegenTestportal(unittest.TestCase):
         self.addCleanup(muster.stop)
         self.addCleanup(lambda: self.assertEqual(self.fremd, [], "Anfrage außerhalb des Testportals"))
 
-    def test_ohne_testadresse_wird_der_echte_anbieter_nie_erreicht(self):
-        # Gegenprobe zur Sperre: ohne start_url nimmt der Lesedienst die echte Adresse; die Anfrage wird abgebrochen.
+    def test_fremde_adresse_wird_nie_erreicht(self):
+        # Gegenprobe zur Sperre mit einer erfundenen Adresse (wie ein verlorenes start_url): Die Anfrage wird abgebrochen.
         with patch.object(mensamax, "ZEITLIMIT_MS", 2000):
-            ergebnis = mensamax.lesen([ANNA], self.geheim, [MO], browser_kanal())
+            ergebnis = mensamax.lesen([ANNA], self.geheim, [MO], browser_kanal(), start_url="http://mensamax.invalid/Login.aspx")
         self.assertNotIsInstance(ergebnis["anna"]["wochen"][MO], dict)
-        self.assertTrue(self.fremd and all(not u.startswith("http://127.0.0.1") for u in self.fremd), self.fremd)
+        self.assertEqual(self.fremd, ["http://mensamax.invalid/Login.aspx"])
         self.assertEqual(self.portal.klicks, [])
         self.fremd.clear()
+
+    def test_weiterleitung_zu_einem_anderen_ziel_wird_nie_erreicht(self):
+        # Review PR #17: Routen sehen Weiterleitungen nicht. Das Testportal leitet auf einen zweiten lokalen Server um;
+        # die Sperre im Browser lässt die Verbindung dorthin nicht zu.
+        erreicht = []
+        zweiter = ThreadingHTTPServer(("127.0.0.1", 0), type("Zweiter", (Anfrage,), {
+            "portal": self.portal, "do_GET": lambda anfrage: (erreicht.append(anfrage.path), anfrage._senden(200, "fremd"))}))
+        threading.Thread(target=zweiter.serve_forever, daemon=True).start()
+        self.addCleanup(zweiter.server_close)
+        self.addCleanup(zweiter.shutdown)
+        self.portal.umleiten = f"http://127.0.0.1:{zweiter.server_address[1]}/Login.aspx"
+        with patch.object(mensamax, "ZEITLIMIT_MS", 2000):
+            ergebnis = mensamax.lesen([ANNA], self.geheim, [MO], browser_kanal(),
+                                      start_url=self.start_url.replace("/Login.aspx", "/Umleiten.aspx"))
+        self.assertNotIsInstance(ergebnis["anna"]["wochen"][MO], dict)
+        self.assertEqual(erreicht, [])
+        self.assertEqual(self.portal.klicks, [])
 
     def lesen(self, konten, wochen):
         return mensamax.lesen(konten, self.geheim, wochen, browser_kanal(), start_url=self.start_url)

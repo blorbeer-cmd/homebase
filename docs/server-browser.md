@@ -15,9 +15,11 @@ kann. Auf dem Windows-PC bleibt Microsoft Edge der Browser.
 
 Warum diese Wahl:
 
-- **Playwright unterstützt offiziell nur seine eigene Chromium-Version.** Ein Chromium aus Debian oder Google Chrome
-  würde bei jedem Update auseinanderlaufen. Die Version folgt deshalb immer der Playwright-Version in
-  `homebase/requirements.txt`.
+- **Fest zu Playwright passender Chromium:** Playwright unterstützt neben seinem eigenen Chromium auch Google Chrome und
+  Microsoft Edge (Kanäle Stable und Beta, [Playwright-Doku](https://playwright.dev/python/docs/browsers), Stand 12/2026).
+  Der eigene Chromium gehört aber genau zu einer Playwright-Version und wird im ausgelieferten Image mitgetestet; ein
+  Chromium aus Debian oder ein separat aktualisierter Chrome könnte auseinanderlaufen. Die Version folgt deshalb immer der
+  Playwright-Version in `homebase/requirements.txt`.
 - **Nur die „Headless Shell“**: homebase startet den Browser immer ohne Fenster (`headless=True`). Die Headless Shell
   ist der kleinere Teil von Chromium ohne Bildschirmoberfläche; der volle Browser wird nicht installiert.
 - **Kein FFmpeg:** `playwright install` legt FFmpeg (Build 1013) zusätzlich ab; Playwright braucht es nur für
@@ -51,9 +53,11 @@ wird er beendet. Das passt zur VM `apps` (Home-Lab-Repo, ADR 0004).
 
 - `tests/test_mensamax_testportal.py`: Der Lesedienst startet den Browser selbst und arbeitet gegen ein frei erfundenes,
   lokales Portal (Anmeldung, Rahmen, Wochenseite): zwei Kinder lesen, falsches Kennwort betrifft nur ein Kind,
-  bestellen, abbestellen und wiederholtes Bestellen ohne zweiten Klick. Keine echten Konten, kein Netz nach außen: Jeder
-  Browserkontext lässt im Test nur die Adresse des Testportals zu (alle Läufe), im CI-Job „Docker“ zusätzlich
-  `--network none`. Eine Gegenprobe ohne Testadresse zeigt, dass der echte Anbieter nie erreicht wird.
+  bestellen, abbestellen und wiederholtes Bestellen ohne zweiten Klick. Keine echten Konten, kein Netz nach außen: Der
+  Test-Browser schickt jede Verbindung außer zum Testportal an einen Proxy, der nichts annimmt (gilt auch nach
+  Weiterleitungen und für andere lokale Ports); zusätzlich bricht eine Route jede fremde Anfrage ab und lässt den Test
+  scheitern (alle Läufe), im CI-Job „Docker“ kommt `--network none` dazu. Gegenproben: eine erfundene Adresse und eine
+  Weiterleitung des Testportals zu einem zweiten lokalen Server werden nie erreicht.
 - CI-Job „Docker“: dieselben Tests **im gebauten Image**, mit `--network none`, `--read-only`, `--tmpfs /tmp`,
   `--cap-drop ALL`, `no-new-privileges` und als Benutzer 65534.
 - Lokal ohne Docker: `HOMEBASE_TEST_BROWSER=<Pfad zu chrome-headless-shell>` erlaubt einen Ersatz-Browser, wenn kein
