@@ -174,8 +174,15 @@ const FEHLER_SKRIPT = `(function () {
 
 async function mitStartFehlerSkript(ereignis, pfad) {
   let antwort;
+  const skriptAnfrage = pfad === "/app.js" && ereignis.request.destination === "script";
   try {
     antwort = await ersteNetzDann(ereignis, pfad);
+    if (skriptAnfrage && antwort && antwort.ok) {
+      // Das Skript wird vollständig gelesen, bevor der Browser es bekommt: Bricht die Übertragung nach den Kopfzeilen ab,
+      // greift der Startfehler statt einer Seite, die bei „Lädt …“ stehen bleibt.
+      const inhalt = await antwort.arrayBuffer();
+      antwort = new Response(inhalt, { status: antwort.status, statusText: antwort.statusText, headers: antwort.headers });
+    }
   } catch (fehler) {
     antwort = null;
   }
