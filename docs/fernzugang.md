@@ -23,7 +23,8 @@ Welche Anmeldung gilt, entscheidet allein der Eingang, nie die angefragte Adress
   und ohne Oberfläche. Das gilt auch, wenn Access in Cloudflare versehentlich abgeschaltet ist (fail-closed);
 - kennt keine Code-Anmeldung (`/api/anmelden` → 403), keinen Familienbildschirm, kein Ändern von Codes und wertet kein Cookie
   von homebase aus;
-- gilt nie als „am PC selbst“: Zugänge (Google, MensaMax) lassen sich darüber nicht einrichten;
+- gilt nie als „am PC selbst“: Zugänge (Google, MensaMax) lassen sich darüber nicht einrichten, Familie und Quellen nicht ändern
+  (auch solange intern noch der gemeinsame Eltern-Code gilt);
 - meldet 503, solange die Schlüssel von Cloudflare nicht verfügbar sind. Die App behält dann ihren Stand als veraltet.
 
 ## Prüfung des Nachweises
@@ -63,7 +64,8 @@ Fehlerhafte Angaben verhindern den Start mit einer Meldung. Die E-Mail-Adressen 
   ([Cloudflare: Session management](https://developers.cloudflare.com/cloudflare-one/identity/users/session-management/),
   Stand 12/2026). Eine trotzdem gesendete Umleitung wird nicht verfolgt und gilt ebenfalls als Ablehnung.
 - **Abmelden** löscht den gespeicherten Stand, schaltet das Speichern aus und öffnet `/cdn-cgi/access/logout`; das beendet die
-  Cloudflare-Sitzung.
+  Cloudflare-Sitzung. Das geschieht auch, wenn homebase gerade nicht antwortet (z. B. 502); nur ohne Verbindung bleibt die
+  Abmeldung offen.
 - **Letzter Stand offline** nur, wenn unter Profil → Zugang → „Dieses Gerät“ eingeschaltet („Das ist mein Gerät: letzten Stand
   offline speichern“, standardmäßig aus). Dann wie im Heimnetz (`docs/pwa.md`): bis 7 Tage, als veraltet gekennzeichnet, auch
   nach einem Neustart ohne Netz. Gelöscht wird er beim Abmelden und sobald Cloudflare die Anmeldung ablehnt (401, 403 oder
@@ -71,8 +73,10 @@ Fehlerhafte Angaben verhindern den Start mit einer Meldung. Die E-Mail-Adressen 
   kleinen Löschseite, die den Stand sofort entfernt und erst danach zur Anmeldeseite von Cloudflare weiterleitet (Adresse
   `/?anmelden`); zusätzlich merkt er sich die Ablehnung, und die App löscht beim nächsten Start noch einmal. Beim Wiederverbinden
   fragt die App die Sitzung in jeder Ansicht ab (auch im Profil). Ohne Einschalten zeigt auch ein schon geöffneter Tab ohne
-  Verbindung keine Familiendaten, nur „Stand unbekannt“. Serverfehler (5xx, z. B. Tunnel weg) lassen den Stand stehen. Bewusst in Kauf genommen (Entscheidung vom 06.12.2026): Ein Widerruf wirkt erst, wenn
-  das Gerät wieder online ist.
+  Verbindung keine Familiendaten, nur „Stand unbekannt“, in jeder Ansicht (auch Planen und Wochenrhythmus; offene Dialoge
+  schließen sich). Beim Einschalten behält der gerade angezeigte Stand seine Abrufzeit; älter als 7 Tage wird er nicht
+  gespeichert. Serverfehler (5xx, z. B. Tunnel weg) lassen den Stand stehen. Bewusst in Kauf genommen (Entscheidung vom
+  06.12.2026): Ein Widerruf wirkt erst, wenn das Gerät wieder online ist.
 - Das App-Manifest wird mit Anmeldung geladen (`crossorigin="use-credentials"`), sonst blockiert Access die Installation.
 
 ## Ebenfalls in diesem Schritt
