@@ -381,6 +381,7 @@ def rahmen(daten: dict, jetzt: datetime, rolle: str) -> dict:
 
 def tagesansicht(daten, tag_, jetzt, einst, rolle, person=None) -> dict:
     antwort = rahmen(daten, jetzt, rolle)
+    antwort["person"] = person  # für welchen Zugang die Antwort gilt (die Oberfläche gleicht sie vor dem Speichern ab)
     antwort["tag"] = tag(daten, tag_, jetzt, einst, rolle, person)
     antwort["morgen"] = tag(daten, tag_ + timedelta(days=1), jetzt, einst, rolle, person)
     return antwort
@@ -389,6 +390,7 @@ def tagesansicht(daten, tag_, jetzt, einst, rolle, person=None) -> dict:
 def wochenansicht(daten, tag_, jetzt, einst, rolle, person=None) -> dict:
     start = regeln.wochenanfang(tag_)
     antwort = rahmen(daten, jetzt, rolle)
+    antwort["person"] = person
     antwort["start"] = start.isoformat()
     antwort["ende"] = (start + timedelta(days=6)).isoformat()
     antwort["tage"] = [tag(daten, start + timedelta(days=i), jetzt, einst, rolle, person) for i in range(7)]

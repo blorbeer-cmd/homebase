@@ -1,4 +1,12 @@
-# Aktueller Auftrag: homebase als PWA
+# Aktueller Auftrag: Letzten Stand offline anzeigen
+
+**Auftrag vom 06.12.2026** (Nutzer): Ohne Netz soll die App den letzten Stand der Termine und Essensbestellungen zeigen, auf
+allen Geräten (Entscheidung: die Vertraulichkeitsregel für Geräte wird dafür gelockert, weil der Zugriff auf ein Gerät ohnehin
+Zugriff auf Kalender und Co. bedeutet). Der Stand steht nie als aktuell da: Zeitpunkt und „Offline“ als Text, Essen „Stand
+unbekannt“, Aktionen gesperrt. Gelöscht beim Abmelden, bei 401 und nach 7 Tagen. Details: [`docs/pwa.md`](docs/pwa.md). Baut auf
+PR #11 auf. Abschluss als Draft-PR.
+
+## Vorheriger Auftrag: homebase als PWA
 
 **Auftrag vom 05.12.2026** (Nutzer: „Ja“ auf den Vorschlag): homebase lässt sich als App auf dem Startbildschirm
 installieren (Manifest, Symbole, Service Worker). Nur die Oberfläche wird zwischengespeichert, nie Daten:

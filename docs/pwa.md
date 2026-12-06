@@ -12,22 +12,27 @@ funktioniert homebase weiter im Browser, nur Installation und Offline-Start entf
 - **iPhone/iPad (Safari):** Teilen-Knopf → „Zum Home-Bildschirm“.
 - **PC (Edge/Chrome):** Installationssymbol in der Adressleiste.
 
-## Was zwischengespeichert wird – und was nicht
+## Was gespeichert wird – und was nicht
 
-Der Service Worker (`homebase/static/sw.js`) speichert **nur die Oberfläche**: Startseite, CSS,
-JavaScript, Symbole. Diese Dateien sind für jeden abrufbar und enthalten keine Familiendaten.
+**Service Worker** (`homebase/static/sw.js`): speichert nur die Oberfläche (Startseite, CSS, JavaScript, Symbole). Diese Dateien
+sind für jeden abrufbar und enthalten keine Familiendaten. Antworten der API (`/api/…`) fasst er nie an; sie tragen
+`Cache-Control: no-store`.
 
-**Nie** zwischengespeichert werden Antworten der API (`/api/…`): Essen, Abholung, Termine, Guthaben,
-Rollen, Anmeldung. Sie kommen immer frisch vom Server und tragen `Cache-Control: no-store`. Das gilt
-auch auf dem Küchentablet; dort liegen keine vertraulichen Daten auf dem Gerät.
+**Letzter Stand** (`app.js`, Browserspeicher `localStorage`, Schlüssel `homebase-letzter-stand`): Nach jedem erfolgreichen
+Laden von Heute, Tag, Woche und Essen merkt sich die App genau die Antwort, die der Server diesem Zugang geliefert hat
+(höchstens 8 Ansichten). Der Server liefert dem Küchentablet ohnehin keine vertraulichen Details, also liegen dort auch keine.
+Entscheidung des Nutzers vom 06.12.2026: Wer Zugriff auf ein Gerät hat, sieht Kalender und Co. sowieso; deshalb gilt das für
+alle Geräte. Gelöscht wird beim Abmelden, bei einer abgelaufenen Sitzung (401) und nach 7 Tagen. Zugangscodes und Sitzungen
+liegen nicht darin.
 
 ## Ohne Netz
 
-Ist der Server nicht erreichbar (kein Netz, Server aus, Proxy meldet 5xx), startet die Oberfläche aus
-dem Zwischenspeicher und zeigt „Keine Verbindung zum homebase-Server. Stand unbekannt.“ mit
-„Erneut versuchen“. Es erscheint nie ein alter Stand als aktuell; „bestellt“, „nicht bestellt“ oder
-Abholung werden ohne Antwort des Servers nicht angezeigt. Ein bereits geöffnetes Fenster verhält sich
-wie bisher (letzter Stand, gekennzeichnet als offline).
+Ist der Server nicht erreichbar (kein Netz, Server aus, Proxy meldet 5xx), startet die Oberfläche aus dem Zwischenspeicher und
+zeigt den letzten Stand der Ansicht mit Zeitpunkt: „Offline – angezeigt wird der Stand von 18:12. Aktuelle Angaben: Stand
+unbekannt.“ (bei einem anderen Tag mit Datum). Er gilt nie als aktuell: Aktionen und Bestätigungen sind gesperrt, das Essen
+zeigt „Stand unbekannt“ und den letzten Abruf. Gibt es für eine Ansicht keinen gespeicherten Stand, steht „Keine Verbindung.
+Stand unbekannt.“. Die Sitzung lässt sich offline nicht prüfen; wer nicht mehr angemeldet ist, wird beim nächsten erfolgreichen
+Abruf zur Anmeldung geleitet und der gespeicherte Stand wird gelöscht.
 
 ## Updates
 
@@ -50,8 +55,8 @@ daraus erzeugt: `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-
 ## Prüfschritte nach dem Ausliefern (Stufe 3/4, durch den Nutzer)
 
 1. Seite am Handy über HTTPS öffnen, installieren, vom Startbildschirm starten: Vollbild, eigenes Symbol.
-2. Flugmodus an, App starten: Meldung „Stand unbekannt“, kein Essen- oder Abholstatus.
+2. Flugmodus an, App starten: letzter Stand mit Zeitpunkt und Hinweis „Offline“, Essen als „Stand unbekannt“.
 3. Flugmodus aus, „Erneut versuchen“: normale Ansicht.
-4. Küchentablet: wie 1 bis 3; danach in den Browserdaten des Geräts nur Dateien der Oberfläche, keine Daten.
+4. Küchentablet: wie 1 bis 3. Nach „Abmelden“ ist der letzte Stand gelöscht (Flugmodus: nur Anmeldeseite).
 
 Nicht enthalten: Push-Benachrichtigungen (spätere Etappe, eigener Auftrag).

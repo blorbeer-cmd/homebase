@@ -33,6 +33,19 @@ def server_starten():
     return sv
 
 
+STAND_AUF_HEUTE = """(tage) => {
+    // Beispieldaten haben ein festes Datum: Der gespeicherte Stand wird so verschoben, dass sein „heute“ dem echten heute
+    // (Berlin) plus tage entspricht.
+    const schluessel = 'homebase-letzter-stand';
+    const tag = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+    const echt = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date());
+    const roh = localStorage.getItem(schluessel);
+    const gespeichert = Object.values(JSON.parse(roh).eintraege)[0].daten.heute;
+    const diff = Math.round((new Date(tag(echt, tage) + 'T12:00:00Z') - new Date(gespeichert + 'T12:00:00Z')) / 864e5);
+    localStorage.setItem(schluessel, roh.replace(/\\d{4}-\\d{2}-\\d{2}/g, (d) => tag(d, diff)));
+}"""
+
+
 class PwaDateien(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -117,7 +130,7 @@ class PwaBrowser(unittest.TestCase):
         cls.browser.close()
         cls.pw.stop()
 
-    def test_ohne_netz_startet_die_huelle_und_meldet_stand_unbekannt_ohne_daten_im_speicher(self):
+    def test_ohne_netz_startet_die_huelle_mit_letztem_stand_und_ohne_daten_im_zwischenspeicher(self):
         sv = server_starten()
         self.addCleanup(sv.server_close)
         basis = f"http://127.0.0.1:{sv.server_address[1]}/"
@@ -142,20 +155,45 @@ class PwaBrowser(unittest.TestCase):
 
         fehler = []
         seite.on("pageerror", lambda e: fehler.append(str(e)))
-        meldung = seite.get_by_text("Keine Verbindung zum homebase-Server. Stand unbekannt.")
-        # 1. Gerät ohne Netz
+        keine_verbindung = seite.get_by_text("Keine Verbindung zum homebase-Server. Stand unbekannt.")
+        letzter_stand = seite.get_by_text("angezeigt wird der Stand von")
+        # 1. Gerät ohne Netz: Oberfläche aus dem Zwischenspeicher, letzter Stand mit Zeitpunkt, als Offline gekennzeichnet
         kontext.set_offline(True)
         seite.reload()
-        meldung.wait_for()
+        letzter_stand.wait_for()
+        self.assertIn("Aktuelle Angaben: Stand unbekannt", seite.locator("#banner").inner_text())
         self.assertEqual(seite.title(), "homebase")
-        self.assertEqual(seite.get_by_role("button", name="Erneut versuchen").count(), 1)
         kontext.set_offline(False)
-        # 2. Server nicht erreichbar (Verbindung verweigert)
+        # 2. Server nicht erreichbar (Verbindung verweigert): ebenso
         sv.shutdown()
         sv.server_close()
         seite.reload()
-        meldung.wait_for()
+        letzter_stand.wait_for()
+        # 3. Ohne gespeicherten Stand steht nur „Stand unbekannt“ (nichts erfunden)
+        seite.evaluate("localStorage.removeItem('homebase-letzter-stand')")
+        seite.reload()
+        keine_verbindung.wait_for()
+        self.assertEqual(seite.get_by_role("button", name="Erneut versuchen").count(), 1)
         self.assertEqual(fehler, [])
+
+    def test_abmelden_loescht_den_letzten_stand(self):
+        sv = server_starten()
+        self.addCleanup(sv.server_close)
+        self.addCleanup(sv.shutdown)
+        kontext = self.browser.new_context(viewport={"width": 1366, "height": 900}, locale="de-DE")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.goto(f"http://127.0.0.1:{sv.server_address[1]}/")
+        seite.get_by_label("Zugangscode").fill(CODE)
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.get_by_role("heading", name="Mein Tag").or_(seite.get_by_role("heading", name="Heute")).first.wait_for()
+        seite.wait_for_function("localStorage.getItem('homebase-letzter-stand') !== null")
+        gespeichert = seite.evaluate("localStorage.getItem('homebase-letzter-stand')")
+        self.assertNotIn(CODE, gespeichert, "keine Zugangsdaten im Speicher")
+        seite.get_by_role("link", name="Profil").first.click()
+        seite.get_by_role("button", name="Abmelden").first.click()
+        seite.get_by_label("Zugangscode").wait_for()
+        self.assertIsNone(seite.evaluate("localStorage.getItem('homebase-letzter-stand')"))
 
     def test_unterbrochenes_update_laesst_den_vollstaendigen_alten_satz_fuer_den_start_ohne_netz(self):
         """Neues HTML, aber JavaScript fällt aus (503): Offline startet weiter der vollständige alte Satz, nicht Mischmasch."""
@@ -191,10 +229,34 @@ class PwaBrowser(unittest.TestCase):
             seite.wait_for_timeout(500)  # kein Ereignis, auf das sich warten ließe: der Abbruch hinterlässt nichts Sichtbares
         kontext.set_offline(True)
         seite.reload()
-        # Die Oberfläche läuft (altes, zusammengehörendes HTML und JavaScript): Sie meldet den Verbindungsausfall selbst.
-        seite.get_by_text("Keine Verbindung zum homebase-Server. Stand unbekannt.").wait_for()
+        # Die Oberfläche läuft (altes, zusammengehörendes HTML und JavaScript): Sie zeigt den letzten Stand als Offline.
+        seite.get_by_text("angezeigt wird der Stand von").wait_for()
         namen = seite.evaluate("caches.keys()")
         self.assertEqual(len(namen), 1, "genau ein vollständiger Satz, keine Reste des abgebrochenen Updates")
+
+    def test_abgelaufener_stand_wird_aus_dem_speicher_entfernt(self):
+        sv = server_starten()
+        self.addCleanup(sv.server_close)
+        self.addCleanup(sv.shutdown)
+        kontext = self.browser.new_context(viewport={"width": 375, "height": 812}, locale="de-DE")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.goto(f"http://127.0.0.1:{sv.server_address[1]}/")
+        seite.get_by_label("Zugangscode").fill(CODE)
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.get_by_role("heading", name="Mein Tag").or_(seite.get_by_role("heading", name="Heute")).first.wait_for()
+        seite.wait_for_function("localStorage.getItem('homebase-letzter-stand') !== null")
+        seite.evaluate("navigator.serviceWorker.ready.then(() => true)")
+        # Alle Einträge auf 8 Tage zurückdatieren, dann ohne Netz starten: Es wird nichts gezeigt, der Speicher wird geleert.
+        seite.evaluate("""() => {
+            const roh = JSON.parse(localStorage.getItem('homebase-letzter-stand'));
+            for (const e of Object.values(roh.eintraege)) e.abgerufen -= 8 * 24 * 3600 * 1000;
+            localStorage.setItem('homebase-letzter-stand', JSON.stringify(roh));
+        }""")
+        kontext.set_offline(True)
+        seite.reload()
+        seite.get_by_text("Keine Verbindung zum homebase-Server. Stand unbekannt.").wait_for()
+        self.assertIsNone(seite.evaluate("localStorage.getItem('homebase-letzter-stand')"))
 
     def test_aufraeumen_loescht_nur_aeltere_saetze(self):
         """Ein neuerer, noch unvollständiger Satz (gleichzeitiges Update) bleibt beim Aufräumen eines fertigen Updates erhalten."""
@@ -359,6 +421,100 @@ class PwaBrowser(unittest.TestCase):
             seite.get_by_text("Neue Version von homebase verfügbar.").wait_for()
 
 
+    def test_stand_vom_vortag_gilt_nach_mitternacht_nicht_als_heute(self):
+        """Der gespeicherte Tag richtet sich nach dem heutigen Datum: Der gestrige Plan steht nicht unter „Heute“."""
+        sv = server_starten()
+        self.addCleanup(sv.server_close)
+        basis = f"http://127.0.0.1:{sv.server_address[1]}/"
+        kontext = self.browser.new_context(viewport={"width": 1366, "height": 800}, locale="de-DE")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.goto(basis)
+        seite.get_by_label("Zugangscode").fill("pwa-test-familie-01")
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.get_by_role("heading", name="Heute", exact=True).wait_for()
+        seite.evaluate("navigator.serviceWorker.ready.then(() => true)")
+        seite.evaluate(STAND_AUF_HEUTE, -1)  # der Stand stammt von gestern
+        kontext.set_offline(True)
+        seite.reload()
+        seite.get_by_text("angezeigt wird der Stand von").wait_for()
+        self.assertEqual(seite.get_by_role("heading", name="Heute", exact=True).count(), 0)
+        self.assertEqual(seite.locator("h2", has_text="Morgen ·").count(), 0)
+
+    def test_serverfehler_beim_zurueckwechseln_zeigt_den_vorhandenen_stand(self):
+        sv = server_starten()
+        self.addCleanup(sv.server_close)
+        basis = f"http://127.0.0.1:{sv.server_address[1]}/"
+        kontext = self.browser.new_context(viewport={"width": 1366, "height": 800}, locale="de-DE")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.goto(basis)
+        seite.get_by_label("Zugangscode").fill(CODE)
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.get_by_role("heading", name="Mein Tag").or_(seite.get_by_role("heading", name="Heute")).first.wait_for()
+        seite.get_by_role("link", name="Profil").first.click()
+        seite.get_by_role("heading", name="Profil").first.wait_for()
+        kontext.route("**/api/tag**", lambda route: route.fulfill(status=503, content_type="application/json", body='{"fehler":"Dienst nicht verfügbar"}'))
+        kontext.route("**/api/woche**", lambda route: route.fulfill(status=503, content_type="application/json", body='{"fehler":"Dienst nicht verfügbar"}'))
+        seite.get_by_role("link", name="Übersicht").first.click()
+        seite.get_by_text("angezeigt wird der Stand von").wait_for()
+        self.assertEqual(seite.get_by_text("Laden fehlgeschlagen").count(), 0)
+
+
+    def test_tageswechsel_im_offenen_offline_fenster_ordnet_heute_und_morgen_neu_zu(self):
+        sv = server_starten()
+        self.addCleanup(sv.server_close)
+        basis = f"http://127.0.0.1:{sv.server_address[1]}/"
+        kontext = self.browser.new_context(viewport={"width": 1366, "height": 800}, locale="de-DE")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.goto(basis)
+        seite.get_by_label("Zugangscode").fill("pwa-test-familie-01")
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.get_by_role("heading", name="Heute", exact=True).wait_for()
+        seite.evaluate("navigator.serviceWorker.ready.then(() => true)")
+        seite.evaluate(STAND_AUF_HEUTE, 0)
+        kontext.set_offline(True)
+        seite.reload()
+        seite.get_by_text("angezeigt wird der Stand von").wait_for()
+        self.assertEqual(seite.get_by_role("heading", name="Heute", exact=True).count(), 1)
+        # Mitternacht im offenen Fenster: die Uhr der Seite geht einen Tag vor, das Fenster zeichnet den Stand neu.
+        seite.evaluate("""() => {
+            const Echt = Date;
+            window.Date = class extends Echt {
+                constructor(...a) { if (a.length) super(...a); else super(Echt.now() + 864e5); }
+                static now() { return Echt.now() + 864e5; }
+            };
+            window.dispatchEvent(new Event('offline'));
+        }""")
+        seite.wait_for_function("document.querySelectorAll('h1').length && ![...document.querySelectorAll('h1')].some(h => h.textContent.trim() === 'Heute')")
+        self.assertEqual(seite.locator("h2", has_text="Morgen ·").count(), 0)
+
+    def test_zugangswechsel_in_zweitem_tab_speichert_nichts_unter_dem_falschen_zugang(self):
+        sv = server_starten()
+        self.addCleanup(sv.server_close)
+        basis = f"http://127.0.0.1:{sv.server_address[1]}/"
+        kontext = self.browser.new_context(viewport={"width": 1366, "height": 800}, locale="de-DE")
+        self.addCleanup(kontext.close)
+        eins = kontext.new_page()
+        eins.goto(basis)
+        eins.get_by_label("Zugangscode").fill(CODE)
+        eins.get_by_role("button", name="Anmelden").click()
+        eins.get_by_role("heading", name="Mein Tag").or_(eins.get_by_role("heading", name="Heute")).first.wait_for()
+        zwei = kontext.new_page()
+        zwei.goto(basis)
+        zwei.evaluate("""() => fetch('/api/anmelden', { method: 'POST', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: 'pwa-test-familie-01' }) }).then(r => r.status)""")
+        # Tab 1 kennt nur den alten Zugang; sein nächster Abruf liefert Daten des neuen. Gespeichert wird davon nichts unter „eltern“.
+        eins.evaluate("window.dispatchEvent(new Event('online'))")
+        eins.wait_for_function("""() => {
+            const roh = localStorage.getItem('homebase-letzter-stand');
+            if (!roh) return true;
+            const s = JSON.parse(roh);
+            return Object.values(s.eintraege).every(e => e.daten.rolle === s.sitzung.rolle);
+        }""")
+        eins.get_by_role("heading", name="Heute", exact=True).wait_for()  # die Seite hat die Sitzung neu eingelesen (Küchentablet)
+
     def test_fehlendes_startskript_404_zeigt_stand_unbekannt_mit_erneut_versuchen(self):
         sv = server_starten()
         self.addCleanup(sv.server_close)
@@ -454,6 +610,53 @@ class PwaBrowser(unittest.TestCase):
             seite.reload()
             seite.get_by_text("Stand unbekannt").wait_for()
             seite.get_by_role("button", name="Erneut versuchen").wait_for()
+
+
+    def test_woche_ist_offline_unter_jedem_datum_der_woche_verfuegbar(self):
+        sv = server_starten()
+        self.addCleanup(sv.server_close)
+        basis = f"http://127.0.0.1:{sv.server_address[1]}/"
+        kontext = self.browser.new_context(viewport={"width": 1366, "height": 800}, locale="de-DE")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.goto(basis)
+        seite.get_by_label("Zugangscode").fill(CODE)
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.get_by_role("heading", name="Mein Tag").or_(seite.get_by_role("heading", name="Heute")).first.wait_for()
+        seite.goto(basis + "#/woche/2026-12-01")
+        seite.get_by_role("heading", name="Woche").first.wait_for()
+        seite.evaluate("navigator.serviceWorker.ready.then(() => true)")
+        kontext.set_offline(True)
+        seite.goto(basis + "#/woche/2026-12-02")
+        seite.get_by_text("angezeigt wird der Stand von").wait_for()
+        self.assertEqual(seite.get_by_text("Keine Verbindung. Stand unbekannt.").count(), 0)
+
+    def test_offene_ansicht_verwirft_den_stand_nach_sieben_tagen(self):
+        sv = server_starten()
+        self.addCleanup(sv.server_close)
+        basis = f"http://127.0.0.1:{sv.server_address[1]}/"
+        kontext = self.browser.new_context(viewport={"width": 1366, "height": 800}, locale="de-DE")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.goto(basis)
+        seite.get_by_label("Zugangscode").fill("pwa-test-familie-01")
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.get_by_role("heading", name="Heute", exact=True).wait_for()
+        seite.evaluate("navigator.serviceWorker.ready.then(() => true)")
+        kontext.set_offline(True)
+        seite.reload()
+        seite.get_by_text("angezeigt wird der Stand von").wait_for()
+        # Die Seitenuhr geht acht Tage vor; das offene Fenster zeichnet den Stand neu.
+        seite.evaluate("""() => {
+            const Echt = Date;
+            window.Date = class extends Echt {
+                constructor(...a) { if (a.length) super(...a); else super(Echt.now() + 8 * 864e5); }
+                static now() { return Echt.now() + 8 * 864e5; }
+            };
+            window.dispatchEvent(new Event('offline'));
+        }""")
+        seite.get_by_text("Keine Verbindung. Stand unbekannt.").wait_for()
+        self.assertIsNone(seite.evaluate("localStorage.getItem('homebase-letzter-stand')"))
 
 
 if __name__ == "__main__":
