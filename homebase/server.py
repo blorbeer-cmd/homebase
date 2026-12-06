@@ -9,6 +9,7 @@ from __future__ import annotations
 import errno
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import secrets
@@ -45,6 +46,8 @@ MIN_CODE_LAENGE = 8
 MAX_CODE_LAENGE = 200
 ERSTES_DATUM, LETZTES_DATUM = date(2020, 1, 1), date(2035, 12, 31)
 PERSONEN_ZUGANG = "person:"
+CODE_NUR_INTERN = "Zugangscodes gibt es nur im Heimnetz. Am Fernzugang meldest du dich über Cloudflare an."
+ACCESS_ABMELDEN = "/cdn-cgi/access/logout"  # beendet die Cloudflare-Sitzung (Adresse der Anwendung, siehe access.ABMELDEN)
 
 
 class AuftragVerworfen(Exception):
@@ -61,7 +64,7 @@ class Zustand:
                  datenordner: Path | str | None = None, iterationen: int = zugang.ITERATIONEN,
                  basis_roh: dict | None = None, echt: bool = False, geheim_fabrik=geheim_modul.standard,
                  google_urls: dict | None = None, personen_codes: dict[str, str] | None = None,
-                 buchen: bool = False, buchen_fn=None):
+                 buchen: bool = False, buchen_fn=None, access=None, proxys=()):
         for rolle, code in codes.items():
             if rolle not in ansicht.ROLLEN or not isinstance(code, str) or not MIN_CODE_LAENGE <= len(code) <= MAX_CODE_LAENGE:
                 raise ValueError(f"Zugangscode für '{rolle}' muss {MIN_CODE_LAENGE} bis {MAX_CODE_LAENGE} Zeichen haben")
@@ -77,6 +80,13 @@ class Zustand:
         if buchen and not echt:
             raise ValueError("Buchen (HOMEBASE_BUCHEN=ein) gibt es nur im Lesebetrieb mit echten Daten (HOMEBASE_QUELLEN=echt)")
         self.buchen = buchen
+        # Fernzugang über Cloudflare Access (ADR 0007): Prüfer für den externen Eingang, sonst None. Echte Daten über den
+        # Fernzugang kommen erst mit dem Serverbetrieb (Schritt 6); bis dahin nur Beispieldaten.
+        if access is not None and echt:
+            raise ValueError("Der Fernzugang (HOMEBASE_ACCESS=ein) ist vorerst nur mit Beispieldaten möglich, nicht mit HOMEBASE_QUELLEN=echt")
+        self.access = access
+        # Vertrauenswürdige Proxys (Traefik) am internen Eingang: nur deren X-Forwarded-For/-Proto zählen.
+        self.proxys = tuple(proxys)
         self.buchen_fn = buchen_fn  # Ersatz für mensamax.buchen (Tests)
         # Zugänge (Kennwörter, Google) richtet die Einstellungsseite nur am PC selbst ein (siehe _lokal).
         self.geheim_fabrik = geheim_fabrik
@@ -104,6 +114,10 @@ class Zustand:
                 except ValueError as fehler:
                     raise daten_modul.DatenFehler(f"Gespeicherte Einstellungen ungültig: {fehler}") from None
         self.gespeichert, self.pruefer = self._zugaenge_laden(codes, personen_codes)
+        if access is not None:
+            eltern = {p["id"] for p in self.daten["personen"].values() if p["art"] == "elternteil"}
+            if not set(access.zuordnung.values()) <= eltern:
+                raise zugang.ZugangFehler("HOMEBASE_ACCESS_PERSONEN ordnet eine E-Mail-Adresse keinem Elternteil der Familiendaten zu")
         self.sitzungen: dict[str, tuple[str, float]] = {}
         self.fehlversuche: dict[str, list[float]] = {}
         self.sperre = threading.Lock()
@@ -366,13 +380,13 @@ class Zustand:
                     self._abruf_version = self.speicher.abruf_version()
         laufend = self.laufende_auftraege()
         offen = [b for b in self.speicher.buchungen(nur_offen=True) if b["anfrage_id"] not in laufend]
-        if self.buchen and offen and (self._nachlesen_zeit is None or zeit.monotonic() - self._nachlesen_zeit > 300):
+        # Nachlesen ist nur lesend und läuft deshalb auch bei ausgeschaltetem Buchen (Rückweg zu Windows: offene Aufträge klären).
+        if offen and (self._nachlesen_zeit is None or zeit.monotonic() - self._nachlesen_zeit > 300):
             self.buchungen_nachlesen()
 
     def buchungen_nachlesen(self) -> tuple[HTTPStatus, dict]:
-        """Liest die Wochen offener Buchungen bei MensaMax nur lesend neu (Hintergrundabruf wie "MensaMax abrufen")."""
-        if not self.buchen:
-            return HTTPStatus.CONFLICT, {"fehler": "Buchen ist nicht eingeschaltet."}
+        """Liest die Wochen offener Buchungen bei MensaMax nur lesend neu (Hintergrundabruf wie "MensaMax abrufen"). Sendet nie;
+        deshalb auch bei ausgeschaltetem Buchen erlaubt."""
         wochen = buchen_modul.offene_wochen(self.speicher, regeln.lokal(self.jetzt()).date())
         if not wochen:
             return HTTPStatus.OK, {"offen": False, "text": "Es gibt nichts nachzulesen."}
@@ -790,6 +804,7 @@ class Anfrage(BaseHTTPRequestHandler):
     sys_version = ""
     zustand: Zustand  # wird in erzeugen() gesetzt
     protokoll = True
+    extern = False  # externer Eingang (Cloudflare Access), siehe ExterneAnfrage
 
     def handle_one_request(self):
         self._koerper_gelesen = False
@@ -859,7 +874,7 @@ class Anfrage(BaseHTTPRequestHandler):
     def _json_senden(self, status: int, inhalt: dict, extra: dict | None = None):
         roh = json.dumps(inhalt, ensure_ascii=False).encode("utf-8")
         kopf = {"Cache-Control": "no-store"}
-        if self.zustand.rolle(self._token()) is not None:  # nur für angemeldete Geräte
+        if self.zustand._rolle(self._konto()) is not None:  # nur für angemeldete Geräte
             kopf["X-Homebase-Version"] = oberflaeche_version()
         kopf.update(extra or {})
         self._kopfzeilen(status, "application/json; charset=utf-8", len(roh), kopf)
@@ -870,7 +885,45 @@ class Anfrage(BaseHTTPRequestHandler):
         self._json(status, {"fehler": meldung}, extra)
 
     # --- Hilfen --------------------------------------------------------------
+    def _konto(self) -> str | None:
+        """Konto dieser Anfrage: am internen Eingang aus dem Sitzungs-Cookie, am externen nur aus dem geprüften Access-Nachweis."""
+        if self.extern:
+            return getattr(self, "_access_konto", None)
+        return self.zustand.konto(self._token())
+
+    def _geraet(self) -> str:
+        """Adresse des Geräts für die Sperre nach Fehlversuchen. Hinter Traefik hat jede Anfrage dieselbe Absenderadresse; dann
+        zählt der letzte Eintrag von X-Forwarded-For, den nur ein eingetragener Proxy (HOMEBASE_PROXY) setzen darf."""
+        absender = self.client_address[0]
+        if not self._vom_proxy():
+            return absender
+        eintraege = [e.strip() for zeile in self.headers.get_all("X-Forwarded-For") or [] for e in zeile.split(",")]
+        try:
+            return str(ipaddress.ip_address(eintraege[-1])) if eintraege else absender
+        except ValueError:
+            return absender
+
+    def _vom_proxy(self) -> bool:
+        if self.extern or not self.zustand.proxys:
+            return False
+        try:
+            absender = ipaddress.ip_address(self.client_address[0])
+        except ValueError:
+            return False
+        if isinstance(absender, ipaddress.IPv6Address) and absender.ipv4_mapped:
+            absender = absender.ipv4_mapped
+        return any(absender in netz for netz in self.zustand.proxys)
+
+    def _keks_zusatz(self) -> str:
+        """Sitzungs-Cookie nur über HTTPS senden, wenn der Proxy die Anfrage über HTTPS erhalten hat."""
+        if not self._vom_proxy():
+            return ""
+        protokolle = [e.strip().lower() for zeile in self.headers.get_all("X-Forwarded-Proto") or [] for e in zeile.split(",")]
+        return "; Secure" if protokolle and protokolle[-1] == "https" else ""
+
     def _token(self) -> str | None:
+        if self.extern:  # am Fernzugang zählt nie ein Cookie von homebase, nur der Access-Nachweis
+            return None
         roh = self.headers.get("Cookie")
         if not roh:
             return None
@@ -930,12 +983,19 @@ class Anfrage(BaseHTTPRequestHandler):
         if not self._gleiche_herkunft():
             return self._fehler(HTTPStatus.FORBIDDEN, "Anfrage von fremder Seite abgelehnt.")
         if pfad == "/api/anmelden":
+            if self.extern:
+                return self._fehler(HTTPStatus.FORBIDDEN, "Am Fernzugang gibt es keine Anmeldung mit Code. Die Anmeldung läuft über Cloudflare.")
             return self._anmelden()
         if pfad == "/api/abmelden":
+            if self.extern:  # die Oberfläche beendet danach die Cloudflare-Sitzung über diese Adresse
+                return self._json(HTTPStatus.OK, {"ok": True, "weiter": ACCESS_ABMELDEN})
             self.zustand.abmelden(self._token())
-            return self._json(HTTPStatus.OK, {"ok": True}, {"Set-Cookie": f"{COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"})
+            return self._json(HTTPStatus.OK, {"ok": True},
+                              {"Set-Cookie": f"{COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict{self._keks_zusatz()}"})
         self.zustand.auffrischen()
-        if self.zustand.echt and (pfad.startswith("/api/termine/") or (pfad.startswith("/api/essen/") and not self.zustand.buchen)):
+        nur_lesend = pfad == "/api/essen/nachlesen"  # klärt offene Aufträge, sendet nichts: auch bei ausgeschaltetem Buchen
+        if self.zustand.echt and (pfad.startswith("/api/termine/")
+                                  or (pfad.startswith("/api/essen/") and not self.zustand.buchen and not nur_lesend)):
             if self._eltern_pruefen() is None:
                 return None
             return self._fehler(HTTPStatus.CONFLICT, NUR_LESEN)
@@ -1033,7 +1093,7 @@ class Anfrage(BaseHTTPRequestHandler):
     # --- Planen (Etappe B): nur Eltern -----------------------------------------
     def _eltern_pruefen(self) -> str | None:
         """Liefert das berechtigte Konto oder sendet eine Fehlerantwort."""
-        konto = self.zustand.konto(self._token())
+        konto = self._konto()
         if konto is None:
             self._fehler(HTTPStatus.UNAUTHORIZED, "Bitte anmelden.")
             return None
@@ -1299,7 +1359,7 @@ class Anfrage(BaseHTTPRequestHandler):
     def _termin_umplanen(self, termin_id: str, speichern: bool):
         """Termin auf neues Datum und neue Uhrzeit legen (Kalender-Simulator). Vorschau zeigt die Folgen."""
         z = self.zustand
-        konto = z.konto(self._token())
+        konto = self._konto()
         if konto is None:
             return self._fehler(HTTPStatus.UNAUTHORIZED, "Bitte anmelden.")
         person = z.person(konto)
@@ -1426,13 +1486,15 @@ class Anfrage(BaseHTTPRequestHandler):
     def do_PUT(self):  # noqa: N802
         pfad = urlsplit(self.path).path
         token = self._token()
-        konto = self.zustand.konto(token)
+        konto = self._konto()
         if konto is None:
             return self._fehler(HTTPStatus.UNAUTHORIZED, "Bitte anmelden.")
         rolle = self.zustand._rolle(konto)
         if not self._gleiche_herkunft():
             return self._fehler(HTTPStatus.FORBIDDEN, "Anfrage von fremder Seite abgelehnt.")
         if pfad == "/api/zugangscode":
+            if self.extern:
+                return self._fehler(HTTPStatus.FORBIDDEN, CODE_NUR_INTERN)
             return self._code_aendern(rolle, token)
         self.zustand.auffrischen()
         if pfad.startswith("/api/termine/") and self.zustand.echt:
@@ -1483,6 +1545,8 @@ class Anfrage(BaseHTTPRequestHandler):
     # --- Familie und Quellen (Einstellungsseite): nur Eltern ---------------------
     def _lokal(self) -> bool:
         """Anfrage kommt vom PC selbst: Absender 127.0.0.1/::1 und Adresse localhost (gegen umgeleitete Namen)."""
+        if self.extern:  # der Fernzugang ist nie „am PC selbst“, auch wenn cloudflared auf demselben Rechner läuft
+            return False
         absender = self.client_address[0]
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").casefold()
         return absender in ("127.0.0.1", "::1", "::ffff:127.0.0.1") and host in ("127.0.0.1", "localhost", "::1")
@@ -1771,13 +1835,13 @@ class Anfrage(BaseHTTPRequestHandler):
             return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
         if not isinstance(eingabe, dict) or set(eingabe) != {"aktuell", "neu"}:
             return self._fehler(HTTPStatus.BAD_REQUEST, "Bitte bisherigen und neuen Code angeben.")
-        status, meldung = self.zustand.eltern_code_aendern(token, eingabe["aktuell"], eingabe["neu"], self.client_address[0])
+        status, meldung = self.zustand.eltern_code_aendern(token, eingabe["aktuell"], eingabe["neu"], self._geraet())
         if status != HTTPStatus.OK:
             return self._fehler(status, meldung)
         return self._json(HTTPStatus.OK, {"ok": True, "meldung": meldung, **self.zustand.zugang_info(token)})
 
     def _anmelden(self):
-        adresse = self.client_address[0]
+        adresse = self._geraet()
         if self.zustand.gesperrt(adresse):
             return self._fehler(HTTPStatus.TOO_MANY_REQUESTS, "Zu viele Fehlversuche. Bitte in 10 Minuten erneut versuchen.")
         try:
@@ -1796,19 +1860,19 @@ class Anfrage(BaseHTTPRequestHandler):
             return self._fehler(HTTPStatus.UNAUTHORIZED, "Bitte erneut anmelden.")
         self.zustand.abmelden(self._token())
         rolle = self.zustand._rolle(konto)
-        keks = f"{COOKIE}={token}; Path=/; Max-Age={SITZUNGSDAUER[rolle]}; HttpOnly; SameSite=Strict"
+        keks = f"{COOKIE}={token}; Path=/; Max-Age={SITZUNGSDAUER[rolle]}; HttpOnly; SameSite=Strict{self._keks_zusatz()}"
         return self._json(HTTPStatus.OK, self.zustand.sitzungsinfo(konto), {"Set-Cookie": keks})
 
     def _api_get(self, pfad: str, abfrage: dict):
         token = self._token()
         z = self.zustand
-        konto = z.konto(token)
+        konto = self._konto()
         if konto is None:
             return self._fehler(HTTPStatus.UNAUTHORIZED, "Bitte anmelden.")
         rolle = z._rolle(konto)
         try:
             if pfad == "/api/sitzung":
-                return self._json(HTTPStatus.OK, z.sitzungsinfo(konto))
+                return self._json(HTTPStatus.OK, {**z.sitzungsinfo(konto), "zugang": "access" if self.extern else "code"})
             if pfad == "/api/einstellungen":
                 if rolle != ELTERN:
                     return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen Einstellungen sehen.")
@@ -1818,6 +1882,8 @@ class Anfrage(BaseHTTPRequestHandler):
                     return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen planen.")
                 return self._json(HTTPStatus.OK, planung_als_json(z, z.person(konto)))
             if pfad == "/api/zugangscode":
+                if self.extern:
+                    return self._fehler(HTTPStatus.FORBIDDEN, CODE_NUR_INTERN)
                 if rolle != ELTERN:
                     return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen den Eltern-Code ändern.")
                 return self._json(HTTPStatus.OK, z.zugang_info(token))
@@ -1874,10 +1940,67 @@ class Anfrage(BaseHTTPRequestHandler):
         version = oberflaeche_version()
         if datei.name == "index.html":  # die Startseite trägt ihre Version selbst: bleibt auch aus dem Zwischenspeicher richtig
             inhalt = inhalt.replace(b'name="homebase-version" content=""', f'name="homebase-version" content="{version}"'.encode(), 1)
+        if self.extern and datei.name in ("index.html", "sw.js"):  # Oberfläche und Service Worker wissen: Fernzugang über Cloudflare
+            inhalt = inhalt.replace(b'name="homebase-zugang" content="code"', b'name="homebase-zugang" content="access"', 1)
+            inhalt = inhalt.replace(b'const ZUGANG = "code";', b'const ZUGANG = "access";', 1)
         self._kopfzeilen(HTTPStatus.OK, STATIC_TYPEN[datei.suffix], len(inhalt),
                         {"Cache-Control": "no-cache", "X-Homebase-Version": version})
         if self.command != "HEAD":
             self.wfile.write(inhalt)
+
+
+class ExterneAnfrage(Anfrage):
+    """Externer Eingang für den Fernzugang (ADR 0007). Hängt nur im Docker-Netz mit cloudflared. Jede Anfrage braucht einen gültigen
+    Access-Nachweis; es gibt weder Code-Anmeldung noch Familienbildschirm, und kein Cookie von homebase zählt. Welcher Login gilt,
+    entscheidet allein der Eingang, nie die angefragte Adresse (Host)."""
+
+    extern = True
+
+    def _zugelassen(self) -> bool:
+        self._access_konto = None
+        pruefer = self.zustand.access
+        if pruefer is None:  # nie ohne Prüfer offen
+            self._abgelehnt(HTTPStatus.SERVICE_UNAVAILABLE, "Der Fernzugang ist nicht eingerichtet.")
+            return False
+        from . import access as access_modul  # nur geladen, wenn der Fernzugang eingeschaltet ist
+        try:
+            person = pruefer.pruefen(self.headers.get(access_modul.KOPF))
+        except access_modul.NichtPruefbar:
+            self._abgelehnt(HTTPStatus.SERVICE_UNAVAILABLE, "Die Anmeldung kann gerade nicht geprüft werden. Bitte später erneut versuchen.")
+            return False
+        except access_modul.Abgelehnt:
+            self._abgelehnt(HTTPStatus.UNAUTHORIZED, "Anmeldung abgelaufen oder nicht freigegeben. Bitte neu anmelden.", access=True)
+            return False
+        self._access_konto = PERSONEN_ZUGANG + person
+        return True
+
+    def _abgelehnt(self, status: int, meldung: str, access: bool = False):
+        if urlsplit(self.path).path.startswith("/api/"):
+            inhalt = {"fehler": meldung, **({"access": "abgelehnt"} if access else {})}
+            return self._json(status, inhalt)
+        # Seiten (Startseite, Dateien): kurzer Text statt der App, ohne Daten
+        roh = (f'<!doctype html><html lang="de"><meta charset="utf-8"><title>homebase</title>'
+               f'<p>{meldung}</p><p><a href="/">Neu anmelden</a></p></html>').encode("utf-8")
+        self._kopfzeilen(status, "text/html; charset=utf-8", len(roh), {"Cache-Control": "no-store"})
+        if self.command != "HEAD":
+            self.wfile.write(roh)
+        return None
+
+    def do_GET(self):  # noqa: N802 - HEAD läuft über do_GET
+        if self._zugelassen():
+            super().do_GET()
+
+    def do_POST(self):  # noqa: N802
+        if self._zugelassen():
+            super().do_POST()
+
+    def do_PUT(self):  # noqa: N802
+        if self._zugelassen():
+            super().do_PUT()
+
+    def do_DELETE(self):  # noqa: N802
+        if self._zugelassen():
+            super().do_DELETE()
 
 
 class Webserver(ThreadingHTTPServer):
@@ -1892,8 +2015,13 @@ class Webserver(ThreadingHTTPServer):
         super().server_bind()
 
 
-def erzeugen(zustand: Zustand, host: str = "127.0.0.1", port: int = 8080, protokoll: bool = True) -> ThreadingHTTPServer:
-    handler = type("HomebaseAnfrage", (Anfrage,), {"zustand": zustand, "protokoll": protokoll})
+def erzeugen(zustand: Zustand, host: str = "127.0.0.1", port: int = 8080, protokoll: bool = True,
+             extern: bool = False) -> ThreadingHTTPServer:
+    """Webserver für einen Eingang. extern=True: Fernzugang, nur mit Access-Nachweis (ExterneAnfrage)."""
+    if extern and zustand.access is None:
+        raise ValueError("Der externe Eingang braucht den Access-Prüfer (HOMEBASE_ACCESS=ein)")
+    basis = ExterneAnfrage if extern else Anfrage
+    handler = type("HomebaseAnfrage", (basis,), {"zustand": zustand, "protokoll": protokoll})
     server = Webserver((host, port), handler)
     server.daemon_threads = True
     return server
@@ -1942,6 +2070,13 @@ def main() -> int:
         print("homebase startet nicht: HOMEBASE_BUCHEN=ein gilt nur zusammen mit HOMEBASE_QUELLEN=echt. In den Beispieldaten "
               "bestellt homebase im Simulator.", file=sys.stderr)
         return 2
+    port = int(os.environ.get("HOMEBASE_PORT", "8080"))
+    try:
+        proxys = proxys_lesen(os.environ.get("HOMEBASE_PROXY", ""))
+        pruefer, access_host, access_port = access_einrichten(echt, host, port)
+    except ValueError as fehler:
+        print(f"homebase startet nicht: {fehler}", file=sys.stderr)
+        return 2
     codes = {FAMILIE: os.environ.get("HOMEBASE_CODE_FAMILIE", "").strip()}
     if alter_code := os.environ.get("HOMEBASE_CODE_ELTERN", "").strip():
         codes[ELTERN] = alter_code
@@ -1957,7 +2092,7 @@ def main() -> int:
                 raise zugang.ZugangFehler("HOMEBASE_CODE_PERSONEN muss ein JSON-Objekt mit persönlichen Codes sein") from None
         zustand = Zustand(daten, codes, jetzt_fest, os.environ.get("HOMEBASE_DATENORDNER") or None,
                          basis_roh=basis_roh, echt=echt, personen_codes=personen_codes,
-                         buchen=buchen_wert == "ein")
+                         buchen=buchen_wert == "ein", access=pruefer, proxys=proxys)
     except (zugang.ZugangFehler, daten_modul.DatenFehler, sqlite3.Error) as fehler:
         print(f"homebase startet nicht: {fehler}", file=sys.stderr)
         return 2
@@ -1965,10 +2100,15 @@ def main() -> int:
         print(f"homebase startet nicht: {fehler}. Bitte HOMEBASE_CODE_ELTERN und HOMEBASE_CODE_FAMILIE setzen.", file=sys.stderr)
         return 2
 
-    port = int(os.environ.get("HOMEBASE_PORT", "8080"))
+    server = extern = None
     try:
         server = erzeugen(zustand, host, port)
+        if pruefer is not None:
+            extern = erzeugen(zustand, access_host, access_port, extern=True)
     except OSError as fehler:
+        if server is not None:  # der interne Eingang steht, der externe nicht: Port und Adresse des externen melden
+            server.server_close()
+            port, host = access_port, access_host
         # 10048/10013: Windows meldet einen belegten (bzw. exklusiv belegten) Port so.
         if fehler.errno == errno.EADDRINUSE or getattr(fehler, "winerror", None) in (10048, 10013):
             print(f"homebase startet nicht: Port {port} ist schon belegt, vermutlich läuft homebase bereits. "
@@ -1986,6 +2126,9 @@ def main() -> int:
         if buchen_wert == "ein":
             print("ACHTUNG: Buchen ist eingeschaltet. homebase bestellt und bestellt ab bei echtem MensaMax und bucht echtes Geld. "
                   "Der Prototyp Familienmensa soll nicht für dieselben Tage buchen.", flush=True)
+    if extern is not None:
+        threading.Thread(target=extern.serve_forever, daemon=True, name="homebase-fernzugang").start()
+        print(f"Fernzugang (nur mit Cloudflare-Access-Nachweis) auf Port {access_port}.", flush=True)
     if jetzt_fest:
         print(f"Beispieldaten mit fester Uhrzeit: {jetzt_fest.isoformat(timespec='minutes')}", flush=True)
     try:
@@ -1994,4 +2137,52 @@ def main() -> int:
         pass
     finally:
         server.server_close()
+        if extern is not None:
+            extern.shutdown()
+            extern.server_close()
     return 0
+
+
+def proxys_lesen(wert: str) -> tuple:
+    """HOMEBASE_PROXY: durch Komma getrennte Adressen oder Netze der vertrauenswürdigen Proxys (Traefik) am internen Eingang."""
+    netze = []
+    for teil in (t.strip() for t in wert.split(",")):
+        if not teil:
+            continue
+        try:
+            netz = ipaddress.ip_network(teil, strict=False)
+        except ValueError:
+            raise ValueError(f"HOMEBASE_PROXY: '{teil}' ist keine Adresse und kein Netz") from None
+        if netz.num_addresses > 65536:
+            raise ValueError(f"HOMEBASE_PROXY: '{teil}' ist zu groß; bitte nur das Netz des Proxys eintragen")
+        netze.append(netz)
+    return tuple(netze)
+
+
+def access_einrichten(echt: bool, host: str, port: int):
+    """Liest den Schalter für den Fernzugang (HOMEBASE_ACCESS, standardmäßig aus). Gibt (Prüfer, Adresse, Port) des externen
+    Eingangs zurück oder (None, None, None)."""
+    wert = os.environ.get("HOMEBASE_ACCESS", "").strip().lower()
+    if wert not in ("", "aus", "ein"):
+        raise ValueError("HOMEBASE_ACCESS muss 'ein' oder 'aus' sein (ohne Angabe: aus).")
+    if wert != "ein":
+        return None, None, None
+    if echt:
+        raise ValueError("Der Fernzugang (HOMEBASE_ACCESS=ein) ist vorerst nur mit Beispieldaten möglich, nicht mit HOMEBASE_QUELLEN=echt.")
+    try:
+        from . import access as access_modul
+    except ImportError:
+        raise ValueError("Für den Fernzugang fehlen PyJWT und cryptography: python -m pip install -r requirements.txt") from None
+    try:
+        personen = json.loads(os.environ.get("HOMEBASE_ACCESS_PERSONEN", "") or "null")
+    except ValueError:
+        raise ValueError("HOMEBASE_ACCESS_PERSONEN muss ein JSON-Objekt sein, z. B. {\"mama@example.org\": \"mama\"}") from None
+    pruefer = access_modul.Pruefer(os.environ.get("HOMEBASE_ACCESS_TEAM", "").strip(), os.environ.get("HOMEBASE_ACCESS_AUD", "").strip(),
+                                   personen)
+    try:
+        access_port = int(os.environ.get("HOMEBASE_ACCESS_PORT", "8081"))
+    except ValueError:
+        raise ValueError("HOMEBASE_ACCESS_PORT muss eine Zahl sein.") from None
+    if not 1 <= access_port <= 65535 or access_port == port:
+        raise ValueError("HOMEBASE_ACCESS_PORT muss ein eigener Port sein (nicht HOMEBASE_PORT).")
+    return pruefer, os.environ.get("HOMEBASE_ACCESS_HOST", "").strip() or host, access_port
