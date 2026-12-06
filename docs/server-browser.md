@@ -19,7 +19,9 @@ Warum diese Wahl:
   würde bei jedem Update auseinanderlaufen. Die Version folgt deshalb immer der Playwright-Version in
   `homebase/requirements.txt`.
 - **Nur die „Headless Shell“**: homebase startet den Browser immer ohne Fenster (`headless=True`). Die Headless Shell
-  ist der kleinere Teil von Chromium ohne Bildschirmoberfläche; der volle Browser und ffmpeg werden nicht installiert.
+  ist der kleinere Teil von Chromium ohne Bildschirmoberfläche; der volle Browser wird nicht installiert.
+- **Kein FFmpeg:** `playwright install` legt FFmpeg (Build 1013) zusätzlich ab; Playwright braucht es nur für
+  Videoaufnahmen, die homebase nie macht. Das Dockerfile löscht es direkt danach wieder, die CI prüft, dass es fehlt.
 - **Sicherheitslage:** Chromium bekommt Sicherheitskorrekturen nur mit neuen Playwright-Versionen (etwa monatlich).
   Der Browser öffnet ausschließlich die MensaMax-Seite des Anbieters (`START_URL` in `homebase/quellen/mensamax.py`),
   keine beliebigen Seiten. Updates von Playwright kommen per PR (wie alle fremden Pakete); dabei
@@ -37,8 +39,10 @@ wird er beendet. Das passt zur VM `apps` (Home-Lab-Repo, ADR 0004).
 - `HOMEBASE_BROWSER_KANAL` ist im Image leer: Der Lesedienst nimmt den mitgelieferten Chromium statt Microsoft Edge.
   Auf Windows bleibt der Standard `msedge`.
 - Der Container läuft **ohne Root** (Benutzer 65534) und mit **schreibgeschütztem Dateisystem**. Der Browser braucht nur
-  `/tmp` beschreibbar (Profil und Zwischendateien je Abruf, danach gelöscht). Im Compose-Stack ist dafür ein `tmpfs`
-  mit 256 MB eingetragen; `HOME` zeigt im Image auf `/tmp`.
+  `/tmp` beschreibbar (Profil und Zwischendateien je Abruf, danach gelöscht); `HOME` zeigt im Image auf `/tmp`. Dafür
+  braucht jeder Container ein `tmpfs` auf `/tmp` (256 MB): Die lokale `compose.yaml` dieses Repos hat es. Der Stack im
+  Home-Lab-Repo (`stacks/homebase/compose.yaml`) bekommt es mit Schritt 7 (Home-Lab PR #13). **Voraussetzung:** Echte
+  Quellen (Schritt 6) erst einschalten, wenn der Server-Stack dieses `tmpfs` hat, sonst scheitert jeder MensaMax-Abruf.
 - Playwright startet Chromium ohne dessen eigene Sandbox (Playwright-Standard). Die Grenze ist der Container:
   kein Root, `cap_drop: ALL`, `no-new-privileges`. Mehr Rechte (`SYS_ADMIN`, `seccomp` aus) werden bewusst nicht vergeben.
 - `/dev/shm` wird nicht gebraucht: Playwright startet Chromium mit `--disable-dev-shm-usage`.
@@ -47,9 +51,10 @@ wird er beendet. Das passt zur VM `apps` (Home-Lab-Repo, ADR 0004).
 
 - `tests/test_mensamax_testportal.py`: Der Lesedienst startet den Browser selbst und arbeitet gegen ein frei erfundenes,
   lokales Portal (Anmeldung, Rahmen, Wochenseite): zwei Kinder lesen, falsches Kennwort betrifft nur ein Kind,
-  bestellen, abbestellen und wiederholtes Bestellen ohne zweiten Klick. Keine echten Konten, kein Netz nach außen.
-- CI-Job „Docker“: dieselben Tests **im gebauten Image**, mit `--read-only`, `--tmpfs /tmp`, `--cap-drop ALL`,
-  `no-new-privileges` und als Benutzer 65534.
+  bestellen, abbestellen und wiederholtes Bestellen ohne zweiten Klick. Keine echten Konten, kein Netz nach außen (im CI-Job
+  „Docker“ technisch erzwungen mit `--network none`).
+- CI-Job „Docker“: dieselben Tests **im gebauten Image**, mit `--network none`, `--read-only`, `--tmpfs /tmp`,
+  `--cap-drop ALL`, `no-new-privileges` und als Benutzer 65534.
 - Lokal ohne Docker: `HOMEBASE_TEST_BROWSER=<Pfad zu chrome-headless-shell>` erlaubt einen Ersatz-Browser, wenn kein
   Edge installiert ist.
 

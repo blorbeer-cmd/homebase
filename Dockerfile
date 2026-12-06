@@ -27,7 +27,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && pip install --no-cache-dir -r /app/requirements.txt \
  && python -m playwright install --only-shell chromium \
- && rm -rf /tmp/*
+ && rm -rf /ms-playwright/ffmpeg-* /tmp/*
 COPY homebase /app/homebase
 
 # Datenordner für den gespeicherten Eltern-Code (nur Hash); als Volume eingebunden.

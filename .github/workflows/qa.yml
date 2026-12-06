@@ -134,9 +134,12 @@ jobs:
       - name: MensaMax-Lesedienst mit dem Browser im Image (lokales Testportal)
         run: |
           # Wie im Betrieb: ohne Root, schreibgeschützt, nur /tmp beschreibbar. Tests nur hineingereicht, nicht im Image.
-          docker run --rm --read-only --tmpfs /tmp:size=256m --cap-drop ALL --security-opt no-new-privileges:true \
-            -v "$PWD/tests:/app/tests:ro" -e HOMEBASE_UI_PFLICHT=1 homebase:ci \
-            sh -c 'test "$(id -u)" = 65534 && python -m unittest tests.test_mensamax_testportal -v'
+          # Ohne Netz (--network none): Das Testportal läuft im Container auf 127.0.0.1, ein echter Anbieter ist unerreichbar.
+          # Kein FFmpeg im Image (nur für Videoaufnahmen nötig, siehe docs/server-browser.md).
+          docker run --rm --network none --read-only --tmpfs /tmp:size=256m --cap-drop ALL \
+            --security-opt no-new-privileges:true -v "$PWD/tests:/app/tests:ro" -e HOMEBASE_UI_PFLICHT=1 homebase:ci \
+            sh -c 'test "$(id -u)" = 65534 && ! ls -d /ms-playwright/ffmpeg* 2>/dev/null \
+              && python -m unittest tests.test_mensamax_testportal -v'
       - name: Start container and check access rules
         run: |
           docker run -d --name homebase -p 127.0.0.1:8080:8080 --read-only --cap-drop ALL \
