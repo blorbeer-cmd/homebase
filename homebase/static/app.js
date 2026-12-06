@@ -13,6 +13,72 @@ const ESSEN_KLASSE = {
 const ESSEN_ZEICHEN = { bestellt: "✓", nicht_bestellt: "✕", abbestellt: "–", kein_angebot: "–", kein_essen_geplant: "–", unbekannt: "?" };
 const AKTUALISIEREN_MS = 5 * 60 * 1000;
 const ABMELDUNG_SCHLUESSEL = "homebase-abmeldung-ausstehend";
+
+// ---------- Letzter Stand für den Start ohne Netz ----------
+// Der zuletzt geladene Stand (genau die Antworten, die der Server diesem Zugang geliefert hat) bleibt im Browserspeicher, damit die
+// App ohne Netz den letzten Stand mit Zeitpunkt zeigt. Er gilt nie als aktuell (Banner, „Stand unbekannt“, Bestätigungen gesperrt)
+// und wird beim Abmelden, bei abgelaufener Sitzung und nach 7 Tagen gelöscht.
+const STAND_SCHLUESSEL = "homebase-letzter-stand";
+const STAND_MAX_ALTER_MS = 7 * 24 * 3600 * 1000;
+const STAND_MAX_EINTRAEGE = 8;
+
+function standLesen() {
+  try {
+    const roh = JSON.parse(localStorage.getItem(STAND_SCHLUESSEL) || "null");
+    if (!roh || roh.v !== 1 || !roh.sitzung || typeof roh.eintraege !== "object" || !roh.eintraege) return null;
+    return roh;
+  } catch { return null; }
+}
+
+function standLoeschen() {
+  try { localStorage.removeItem(STAND_SCHLUESSEL); } catch { /* Browserspeicher kann deaktiviert sein. */ }
+}
+
+function standSchluessel(r) { return `${r.ansicht}|${r.datum || ""}|${r.zeitraum ? 1 : 0}`; }
+
+function standSpeichern(r, daten) {
+  if (!DATENANSICHTEN.has(r.ansicht) || !zustand.rolle) return;
+  try {
+    const alt = standLesen();
+    const eintraege = alt && alt.sitzung.rolle === zustand.rolle && (alt.sitzung.person?.id ?? null) === (zustand.person?.id ?? null)
+      ? alt.eintraege : {};
+    eintraege[standSchluessel(r)] = { route: { ansicht: r.ansicht, datum: r.datum || null, zeitraum: Boolean(r.zeitraum), herkunft: r.herkunft || null }, daten, abgerufen: Date.now() };
+    const juengste = Object.entries(eintraege).sort((a, b) => b[1].abgerufen - a[1].abgerufen).slice(0, STAND_MAX_EINTRAEGE);
+    localStorage.setItem(STAND_SCHLUESSEL, JSON.stringify({
+      v: 1,
+      sitzung: { rolle: zustand.rolle, lesebetrieb: zustand.lesebetrieb, buchen: zustand.buchen, person: zustand.person },
+      eintraege: Object.fromEntries(juengste),
+    }));
+  } catch { /* Speicher voll oder gesperrt: Ohne gespeicherten Stand bleibt „Stand unbekannt“. */ }
+}
+
+// Gespeicherter Stand der Ansicht r; setzt ihn als letzten Stand, wenn er lesbar und nicht zu alt ist.
+function standLaden(r) {
+  const roh = standLesen();
+  const eintrag = roh?.eintraege[standSchluessel(r)];
+  if (!eintrag || !zustand.rolle || roh.sitzung.rolle !== zustand.rolle) return false;
+  if ((roh.sitzung.person?.id ?? null) !== (zustand.person?.id ?? null)) return false;
+  if (typeof eintrag.abgerufen !== "number" || Date.now() - eintrag.abgerufen > STAND_MAX_ALTER_MS) return false;
+  if (!ansichtLesbar(eintrag.daten, r.ansicht === "woche" || r.ansicht === "essen")) return false;
+  zustand.letzteDaten = { route: r, daten: eintrag.daten };
+  zustand.letzterAbruf = new Date(eintrag.abgerufen);
+  return true;
+}
+
+// Zugang aus dem letzten Stand, wenn der Server beim Start nicht erreichbar ist (die Sitzung selbst lässt sich dann nicht prüfen).
+function standSitzung() {
+  const roh = standLesen();
+  const sitzung = roh?.sitzung;
+  const neuester = roh ? Math.max(0, ...Object.values(roh.eintraege).map((e) => Number(e?.abgerufen) || 0)) : 0;
+  if (!sitzung || typeof sitzung.rolle !== "string" || Date.now() - neuester > STAND_MAX_ALTER_MS) return null;
+  return sitzung;
+}
+
+function standZeitText(zeitpunkt) {
+  const uhr = zeitpunkt.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  if (zeitpunkt.toDateString() === new Date().toDateString()) return uhr;
+  return `${zeitpunkt.toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit" })}, ${uhr}`;
+}
 const ERSTES_DATUM = "2020-01-01";
 const LETZTES_DATUM = "2035-12-31";
 const DATENANSICHTEN = new Set(["heute", "tag", "woche", "essen"]);
@@ -181,6 +247,7 @@ function sitzungAusblenden() {
   zustand.ansicht = null;
   zustand.letzteDaten = null;
   zustand.letzterAbruf = null;
+  standLoeschen();
   zustand.bestellErgebnis = null;
   zustand.essenAbgewaehlt.clear();
   zustand.zeitraumWerte = null;
@@ -451,6 +518,7 @@ async function routeZeichnen({ hintergrund = false } = {}) {
         && essenSignatur(vorherige.daten) === essenSignatur(daten);
       zustand.letzteDaten = { route: r, daten };
       zustand.letzterAbruf = new Date();
+      standSpeichern(r, daten);
       if (gleich && !zustand.standUngeprueft) {
         // Essen unverändert: Die übrigen Angaben (z. B. Kalenderstand) werden übernommen, die Vorschau bleibt.
         zeichnenMitVorschau(r, daten, false);
@@ -474,6 +542,7 @@ async function routeZeichnen({ hintergrund = false } = {}) {
       && (vorher?.ansicht !== r.ansicht || vorher?.datum !== r.datum || Boolean(vorher?.zeitraum) !== Boolean(r.zeitraum));
     zustand.letzteDaten = { route: r, daten };
     zustand.letzterAbruf = new Date();
+    standSpeichern(r, daten);
     bannerSetzen(null);
     zeichnen(r, daten);
     if (neuerTag) window.scrollTo(0, 0);
@@ -482,9 +551,13 @@ async function routeZeichnen({ hintergrund = false } = {}) {
   } catch (e) {
     if (!istAktuell()) return;
     if (e instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
-    const gleicheAnsicht = zustand.letzteDaten
+    let gleicheAnsicht = zustand.letzteDaten
       && zustand.letzteDaten.route.ansicht === r.ansicht && zustand.letzteDaten.route.datum === r.datum;
-    if ((e instanceof Verbindungsfehler || hintergrund) && gleicheAnsicht) {  // auch ein Serverfehler beim Nachladen lässt die Ansicht stehen
+    // Ohne Verbindung (oder bei Serverfehler 5xx, z. B. Proxy ohne Dienst) dient der zuletzt gespeicherte Stand dieser Ansicht, auch
+    // nach einem Neustart der App; er wird als alter Stand gekennzeichnet (zeigeLetztenStand).
+    const ausSpeicher = !gleicheAnsicht && (e instanceof Verbindungsfehler || e.status >= 500) && standLaden(r);
+    if (ausSpeicher) gleicheAnsicht = true;
+    if ((e instanceof Verbindungsfehler || hintergrund || ausSpeicher) && gleicheAnsicht) {  // auch ein Serverfehler beim Nachladen lässt die Ansicht stehen
       zeigeLetztenStand({ serverfehler: !(e instanceof Verbindungsfehler) });
       tagDialogAuffrischen({ offeneBestaetigungBehalten: true, sofortVeraltet: true });
       return true;
@@ -624,7 +697,7 @@ function zeichnenMitVorschau(letzteRoute, daten, offline) {
 function zeigeLetztenStand({ serverfehler = false } = {}) {
   zustand.stoerNummer++;  // Abrufe, die vorher begannen, geben später nichts mehr frei (auch ein noch laufender Erstabruf)
   if (!zustand.letzteDaten || !DATENANSICHTEN.has(aktuelleRoute().ansicht)) return;
-  const zeit = zustand.letzterAbruf.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  const zeit = standZeitText(zustand.letzterAbruf);
   // Ein erreichbarer Server mit Fehlerantwort ist nicht „offline“: Die Ursache steht im Text, der Stand bleibt unbekannt.
   bannerSetzen(serverfehler
     ? `Der Abruf ist fehlgeschlagen (Server meldet einen Fehler) – angezeigt wird der Stand von ${zeit}. Aktuelle Angaben: Stand unbekannt.`
@@ -4727,6 +4800,7 @@ for (const link of handyNav.querySelectorAll("[data-icon]")) {
   } catch (e) {
     if (sitzungsstand !== zustand.sitzung) return;
     if (e instanceof NichtAngemeldet) zeigeAnmeldung();
+    else if (standSitzung()) angemeldet(standSitzung());  // Server nicht erreichbar: letzten Stand zeigen (Sitzung bleibt ungeprüft)
     else inhalt.replaceChildren(el("div", { class: "state fehler", role: "alert" },
       el("p", {}, "Keine Verbindung zum homebase-Server. Stand unbekannt."),
       el("button", { type: "button", class: "primary", onclick: () => location.reload() }, "Erneut versuchen")));

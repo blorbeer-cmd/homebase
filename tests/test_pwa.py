@@ -105,7 +105,7 @@ class PwaBrowser(unittest.TestCase):
         cls.browser.close()
         cls.pw.stop()
 
-    def test_ohne_netz_startet_die_huelle_und_meldet_stand_unbekannt_ohne_daten_im_speicher(self):
+    def test_ohne_netz_startet_die_huelle_mit_letztem_stand_und_ohne_daten_im_zwischenspeicher(self):
         sv = server_starten()
         self.addCleanup(sv.server_close)
         basis = f"http://127.0.0.1:{sv.server_address[1]}/"
@@ -129,20 +129,45 @@ class PwaBrowser(unittest.TestCase):
 
         fehler = []
         seite.on("pageerror", lambda e: fehler.append(str(e)))
-        meldung = seite.get_by_text("Keine Verbindung zum homebase-Server. Stand unbekannt.")
-        # 1. Gerät ohne Netz
+        keine_verbindung = seite.get_by_text("Keine Verbindung zum homebase-Server. Stand unbekannt.")
+        letzter_stand = seite.get_by_text("angezeigt wird der Stand von")
+        # 1. Gerät ohne Netz: Oberfläche aus dem Zwischenspeicher, letzter Stand mit Zeitpunkt, als Offline gekennzeichnet
         kontext.set_offline(True)
         seite.reload()
-        meldung.wait_for()
+        letzter_stand.wait_for()
+        self.assertIn("Aktuelle Angaben: Stand unbekannt", seite.locator("#banner").inner_text())
         self.assertEqual(seite.title(), "homebase")
-        self.assertEqual(seite.get_by_role("button", name="Erneut versuchen").count(), 1)
         kontext.set_offline(False)
-        # 2. Server nicht erreichbar (Verbindung verweigert)
+        # 2. Server nicht erreichbar (Verbindung verweigert): ebenso
         sv.shutdown()
         sv.server_close()
         seite.reload()
-        meldung.wait_for()
+        letzter_stand.wait_for()
+        # 3. Ohne gespeicherten Stand steht nur „Stand unbekannt“ (nichts erfunden)
+        seite.evaluate("localStorage.removeItem('homebase-letzter-stand')")
+        seite.reload()
+        keine_verbindung.wait_for()
+        self.assertEqual(seite.get_by_role("button", name="Erneut versuchen").count(), 1)
         self.assertEqual(fehler, [])
+
+    def test_abmelden_loescht_den_letzten_stand(self):
+        sv = server_starten()
+        self.addCleanup(sv.server_close)
+        self.addCleanup(sv.shutdown)
+        kontext = self.browser.new_context(viewport={"width": 1366, "height": 900}, locale="de-DE")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.goto(f"http://127.0.0.1:{sv.server_address[1]}/")
+        seite.get_by_label("Zugangscode").fill(CODE)
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.get_by_role("heading", name="Mein Tag").or_(seite.get_by_role("heading", name="Heute")).first.wait_for()
+        seite.wait_for_function("localStorage.getItem('homebase-letzter-stand') !== null")
+        gespeichert = seite.evaluate("localStorage.getItem('homebase-letzter-stand')")
+        self.assertNotIn(CODE, gespeichert, "keine Zugangsdaten im Speicher")
+        seite.get_by_role("link", name="Profil").first.click()
+        seite.get_by_role("button", name="Abmelden").first.click()
+        seite.get_by_label("Zugangscode").wait_for()
+        self.assertIsNone(seite.evaluate("localStorage.getItem('homebase-letzter-stand')"))
 
 
 if __name__ == "__main__":
