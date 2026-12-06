@@ -351,6 +351,8 @@ input.datum-wahl { width: auto; background: var(--sheet); }
     padding: 0 2px; font-size: 0.625rem; line-height: 1.05;
   }
   .appbar .stand-knopf { width: auto; padding-inline: var(--space-1); white-space: nowrap; }
+  /* Wörter wie „Abrufen“ nie mitten im Wort trennen: Bei breiter Systemschrift wird der Knopf etwas breiter. */
+  .handy-kopf .stand-knopf { width: auto; min-width: var(--touch); overflow-wrap: normal; }
   :is(.appbar, .handy-kopf) .stand-symbol .icon { width: 14px; height: 14px; }
   :is(.appbar, .handy-kopf) .stand-text:empty { display: none; }
   .handy-kopf .stand-info { inset-inline: 0; }
