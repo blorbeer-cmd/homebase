@@ -33,7 +33,7 @@ wie bisher (letzter Stand, gekennzeichnet als offline).
 
 Strategie „erst Netz“: Bei erreichbarem Server lädt die App Oberfläche immer vom Server (Prüfung bei jedem
 Start) und aktualisiert dabei den Zwischenspeicher. Nach einem Merge auf `main` und dem automatischen
-Ausliefern gibt es deshalb keine hängen gebliebene alte Version. Der Zwischenspeicher dient nur als Notnagel;
+Ausliefern gibt es deshalb keine hängen gebliebene alte Version. Der Zwischenspeicher dient nur als Notnagel und enthält immer einen zusammengehörigen Satz: Ein neuer Satz ersetzt den alten erst, wenn alle Dateien vollständig geladen sind (ein abgebrochenes Update lässt den alten Satz stehen); Fehler des Browserspeichers verhindern den Start mit Netz nie;
 er trägt keine Versionsnummer, die man pflegen müsste. Ändert sich die Liste der Dateien der Oberfläche
 (`HUELLE` in `sw.js`), ändert sich der Service Worker, und der Browser installiert ihn neu; alte
 Zwischenspeicher mit anderem Namen werden dabei gelöscht.

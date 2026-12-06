@@ -11,6 +11,8 @@ import re
 import threading
 import unittest
 
+from unittest import mock
+
 from homebase import daten, server
 from homebase.ansicht import ELTERN, FAMILIE
 
@@ -123,7 +125,8 @@ class PwaBrowser(unittest.TestCase):
             for (const n of namen) for (const a of await (await caches.open(n)).keys()) urls.push(new URL(a.url).pathname);
             return { namen, urls };
         }""")
-        self.assertEqual(eintraege["namen"], ["homebase-huelle"])
+        self.assertEqual(len(eintraege["namen"]), 1)
+        self.assertTrue(eintraege["namen"][0].startswith("homebase-huelle-"))
         self.assertTrue(eintraege["urls"], "Hülle nicht zwischengespeichert")
         self.assertFalse([u for u in eintraege["urls"] if u.startswith("/api/")], "Daten dürfen nie im Zwischenspeicher liegen")
 
@@ -143,6 +146,43 @@ class PwaBrowser(unittest.TestCase):
         seite.reload()
         meldung.wait_for()
         self.assertEqual(fehler, [])
+
+    def test_unterbrochenes_update_laesst_den_vollstaendigen_alten_satz_fuer_den_start_ohne_netz(self):
+        """Neues HTML, aber JavaScript fällt aus (503): Offline startet weiter der vollständige alte Satz, nicht Mischmasch."""
+        sv = server_starten()
+        self.addCleanup(sv.server_close)
+        self.addCleanup(sv.shutdown)
+        original = server.Anfrage._statisch
+        zustand = {"neue_version": False}
+
+        def statisch(selbst, pfad):
+            if zustand["neue_version"] and pfad == "/app.js":
+                return selbst._fehler(503, "Dienst nicht verfügbar")
+            if zustand["neue_version"] and pfad in ("/", "/index.html"):  # neues HTML, zu dem das alte JavaScript nicht passt
+                html = (server.STATIC / "index.html").read_bytes().replace(b'id="inhalt"', b'id="inhalt-v2"')
+                selbst._kopfzeilen(200, server.STATIC_TYPEN[".html"], len(html), {"Cache-Control": "no-cache"})
+                return selbst.wfile.write(html)
+            return original(selbst, pfad)
+
+        basis = f"http://127.0.0.1:{sv.server_address[1]}/"
+        kontext = self.browser.new_context(viewport={"width": 375, "height": 812}, locale="de-DE")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.goto(basis)
+        seite.get_by_label("Zugangscode").fill(CODE)
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.get_by_role("heading", name="Mein Tag").or_(seite.get_by_role("heading", name="Heute")).first.wait_for()
+        seite.evaluate("navigator.serviceWorker.ready.then(() => true)")
+        with mock.patch.object(server.Anfrage, "_statisch", statisch):
+            zustand["neue_version"] = True
+            seite.reload()  # neues HTML kommt an, app.js scheitert: das Update des Satzes bricht ab
+            seite.wait_for_timeout(500)  # kein Ereignis, auf das sich warten ließe: der Abbruch hinterlässt nichts Sichtbares
+        kontext.set_offline(True)
+        seite.reload()
+        # Die Oberfläche läuft (altes, zusammengehörendes HTML und JavaScript): Sie meldet den Verbindungsausfall selbst.
+        seite.get_by_text("Keine Verbindung zum homebase-Server. Stand unbekannt.").wait_for()
+        namen = seite.evaluate("caches.keys()")
+        self.assertEqual(len(namen), 1, "genau ein vollständiger Satz, keine Reste des abgebrochenen Updates")
 
 
 if __name__ == "__main__":
