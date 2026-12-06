@@ -547,7 +547,8 @@ class AbrufenImBrowser(AbrufenBasis):
                     self.freigeben()  # zweiter Durchlauf: Pause seit dem ersten Abruf abgelaufen
                 seite = self.seite(test_api.ELTERN, groesse)
                 if erster:  # vor dem Abruf kennt homebase keine Termine, auch nicht aus der Datei
-                    seite.get_by_text("Stand unklar").first.wait_for()
+                    seite.locator("#stand-wrap[data-stand=unbekannt]").wait_for()  # Warnsymbol, Text nur im Namen
+                    self.assertIn("Stand unklar", seite.locator("#stand-knopf").get_attribute("aria-label"))
                     self.assertNotIn("Schwimmkurs", seite.locator("#inhalt").inner_text())
                 seite.locator("#stand-knopf").click()
                 knopf = seite.locator("#stand-abrufen")
