@@ -612,5 +612,52 @@ class PwaBrowser(unittest.TestCase):
             seite.get_by_role("button", name="Erneut versuchen").wait_for()
 
 
+    def test_woche_ist_offline_unter_jedem_datum_der_woche_verfuegbar(self):
+        sv = server_starten()
+        self.addCleanup(sv.server_close)
+        basis = f"http://127.0.0.1:{sv.server_address[1]}/"
+        kontext = self.browser.new_context(viewport={"width": 1366, "height": 800}, locale="de-DE")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.goto(basis)
+        seite.get_by_label("Zugangscode").fill(CODE)
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.get_by_role("heading", name="Mein Tag").or_(seite.get_by_role("heading", name="Heute")).first.wait_for()
+        seite.goto(basis + "#/woche/2026-12-01")
+        seite.get_by_role("heading", name="Woche").first.wait_for()
+        seite.evaluate("navigator.serviceWorker.ready.then(() => true)")
+        kontext.set_offline(True)
+        seite.goto(basis + "#/woche/2026-12-02")
+        seite.get_by_text("angezeigt wird der Stand von").wait_for()
+        self.assertEqual(seite.get_by_text("Keine Verbindung. Stand unbekannt.").count(), 0)
+
+    def test_offene_ansicht_verwirft_den_stand_nach_sieben_tagen(self):
+        sv = server_starten()
+        self.addCleanup(sv.server_close)
+        basis = f"http://127.0.0.1:{sv.server_address[1]}/"
+        kontext = self.browser.new_context(viewport={"width": 1366, "height": 800}, locale="de-DE")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.goto(basis)
+        seite.get_by_label("Zugangscode").fill("pwa-test-familie-01")
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.get_by_role("heading", name="Heute", exact=True).wait_for()
+        seite.evaluate("navigator.serviceWorker.ready.then(() => true)")
+        kontext.set_offline(True)
+        seite.reload()
+        seite.get_by_text("angezeigt wird der Stand von").wait_for()
+        # Die Seitenuhr geht acht Tage vor; das offene Fenster zeichnet den Stand neu.
+        seite.evaluate("""() => {
+            const Echt = Date;
+            window.Date = class extends Echt {
+                constructor(...a) { if (a.length) super(...a); else super(Echt.now() + 8 * 864e5); }
+                static now() { return Echt.now() + 8 * 864e5; }
+            };
+            window.dispatchEvent(new Event('offline'));
+        }""")
+        seite.get_by_text("Keine Verbindung. Stand unbekannt.").wait_for()
+        self.assertIsNone(seite.evaluate("localStorage.getItem('homebase-letzter-stand')"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -82,7 +82,12 @@ function* tages(liste) { for (const t of liste) if (t && typeof t === "object" &
 // Gespeicherter Stand der Ansicht r; setzt ihn als letzten Stand, wenn er lesbar und nicht zu alt ist.
 function standLaden(r) {
   const roh = standLesen();
-  const eintrag = roh?.eintraege[standSchluessel(r)];
+  let eintrag = roh?.eintraege[standSchluessel(r)];
+  // Eine Wochenantwort gilt für jeden Tag ihrer Woche: ein gespeicherter Stand dieser Woche passt auch zu einem anderen Datum darin.
+  if (!eintrag && roh && r.datum && (r.ansicht === "woche" || r.ansicht === "essen")) {
+    eintrag = Object.values(roh.eintraege).find((e) => e?.route?.ansicht === r.ansicht
+      && Boolean(e.route.zeitraum) === Boolean(r.zeitraum) && e.daten && e.daten.start <= r.datum && r.datum <= e.daten.ende);
+  }
   if (!eintrag || !zustand.rolle || roh.sitzung.rolle !== zustand.rolle) return false;
   if ((roh.sitzung.person?.id ?? null) !== (zustand.person?.id ?? null)) return false;
   if (typeof eintrag.abgerufen !== "number" || Date.now() - eintrag.abgerufen > STAND_MAX_ALTER_MS) return false;
@@ -746,6 +751,16 @@ function zeichnenMitVorschau(letzteRoute, daten, offline) {
 function zeigeLetztenStand({ serverfehler = false } = {}) {
   zustand.stoerNummer++;  // Abrufe, die vorher begannen, geben später nichts mehr frei (auch ein noch laufender Erstabruf)
   if (!zustand.letzteDaten || !DATENANSICHTEN.has(aktuelleRoute().ansicht)) return;
+  if (zustand.letzterAbruf && Date.now() - zustand.letzterAbruf.getTime() > STAND_MAX_ALTER_MS) {
+    // Auch ein im offenen Fenster angezeigter Stand verfällt nach sieben Tagen: aus dem Speicher entfernen, danach „Stand unbekannt“.
+    standLesen();
+    zustand.letzterAbruf = null;
+    zustand.standUngeprueft = true;
+    zustand.offlineGrund = serverfehler ? "server" : "offline";
+    verbindungsfehlerZeigen(!serverfehler, "Der gespeicherte Stand ist zu alt.");
+    bestaetigungenSperren();
+    return;
+  }
   const zeit = standZeitText(zustand.letzterAbruf);
   // Ein erreichbarer Server mit Fehlerantwort ist nicht „offline“: Die Ursache steht im Text, der Stand bleibt unbekannt.
   bannerSetzen(serverfehler
