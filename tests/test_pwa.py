@@ -583,5 +583,34 @@ class PwaBrowser(unittest.TestCase):
             seite.get_by_text("Neue Version von homebase verfügbar.").wait_for()
 
 
+    def test_abgebrochene_uebertragung_des_startskripts_zeigt_startfehler(self):
+        sv = server_starten()
+        self.addCleanup(sv.server_close)
+        self.addCleanup(sv.shutdown)
+        original = server.Anfrage._statisch
+
+        def statisch(selbst, pfad):
+            if pfad == "/app.js":  # Kopfzeilen mit HTTP 200, danach bricht die Verbindung mitten im Inhalt ab
+                inhalt = (server.STATIC / "app.js").read_bytes()
+                selbst._kopfzeilen(200, server.STATIC_TYPEN[".js"], len(inhalt), {"Cache-Control": "no-cache"})
+                selbst.wfile.write(inhalt[:200])
+                selbst.wfile.flush()
+                selbst.close_connection = True
+                return selbst.connection.shutdown(2)
+            return original(selbst, pfad)
+
+        basis = f"http://127.0.0.1:{sv.server_address[1]}/"
+        kontext = self.browser.new_context(viewport={"width": 375, "height": 812}, locale="de-DE")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.goto(basis)
+        seite.get_by_label("Zugangscode").wait_for()
+        seite.evaluate("navigator.serviceWorker.ready.then(() => true)")
+        with mock.patch.object(server.Anfrage, "_statisch", statisch):
+            seite.reload()
+            seite.get_by_text("Stand unbekannt").wait_for()
+            seite.get_by_role("button", name="Erneut versuchen").wait_for()
+
+
 if __name__ == "__main__":
     unittest.main()
