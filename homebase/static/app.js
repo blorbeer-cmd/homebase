@@ -60,6 +60,25 @@ function standSpeichern(r, daten) {
   } catch { /* Speicher voll oder gesperrt: Ohne gespeicherten Stand bleibt „Stand unbekannt“. */ }
 }
 
+function heuteBerlin() {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+
+// Ein gespeicherter Stand kann von einem früheren Tag stammen: „Heute“ und „Morgen“ richten sich nach dem heutigen Datum
+// (Europe/Berlin), nicht nach dem Tag des Abrufs. Ältere Pläne behalten ihr tatsächliches Datum und gelten nicht mehr als heute.
+function standAufHeuteBeziehen(daten) {
+  const heute = heuteBerlin();
+  const morgen = plusTage(heute, 1);
+  const tage = [daten.tag, daten.morgen, ...(Array.isArray(daten.tage) ? daten.tage : [])];
+  for (const tag of tages(tage)) {
+    tag.ist_heute = tag.datum === heute;
+    tag.ist_morgen = tag.datum === morgen;
+  }
+  daten.heute = heute;
+  return daten;
+}
+function* tages(liste) { for (const t of liste) if (t && typeof t === "object" && typeof t.datum === "string") yield t; }
+
 // Gespeicherter Stand der Ansicht r; setzt ihn als letzten Stand, wenn er lesbar und nicht zu alt ist.
 function standLaden(r) {
   const roh = standLesen();
@@ -68,7 +87,7 @@ function standLaden(r) {
   if ((roh.sitzung.person?.id ?? null) !== (zustand.person?.id ?? null)) return false;
   if (typeof eintrag.abgerufen !== "number" || Date.now() - eintrag.abgerufen > STAND_MAX_ALTER_MS) return false;
   if (!ansichtLesbar(eintrag.daten, r.ansicht === "woche" || r.ansicht === "essen")) return false;
-  zustand.letzteDaten = { route: r, daten: eintrag.daten };
+  zustand.letzteDaten = { route: r, daten: standAufHeuteBeziehen(eintrag.daten) };
   zustand.letzterAbruf = new Date(eintrag.abgerufen);
   return true;
 }
@@ -579,9 +598,11 @@ async function routeZeichnen({ hintergrund = false } = {}) {
       && zustand.letzteDaten.route.ansicht === r.ansicht && zustand.letzteDaten.route.datum === r.datum;
     // Ohne Verbindung (oder bei Serverfehler 5xx, z. B. Proxy ohne Dienst) dient der zuletzt gespeicherte Stand dieser Ansicht, auch
     // nach einem Neustart der App; er wird als alter Stand gekennzeichnet (zeigeLetztenStand).
-    const ausSpeicher = !gleicheAnsicht && (e instanceof Verbindungsfehler || e.status >= 500) && standLaden(r);
+    const stoerung5xx = e instanceof Verbindungsfehler || e.status >= 500;
+    const ausSpeicher = !gleicheAnsicht && stoerung5xx && standLaden(r);
     if (ausSpeicher) gleicheAnsicht = true;
-    if ((e instanceof Verbindungsfehler || hintergrund || ausSpeicher) && gleicheAnsicht) {  // auch ein Serverfehler beim Nachladen lässt die Ansicht stehen
+    // Auch beim ersten 5xx bleibt ein vorhandener Stand dieser Ansicht (im Arbeitsspeicher oder gespeichert) als ungeprüft stehen.
+    if ((stoerung5xx || hintergrund || ausSpeicher) && gleicheAnsicht) {  // auch ein Serverfehler beim Nachladen lässt die Ansicht stehen
       zeigeLetztenStand({ serverfehler: !(e instanceof Verbindungsfehler) });
       tagDialogAuffrischen({ offeneBestaetigungBehalten: true, sofortVeraltet: true });
       return true;
@@ -1731,7 +1752,8 @@ function abholKarte(tag, offline, morgen = false, essensstand = false) {
   const abholen = ablaufEintraege(tag, true).filter((e) => e.art === "abholen" || e.art === "zuhause");
   const ohneKita = tag.kinder.filter((k) => !k.abwesend && !k.kita).map((k) => k.name);
   const titelId = morgen ? "morgen-titel" : "abholung-titel";
-  const titel = morgen ? (tag.ist_morgen ? `Morgen · ${tag.titel}` : tag.titel) : "Abholung und Essen";
+  const titel = morgen ? (tag.ist_morgen ? `Morgen · ${tag.titel}` : tag.titel)
+    : tag.ist_heute ? "Abholung und Essen" : `Abholung und Essen · ${tag.titel}`;
   return el("section", { class: "panel", "aria-labelledby": titelId },
     el("div", { class: "tag-kopf" },
       el("h2", { id: titelId }, titel),
@@ -1769,7 +1791,7 @@ function zeichneTag(route, daten, offline) {
   const persoenlich = Boolean(zustand.person && tag.meine_aufgaben);
   const familientablet = zustand.rolle === "familie";
   const handy = persoenlich && persoenlichesHandy();
-  const istHeute = route.ansicht === "heute" || tag.ist_heute;
+  const istHeute = tag.ist_heute;
   standSetzen(datenstand(handy ? [tag] : [tag, daten.morgen], daten, offline));
   const bearbeiten = zustand.rolle === "eltern"
     ? el("button", { type: "button", class: "nav-btn ghost", onclick: () => tagBearbeiten(tag) },

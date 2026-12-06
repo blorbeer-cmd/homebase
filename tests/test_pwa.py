@@ -398,5 +398,51 @@ class PwaBrowser(unittest.TestCase):
             seite.get_by_text("Neue Version von homebase verfügbar.").wait_for()
 
 
+    def test_stand_vom_vortag_gilt_nach_mitternacht_nicht_als_heute(self):
+        """Der gespeicherte Tag richtet sich nach dem heutigen Datum: Der gestrige Plan steht nicht unter „Heute“."""
+        sv = server_starten()
+        self.addCleanup(sv.server_close)
+        basis = f"http://127.0.0.1:{sv.server_address[1]}/"
+        kontext = self.browser.new_context(viewport={"width": 1366, "height": 800}, locale="de-DE")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.goto(basis)
+        seite.get_by_label("Zugangscode").fill("pwa-test-familie-01")
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.get_by_role("heading", name="Heute", exact=True).wait_for()
+        seite.evaluate("navigator.serviceWorker.ready.then(() => true)")
+        # Der Stand stammt von gestern: alle Datumsangaben um einen Tag zurück, „heute“ im Stand ist gestern.
+        seite.evaluate("""() => {
+            const schluessel = 'homebase-letzter-stand';
+            const minus = (iso) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); };
+            const roh = localStorage.getItem(schluessel).replace(/\\d{4}-\\d{2}-\\d{2}/g, minus);
+            localStorage.setItem(schluessel, roh);
+        }""")
+        kontext.set_offline(True)
+        seite.reload()
+        seite.get_by_text("angezeigt wird der Stand von").wait_for()
+        self.assertEqual(seite.get_by_role("heading", name="Heute", exact=True).count(), 0)
+        self.assertEqual(seite.locator("h2", has_text="Morgen ·").count(), 0)
+
+    def test_serverfehler_beim_zurueckwechseln_zeigt_den_vorhandenen_stand(self):
+        sv = server_starten()
+        self.addCleanup(sv.server_close)
+        basis = f"http://127.0.0.1:{sv.server_address[1]}/"
+        kontext = self.browser.new_context(viewport={"width": 1366, "height": 800}, locale="de-DE")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.goto(basis)
+        seite.get_by_label("Zugangscode").fill(CODE)
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.get_by_role("heading", name="Mein Tag").or_(seite.get_by_role("heading", name="Heute")).first.wait_for()
+        seite.get_by_role("link", name="Profil").first.click()
+        seite.get_by_role("heading", name="Profil").first.wait_for()
+        kontext.route("**/api/tag**", lambda route: route.fulfill(status=503, content_type="application/json", body='{"fehler":"Dienst nicht verfügbar"}'))
+        kontext.route("**/api/woche**", lambda route: route.fulfill(status=503, content_type="application/json", body='{"fehler":"Dienst nicht verfügbar"}'))
+        seite.get_by_role("link", name="Übersicht").first.click()
+        seite.get_by_text("angezeigt wird der Stand von").wait_for()
+        self.assertEqual(seite.get_by_text("Laden fehlgeschlagen").count(), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
