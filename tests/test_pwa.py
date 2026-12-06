@@ -176,6 +176,8 @@ class PwaBrowser(unittest.TestCase):
         with mock.patch.object(server.Anfrage, "_statisch", statisch):
             zustand["neue_version"] = True
             seite.reload()  # neues HTML kommt an, app.js scheitert: das Update des Satzes bricht ab
+            # Zum frisch geladenen Dokument darf keine Datei aus dem alten Satz kommen (kein neues HTML mit altem JavaScript).
+            self.assertEqual(seite.evaluate("fetch('/app.js').then(r => r.status)"), 503)
             seite.wait_for_timeout(500)  # kein Ereignis, auf das sich warten ließe: der Abbruch hinterlässt nichts Sichtbares
         kontext.set_offline(True)
         seite.reload()

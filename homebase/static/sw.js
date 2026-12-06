@@ -70,24 +70,48 @@ function hullenPfad(anfrage) {
   return HUELLE.includes(url.pathname) ? url.pathname : null;
 }
 
+// Woher kam das Dokument eines Fensters (true = aus dem Zwischenspeicher, false = frisch vom Server)? Dateien, die ein frisch
+// geladenes Dokument nachlädt, dürfen nie aus einem älteren Satz kommen (neues HTML mit altem JavaScript passt nicht zusammen);
+// fällt dann eine Datei aus, bleibt der Fehler sichtbar. Nur zum Dokument aus dem Zwischenspeicher gehören Dateien daraus.
+const dokumentAusSpeicher = new Map();
+
+function dokumentMerken(clientId, ausSpeicher) {
+  if (!clientId) return;
+  dokumentAusSpeicher.delete(clientId);
+  dokumentAusSpeicher.set(clientId, ausSpeicher);
+  if (dokumentAusSpeicher.size > 50) dokumentAusSpeicher.delete(dokumentAusSpeicher.keys().next().value);
+}
+
 async function ersteNetzDann(ereignis, pfad) {
   const anfrage = ereignis.request;
+  const navigation = anfrage.mode === "navigate";
   let serverfehler = null;
   let netzfehler = null;
   try {
-    const antwort = await fetch(anfrage.mode === "navigate" ? pfad : anfrage, { cache: "no-cache" });
+    const antwort = await fetch(navigation ? pfad : anfrage, { cache: "no-cache" });
     if (antwort.status < 500) {
-      if (anfrage.mode === "navigate" && antwort.ok) ereignis.waitUntil(huelleEinmalAktualisieren());
+      if (navigation) {
+        dokumentMerken(ereignis.resultingClientId, false);
+        if (antwort.ok) ereignis.waitUntil(huelleEinmalAktualisieren());
+      }
       return antwort;
     }
     serverfehler = antwort;
   } catch (fehler) {
     netzfehler = fehler;
   }
+  // Eine Nachladedatei zu einem frisch vom Server geladenen Dokument kommt nicht aus dem Zwischenspeicher.
+  if (!navigation && dokumentAusSpeicher.get(ereignis.clientId) === false) {
+    if (serverfehler) return serverfehler;
+    throw netzfehler;
+  }
   try {
     const speicher = await vollstaendigerSpeicher();
     const gemerkt = speicher && await speicher.match(pfad);
-    if (gemerkt) return gemerkt;
+    if (gemerkt) {
+      if (navigation) dokumentMerken(ereignis.resultingClientId, true);
+      return gemerkt;
+    }
   } catch { /* Zwischenspeicher nicht lesbar: wie ohne Zwischenspeicher */ }
   if (serverfehler) return serverfehler;
   throw netzfehler;
