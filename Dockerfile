@@ -17,7 +17,10 @@ COPY homebase/requirements.txt /app/requirements.txt
 # Systembibliotheken aus Debian. Leerer HOMEBASE_BROWSER_KANAL = dieser Browser statt Microsoft Edge.
 # Er braucht zur Laufzeit nur /tmp als beschreibbaren Ordner (tmpfs im Compose-Stack), läuft ohne Root und ohne
 # eigene Sandbox (Playwright-Standard; der Container ist die Grenze). Details: docs/server-browser.md
-RUN pip install --no-cache-dir -r /app/requirements.txt \
+# libatomic1 braucht der mit Playwright gelieferte Node-Treiber selbst (nicht in den Abhängigkeiten von --with-deps).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libatomic1 \
+ && pip install --no-cache-dir -r /app/requirements.txt \
  && python -m playwright install --with-deps --only-shell chromium \
  && rm -rf /var/lib/apt/lists/* /tmp/*
 COPY homebase /app/homebase
