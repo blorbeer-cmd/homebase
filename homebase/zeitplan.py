@@ -1,6 +1,7 @@
 """Geplante Abrufe auf dem Home-Lab-Server (ersetzt die geplante Aufgabe von Windows; ADR 0007, Schritt 6).
 
-    python -m homebase.zeitplan
+    python -m homebase.zeitplan            Dienst starten
+    python -m homebase.zeitplan --gesund   Prüfung für Docker (läuft der Dienst noch?)
 
 Läuft dauerhaft als eigener Dienst neben der Web-App (gleiches Image, gleicher Datenordner, docs/server-betrieb.md):
 
@@ -18,13 +19,32 @@ from __future__ import annotations
 import os
 import sys
 import threading
+import time as time_
 from datetime import datetime, time, timedelta
+from pathlib import Path
 
 from . import abruf, regeln
 
 GOOGLE_ABSTAND = timedelta(minutes=10)
 MENSAMAX_ZEITEN = (time(6, 0), time(14, 0))
 WIEDERHOLEN = timedelta(minutes=1)  # wenn gerade ein anderer Abruf läuft
+PULS = Path(os.environ.get("TMPDIR") or "/tmp") / "homebase-zeitplan-puls"  # Lebenszeichen für die Docker-Prüfung
+PULS_GRENZE = 15 * 60  # Sekunden; ein MensaMax-Lauf kann einige Minuten dauern
+
+
+def gesund(puls: Path = PULS, jetzt: float | None = None) -> bool:
+    try:
+        alter = (time_.time() if jetzt is None else jetzt) - puls.stat().st_mtime
+    except OSError:
+        return False
+    return alter < PULS_GRENZE
+
+
+def puls_setzen(puls: Path = PULS) -> None:
+    try:
+        puls.touch()
+    except OSError:  # ohne beschreibbares /tmp meldet Docker den Dienst als ungesund; der Dienst selbst läuft weiter
+        pass
 BELEGT = abruf.BELEGT
 
 
@@ -109,6 +129,8 @@ class Plan:
 
 def main(argv: list[str] | None = None, uhr=lambda: datetime.now(regeln.ZEITZONE), ende: threading.Event | None = None,
          ausfuehren=lauf) -> int:
+    if argv == ["--gesund"]:
+        return 0 if gesund() else 1
     if argv:
         print(__doc__)
         return 2
@@ -126,6 +148,7 @@ def main(argv: list[str] | None = None, uhr=lambda: datetime.now(regeln.ZEITZONE
     print(f"Zeitplan läuft: Google alle 10 Minuten, MensaMax um 6 und 14 Uhr; nächster MensaMax-Abruf "
           f"{regeln.lokal(plan.mensamax):%d.%m. %H:%M} Uhr.", flush=True)
     while not ende.is_set():
+        puls_setzen()
         jetzt = uhr()
         for was in plan.faellig(jetzt):
             print(f"{regeln.lokal(jetzt):%d.%m. %H:%M} Abruf {was} …", flush=True)

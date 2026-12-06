@@ -178,6 +178,16 @@ class ZeitplanRechnung(unittest.TestCase):
         self.assertEqual(plan.mensamax, berlin(8, 6))
 
 
+class ZeitplanPuls(unittest.TestCase):
+    def test_gesund_nur_mit_frischem_puls(self):
+        with tempfile.TemporaryDirectory() as ordner:
+            puls = Path(ordner) / "puls"
+            self.assertFalse(zeitplan.gesund(puls))
+            zeitplan.puls_setzen(puls)
+            self.assertTrue(zeitplan.gesund(puls))
+            self.assertFalse(zeitplan.gesund(puls, jetzt=puls.stat().st_mtime + zeitplan.PULS_GRENZE + 1))
+
+
 class ZeitplanDienst(unittest.TestCase):
     def setUp(self):
         ordner = tempfile.TemporaryDirectory()
