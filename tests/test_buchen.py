@@ -796,12 +796,32 @@ class Ausgeschaltet(BuchenBasis):
 
     def test_ohne_schalter_bleibt_alles_gesperrt_wie_im_lesebetrieb(self):
         self.assertFalse(self.api("GET", "/api/sitzung")[1]["buchen"])
-        for pfad in ("/api/essen/vorschau", "/api/essen/bestellen", "/api/essen/nachlesen"):
+        for pfad in ("/api/essen/vorschau", "/api/essen/bestellen"):
             status, e = self.api("POST", pfad, {**self.tage(("anna", FREITAG)), "anfrage_id": "auftrag-0001"})
             self.assertEqual(status, 409, pfad)
             self.assertIn("Lesebetrieb", e["fehler"])
             self.assertEqual(self.api("POST", pfad, {}, keks=self.anmelden(test_api.FAMILIE))[0], 403)
+        # Nachlesen sendet nie und bleibt erlaubt; ohne offene Aufträge gibt es nichts zu tun.
+        status, e = self.api("POST", "/api/essen/nachlesen", {})
+        self.assertEqual((status, e["offen"]), (200, False), e)
+        self.assertEqual(self.api("POST", "/api/essen/nachlesen", {}, keks=self.anmelden(test_api.FAMILIE))[0], 403)
         self.assertEqual((self.zeilen(), self.anbieter.aufrufe), ([], []))
+
+    def test_offener_auftrag_wird_ohne_schalter_nur_lesend_geklaert(self):
+        """Rückweg zu Windows (ADR 0007): Buchen aus, offene Aufträge trotzdem nachlesen. Gesendet wird dabei nie etwas."""
+        sp = self.zustand.speicher
+        sp.buchung_planen("absturz-0010", "bestellen", [("anna", "2026-12-04", 380)], JETZT, sp.mensamax_kennzeichen())
+        sp.buchung_senden("absturz-0010", "anna", "2026-12-04", JETZT)  # Absturz nach dem Senden, danach Neustart ohne Schalter
+        self.anbieter.bestellt.add(("anna", FREITAG))  # MensaMax hat den Klick ausgeführt
+        self.spaeter()
+        self.zustand._nachlesen_zeit = time.monotonic()  # kein automatisches Nachlesen: hier stößt der Knopf es an
+        status, antwort = self.api("POST", "/api/essen/nachlesen", {})
+        self.assertEqual(status, 202, antwort)
+        self.abwarten()
+        self.zustand.auffrischen()
+        self.assertEqual(self.zustaende(), {("anna", "2026-12-04"): "bestaetigt"})
+        self.assertEqual(self.anbieter.aufrufe, [])  # nur gelesen, nichts gesendet
+        self.assertTrue(self.anbieter.lesen_aufrufe)
 
     def test_offene_aktion_bleibt_auch_ohne_schalter_stand_unbekannt(self):
         sp = self.zustand.speicher
@@ -811,7 +831,7 @@ class Ausgeschaltet(BuchenBasis):
         essen = next(k["essen"] for k in antwort["tag"]["kinder"] if k["id"] == "anna")
         self.assertEqual((status, essen["status"]), (200, regeln.UNBEKANNT))
         self.assertEqual(self.api("GET", "/api/essen/auftrag?id=absturz-0009")[1]["status"], "fertig")
-        self.assertEqual(self.anbieter.aufrufe, [])  # ohne Schalter wird nichts gesendet oder nachgelesen
+        self.assertEqual(self.anbieter.aufrufe, [])  # ohne Schalter wird nichts gesendet (nachgelesen wird nur lesend)
 
     def test_buchen_gibt_es_nicht_ohne_lesebetrieb(self):
         with self.assertRaisesRegex(ValueError, "nur im Lesebetrieb"):
