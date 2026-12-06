@@ -117,7 +117,7 @@ a { color: var(--plum); }
   .appbar-rechts { grid-column: 3; }
 }
 
-/* Datenstand: unauffälliges Symbol; amber und mit Text, wenn der Stand veraltet oder unklar ist */
+/* Datenstand: nur ein Symbol, amber mit Warnzeichen, wenn der Stand veraltet oder unklar ist; Text erst im Fenster */
 .stand-wrap { position: relative; }
 .stand-knopf {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1);
@@ -127,9 +127,6 @@ a { color: var(--plum); }
 }
 .stand-knopf:hover { background: var(--lilac); }
 .stand-symbol { display: inline-flex; }
-@media (min-width: 760px) {
-  #stand-abrufe:not([hidden]) + .stand-text:not(:empty)::before { content: "·"; margin-inline-end: var(--space-1); }
-}
 .stand-wrap[data-stand="veraltet"] .stand-knopf,
 .stand-wrap[data-stand="unbekannt"] .stand-knopf { color: var(--alert); background: var(--apricot); }
 .stand-info {
@@ -346,15 +343,7 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   }
   .handy-datumwahl .icon { width: 14px; height: 14px; color: var(--plum); }
   .handy-datumwahl[aria-expanded="true"] .icon { transform: rotate(180deg); }
-  :is(.appbar, .handy-kopf) .stand-knopf {
-    display: grid; align-content: center; justify-items: center; gap: 1px; width: var(--touch);
-    padding: 0 2px; font-size: 0.625rem; line-height: 1.05;
-  }
-  .appbar .stand-knopf { width: auto; padding-inline: var(--space-1); white-space: nowrap; }
-  /* Wörter wie „Abrufen“ nie mitten im Wort trennen: Bei breiter Systemschrift wird der Knopf etwas breiter. */
-  .handy-kopf .stand-knopf { width: auto; min-width: var(--touch); overflow-wrap: normal; }
-  :is(.appbar, .handy-kopf) .stand-symbol .icon { width: 14px; height: 14px; }
-  :is(.appbar, .handy-kopf) .stand-text:empty { display: none; }
+  :is(.appbar, .handy-kopf) .stand-knopf { width: var(--touch); padding: 0; }
   .handy-kopf .stand-info { inset-inline: 0; }
   .handy-umschalter { display: flex; min-width: 0; flex: none; border: 0; padding: 0; margin: 0 0 0 auto; }
   .handy-umschalter label { display: grid; place-items: center; min-height: var(--touch); min-width: var(--touch); cursor: pointer; }

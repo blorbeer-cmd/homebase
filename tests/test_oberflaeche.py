@@ -1591,7 +1591,9 @@ class OberflaecheA6(unittest.TestCase):
     def test_datenabrufe_zeigen_beispielmodus_am_handy(self):
         seite = self.persoenliche_handyseite()
         knopf = seite.locator("#stand-knopf")
-        self.assertTrue(knopf.get_attribute("aria-label").startswith(seite.locator("#stand-abrufe").inner_text()))
+        # Nur das Symbol ist sichtbar; Abrufen und der Stand stehen im zugänglichen Namen.
+        self.assertEqual(knopf.inner_text().strip(), "")
+        self.assertTrue(knopf.get_attribute("aria-label").startswith("Abrufen und Datenstand: "))
         knopf.tap()
         self.assertTrue(seite.get_by_text("Abrufe sind erst mit echten Daten verfügbar.").is_visible())
         for aktion in ("Kalender abrufen", "MensaMax abrufen"):
@@ -1825,7 +1827,8 @@ class OberflaecheA6(unittest.TestCase):
         knopf = seite.get_by_role("button", name="Datenstand", exact=False)
         self.assertNotIn("veraltet", tagesablauf.inner_text())
         self.assertNotIn("Alles geregelt", tagesablauf.inner_text())
-        self.assertIn("Stand unklar", knopf.inner_text())
+        self.assertIn("Stand unklar", knopf.get_attribute("aria-label"))
+        self.assertEqual(knopf.inner_text().strip(), "")  # sichtbar nur das Warnsymbol, Text erst im Fenster
         knopf.hover()
         info = seite.locator("#stand-info")
         self.assertTrue(info.is_visible())
@@ -2063,7 +2066,7 @@ class OberflaecheA6(unittest.TestCase):
             with self.subTest(breite=breite):
                 seite = self.seite(ELTERN, breite, hoehe, "light")
                 knopf = seite.get_by_role("button", name="Datenstand", exact=False)
-                self.assertIn("Stand unklar", knopf.inner_text())
+                self.assertIn("Stand unklar", knopf.get_attribute("aria-label"))
                 heute = seite.get_by_role("link", name="Organisieren").bounding_box()
                 profil = seite.get_by_role("link", name="Profil").bounding_box()
                 seite.get_by_role("link", name="Profil").click()

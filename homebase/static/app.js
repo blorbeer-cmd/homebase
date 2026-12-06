@@ -814,7 +814,6 @@ const standKnopf = document.getElementById("stand-knopf");
 const standInfo = document.getElementById("stand-info");
 const standListe = document.getElementById("stand-liste");
 const standAktion = document.getElementById("stand-aktion");
-const standAbrufe = document.getElementById("stand-abrufe");
 const standBeispiel = document.getElementById("stand-beispiel");
 const standPlatz = document.querySelector(".appbar-rechts");
 function standPlatzieren(ziel = standPlatz) {
@@ -898,13 +897,15 @@ function standSetzen(stand) {
   if (!stand) { standSchliessen(); standWrap.hidden = true; return; }
   standWrap.hidden = false;
   standWrap.dataset.stand = stand.status;
-  document.getElementById("stand-text").textContent = STAND_LABEL[stand.status];
   const eltern = zustand.rolle === "eltern";
   const abrufbar = abrufErlaubt();
   const beschriftung = eltern ? "Abrufen und Datenstand" : "Datenstand";
-  standKnopf.setAttribute("aria-label", `${beschriftung}: ${STAND_LABEL[stand.status] || "aktuell"}`);
+  // Nur das Symbol ist sichtbar (amber Warnzeichen, wenn etwas nicht passt); den Stand nennen Name und Tooltip.
+  const name = `${beschriftung}: ${STAND_LABEL[stand.status] || "aktuell"}`;
+  standKnopf.setAttribute("aria-label", name);
+  standKnopf.title = name;
   standKnopf.querySelector(".stand-symbol").replaceChildren(icon(stand.status === "aktuell" ? "stand" : "warnung"));
-  standAbrufe.hidden = standAktion.hidden = !eltern;
+  standAktion.hidden = !eltern;
   const beispiel = eltern && !abrufbar;
   standBeispiel.hidden = !beispiel;
   standBeispiel.textContent = beispiel ? "Beispieldaten · Abrufe sind erst mit echten Daten verfügbar." : "";
