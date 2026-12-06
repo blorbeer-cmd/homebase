@@ -2982,7 +2982,7 @@ function einstellungenKarte() {
           el("input", { id: "e-abb-tage", name: "abbestellen_tage_vorher", type: "number", min: 0, max: 14, step: 1, inputmode: "numeric" })),
         el("div", { class: "feld" }, el("label", { for: "e-abb-bis" }, "Abbestellen: bis Uhrzeit"),
           el("input", { id: "e-abb-bis", name: "abbestellen_bis", type: "time" })))),
-    el("p", { class: "small muted" }, "Die Werte bleiben nach einem Neustart erhalten."),
+    el("p", { class: "small muted" }, "Mit Datenordner bleiben die Werte nach einem Neustart erhalten."),
     meldung, status,
     el("div", { class: "actions links" }, el("button", { type: "submit", class: "primary" }, "Speichern")));
   const sitzung = zustand.sitzung;

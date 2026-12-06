@@ -450,7 +450,7 @@ input.datum-wahl { width: auto; background: var(--sheet); }
 .t-karte { margin: var(--space-1) 0 var(--space-2); }
 .timeline > li.offen .t-karte { background: var(--apricot); border-color: var(--alert); }
 /* Im Panel liegt der Tagesablauf auf der Fläche selbst: eine Linie je Eintrag statt Kasten im Kasten (offene bleiben amber) */
-.panel .timeline > li:not(.offen) .t-karte, .panel .ganztags-karte:not(.offen) { border-color: transparent; background: transparent; }
+.panel:not(.tag) .timeline > li:not(.offen) .t-karte, .panel:not(.tag) .ganztags-karte:not(.offen) { border-color: transparent; background: transparent; }
 .timeline > li.offen .t-achse::after { border-color: var(--alert); background: var(--apricot); }
 .timeline > li.offen .t-zeit, .offen .t-titel { color: var(--alert); }
 .t-icon {
@@ -865,7 +865,7 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
   }
   .persoenlicher-zugang main > .unter-reiter .umschalter-option { flex: 1 1 auto; padding-inline: var(--space-2); white-space: nowrap; }
   .persoenlicher-zugang main:has(> .unter-reiter + .handy-kopf) { padding-top: var(--space-1); }
-  .handy-seitentitel { flex: 1; margin: 0; font-size: 1rem; }
+  .handy-seitentitel { flex: 1; margin: 0; font-size: var(--text-xl); }
   .handy-essen-aufruf {
     display: flex; align-items: center; gap: var(--space-2); margin: var(--space-1) 0; padding: var(--space-2) var(--space-3);
   }
