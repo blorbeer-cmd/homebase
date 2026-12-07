@@ -3686,6 +3686,24 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_text("Den Wochenrhythmus ändern die Eltern", exact=False).wait_for()
         self.assertEqual(seite.get_by_role("button", name="Woche speichern").count(), 0)
 
+    def test_dashboard_knopf_wirkt_auch_ohne_browserspeicher(self):
+        # Codex-Review PR #22: Ist der Browserspeicher gesperrt oder voll, gilt die Wahl trotzdem für die laufende Sitzung.
+        kontext = self.browser.new_context(viewport={"width": 1024, "height": 768}, locale="de-DE")
+        self.addCleanup(kontext.close)
+        kontext.add_init_script("Storage.prototype.setItem = function () { throw new DOMException('voll', 'QuotaExceededError'); };")
+        seite = kontext.new_page()
+        seite.goto(self.basis + "/")
+        seite.get_by_label("Zugangscode").fill(CODES[FAMILIE])
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.locator(".abhol-uebersicht").wait_for()
+        knopf = seite.get_by_role("button", name="Dashboard")
+        knopf.click()
+        self.assertEqual(knopf.get_attribute("aria-pressed"), "false")
+        seite.locator(".layout").first.wait_for()
+        self.assertEqual(seite.locator(".abhol-uebersicht").count(), 0)
+        knopf.click()
+        seite.locator(".abhol-uebersicht").wait_for()
+
     def test_dashboard_knopf_schaltet_die_ansicht_je_geraet(self):
         seite = self.seite(FAMILIE, 1024, 768, "light")
         knopf = seite.get_by_role("button", name="Dashboard")

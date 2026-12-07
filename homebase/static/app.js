@@ -135,10 +135,11 @@ const handyBreite = matchMedia("(max-width: 759px)");
 const alltagErlaubt = () => Boolean(zustand.rolle);
 // Dashboard: große Übersicht für einen Bildschirm in der Küche. Gilt je Gerät; ohne Wahl ist sie beim Küchentablet an.
 const DASHBOARD_SCHLUESSEL = "homebase-dashboard";
+// Die Wahl gilt sofort (Arbeitsspeicher); der Browserspeicher hält sie nur über das Neuladen hinaus.
+let dashboardWahl = null;  // "ein" | "aus" | null (keine Wahl: Standard der Rolle)
+try { dashboardWahl = localStorage.getItem(DASHBOARD_SCHLUESSEL); } catch { /* privat: Standard */ }
 function dashboardAktiv() {
-  let wert = null;
-  try { wert = localStorage.getItem(DASHBOARD_SCHLUESSEL); } catch { /* privat: Standard */ }
-  return wert === "ein" ? true : wert === "aus" ? false : zustand.rolle === "familie";
+  return dashboardWahl === "ein" ? true : dashboardWahl === "aus" ? false : zustand.rolle === "familie";
 }
 // Persönliche Ansicht (Mein Tag, Handy-Navigation, Monatskalender): nur mit persönlichem Zugang und ohne Dashboard.
 const persoenlicheAnsicht = () => Boolean(zustand.person) && !dashboardAktiv();
@@ -388,7 +389,8 @@ function ansichtsartSetzen() {
   dashboardKnopf.title = dashboard ? "Dashboard ausschalten (normale Ansicht)" : "Dashboard einschalten (große Übersicht für die Küche)";
 }
 function dashboardSetzen(ein) {
-  try { localStorage.setItem(DASHBOARD_SCHLUESSEL, ein ? "ein" : "aus"); } catch { /* privat: gilt bis zum Neuladen nicht */ }
+  dashboardWahl = ein ? "ein" : "aus";
+  try { localStorage.setItem(DASHBOARD_SCHLUESSEL, dashboardWahl); } catch { /* gesperrt oder voll: gilt bis zum Neuladen */ }
   ansichtsartSetzen();
   route();
 }
