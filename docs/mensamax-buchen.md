@@ -116,8 +116,9 @@ Voraus“ (1 bis 8 Wochen, Standard 4) und die Preisgrenze je Essen (Pflicht zum
 
 1. Fällig ab Montag 6:30 Uhr (nach dem geplanten Abruf um 6 Uhr). Lief homebase am Montag nicht, wird der Lauf bis Sonntag
    nachgeholt. Der Lauf gehört zur Web-App (Hintergrundlauf, jede Minute geprüft); der Zeitplan-Dienst bucht weiter nie.
-2. Zielwoche: Montag der laufenden Woche plus „Wie weit im Voraus“. Sie hat die feste Kennung `auto-JJJJ-MM-TT` und läuft
-   nie zweimal, auch nicht nach einem Neustart. Aufträge von Hand dürfen keine Kennung mit `auto-` verwenden.
+2. Zielwoche: Montag der laufenden Woche plus „Wie weit im Voraus“. Je Kalenderwoche schließt höchstens ein Lauf ab (gespeichert,
+   auch über einen Neustart und eine Änderung von „Wie weit im Voraus“ hinweg), und jede Zielwoche wird nur einmal bestellt.
+   Kennung `auto-JJJJ-MM-TT`, weitere Versuche `…-v2` bis `…-v4`. Aufträge von Hand dürfen keine Kennung mit `auto-` verwenden.
 3. Unter der Sperre `abruf.allein` wird zuerst die Zielwoche bei MensaMax gelesen (der geplante Abruf liest nur die
    laufende und nächste Woche).
 4. Bestellt wird nur, was die normale Vorschau als „bestellen“ zeigt: Kita mit Essen laut Wochenrhythmus, keine Ausnahme
@@ -125,17 +126,19 @@ Voraus“ (1 bis 8 Wochen, Standard 4) und die Preisgrenze je Essen (Pflicht zum
    Grenze, oder für den Tag ist noch eine andere Aktion offen.
 5. Danach derselbe Weg wie von Hand (Abschnitte 2 und 3): Planen, einzeln je Kind und Tag senden, Preis und Zustand
    unmittelbar vor dem Klick prüfen (ein seit dem Lesen geänderter Preis stoppt den Tag), danach nachlesen.
-   Die Einstellung gilt im Augenblick der Planung und jedes Klicks: Ausgeschaltet oder Preisgrenze gesenkt, während MensaMax
-   gelesen wird, wird nichts bzw. dieser Tag nicht gesendet. Ebenso prüft homebase vor jedem Klick Wochenrhythmus und
+   Die Einstellung gilt im Augenblick der Planung und jedes Klicks: Ausgeschaltet, Preisgrenze gesenkt oder „Wie weit im
+   Voraus“ geändert, während MensaMax gelesen oder gebucht wird, wird nichts bzw. dieser Tag nicht gesendet. Ebenso prüft homebase vor jedem Klick Wochenrhythmus und
    Ausnahmen neu (z. B. eine gerade eingetragene Krankmeldung).
 6. **Nur bestellen, nie abbestellen.** Abbestellen bleibt bei den Eltern (Hinweis „abbestellen?“ in Tag und Woche).
 
 **Fehler:** Läuft gerade ein anderer Abruf, versucht es homebase nach 2 Minuten erneut. Ist MensaMax nicht vollständig
 lesbar oder fehlen Programme oder Zugangsdaten, gibt es bis zu vier Versuche im Abstand von 30 Minuten; beim letzten
 Versuch wird mit dem gelesenen Stand entschieden; Tage ohne belastbaren Stand stehen als „Stand unbekannt“ im Ergebnis, nie
-als „nicht bestellt“.
+als „nicht bestellt“. Dasselbe gilt, wenn MensaMax beim Bestellen selbst nicht erreichbar ist: Wurde dabei nichts gesendet,
+bleibt die Woche offen und wird erneut versucht. Ein Tag, den MensaMax beim Bestellen schon als bestellt zeigt, steht als
+„schon bestellt“ da. Das Protokoll nennt geplante, tatsächlich gesendete und bestätigte Tage.
 
 **Ergebnis:** Profil → Einstellungen zeigt den nächsten Lauf und die vier zuletzt gelaufenen Wochen je Kind und Tag als
 bestellt, nicht bestellt (mit Grund), Stand unbekannt oder ausgelassen (schon bestellt, keine Kita, Ausnahme). Ein älteres,
-noch offenes Profilformular übernimmt nur die darin geänderten Felder. Gebuchte Tage stehen wie jeder Abruf in Heute, Tag und Woche. Push-Nachrichten gibt es noch
+noch offenes Profilformular übernimmt nur die darin geänderten Felder; Speichern geht erst, wenn die Einstellung geladen ist. Gebuchte Tage stehen wie jeder Abruf in Heute, Tag und Woche. Push-Nachrichten gibt es noch
 nicht (Erinnerungen, Etappe D).

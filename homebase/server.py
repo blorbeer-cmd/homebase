@@ -29,7 +29,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import ansicht, daten as daten_modul, mensamax_sim, regeln, speicher as speicher_modul, zugang
 from . import abruf as abruf_modul, automatik as automatik_modul, buchen as buchen_modul, einrichten, familie as familie_modul, geheim as geheim_modul
-from .quellen import google_kalender, konfiguration
+from .quellen import google_kalender, konfiguration, mensamax
 from .ansicht import ELTERN, FAMILIE
 from .regeln import Einstellungen
 
@@ -405,21 +405,35 @@ class Zustand:
         return self.mensamax_abruf_starten(wochen[0].isoformat(), (wochen[-1] - wochen[0]).days // 7 + 1)
 
     # --- Automatisch bestellen (automatik.py, docs/mensamax-buchen.md Abschnitt 7) -------------------------------
-    def automatik_erledigt(self, kennung: str) -> bool:
-        return self.speicher.bestellanfrage_laden(kennung) is not None or bool(self.speicher.buchungen(kennung))
+    def automatik_ziel(self, ziel: date) -> str | None:
+        """Kennung für den nächsten Versuch der Zielwoche, oder None, wenn sie erledigt ist. Jeder Versuch mit Buchungsauftrag hat
+        eine eigene Kennung; ein Versuch, bei dem MensaMax nichts annehmen konnte (nichts gesendet, Stand unbekannt), ist mit
+        „wiederholen“ markiert und gibt die Woche für den nächsten frei. Alles andere schließt die Woche ab."""
+        for versuch in range(1, automatik_modul.VERSUCHE + 1):
+            kennung = automatik_modul.anfrage_id(ziel, versuch)
+            ergebnis = self.speicher.bestellanfrage_laden(kennung)
+            if ergebnis is None and not self.speicher.buchungen(kennung):
+                return kennung
+            if ergebnis is None or not ergebnis.get("wiederholen"):
+                return None
+        return None
+
+    def automatik_woche_gelaufen(self, jetzt: datetime) -> bool:
+        """Höchstens ein abgeschlossener Lauf je Kalenderwoche, auch wenn „Wie weit im Voraus“ danach geändert wird."""
+        return self.speicher.automatik_woche() == mensamax.montag(regeln.lokal(jetzt).date()).isoformat()
 
     def automatik_pruefen(self) -> str | None:
         """Hintergrund: Bestellt die Zielwoche, wenn die Automatik eingeschaltet und fällig ist. Gibt zurück, was geschah
-        ("fertig", "spaeter") oder None, wenn nichts zu tun war. Jede Zielwoche hat eine feste Kennung und läuft nie zweimal."""
+        ("fertig", "spaeter", "aus") oder None, wenn nichts zu tun war."""
         if not (self.echt and self.buchen and self.speicher is not None):
             return None
         einst = self.automatik
         jetzt = self.jetzt()
-        if not einst.ein or einst.preis_max_cent is None or not automatik_modul.faellig(jetzt):
+        if not einst.ein or einst.preis_max_cent is None or not automatik_modul.faellig(jetzt) or self.automatik_woche_gelaufen(jetzt):
             return None
         ziel = automatik_modul.zielwoche(jetzt, einst.wochen_voraus)
-        kennung = automatik_modul.anfrage_id(ziel)
-        if self.automatik_erledigt(kennung):
+        kennung = self.automatik_ziel(ziel)
+        if kennung is None:
             return None
         with self._auto_sperre:
             naechster = self._auto["naechster_versuch"]
@@ -427,22 +441,29 @@ class Zustand:
                 return None
             self._auto["laeuft"] = True
         try:
-            return self._automatik_lauf(ziel, kennung, einst, jetzt)
+            return self._automatik_lauf(ziel, kennung, jetzt)
         finally:
             with self._auto_sperre:
                 self._auto["laeuft"] = False
 
-    def _automatik_lauf(self, ziel: date, kennung: str, einst, jetzt: datetime) -> str:
-        versuch = self._auto["versuche"].get(kennung, 0) + 1
-        letzter = versuch >= automatik_modul.VERSUCHE
+    def _automatik_lauf(self, ziel: date, kennung: str, jetzt: datetime) -> str:
+        versuch = self._auto["versuche"].get(ziel, 0) + 1
+        letzter = versuch >= automatik_modul.VERSUCHE or kennung == automatik_modul.anfrage_id(ziel, automatik_modul.VERSUCHE)
 
         def spaeter(text: str, pause: timedelta = automatik_modul.PAUSE, zaehlt: bool = True) -> str:
             with self._auto_sperre:
                 if zaehlt:
-                    self._auto["versuche"][kennung] = versuch
+                    self._auto["versuche"][ziel] = versuch
                 self._auto["naechster_versuch"] = self.jetzt() + pause
                 self._auto["meldung"] = text
             return "spaeter"
+
+        def abschliessen() -> str:
+            self.speicher.automatik_woche_setzen(mensamax.montag(regeln.lokal(jetzt).date()).isoformat())
+            with self._auto_sperre:
+                self._auto["meldung"] = None
+                self._auto["naechster_versuch"] = None
+            return "fertig"
 
         def aufgeben(text: str) -> str:
             # Nach dem letzten Versuch: Ergebnis mit Grund speichern (sichtbar im Profil), damit die Woche nicht endlos versucht wird.
@@ -450,10 +471,7 @@ class Zustand:
                     "schon_bestellt": 0, "ohne_essen": 0, "ohne_preis": 0, "fehler": f"{text} Es wurde nichts bestellt."}
             self.speicher.bestellanfrage_speichern(kennung, leer, self.jetzt())
             self.speicher.protokollieren("mensamax-automatik", kennung, False, text, self.jetzt())
-            with self._auto_sperre:
-                self._auto["meldung"] = None
-                self._auto["naechster_versuch"] = None
-            return "fertig"
+            return abschliessen()
 
         try:
             abruf_modul.playwright_pruefen()
@@ -475,7 +493,7 @@ class Zustand:
                     return spaeter("MensaMax war beim Lesen der Zielwoche nicht vollständig lesbar.")
                 # Beim letzten Versuch weiter: Tage ohne lesbaren Stand stehen dann mit Grund unter „Stand unbekannt“.
                 with self.schreib_sperre:
-                    if self.automatik_erledigt(kennung):
+                    if self.automatik_ziel(ziel) != kennung or self.automatik_woche_gelaufen(self.jetzt()):
                         return "fertig"
                     # Die Einstellung kann sich während des Lesens geändert haben (Profil): Es gilt die jetzt gespeicherte.
                     einst = self.automatik
@@ -504,6 +522,8 @@ class Zustand:
                     jetzt_einst = self.automatik
                     if not jetzt_einst.ein:
                         return "Automatisch bestellen wurde inzwischen ausgeschaltet – nichts gesendet."
+                    if automatik_modul.zielwoche(self.jetzt(), jetzt_einst.wochen_voraus) != ziel:
+                        return "„Wie weit im Voraus“ wurde inzwischen geändert – nichts gesendet."
                     preis = preise.get((kind, tag.isoformat()))
                     if preis is None or jetzt_einst.preis_max_cent is None or preis > jetzt_einst.preis_max_cent:
                         return "Die Preisgrenze wurde inzwischen gesenkt – nichts gesendet."
@@ -522,16 +542,59 @@ class Zustand:
                     if senden:  # ohne Schreibsperre: der Browserlauf dauert
                         buchen_modul.ausfuehren(self.speicher, geheim, kennung, "bestellen", ergebnis, senden, self.jetzt, kanal,
                                                 self.buchen_fn or buchen_modul.mensamax.buchen, vor_klick)
+                    wiederholen = self._automatik_nachbereiten(kennung, letzter)
         except abruf_modul.AbrufBelegt:
             return spaeter("Ein anderer MensaMax-Abruf lief gerade.", automatik_modul.PAUSE_BELEGT, zaehlt=False)
         except buchen_modul.BuchungAbgelehnt as fehler:
             return aufgeben(str(fehler)) if letzter else spaeter(str(fehler))
-        self.speicher.protokollieren("mensamax-automatik", kennung, True, f"{len(auswahl)} Essen zum Bestellen gesendet", self.jetzt())
-        with self._auto_sperre:
-            self._auto["meldung"] = None
-            self._auto["naechster_versuch"] = None
         self.auffrischen()
-        return "fertig"
+        if wiederholen:
+            return spaeter("MensaMax hat die Bestellung nicht angenommen (Seite nicht erreichbar oder nicht lesbar), es wurde nichts "
+                           "gesendet.")
+        return abschliessen()
+
+    def _automatik_nachbereiten(self, kennung: str, letzter: bool) -> bool:
+        """Trennt im Ergebnis, was MensaMax zuletzt belastbar zeigte, davon, ob die Automatik gesendet hat: Ein nicht gesendeter
+        Tag ohne lesbaren Stand heißt „Stand unbekannt“, ein inzwischen schon bestellter „schon bestellt“. Protokolliert, was
+        tatsächlich gesendet und bestätigt wurde. Gibt True zurück, wenn nichts gesendet wurde, weil MensaMax nicht lesbar war,
+        und noch ein Versuch bleibt (die Woche bleibt dann offen)."""
+        zeilen = self.speicher.buchungen(kennung)
+        daten = self.speicher.daten()
+        ergebnis = self.speicher.bestellanfrage_laden(kennung) or {}
+        unbekannt, ueber = list(ergebnis.get("stand_unbekannt", [])), list(ergebnis.get("uebersprungen", []))
+        neu_unbekannt = False
+        for b in zeilen:
+            if b["zustand"] != "nicht_gebucht" or b["gesendet"]:
+                continue
+            eintrag = regeln.essen_eintrag(daten, b["kind"], date.fromisoformat(b["datum"]))
+            zeile = buchen_modul._zeile(daten, b)
+            if eintrag is None or eintrag.get("abruf_fehler") or "status" not in eintrag:
+                unbekannt.append({**zeile, "grund": f"{automatik_modul.UNLESBAR} – {b['grund'] or 'nicht gesendet'}"})
+                neu_unbekannt = True
+            elif eintrag["status"] == regeln.BESTELLT:
+                ueber.append({**zeile, "grund": "schon bestellt"})
+        gesendet = sum(1 for b in zeilen if b["gesendet"])
+        bestaetigt = sum(1 for b in zeilen if b["zustand"] == "bestaetigt")
+        wiederholen = bool(zeilen) and gesendet == 0 and neu_unbekannt and not letzter
+        ergebnis.update(stand_unbekannt=unbekannt, uebersprungen=ueber, wiederholen=wiederholen)
+        self.speicher.bestellanfrage_ersetzen(kennung, ergebnis, self.jetzt())
+        self.speicher.protokollieren("mensamax-automatik", kennung, bool(zeilen) and bestaetigt == len(zeilen),
+                                     f"{len(zeilen)} geplant, {gesendet} gesendet, {bestaetigt} bestätigt"
+                                     + (" – neuer Versuch folgt" if wiederholen else ""), self.jetzt())
+        return wiederholen
+
+    def automatik_termin(self, jetzt: datetime, einst) -> tuple[datetime, date] | None:
+        """Nächster Lauf nach derselben Regel wie automatik_pruefen: Montag 6:30 der ersten Woche, die noch nicht gelaufen ist und
+        deren Zielwoche offen ist (liegt der Start zurück, ist der Lauf fällig)."""
+        montag = mensamax.montag(regeln.lokal(jetzt).date())
+        for woche in range(0, automatik_modul.WOCHEN_MAX + 2):
+            start = automatik_modul.startzeit(jetzt) + timedelta(weeks=woche)
+            if woche == 0 and self.automatik_woche_gelaufen(jetzt):
+                continue
+            ziel = montag + timedelta(weeks=woche + einst.wochen_voraus)
+            if self.automatik_ziel(ziel) is not None:
+                return start, ziel
+        return None
 
     def automatik_als_json(self) -> dict:
         """Einstellung, nächster Lauf und die letzten Ergebnisse der Automatik (Profil → Einstellungen, nur Eltern)."""
@@ -541,23 +604,28 @@ class Zustand:
         if self.speicher is None:
             return antwort
         jetzt = self.jetzt()
-        ziel = automatik_modul.zielwoche(jetzt, einst.wochen_voraus)
-        erledigt = self.automatik_erledigt(automatik_modul.anfrage_id(ziel))
         with self._auto_sperre:
             antwort.update(laeuft=self._auto["laeuft"], meldung=self._auto["meldung"])
             naechster = self._auto["naechster_versuch"]
-        if einst.ein:
-            lauf = automatik_modul.naechster_lauf(jetzt, erledigt)
+        termin = self.automatik_termin(jetzt, einst) if einst.ein else None
+        if termin is not None:
+            lauf, ziel = termin
             if lauf <= jetzt:  # fällig: sofort bzw. nach der Pause zwischen zwei Versuchen
                 lauf = max(jetzt, naechster) if naechster is not None else jetzt
-            antwort.update(naechster_lauf=lauf.isoformat(timespec="minutes"),
-                           zielwoche=automatik_modul.zielwoche(lauf, einst.wochen_voraus).isoformat())
-        for kennung, ergebnis, erstellt in self.speicher.bestellanfragen(automatik_modul.PRAEFIX, 4):
+            antwort.update(naechster_lauf=lauf.isoformat(timespec="minutes"), zielwoche=ziel.isoformat())
+        gesehen = set()
+        for kennung, ergebnis, erstellt in self.speicher.bestellanfragen(automatik_modul.PRAEFIX, 4 * automatik_modul.VERSUCHE):
+            woche = automatik_modul.woche_aus(kennung)
+            if ergebnis.get("wiederholen") or woche in gesehen or len(gesehen) == 4:
+                continue
+            gesehen.add(woche)
+            unbekannt = ergebnis.get("unklar", []) + ergebnis.get("stand_unbekannt", [])
+            ueber = ergebnis.get("uebersprungen", [])
+            anders = {(z["kind"], z["datum"]) for z in unbekannt + ueber}
             antwort["ergebnisse"].append({
-                "woche": kennung.removeprefix(automatik_modul.PRAEFIX), "stand": erstellt, "fehler": ergebnis.get("fehler"),
-                "gebucht": ergebnis.get("gebucht", []), "nicht_gebucht": ergebnis.get("nicht_gebucht", []),
-                "unklar": ergebnis.get("unklar", []) + ergebnis.get("stand_unbekannt", []), "summe_cent": ergebnis.get("summe_cent", 0),
-                "uebersprungen": ergebnis.get("uebersprungen", [])})
+                "woche": woche, "stand": erstellt, "fehler": ergebnis.get("fehler"), "gebucht": ergebnis.get("gebucht", []),
+                "nicht_gebucht": [z for z in ergebnis.get("nicht_gebucht", []) if (z["kind"], z["datum"]) not in anders],
+                "unklar": unbekannt, "summe_cent": ergebnis.get("summe_cent", 0), "uebersprungen": ueber})
         return antwort
 
     def jetzt(self) -> datetime:

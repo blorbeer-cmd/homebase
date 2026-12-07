@@ -222,6 +222,81 @@ class Lauf(AutomatikBasis):
         self.assertIn("Ausnahme", gruende[(erster[0], erster[1].isoformat())])
         self.assertTrue(any("Preisgrenze" in g for g in gruende.values()))
 
+    def test_geaenderter_vorlauf_vor_dem_klick_sendet_nichts_fuer_die_alte_zielwoche(self):
+        self.einschalten()
+        geaendert = []
+
+        def vor_klick(kind, tag):
+            if not geaendert:
+                geaendert.append(self.api("PUT", "/api/essen/automatik", {"wochen_voraus": 5})[0])
+
+        self.anbieter.vor_hook = vor_klick
+        self.zustand.automatik_pruefen()
+        self.assertEqual(geaendert, [200])
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.assertTrue(all("Wie weit im Voraus" in b["grund"] for b in self.zeilen()))
+
+    def test_mensamax_beim_bestellen_nicht_erreichbar_versucht_es_erneut(self):
+        self.einschalten()
+        self.anbieter.seitenfehler = "Unbekannter Seitenaufbau."
+        self.assertEqual(self.zustand.automatik_pruefen(), "spaeter")
+        self.assertEqual(self.anbieter.gesendet, [])
+        antwort = self.api("GET", "/api/essen/automatik")[1]
+        self.assertEqual(antwort["ergebnisse"], [])  # noch kein Ergebnis: die Woche ist offen
+        self.assertIn("nichts gesendet", antwort["meldung"])
+        eintrag = next(p for p in self.zustand.speicher.protokoll() if p["quelle"] == "mensamax-automatik")
+        self.assertFalse(eintrag["ok"])
+        self.assertIn("0 gesendet", eintrag["meldung"])
+        self.anbieter.seitenfehler = None
+        self.spaeter(31)
+        self.assertEqual(self.zustand.automatik_pruefen(), "fertig")
+        self.assertEqual(len(self.anbieter.gesendet), 10)
+        ergebnisse = self.api("GET", "/api/essen/automatik")[1]["ergebnisse"]
+        self.assertEqual([(e["woche"], len(e["gebucht"])) for e in ergebnisse], [("2026-12-28", 10)])
+
+    def test_beim_letzten_versuch_nicht_erreichbar_heisst_stand_unbekannt(self):
+        self.einschalten()
+        self.anbieter.seitenfehler = "Unbekannter Seitenaufbau."
+        for _ in range(automatik.VERSUCHE - 1):
+            self.assertEqual(self.zustand.automatik_pruefen(), "spaeter")
+            self.spaeter(31)
+        self.assertEqual(self.zustand.automatik_pruefen(), "fertig")
+        ergebnis = self.api("GET", "/api/essen/automatik")[1]["ergebnisse"][0]
+        self.assertEqual((len(ergebnis["unklar"]), ergebnis["nicht_gebucht"]), (10, []))
+
+    def test_zwischen_lesen_und_klick_schon_bestellt_heisst_nicht_nicht_bestellt(self):
+        self.einschalten()
+        self.lesen_mit(lambda: self.anbieter.bestellt.add(("anna", ZIEL)))
+        self.zustand.automatik_pruefen()
+        ergebnis = self.api("GET", "/api/essen/automatik")[1]["ergebnisse"][0]
+        self.assertNotIn(("anna", "2026-12-28"), {(n["kind"], n["datum"]) for n in ergebnis["nicht_gebucht"]})
+        self.assertIn(("anna", "2026-12-28", "schon bestellt"), {(u["kind"], u["datum"], u["grund"]) for u in ergebnis["uebersprungen"]})
+        eintrag = next(p for p in self.zustand.speicher.protokoll() if p["quelle"] == "mensamax-automatik")
+        self.assertIn("9 gesendet, 9 bestätigt", eintrag["meldung"])
+
+    def test_hoechstens_ein_lauf_je_kalenderwoche(self):
+        self.einschalten()
+        self.assertEqual(self.zustand.automatik_pruefen(), "fertig")
+        self.api("PUT", "/api/essen/automatik", {"wochen_voraus": 5})
+        self.spaeter(5)
+        self.assertIsNone(self.zustand.automatik_pruefen())
+        self.assertEqual(len(self.anbieter.gesendet), 10)
+        antwort = self.api("GET", "/api/essen/automatik")[1]
+        self.assertTrue(antwort["naechster_lauf"].startswith("2026-12-07T06:30"))
+        self.assertEqual(antwort["zielwoche"], "2027-01-11")
+        self.zustand.jetzt_fest = datetime(2026, 12, 7, 6, 30, tzinfo=regeln.ZEITZONE)  # nächste Woche wieder
+        self.assertEqual(self.zustand.automatik_pruefen(), "fertig")
+        self.assertEqual({t for _, t in self.gesendet()} - set(WOCHE), {date(2027, 1, 11) + timedelta(days=i) for i in range(5)})
+
+    def test_terminanzeige_ueberspringt_erledigte_zielwochen(self):
+        self.einschalten()
+        self.zustand.automatik_pruefen()  # diese Woche: 28.12.
+        self.zustand.speicher.bestellanfrage_speichern(automatik.anfrage_id(date(2027, 1, 4)), {"gebucht": [], "nicht_gebucht": [],
+                                                       "unklar": [], "summe_cent": 0}, JETZT)
+        antwort = self.api("GET", "/api/essen/automatik")[1]
+        self.assertTrue(antwort["naechster_lauf"].startswith("2026-12-14T06:30"))
+        self.assertEqual(antwort["zielwoche"], "2027-01-11")
+
     def test_nicht_vor_montag_halb_sieben(self):
         self.einschalten()
         self.zustand.jetzt_fest = datetime(2026, 12, 7, 6, 29, tzinfo=regeln.ZEITZONE)
@@ -320,6 +395,22 @@ class OberflaecheAutomatik(AutomatikBasis):
         seite.get_by_role("heading", name="Heute").wait_for()
         return seite
 
+    def test_speichern_erst_nach_dem_laden(self):
+        seite = self.seite(HANDY)
+        fehler = []
+
+        def einmal_500(route):
+            if not fehler:
+                fehler.append(1)
+                return route.fulfill(status=500, content_type="application/json", body='{"fehler": "Testfehler"}')
+            return route.continue_()
+
+        seite.route("**/api/essen/automatik", einmal_500)
+        ansicht_oeffnen(seite, "#/profil/einstellungen")
+        karte = seite.locator("#automatik")
+        karte.get_by_text("Automatik nicht geladen", exact=False).wait_for()
+        self.assertTrue(karte.get_by_role("button", name="Automatik speichern").is_disabled())
+
     def test_einschalten_im_profil_und_ergebnis_sehen(self):
         for groesse in (HANDY, PC):
             with self.subTest(groesse=groesse):
@@ -359,7 +450,6 @@ class Rechnung(unittest.TestCase):
         self.assertTrue(automatik.faellig(sonntag))  # am Montag verpasst: bis Sonntag nachgeholt
         self.assertEqual(automatik.zielwoche(sonntag, 4), ZIEL)
         self.assertFalse(automatik.faellig(datetime(2026, 12, 7, 6, 0, tzinfo=regeln.ZEITZONE)))
-        self.assertEqual(automatik.naechster_lauf(JETZT, erledigt=True), datetime(2026, 12, 7, 6, 30, tzinfo=regeln.ZEITZONE))
 
 
 if __name__ == "__main__":

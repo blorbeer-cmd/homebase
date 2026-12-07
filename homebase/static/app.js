@@ -3501,6 +3501,8 @@ function automatikKarte() {
     [1, 2, 3, 4, 5, 6, 7, 8].map((n) => el("option", { value: String(n) }, n === 1 ? "1 Woche" : `${n} Wochen`)));
   const preis = el("input", { id: "a-preis", name: "preis_max", type: "text", inputmode: "decimal", autocomplete: "off",
     placeholder: "z. B. 4,00", maxlength: 6, "aria-describedby": "a-preis-hinweis" });
+  // Erst nach dem Laden speicherbar: Ohne geladenen Stand könnten Standardwerte eine gespeicherte Einstellung überschreiben.
+  const speichern = el("button", { type: "submit", class: "primary", disabled: true }, "Automatik speichern");
   const form = el("form", { class: "einstellungen", novalidate: true, "aria-labelledby": "automatik-titel" },
     el("h2", { id: "automatik-titel" }, "Essen automatisch bestellen"),
     el("p", { class: "small muted" }, "Jeden Montag ab 6:30 Uhr bestellt homebase bei MensaMax die Essen für eine Woche im Voraus: "
@@ -3514,7 +3516,7 @@ function automatikKarte() {
     el("p", { class: "small muted", id: "a-preis-hinweis" }, "Kostet ein Essen mehr oder ändert sich der Preis vor dem Bestellen, "
       + "bestellt homebase diesen Tag nicht und nennt den Grund."),
     lage, meldung, status,
-    el("div", { class: "actions links" }, el("button", { type: "submit", class: "primary" }, "Automatik speichern")),
+    el("div", { class: "actions links" }, speichern),
     ergebnisse);
   const sitzung = zustand.sitzung;
   const centAus = (text) => {
@@ -3558,15 +3560,17 @@ function automatikKarte() {
   api("/api/essen/automatik").then((a) => {
     if (sitzung !== zustand.sitzung) return;
     zeigen(a);
+    speichern.disabled = false;
     form.removeAttribute("aria-busy");
   }).catch((fehler) => {
     if (sitzung !== zustand.sitzung) return;
     if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
     lage.textContent = "";
-    meldung.textContent = `Automatik nicht geladen: ${fehler.message}`;
+    meldung.textContent = `Automatik nicht geladen: ${fehler.message} Speichern ist erst nach dem Laden möglich – bitte die Seite neu laden.`;
   });
   form.addEventListener("submit", async (ereignis) => {
     ereignis.preventDefault();
+    if (!geladen) return;
     meldung.textContent = "";
     status.textContent = "";
     const cent = centAus(preis.value);
@@ -3576,8 +3580,7 @@ function automatikKarte() {
     }
     try {
       const a = await api("/api/essen/automatik", { method: "PUT",
-        body: JSON.stringify({ ein: ein.checked, wochen_voraus: Number(wochen.value), preis_max_cent: cent,
-          ...(geladen ? { basis: geladen } : {}) }) });
+        body: JSON.stringify({ ein: ein.checked, wochen_voraus: Number(wochen.value), preis_max_cent: cent, basis: geladen }) });
       if (sitzung !== zustand.sitzung) return;
       zeigen(a);
       status.textContent = "Gespeichert.";

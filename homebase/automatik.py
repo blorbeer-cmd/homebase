@@ -78,20 +78,18 @@ def zielwoche(jetzt: datetime, wochen_voraus: int) -> date:
     return mensamax.montag(regeln.lokal(jetzt).date()) + timedelta(weeks=wochen_voraus)
 
 
-def anfrage_id(ziel: date) -> str:
-    return f"{PRAEFIX}{ziel.isoformat()}"
+def anfrage_id(ziel: date, versuch: int = 1) -> str:
+    """Kennung eines Versuchs für die Zielwoche: der erste „auto-JJJJ-MM-TT“, weitere mit „-v2“ usw."""
+    return f"{PRAEFIX}{ziel.isoformat()}" + (f"-v{versuch}" if versuch > 1 else "")
+
+
+def woche_aus(kennung: str) -> str:
+    return kennung.removeprefix(PRAEFIX)[:10]
 
 
 def startzeit(jetzt: datetime) -> datetime:
     """Montag 6:30 Uhr (Berliner Zeit) der Woche von jetzt."""
     return datetime.combine(mensamax.montag(regeln.lokal(jetzt).date()), START, regeln.ZEITZONE)
-
-
-def naechster_lauf(jetzt: datetime, erledigt: bool) -> datetime:
-    """Start des nächsten Laufs: Montag 6:30 dieser Woche, solange ihre Zielwoche offen ist (liegt er schon zurück, ist der
-    Lauf fällig), sonst Montag 6:30 der nächsten Woche."""
-    start = startzeit(jetzt)
-    return start + timedelta(days=7) if erledigt else start
 
 
 UNLESBAR = "Stand unbekannt"
