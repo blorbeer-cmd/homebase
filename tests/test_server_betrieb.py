@@ -9,6 +9,7 @@ import tempfile
 import threading
 import unittest
 import urllib.parse
+import warnings
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -260,6 +261,20 @@ class GoogleEinfuegen(unittest.TestCase):
             with self.assertRaises(Exception):
                 einrichten.client_aus_text(einrichten.verdeckt("Client: "))
         self.assertEqual(len(gelesen), 2)
+
+    def test_ohne_verdeckte_eingabe_wird_vor_dem_lesen_abgebrochen(self):
+        # Review PR #18: getpass liest nach GetPassWarning sichtbar weiter (Terminal ohne abschaltbare Anzeige).
+        def getpass_ohne_terminal(frage, stream=None):
+            warnings.warn("Can not control echo on the terminal.", einrichten.getpass.GetPassWarning)
+            return input(frage)  # so liest Python im Ausweichweg weiter
+
+        with patch.object(einrichten.getpass, "getpass", getpass_ohne_terminal), \
+                patch("builtins.input", side_effect=AssertionError("sichtbare Eingabe")):
+            with self.assertRaisesRegex(geheim.GeheimFehler, "nicht verdeckt"):
+                einrichten.verdeckt("Client: ")
+            _, abwarten = einrichten.rueckleitung_einfuegen("zustand")
+            with self.assertRaisesRegex(geheim.GeheimFehler, "ohne '-T'"):
+                abwarten()
 
 
 # ---------------------------------------------------------------- Zeitplan

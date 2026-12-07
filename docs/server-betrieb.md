@@ -57,6 +57,8 @@ docker compose exec homebase python -m homebase.einrichten status
   zustimmen (nur die beiden Leserechte). Danach zeigt der Browser „Seite nicht erreichbar“ für `http://127.0.0.1:8799/…`:
   Das ist richtig, auf dem PC lauscht nichts. Die ganze Adresse aus der Adresszeile kopieren und ins Terminal einfügen
   (auch unsichtbar: Sie enthält den einmaligen Code). homebase prüft Adresse, `state` und löst den Code mit PKCE ein. Eine falsche oder fremde Adresse speichert nichts.
+- Alle drei Eingaben brauchen ein interaktives Terminal (`docker compose exec` bzw. `run` ohne `-T`, nicht über eine Pipe).
+  Kann das Terminal die Anzeige nicht abschalten, bricht homebase ab, bevor etwas gelesen ist, statt sichtbar weiterzulesen.
 - In der Web-App bleibt das Einrichten auf „am PC selbst“ (`localhost`) beschränkt; auf dem Server geht es nur per SSH.
 
 ## Geplante Abrufe

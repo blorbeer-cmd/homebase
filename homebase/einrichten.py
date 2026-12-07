@@ -22,6 +22,7 @@ import json
 import secrets
 import sys
 import threading
+import warnings
 import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -103,10 +104,22 @@ def rueckleitung_abwarten(zustand: str, wartezeit: float = WARTEZEIT):
 EINFUEGEN_PORT = 8799  # nur Teil der Adresse; auf diesem Port lauscht nichts
 
 
+OHNE_TERMINAL = ("Die Eingabe kann hier nicht verdeckt gelesen werden (kein interaktives Terminal). Abgebrochen, bevor "
+                 "etwas gelesen wurde. Den Befehl im SSH-Fenster mit Terminal starten: 'docker compose exec' ohne '-T' "
+                 "bzw. 'docker compose run' ohne '-T', nicht über eine Pipe oder ein Skript.")
+
+
 def verdeckt(frage: str) -> str:
-    """Eingabe ohne Anzeige im Terminal (wie beim MensaMax-Kennwort): Client-Secret und OAuth-Code landen so nicht in
-    einem Terminalmitschnitt. Spät gebunden, damit Tests getpass ersetzen können."""
-    return getpass.getpass(frage)
+    """Eingabe ohne Anzeige im Terminal: Kennwörter, Client-Secret und OAuth-Code landen so nicht in einem
+    Terminalmitschnitt. Kann das Terminal die Anzeige nicht abschalten, würde getpass nach einer Warnung sichtbar
+    weiterlesen; die Warnung wird deshalb zum Abbruch, bevor etwas gelesen ist. Spät gebunden, damit Tests getpass
+    ersetzen können."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        try:
+            return getpass.getpass(frage)
+        except getpass.GetPassWarning:
+            raise geheim_modul.GeheimFehler(OHNE_TERMINAL) from None
 
 
 def rueckleitung_einfuegen(zustand: str, eingabe=None, port: int = EINFUEGEN_PORT):
@@ -243,7 +256,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             widerruf = speicher.widerruf_stand()  # vor der Eingabe: ein Widerruf währenddessen verwirft sie
             for k in konten:
-                kennwort = getpass.getpass(f"MensaMax-Kennwort für {k.kind} (Eingabe unsichtbar, leer = überspringen): ")
+                kennwort = verdeckt(f"MensaMax-Kennwort für {k.kind} (Eingabe unsichtbar, leer = überspringen): ")
                 if not kennwort:
                     continue
                 if not schreiben_ohne_widerruf(geheim, speicher, k.geheimnis, kennwort, widerruf):
