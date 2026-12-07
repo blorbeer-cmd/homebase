@@ -73,8 +73,9 @@ Fehlerhafte Angaben verhindern den Start mit einer Meldung. Die E-Mail-Adressen 
   kleinen Löschseite, die den Stand sofort entfernt und erst danach zur Anmeldeseite von Cloudflare weiterleitet (Adresse
   `/?anmelden`); zusätzlich merkt er sich die Ablehnung, und die App löscht beim nächsten Start noch einmal. Beim Wiederverbinden
   fragt die App die Sitzung in jeder Ansicht ab (auch im Profil). Erkennt ein Tab die Ablehnung, verwerfen auch alle anderen offenen
-  Tabs Sitzung und Stand. Planen und Wochenrhythmus sind ohne Verbindung immer gesperrt (mit Hinweis), bis sie nach dem
-  Wiederverbinden neu geladen sind. Ohne Einschalten zeigt auch ein schon geöffneter Tab ohne
+  Tabs Sitzung und Stand. Planen, Wochenrhythmus und Profil sind bei einer Störung (offline, Tunnel weg, Serverfehler 5xx) gesperrt
+  (mit Hinweis), bis ein danach begonnener Abruf erfolgreich war; ein zuvor begonnenes Speichern gibt nichts frei. Ungespeicherte
+  Eingaben bleiben dabei stehen. Im Heimnetz gibt es diese Sperre nicht (wie bisher). Ohne Einschalten zeigt auch ein schon geöffneter Tab ohne
   Verbindung keine Familiendaten, nur „Stand unbekannt“, in jeder Ansicht (auch Planen und Wochenrhythmus; offene Dialoge
   schließen sich). Beim Einschalten behält der gerade angezeigte Stand seine Abrufzeit; älter als 7 Tage wird er nicht
   gespeichert. Serverfehler (5xx, z. B. Tunnel weg) lassen den Stand stehen. Bewusst in Kauf genommen (Entscheidung vom
