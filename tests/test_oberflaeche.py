@@ -3811,5 +3811,22 @@ class OberflaecheA6(unittest.TestCase):
         erster.reload()
         erster.get_by_role("heading", name="Heute").wait_for()
 
+    def test_abmeldung_ohne_schreibbaren_speicher_meldet_trotzdem_ab(self):
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        # Volle Speicherquote: Die Marke der offenen Abmeldung lässt sich nicht schreiben, Lesen geht weiter.
+        seite.evaluate("""() => {
+          const original = Storage.prototype.setItem;
+          Storage.prototype.setItem = function (schluessel, wert) {
+            if (schluessel === "homebase-abmeldung-ausstehend") throw new DOMException("voll", "QuotaExceededError");
+            return original.call(this, schluessel, wert);
+          };
+        }""")
+        seite.get_by_role("link", name="Profil").click()
+        with seite.expect_response("**/api/abmelden"):
+            seite.get_by_role("button", name="Abmelden").click()
+        seite.get_by_label("Zugangscode").wait_for()
+        seite.reload()
+        seite.get_by_label("Zugangscode").wait_for()
+
 if __name__ == "__main__":
     unittest.main()

@@ -436,11 +436,13 @@ function angemeldet({ rolle, lesebetrieb, buchen, person }) {
   else route();
 }
 
+// Liefert, ob der Browserspeicher die Änderung angenommen hat (z. B. nicht bei voller Speicherquote).
 function abmeldungMerken(ausstehend) {
   try {
     if (ausstehend) localStorage.setItem(ABMELDUNG_SCHLUESSEL, "1");
     else localStorage.removeItem(ABMELDUNG_SCHLUESSEL);
-  } catch { /* Die Ansicht bleibt auch ohne Browserspeicher gesperrt. */ }
+    return true;
+  } catch { return false; /* Die Ansicht bleibt auch ohne Browserspeicher gesperrt. */ }
 }
 
 // laeuft: Anfrage unterwegs. fernzugang: Der vorgeschaltete Fernzugang (Cloudflare Access) hat die Anfrage abgelehnt, weil seine
@@ -481,8 +483,10 @@ function abmeldungSperren(arbeit) {
   return arbeit();
 }
 
-// Hat ein anderer Tab die offene Abmeldung abgeschlossen, während dieser auf die Sperre gewartet hat? Nur bei lesbarem Browserspeicher.
-function abmeldungAnderswoErledigt() {
+// Hat ein anderer Tab die offene Abmeldung abgeschlossen, während dieser auf die Sperre gewartet hat? Nur aussagekräftig, wenn dieser
+// Versuch seine Marke tatsächlich schreiben konnte; sonst fehlt sie nur deshalb (Codex-Review PR #24).
+function abmeldungAnderswoErledigt(markiert) {
+  if (!markiert) return false;
   try { return localStorage.getItem(ABMELDUNG_SCHLUESSEL) === null; } catch { return false; }
 }
 
@@ -490,14 +494,14 @@ async function abmelden() {
   if (zustand.abmeldungLaeuft) return;
   zustand.abmeldungLaeuft = true;
   zustand.abmeldungNachholen = false;  // dieser Versuch deckt frühere Anstöße ab
-  abmeldungMerken(true);
+  const markiert = abmeldungMerken(true);
   sitzungAusblenden();
   zeigeAbmeldung(true);
   let weiter = null;
   let gescheitert = false;
   try {
     await abmeldungSperren(async () => {
-      if (abmeldungAnderswoErledigt()) return;
+      if (abmeldungAnderswoErledigt(markiert)) return;
       // Keine Umleitung verfolgen: Leitet der Fernzugang zur Anmeldeseite um, scheitert die Anfrage sonst wie ohne Netz. Mit
       // X-Requested-With antwortet Cloudflare Access bei abgelaufener Anmeldung mit 401 statt mit einer Umleitung.
       const antwort = await api("/api/abmelden", {
