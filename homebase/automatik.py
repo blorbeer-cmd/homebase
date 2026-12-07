@@ -66,7 +66,7 @@ def pruefen(alt: Einstellung, eingabe) -> Einstellung:
 
 def laden(gespeichert: dict | None) -> Einstellung:
     """Gespeicherte Einstellung; unbekannte oder ungültige Werte schalten die Automatik aus statt den Start zu verhindern."""
-    if not gespeichert:
+    if not isinstance(gespeichert, dict) or not gespeichert:
         return Einstellung()
     try:
         return pruefen(Einstellung(), {k: v for k, v in gespeichert.items() if k in Einstellung.__dataclass_fields__})
@@ -88,11 +88,24 @@ def startzeit(jetzt: datetime) -> datetime:
 
 
 def naechster_lauf(jetzt: datetime, erledigt: bool) -> datetime:
-    """Wann die Automatik das nächste Mal bestellt: diese Woche ab Montag 6:30 (falls noch nicht erledigt), sonst nächste Woche."""
+    """Start des nächsten Laufs: Montag 6:30 dieser Woche, solange ihre Zielwoche offen ist (liegt er schon zurück, ist der
+    Lauf fällig), sonst Montag 6:30 der nächsten Woche."""
     start = startzeit(jetzt)
-    if erledigt or regeln.lokal(jetzt) >= start + timedelta(days=7):
-        start += timedelta(days=7)
-    return start
+    return start + timedelta(days=7) if erledigt else start
+
+
+UNLESBAR = "Stand unbekannt"
+
+
+def ergebnis_zusatz(vorschau: dict, ergebnis: dict) -> dict:
+    """Ergänzt das Ergebnis eines Laufs: Tage ohne lesbaren Stand heißen „Stand unbekannt“ (nie „nicht bestellt“), und
+    übersprungene Tage (schon bestellt, ohne Kita oder Essen, Ausnahme) stehen je Kind und Tag mit Grund da."""
+    unbekannt = [z for z in ergebnis["nicht_gebucht"] if z["grund"].startswith(UNLESBAR)]
+    uebersprungen = [{"kind": k["kind"], "name": k["name"], "datum": t["datum"], "titel": t["titel"],
+                      "grund": "schon bestellt" if t["art"] == "bestellt" else t["text"]}
+                     for k in vorschau["kinder"] for t in k["tage"] if t["art"] in ("bestellt", "ausgelassen")]
+    return {"nicht_gebucht": [z for z in ergebnis["nicht_gebucht"] if not z["grund"].startswith(UNLESBAR)],
+            "stand_unbekannt": unbekannt, "uebersprungen": uebersprungen}
 
 
 def faellig(jetzt: datetime) -> bool:

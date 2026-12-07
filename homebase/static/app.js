@@ -3523,7 +3523,9 @@ function automatikKarte() {
     if (!/^[0-9]{1,2}([,.][0-9]{1,2})?$/.test(t)) return NaN;
     return Math.round(Number(t.replace(",", ".")) * 100);
   };
+  let geladen = null;  // Stand beim Laden: der Server übernimmt nur die hier geänderten Felder
   const zeigen = (a) => {
+    geladen = { ein: a.ein, wochen_voraus: a.wochen_voraus, preis_max_cent: a.preis_max_cent };
     ein.checked = a.ein;
     wochen.value = String(a.wochen_voraus);
     preis.value = a.preis_max_cent == null ? "" : (a.preis_max_cent / 100).toFixed(2).replace(".", ",");
@@ -3542,10 +3544,11 @@ function automatikKarte() {
           ...e.gebucht.map((g) => el("li", {}, `Bestellt: ${g.name} · ${g.titel}`)),
           ...e.unklar.map((g) => el("li", {}, `Stand unbekannt: ${g.name} · ${g.titel} – ${g.grund}`)),
           ...e.nicht_gebucht.map((g) => el("li", {}, `Nicht bestellt: ${g.name} · ${g.titel} – ${g.grund}`)),
+          ...e.uebersprungen.map((g) => el("li", {}, `Ausgelassen: ${g.name} · ${g.titel} – ${g.grund}`)),
         ];
         const kopf = e.fehler ? e.fehler
           : `${e.gebucht.length} bestellt (${euro(e.summe_cent)})${e.nicht_gebucht.length ? `, ${e.nicht_gebucht.length} nicht bestellt` : ""}`
-            + `${e.unklar.length ? `, ${e.unklar.length} Stand unbekannt` : ""}${e.schon_bestellt ? `, ${e.schon_bestellt} waren schon bestellt` : ""}.`;
+            + `${e.unklar.length ? `, ${e.unklar.length} Stand unbekannt` : ""}${e.uebersprungen.length ? `, ${e.uebersprungen.length} ausgelassen` : ""}.`;
         return el("details", { class: "automatik-ergebnis" },
           el("summary", {}, el("strong", {}, `Woche ab ${datumLang(e.woche)}: `), kopf),
           zeilen.length ? el("ul", { class: "small" }, ...zeilen) : el("p", { class: "small muted" }, "Keine Tage zu bestellen."));
@@ -3573,7 +3576,8 @@ function automatikKarte() {
     }
     try {
       const a = await api("/api/essen/automatik", { method: "PUT",
-        body: JSON.stringify({ ein: ein.checked, wochen_voraus: Number(wochen.value), preis_max_cent: cent }) });
+        body: JSON.stringify({ ein: ein.checked, wochen_voraus: Number(wochen.value), preis_max_cent: cent,
+          ...(geladen ? { basis: geladen } : {}) }) });
       if (sitzung !== zustand.sitzung) return;
       zeigen(a);
       status.textContent = "Gespeichert.";

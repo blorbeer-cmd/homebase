@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 from datetime import date, datetime, timedelta
 
-from homebase import automatik, regeln
+from homebase import automatik, regeln, server
 from homebase.quellen import mensamax
 
 from . import test_api
@@ -56,6 +56,35 @@ class Einstellung(AutomatikBasis):
         self.assertEqual(automatik.laden({"ein": True, "wochen_voraus": 99}), automatik.Einstellung())
         self.assertEqual(automatik.laden({"ein": False, "neu_in_spaeterer_version": 1}), automatik.Einstellung())
 
+    def test_altes_formular_schaltet_nicht_wieder_ein(self):
+        alt = self.einschalten()
+        basis = {k: alt[k] for k in ("ein", "wochen_voraus", "preis_max_cent")}
+        self.api("PUT", "/api/essen/automatik", {"ein": False})  # anderes Gerät schaltet aus
+        status, antwort = self.api("PUT", "/api/essen/automatik", {**basis, "preis_max_cent": 450, "basis": basis})
+        self.assertEqual(status, 200, antwort)
+        self.assertEqual(self.zustand.automatik, automatik.Einstellung(ein=False, wochen_voraus=4, preis_max_cent=450))
+
+    def test_beschaedigte_gespeicherte_einstellung_verhindert_den_start_nicht(self):
+        self.assertEqual(automatik.laden(["ein"]), automatik.Einstellung())
+        for wert in ('["ein"]', "kein json"):
+            with self.subTest(wert=wert):
+                with self.zustand.speicher._verbindung() as db:
+                    db.execute("INSERT OR REPLACE INTO meta VALUES ('automatik', ?)", (wert,))
+                zustand = server.Zustand(None, dict(test_api.CODES), JETZT, self.ordner.name, basis_roh=self.roh, echt=True,
+                                         buchen=True)
+                self.assertEqual(zustand.automatik, automatik.Einstellung())
+
+    def test_verlauf_zeigt_die_zuletzt_gelaufenen_wochen(self):
+        sp = self.zustand.speicher
+        for i in range(4):  # ältere Läufe mit acht Wochen Vorlauf (spätere Zielwochen)
+            sp.bestellanfrage_speichern(automatik.anfrage_id(date(2027, 2, 1) + timedelta(weeks=i)), {"gebucht": [], "nicht_gebucht": [],
+                                        "unklar": [], "summe_cent": 0}, JETZT - timedelta(days=30 - i))
+        self.einschalten(wochen_voraus=1)
+        self.zustand.automatik_pruefen()
+        ergebnisse = self.api("GET", "/api/essen/automatik")[1]["ergebnisse"]
+        self.assertEqual(ergebnisse[0]["woche"], "2026-12-07")
+        self.assertEqual(len(ergebnisse), 4)
+
     def test_nur_eltern(self):
         tablet = self.anmelden(test_api.FAMILIE)
         self.assertEqual(self.api("GET", "/api/essen/automatik", keks=tablet)[0], 403)
@@ -102,6 +131,12 @@ class Lauf(AutomatikBasis):
         self.zustand.automatik_pruefen()
         erwartet = {(k, t) for k in ("anna", "ben") for t in WOCHE} - {("anna", date(2026, 12, 29)), ("ben", ZIEL)}
         self.assertEqual(set(self.gesendet()), erwartet)
+        # Übersprungene Tage stehen je Kind und Tag mit Grund im Ergebnis
+        ergebnis = self.api("GET", "/api/essen/automatik")[1]["ergebnisse"][0]
+        uebersprungen = {(u["kind"], u["datum"]): u["grund"] for u in ergebnis["uebersprungen"]}
+        self.assertEqual(uebersprungen[("ben", "2026-12-28")], "schon bestellt")
+        self.assertEqual(uebersprungen[("anna", "2026-12-29")], "krank")
+        self.assertIn(("anna", "2027-01-02"), uebersprungen)  # Samstag ohne Kita
 
     def test_nie_abbestellen(self):
         # Kita-frei laut Ausnahme, aber in MensaMax bestellt: bleibt bestellt (Abbestellen bleibt bei den Eltern)
@@ -140,10 +175,60 @@ class Lauf(AutomatikBasis):
         self.assertEqual(len(ergebnis["gebucht"]), 0)
         self.assertTrue(all("Preis" in n["grund"] for n in ergebnis["nicht_gebucht"]))
 
+    def lesen_mit(self, nebenwirkung):
+        """Ersetzt das Lesen bei MensaMax: nach dem Lesen passiert `nebenwirkung` (z. B. Profil ändert die Einstellung)."""
+        lesen = self.anbieter.lesen
+
+        def ersatz(*args, **kwargs):
+            ergebnis = lesen(*args, **kwargs)
+            nebenwirkung()
+            return ergebnis
+
+        muster = patch.object(mensamax, "lesen", ersatz)
+        muster.start()
+        self.addCleanup(muster.stop)
+
+    def test_ausschalten_waehrend_des_lesens_bestellt_nichts(self):
+        self.einschalten()
+        self.lesen_mit(lambda: self.api("PUT", "/api/essen/automatik", {"ein": False}))
+        self.assertEqual(self.zustand.automatik_pruefen(), "aus")
+        self.assertEqual((self.anbieter.gesendet, self.zeilen()), ([], []))
+
+    def test_gesenkte_preisgrenze_waehrend_des_lesens_gilt(self):
+        self.einschalten()
+        self.lesen_mit(lambda: self.api("PUT", "/api/essen/automatik", {"preis_max_cent": 300}))
+        self.assertEqual(self.zustand.automatik_pruefen(), "fertig")
+        self.assertEqual(self.anbieter.gesendet, [])
+        ergebnis = self.api("GET", "/api/essen/automatik")[1]["ergebnisse"][0]
+        self.assertTrue(all("über der Grenze" in n["grund"] for n in ergebnis["nicht_gebucht"]))
+
+    def test_vor_jedem_klick_gelten_einstellung_und_neue_ausnahme(self):
+        self.einschalten()
+        geklickt = []
+
+        def vor_klick(kind, tag):
+            if not geklickt:  # unmittelbar vor dem ersten Klick: Krankmeldung für genau diesen Tag
+                self.krank(kind, tag.isoformat(), "ausnahme-klick")
+            elif len(geklickt) == 3:  # später: jemand senkt die Preisgrenze
+                self.api("PUT", "/api/essen/automatik", {"preis_max_cent": 300})
+            geklickt.append((kind, tag))
+
+        self.anbieter.vor_hook = vor_klick
+        self.zustand.automatik_pruefen()
+        erster = geklickt[0]
+        self.assertNotIn(erster, self.gesendet())
+        self.assertEqual(len(self.gesendet()), 2)  # zweiter und dritter Klick, danach Preisgrenze zu niedrig
+        gruende = {(b["kind"], b["datum"]): b["grund"] for b in self.zeilen() if b["zustand"] == "nicht_gebucht"}
+        self.assertIn("Ausnahme", gruende[(erster[0], erster[1].isoformat())])
+        self.assertTrue(any("Preisgrenze" in g for g in gruende.values()))
+
     def test_nicht_vor_montag_halb_sieben(self):
         self.einschalten()
         self.zustand.jetzt_fest = datetime(2026, 12, 7, 6, 29, tzinfo=regeln.ZEITZONE)
         self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=5))
+        antwort = self.api("GET", "/api/essen/automatik")[1]
+        self.assertTrue(antwort["naechster_lauf"].startswith("2026-12-07T06:30"))  # derselbe Montag, nicht eine Woche später
+        self.assertEqual(antwort["zielwoche"], "2027-01-04")
 
         self.assertIsNone(self.zustand.automatik_pruefen())
         self.zustand.jetzt_fest = datetime(2026, 12, 7, 6, 30, tzinfo=regeln.ZEITZONE)
@@ -165,8 +250,10 @@ class Lauf(AutomatikBasis):
         self.assertEqual(self.anbieter.gesendet, [])
         ergebnis = self.api("GET", "/api/essen/automatik")[1]["ergebnisse"][0]
         self.assertEqual(len(ergebnis["gebucht"]), 0)
-        self.assertTrue(ergebnis["nicht_gebucht"])
-        self.assertTrue(all("unbekannt" in n["grund"] for n in ergebnis["nicht_gebucht"]))
+        # Ohne lesbaren Anbieterstand nie „nicht bestellt“, sondern „Stand unbekannt“ (je Kind und Tag)
+        self.assertEqual(ergebnis["nicht_gebucht"], [])
+        self.assertEqual(len(ergebnis["unklar"]), 10)
+        self.assertTrue(all("unbekannt" in n["grund"] for n in ergebnis["unklar"]))
         self.spaeter(31)
         self.assertIsNone(self.zustand.automatik_pruefen())  # die Woche ist abgeschlossen
 

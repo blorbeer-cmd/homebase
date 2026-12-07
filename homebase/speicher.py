@@ -703,7 +703,10 @@ class Speicher:
         """Einstellung „Automatisch bestellen“ (eigener Eintrag, damit ältere Versionen die übrigen Einstellungen weiter lesen)."""
         with self._verbindung() as db:
             zeile = db.execute("SELECT wert FROM meta WHERE schluessel = 'automatik'").fetchone()
-        return json.loads(zeile[0]) if zeile else None
+        try:
+            return json.loads(zeile[0]) if zeile else None
+        except (TypeError, ValueError):  # beschädigt: die Automatik startet ausgeschaltet, die App startet trotzdem
+            return None
 
     def automatik_speichern(self, werte: dict) -> None:
         with self.sperre, self._verbindung() as db:
@@ -714,7 +717,7 @@ class Speicher:
         muster = praefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         with self._verbindung() as db:
             zeilen = db.execute("SELECT anfrage_id, ergebnis, erstellt FROM bestellanfragen WHERE anfrage_id LIKE ? ESCAPE '\\' "
-                                "ORDER BY anfrage_id DESC LIMIT ?", (muster, anzahl)).fetchall()
+                                "ORDER BY erstellt DESC, anfrage_id DESC LIMIT ?", (muster, anzahl)).fetchall()
         return [(a, json.loads(e), z) for a, e, z in zeilen]
 
     def ausnahme_loeschen(self, ausnahme_id: str, jetzt: datetime) -> bool:

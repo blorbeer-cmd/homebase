@@ -473,10 +473,18 @@ class Zustand:
                     self._abruf_version = self.speicher.abruf_version()
                 if any("Stand unbekannt" in m for m in meldungen) and not letzter:
                     return spaeter("MensaMax war beim Lesen der Zielwoche nicht vollständig lesbar.")
-                # Beim letzten Versuch weiter: Tage ohne lesbaren Stand stehen dann mit Grund unter „nicht bestellt“.
+                # Beim letzten Versuch weiter: Tage ohne lesbaren Stand stehen dann mit Grund unter „Stand unbekannt“.
                 with self.schreib_sperre:
                     if self.automatik_erledigt(kennung):
                         return "fertig"
+                    # Die Einstellung kann sich während des Lesens geändert haben (Profil): Es gilt die jetzt gespeicherte.
+                    einst = self.automatik
+                    if not einst.ein or einst.preis_max_cent is None:
+                        with self._auto_sperre:
+                            self._auto["meldung"] = None
+                        return "aus"
+                    if automatik_modul.zielwoche(self.jetzt(), einst.wochen_voraus) != ziel:
+                        return "spaeter"  # „Wie weit im Voraus“ geändert: die nächste Runde nimmt die neue Zielwoche
                     jetzt = self.jetzt()
                     konten = self.speicher.mensamax_kennzeichen()
                     kinder = [k.kind for k in quellen.mensamax]
@@ -486,13 +494,34 @@ class Zustand:
                     automatik_modul.vorschau_begrenzen(vorschau, einst.preis_max_cent, offen)
                     auswahl = ansicht.bestell_auswahl(vorschau)[0]
                 betroffen = sorted((kind, date.fromisoformat(tag)) for kind, tag in auswahl)
+                preise = {(z["kind"], z["datum"]): z["preis_cent"] for z in ansicht.bestell_ergebnis_start(vorschau, "bestellen", auswahl)[1]}
+
+                def vor_klick(kind: str, tag: date) -> str | None:
+                    """Unmittelbar vor jedem Klick: Frist, Einstellung und Plan gelten im Augenblick des Sendens."""
+                    grund = buchen_modul.frist_grund(self.einstellungen, "bestellen", tag, self.jetzt())
+                    if grund:
+                        return grund
+                    jetzt_einst = self.automatik
+                    if not jetzt_einst.ein:
+                        return "Automatisch bestellen wurde inzwischen ausgeschaltet – nichts gesendet."
+                    preis = preise.get((kind, tag.isoformat()))
+                    if preis is None or jetzt_einst.preis_max_cent is None or preis > jetzt_einst.preis_max_cent:
+                        return "Die Preisgrenze wurde inzwischen gesenkt – nichts gesendet."
+                    plan = regeln.gueltiger_plan(self.speicher.daten(), kind, tag)
+                    if not plan.plan_bekannt or not plan.essen_geplant or plan.essen_unklar:
+                        return "Wochenrhythmus oder Ausnahme wurde inzwischen geändert – nichts gesendet."
+                    return None
+
                 with self.auftrag_laufend(kennung, betroffen):
                     with self.schreib_sperre, self.speicher.eine_transaktion():
                         ergebnis, senden = buchen_modul.planen(self.speicher, kennung, "bestellen", vorschau, auswahl, jetzt, konten)
+                        # Ergänzungen der Automatik: Tage ohne lesbaren Stand nie als „nicht bestellt“, übersprungene Tage mit Grund
+                        ergebnis.update(automatik_modul.ergebnis_zusatz(vorschau, ergebnis))
+                        if not senden:
+                            self.speicher.bestellanfrage_ersetzen(kennung, ergebnis, jetzt)
                     if senden:  # ohne Schreibsperre: der Browserlauf dauert
                         buchen_modul.ausfuehren(self.speicher, geheim, kennung, "bestellen", ergebnis, senden, self.jetzt, kanal,
-                                                self.buchen_fn or buchen_modul.mensamax.buchen,
-                                                lambda kind, tag: buchen_modul.frist_grund(self.einstellungen, "bestellen", tag, self.jetzt()))
+                                                self.buchen_fn or buchen_modul.mensamax.buchen, vor_klick)
         except abruf_modul.AbrufBelegt:
             return spaeter("Ein anderer MensaMax-Abruf lief gerade.", automatik_modul.PAUSE_BELEGT, zaehlt=False)
         except buchen_modul.BuchungAbgelehnt as fehler:
@@ -518,19 +547,17 @@ class Zustand:
             antwort.update(laeuft=self._auto["laeuft"], meldung=self._auto["meldung"])
             naechster = self._auto["naechster_versuch"]
         if einst.ein:
-            if automatik_modul.faellig(jetzt) and not erledigt:
+            lauf = automatik_modul.naechster_lauf(jetzt, erledigt)
+            if lauf <= jetzt:  # fällig: sofort bzw. nach der Pause zwischen zwei Versuchen
                 lauf = max(jetzt, naechster) if naechster is not None else jetzt
-                antwort.update(naechster_lauf=lauf.isoformat(timespec="minutes"), zielwoche=ziel.isoformat())
-            else:
-                lauf = automatik_modul.naechster_lauf(jetzt, erledigt=True)
-                antwort.update(naechster_lauf=lauf.isoformat(timespec="minutes"),
-                               zielwoche=automatik_modul.zielwoche(lauf, einst.wochen_voraus).isoformat())
+            antwort.update(naechster_lauf=lauf.isoformat(timespec="minutes"),
+                           zielwoche=automatik_modul.zielwoche(lauf, einst.wochen_voraus).isoformat())
         for kennung, ergebnis, erstellt in self.speicher.bestellanfragen(automatik_modul.PRAEFIX, 4):
             antwort["ergebnisse"].append({
                 "woche": kennung.removeprefix(automatik_modul.PRAEFIX), "stand": erstellt, "fehler": ergebnis.get("fehler"),
                 "gebucht": ergebnis.get("gebucht", []), "nicht_gebucht": ergebnis.get("nicht_gebucht", []),
-                "unklar": ergebnis.get("unklar", []), "summe_cent": ergebnis.get("summe_cent", 0),
-                "schon_bestellt": ergebnis.get("schon_bestellt", 0)})
+                "unklar": ergebnis.get("unklar", []) + ergebnis.get("stand_unbekannt", []), "summe_cent": ergebnis.get("summe_cent", 0),
+                "uebersprungen": ergebnis.get("uebersprungen", [])})
         return antwort
 
     def jetzt(self) -> datetime:
@@ -1709,7 +1736,16 @@ class Anfrage(BaseHTTPRequestHandler):
             return self._fehler(HTTPStatus.CONFLICT, "Automatisch bestellen gibt es nur im Lesebetrieb mit echtem MensaMax.")
         try:
             eingabe = self._koerper()
+            basis = eingabe.pop("basis", None) if isinstance(eingabe, dict) else None
+            if basis is not None and not isinstance(basis, dict):
+                raise ValueError("Ungültiger Ausgangsstand der Einstellung.")
             with z.schreib_sperre:
+                if basis is not None:
+                    # Nur im Formular geänderte Felder übernehmen: Ein älteres Formular schaltet nie wieder ein, was inzwischen
+                    # jemand anderes ausgeschaltet hat (wie bei den übrigen Einstellungen).
+                    eingabe = {feld: wert for feld, wert in eingabe.items() if basis.get(feld) != wert}
+                    if not eingabe:
+                        return self._json(HTTPStatus.OK, z.automatik_als_json())
                 neu = automatik_modul.pruefen(z.automatik, eingabe)
                 z.speicher.automatik_speichern(automatik_modul.als_json(neu))
                 z.automatik = neu

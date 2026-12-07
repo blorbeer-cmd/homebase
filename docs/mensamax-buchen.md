@@ -125,12 +125,17 @@ Voraus“ (1 bis 8 Wochen, Standard 4) und die Preisgrenze je Essen (Pflicht zum
    Grenze, oder für den Tag ist noch eine andere Aktion offen.
 5. Danach derselbe Weg wie von Hand (Abschnitte 2 und 3): Planen, einzeln je Kind und Tag senden, Preis und Zustand
    unmittelbar vor dem Klick prüfen (ein seit dem Lesen geänderter Preis stoppt den Tag), danach nachlesen.
+   Die Einstellung gilt im Augenblick der Planung und jedes Klicks: Ausgeschaltet oder Preisgrenze gesenkt, während MensaMax
+   gelesen wird, wird nichts bzw. dieser Tag nicht gesendet. Ebenso prüft homebase vor jedem Klick Wochenrhythmus und
+   Ausnahmen neu (z. B. eine gerade eingetragene Krankmeldung).
 6. **Nur bestellen, nie abbestellen.** Abbestellen bleibt bei den Eltern (Hinweis „abbestellen?“ in Tag und Woche).
 
 **Fehler:** Läuft gerade ein anderer Abruf, versucht es homebase nach 2 Minuten erneut. Ist MensaMax nicht vollständig
 lesbar oder fehlen Programme oder Zugangsdaten, gibt es bis zu vier Versuche im Abstand von 30 Minuten; beim letzten
-Versuch wird mit dem gelesenen Stand entschieden, Tage ohne belastbaren Stand gelten als „nicht bestellt“ mit Grund.
+Versuch wird mit dem gelesenen Stand entschieden; Tage ohne belastbaren Stand stehen als „Stand unbekannt“ im Ergebnis, nie
+als „nicht bestellt“.
 
-**Ergebnis:** Profil → Einstellungen zeigt den nächsten Lauf und die letzten vier Wochen je Tag als bestellt, nicht bestellt
-(mit Grund) oder Stand unbekannt. Gebuchte Tage stehen wie jeder Abruf in Heute, Tag und Woche. Push-Nachrichten gibt es noch
+**Ergebnis:** Profil → Einstellungen zeigt den nächsten Lauf und die vier zuletzt gelaufenen Wochen je Kind und Tag als
+bestellt, nicht bestellt (mit Grund), Stand unbekannt oder ausgelassen (schon bestellt, keine Kita, Ausnahme). Ein älteres,
+noch offenes Profilformular übernimmt nur die darin geänderten Felder. Gebuchte Tage stehen wie jeder Abruf in Heute, Tag und Woche. Push-Nachrichten gibt es noch
 nicht (Erinnerungen, Etappe D).
