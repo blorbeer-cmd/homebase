@@ -30,6 +30,15 @@ const STAND_MAX_EINTRAEGE = 8;
 const FERNZUGANG = document.querySelector('meta[name="homebase-zugang"]')?.getAttribute("content") === "access";
 const OFFLINE_ERLAUBT_SCHLUESSEL = "homebase-offline-erlaubt";
 const ABGELEHNT_MARKE = "homebase-abgelehnt";  // setzt der Service Worker, wenn Cloudflare das Laden der Seite ablehnt
+// Signal an andere offene Tabs: Cloudflare hat die Anmeldung abgelehnt; sie verwerfen Sitzung und Stand im Arbeitsspeicher
+// (Codex-Review PR #15). Setzt auch die Löschseite des Service Workers.
+const ABLEHNUNG_SIGNAL = "homebase-ablehnung";
+
+function ablehnungMelden() {
+  standLoeschen();
+  if (!FERNZUGANG) return;
+  try { localStorage.setItem(ABLEHNUNG_SIGNAL, String(Date.now())); } catch { /* ohne Browserspeicher kein Signal */ }
+}
 
 function offlineErlaubt() {
   if (!FERNZUGANG) return true;  // im Heimnetz wie bisher auf allen Geräten
@@ -151,7 +160,7 @@ const LETZTES_DATUM = "2035-12-31";
 const DATENANSICHTEN = new Set(["heute", "tag", "woche", "essen"]);
 
 const zustand = {
-  rolle: null, person: null, ohneFreigabeAusgeblendet: false, lesebetrieb: false, buchen: false, sitzung: 0, letzteDaten: null, letzterAbruf: null, ansicht: null, abmeldungLaeuft: false,
+  rolle: null, person: null, neuLadenBeiVerbindung: false, lesebetrieb: false, buchen: false, sitzung: 0, letzteDaten: null, letzterAbruf: null, ansicht: null, abmeldungLaeuft: false,
   // Anfrage-Kennung -> {paare: [{kind, datum}], geklaertUm}: gesendete Essensaufträge. Ihre Tage gelten als
   // "Stand unbekannt", bis (1) der Auftrag geklärt ist – lesbare Rückmeldung oder Server meldet ihn per Kennung als
   // fertig bzw. nie angekommen – und (2) danach ein Abruf mit genau diesen Tagen erfolgreich war.
@@ -287,7 +296,7 @@ async function api(pfad, optionen = {}) {
   }
   if (verwerfen()) return new Promise(() => {});
   if (FERNZUGANG && (antwort.type === "opaqueredirect" || antwort.status === 0)) {
-    standLoeschen();  // Cloudflare leitet zur Anmeldung um: Anmeldung abgelehnt, nicht offline
+    ablehnungMelden();  // Cloudflare leitet zur Anmeldung um: Anmeldung abgelehnt, nicht offline
     throw new NichtAngemeldet();
   }
   versionPruefen(antwort.headers.get("X-Homebase-Version"));
@@ -296,7 +305,7 @@ async function api(pfad, optionen = {}) {
   if (verwerfen()) return new Promise(() => {});
   // Fernzugang: auch eine 403 ohne Meldung von homebase (Sperrseite von Cloudflare) heißt „nicht angemeldet“.
   if ((antwort.status === 401 && pfad !== "/api/anmelden") || (FERNZUGANG && antwort.status === 403 && !(daten && daten.fehler))) {
-    standLoeschen();  // auch wenn die Ansicht inzwischen gewechselt ist und die Anmeldeseite nicht mehr gezeigt wird
+    ablehnungMelden();  // auch wenn die Ansicht inzwischen gewechselt ist und die Anmeldeseite nicht mehr gezeigt wird
     throw new NichtAngemeldet();
   }
   if (!antwort.ok) {
@@ -824,7 +833,7 @@ function zeigeLetztenStand({ serverfehler = false } = {}) {
     // verschwinden; Codex-Review PR #15). Offene Dialoge (Tag, Essen …) mit ihren Angaben schließen sich. Beim Wiederverbinden
     // wird die Ansicht neu geladen.
     for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
-    zustand.ohneFreigabeAusgeblendet = true;
+    zustand.neuLadenBeiVerbindung = true;
     zustand.letzterAbruf = null;
     zustand.standUngeprueft = true;
     zustand.offlineGrund = serverfehler ? "server" : "offline";
@@ -901,12 +910,31 @@ async function sitzungNachpruefen() {
 // Das Browserereignis meldet nur eine Verbindung; freigegeben wird nach einem erfolgreichen Abruf.
 window.addEventListener("online", () => {
   sitzungNachpruefen();
-  if (zustand.ohneFreigabeAusgeblendet && zustand.rolle) {  // ausgeblendete Ansicht (auch Planen, Profil) neu laden
-    zustand.ohneFreigabeAusgeblendet = false;
+  if (zustand.neuLadenBeiVerbindung && zustand.rolle) {  // ausgeblendete Ansicht (auch Planen, Profil) neu laden
+    zustand.neuLadenBeiVerbindung = false;
     route();
   } else aktualisieren();
 });
-window.addEventListener("offline", () => { zeigeLetztenStand(); tagDialogAuffrischen({ offeneBestaetigungBehalten: true, sofortVeraltet: true }); });
+// Andere Ansichten (Planen, Wochenrhythmus, Profil) haben keinen gespeicherten Stand: Ohne Verbindung sind ihre Eingaben gesperrt und
+// ein Hinweis steht da, bis die Ansicht nach dem Wiederverbinden neu geladen ist (Codex-Review PR #15).
+function ansichtOfflineSperren() {
+  if (!zustand.rolle || DATENANSICHTEN.has(aktuelleRoute().ansicht) || zustand.neuLadenBeiVerbindung) return;
+  for (const feld of inhalt.querySelectorAll("button, input, select, textarea")) feld.disabled = true;
+  bannerSetzen("Offline – Stand unbekannt. Änderungen sind erst nach dem Wiederverbinden möglich.");
+  zustand.neuLadenBeiVerbindung = true;
+}
+window.addEventListener("offline", () => {
+  planenAbruf++;  // ein vor dem Abbruch begonnener Planungsabruf zeichnet danach nichts mehr
+  zeigeLetztenStand();
+  ansichtOfflineSperren();
+  tagDialogAuffrischen({ offeneBestaetigungBehalten: true, sofortVeraltet: true });
+});
+window.addEventListener("storage", (ereignis) => {
+  // Ein anderer Tab hat eine Ablehnung durch Cloudflare erkannt: auch hier nichts mehr zeigen, auch nicht offline.
+  if (!FERNZUGANG || ereignis.key !== ABLEHNUNG_SIGNAL || !ereignis.newValue || !zustand.rolle) return;
+  for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+  zeigeAnmeldung();
+});
 document.addEventListener("visibilitychange", aktualisieren);
 setInterval(aktualisieren, AKTUALISIEREN_MS);
 // Echtes MensaMax: Solange ein Auftrag mit unklaren Tagen offen ist, fragt die Seite öfter nach seinem endgültigen Ausgang.

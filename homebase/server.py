@@ -386,7 +386,10 @@ class Zustand:
 
     def buchungen_nachlesen(self) -> tuple[HTTPStatus, dict]:
         """Liest die Wochen offener Buchungen bei MensaMax nur lesend neu (Hintergrundabruf wie "MensaMax abrufen"). Sendet nie;
-        deshalb auch bei ausgeschaltetem Buchen erlaubt."""
+        deshalb auch bei ausgeschaltetem Buchen erlaubt, aber nur im Lesebetrieb mit Datenordner (Codex-Review PR #15: der
+        Beispielbetrieb ohne Datenordner hat keinen Speicher und keine Buchungen)."""
+        if not self.echt or self.speicher is None:
+            return HTTPStatus.CONFLICT, {"fehler": "Nachlesen gibt es nur im Lesebetrieb mit echten Daten."}
         wochen = buchen_modul.offene_wochen(self.speicher, regeln.lokal(self.jetzt()).date())
         if not wochen:
             return HTTPStatus.OK, {"offen": False, "text": "Es gibt nichts nachzulesen."}

@@ -733,10 +733,7 @@ class FernzugangBrowser(unittest.TestCase):
 
     def test_ohne_einschalten_blendet_offline_auch_den_wochenrhythmus_aus(self):
         # Codex-Review PR #15: auch datenführende Ansichten außerhalb von Heute/Tag/Woche/Essen (hier der Wochenrhythmus)
-        ordner = tempfile.TemporaryDirectory()
-        self.addCleanup(ordner.cleanup)
-        self.zustand.speicher = speicher.Speicher(ordner.name, daten.roh_laden())  # Planen braucht einen Datenordner
-        self.zustand.daten = self.zustand.speicher.daten()
+        self.planen_einrichten()
         self.oeffnen()
         self.seite.goto(self.cf.adresse + "#/profil/einstellungen/wochenrhythmus")
         speichern = self.seite.get_by_role("button", name="Woche speichern")
@@ -747,6 +744,66 @@ class FernzugangBrowser(unittest.TestCase):
         self.kontext.set_offline(False)
         speichern.wait_for()
         self.assertEqual(self.fehler, [])
+
+    def test_ablehnung_in_einem_tab_gilt_fuer_alle_offenen_tabs(self):
+        # Codex-Review PR #15: Ein zweiter Tab zeigt nach der Ablehnung auch offline keine Familiendaten mehr.
+        self.oeffnen()
+        self.offline_einschalten()
+        zweiter = self.kontext.new_page()
+        zweiter.goto(self.cf.adresse + "#/heute")
+        zweiter.get_by_role("heading", name="Mein Tag").or_(zweiter.get_by_role("heading", name="Heute")).first.wait_for()
+        self.cf.angemeldet = False
+        self.seite.goto(self.cf.adresse + "#/woche")  # Abruf im ersten Tab: Cloudflare lehnt ab
+        self.seite.get_by_text("Anmeldung abgelaufen oder beendet. Bitte neu anmelden.").wait_for()
+        zweiter.get_by_text("Anmeldung abgelaufen oder beendet. Bitte neu anmelden.").wait_for()
+        self.kontext.set_offline(True)
+        zweiter.evaluate("() => window.dispatchEvent(new Event('offline'))")
+        self.assertEqual(zweiter.get_by_text("angezeigt wird der Stand von").count(), 0)
+        self.assertIsNone(zweiter.evaluate("zustand.letzteDaten"))
+        self.assertIsNone(self.stand())
+        self.assertEqual(self.fehler, [])
+
+    def planen_einrichten(self):
+        ordner = tempfile.TemporaryDirectory()
+        self.addCleanup(ordner.cleanup)
+        self.zustand.speicher = speicher.Speicher(ordner.name, daten.roh_laden())  # Planen braucht einen Datenordner
+        self.zustand.daten = self.zustand.speicher.daten()
+
+    def test_mit_einschalten_ist_der_wochenrhythmus_offline_gesperrt(self):
+        # Codex-Review PR #15: Auch mit Gerätefreigabe ist die Planung ohne Verbindung nicht bedienbar und sagt das.
+        self.planen_einrichten()
+        self.oeffnen()
+        self.offline_einschalten()
+        self.seite.goto(self.cf.adresse + "#/profil/einstellungen/wochenrhythmus")
+        speichern = self.seite.get_by_role("button", name="Woche speichern")
+        speichern.wait_for()
+        self.kontext.set_offline(True)
+        self.seite.get_by_text("Änderungen sind erst nach dem Wiederverbinden möglich").wait_for()
+        self.assertTrue(speichern.is_disabled())
+        self.kontext.set_offline(False)
+        self.seite.wait_for_function("() => !document.querySelector('button[type=submit]')?.disabled")
+        self.assertTrue(speichern.is_enabled())
+        self.assertEqual(self.fehler, [])
+
+    def test_verspaetete_planungsantwort_zeichnet_offline_nichts_mehr(self):
+        # Codex-Review PR #15: Eine vor dem Abbruch begonnene Antwort bringt die ausgeblendete Planung nicht zurück.
+        self.planen_einrichten()
+        self.oeffnen()
+        gehalten = []
+        self.seite.route("**/api/planung*", lambda r: gehalten.append(r))
+        with self.seite.expect_request("**/api/planung*"):
+            self.seite.goto(self.cf.adresse + "#/profil/einstellungen/wochenrhythmus")
+        self.seite.wait_for_function("() => document.querySelector('main')?.innerText.includes('Lädt')")
+        self.kontext.set_offline(True)
+        self.seite.get_by_text("Keine Verbindung. Stand unbekannt.").wait_for()
+        antwort = gehalten[0].fetch()
+        with self.seite.expect_event("requestfinished", lambda r: "/api/planung" in r.url):
+            gehalten[0].fulfill(response=antwort)
+        # Eine verworfene Antwort hat kein eigenes Ereignis: kurz warten, bis die Seite sie verarbeitet hätte.
+        self.seite.evaluate("() => new Promise((fertig) => setTimeout(fertig, 100))")
+        self.assertEqual(self.seite.get_by_role("button", name="Woche speichern").count(), 0)
+        self.seite.unroute("**/api/planung*")
+        self.kontext.set_offline(False)
 
     def test_abmelden_beendet_auch_die_cloudflare_sitzung(self):
         self.oeffnen()

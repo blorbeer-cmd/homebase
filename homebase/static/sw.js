@@ -18,7 +18,7 @@ const ABGELEHNT = "homebase-abgelehnt";
 const WEITER = "anmelden";
 const LOESCHSEITE = `<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>homebase</title><p>Anmeldung abgelaufen. Weiter zur Anmeldung …</p>
-<script>try { localStorage.removeItem("homebase-letzter-stand"); } catch (e) {}
+<script>try { localStorage.removeItem("homebase-letzter-stand"); localStorage.setItem("homebase-ablehnung", String(Date.now())); } catch (e) {}
 location.replace("/?${WEITER}" + location.hash);</script></html>`;
 const PRAEFIX = "homebase-huelle-";
 const MARKE = "/__vollstaendig";

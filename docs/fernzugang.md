@@ -72,7 +72,9 @@ Fehlerhafte Angaben verhindern den Start mit einer Meldung. Die E-Mail-Adressen 
   Umleitung zur Anmeldung), auch wenn das schon beim Laden der Seite passiert: Dann antwortet der Service Worker mit einer
   kleinen Löschseite, die den Stand sofort entfernt und erst danach zur Anmeldeseite von Cloudflare weiterleitet (Adresse
   `/?anmelden`); zusätzlich merkt er sich die Ablehnung, und die App löscht beim nächsten Start noch einmal. Beim Wiederverbinden
-  fragt die App die Sitzung in jeder Ansicht ab (auch im Profil). Ohne Einschalten zeigt auch ein schon geöffneter Tab ohne
+  fragt die App die Sitzung in jeder Ansicht ab (auch im Profil). Erkennt ein Tab die Ablehnung, verwerfen auch alle anderen offenen
+  Tabs Sitzung und Stand. Planen und Wochenrhythmus sind ohne Verbindung immer gesperrt (mit Hinweis), bis sie nach dem
+  Wiederverbinden neu geladen sind. Ohne Einschalten zeigt auch ein schon geöffneter Tab ohne
   Verbindung keine Familiendaten, nur „Stand unbekannt“, in jeder Ansicht (auch Planen und Wochenrhythmus; offene Dialoge
   schließen sich). Beim Einschalten behält der gerade angezeigte Stand seine Abrufzeit; älter als 7 Tage wird er nicht
   gespeichert. Serverfehler (5xx, z. B. Tunnel weg) lassen den Stand stehen. Bewusst in Kauf genommen (Entscheidung vom
@@ -82,7 +84,8 @@ Fehlerhafte Angaben verhindern den Start mit einer Meldung. Die E-Mail-Adressen 
 ## Ebenfalls in diesem Schritt
 
 - **Offene Bestellaufträge nur lesend klären, auch bei ausgeschaltetem Buchen:** Für den Rückweg zu Windows liest homebase
-  offene Aufträge bei MensaMax nach (automatisch und über `POST /api/essen/nachlesen`), auch wenn `HOMEBASE_BUCHEN` aus ist.
+  offene Aufträge bei MensaMax nach (automatisch und über `POST /api/essen/nachlesen`), auch wenn `HOMEBASE_BUCHEN` aus ist. Im
+  Beispielbetrieb antwortet `POST /api/essen/nachlesen` mit 409 (nur im Lesebetrieb).
   Gesendet wird dabei nie etwas.
 
 ## Datensteckbrief (Ergänzung)
