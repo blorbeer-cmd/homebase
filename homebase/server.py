@@ -1900,6 +1900,9 @@ class Anfrage(BaseHTTPRequestHandler):
             ausschalten = (isinstance(eingabe, dict) and eingabe.get("ein") is False and z.automatik.ein
                            and (basis is None or basis.get("ein") is not False))
             if ausschalten:
+                # Erst prüfen, dann anmelden: Eine Änderung, die gleich abgelehnt wird (z. B. Preisgrenze 0), darf keinen Tag des
+                # laufenden Auftrags auslassen. Unter der Sperre wird danach noch einmal vollständig geprüft.
+                automatik_modul.pruefen(z.automatik, {f: w for f, w in eingabe.items() if basis is None or basis.get(f) != w})
                 with z._auto_sperre:
                     z._aus_wartet += 1
             try:

@@ -3590,15 +3590,38 @@ function automatikKarte() {
     return Math.round(Number(t.replace(",", ".")) * 100);
   };
   let geladen = null;  // Stand beim Laden: der Server übernimmt nur die hier geänderten Felder
+  const preisText = (cent) => (cent == null ? "" : (cent / 100).toFixed(2).replace(".", ","));
+  const FELDER = {
+    ein: { lesen: () => ein.checked, setzen: (w) => { ein.checked = w; }, text: (w) => (w ? "eingeschaltet" : "ausgeschaltet") },
+    wochen_voraus: { lesen: () => Number(wochen.value), setzen: (w) => { wochen.value = String(w); },
+      text: (w) => (w === 1 ? "1 Woche" : `${w} Wochen`) },
+    preis_max_cent: { lesen: () => centAus(preis.value), setzen: (w) => { preis.value = preisText(w); },
+      text: (w) => (w == null ? "keine Preisgrenze" : `${preisText(w)} €`) },
+  };
   const zeigen = (a) => {
     geladen = { ein: a.ein, wochen_voraus: a.wochen_voraus, preis_max_cent: a.preis_max_cent };
-    ein.checked = a.ein;
-    wochen.value = String(a.wochen_voraus);
-    preis.value = a.preis_max_cent == null ? "" : (a.preis_max_cent / 100).toFixed(2).replace(".", ",");
+    for (const [feld, f] of Object.entries(FELDER)) f.setzen(a[feld]);
     statusZeigen(a);
+  };
+  // Beim Auffrischen: Felder, die hier niemand geändert hat, folgen dem gespeicherten Stand (samt Ausgangsstand) – sonst ginge ein
+  // sichtbarer Wert beim Speichern als „unverändert“ verloren. Hat jemand hier etwas geändert und anderswo wurde dasselbe Feld
+  // gespeichert, bleibt die Eingabe stehen und der Unterschied steht ausdrücklich da; Speichern übernimmt dann die Eingabe.
+  const felderAbgleichen = (a) => {
+    if (!geladen) return;
+    const konflikte = [];
+    for (const [feld, f] of Object.entries(FELDER)) {
+      if (a[feld] === geladen[feld]) continue;
+      if (f.lesen() === geladen[feld]) f.setzen(a[feld]);
+      else if (f.lesen() !== a[feld]) konflikte.push(`„${feld === "ein" ? "Automatisch bestellen" : feld === "wochen_voraus" ? "Wie weit im Voraus" : "Preisgrenze"}“ ist inzwischen gespeichert als ${f.text(a[feld])}`);
+      geladen[feld] = a[feld];
+    }
+    if (konflikte.length) {
+      meldung.textContent = `Anderswo geändert: ${konflikte.join("; ")}. Deine Eingabe hier ist noch nicht gespeichert und gilt erst nach „Automatik speichern“.`;
+    }
   };
   // Status und Ergebnisse ohne die Formularfelder: wird auch beim Auffrischen der offenen Karte genutzt (Eingaben bleiben).
   let statusStand = null;
+  let ergebnisSignatur = null;
   const statusZeigen = (a) => {
     statusStand = new Date();
     const teile = [];
@@ -3611,6 +3634,12 @@ function automatikKarte() {
     if (a.meldung) teile.push(`Letzter Versuch: ${a.meldung} homebase versucht es erneut.`);
     lage.textContent = teile.join(" ");
     delete lage.dataset.veraltet;
+    // Unveränderte Ergebnisse bleiben stehen (geöffnete Details und Fokus bleiben); sonst Zustand und Fokus je Woche übernehmen.
+    const signatur = JSON.stringify(a.ergebnisse);
+    if (signatur === ergebnisSignatur) return;
+    ergebnisSignatur = signatur;
+    const offen = new Set([...ergebnisse.querySelectorAll("details[open]")].map((d) => d.dataset.woche));
+    const fokusWoche = ergebnisse.contains(document.activeElement) ? document.activeElement.closest("details")?.dataset.woche : null;
     ergebnisse.replaceChildren(...(a.ergebnisse.length ? [el("h3", {}, "Letzte automatische Bestellungen")] : []),
       ...a.ergebnisse.map((e) => {
         const zeilen = [
@@ -3622,10 +3651,11 @@ function automatikKarte() {
         const kopf = e.fehler ? e.fehler
           : `${e.gebucht.length} bestellt (${euro(e.summe_cent)})${e.nicht_gebucht.length ? `, ${e.nicht_gebucht.length} nicht bestellt` : ""}`
             + `${e.unklar.length ? `, ${e.unklar.length} Stand unbekannt` : ""}${e.uebersprungen.length ? `, ${e.uebersprungen.length} ausgelassen` : ""}.`;
-        return el("details", { class: "automatik-ergebnis" },
+        return el("details", { class: "automatik-ergebnis", "data-woche": e.woche, open: offen.has(e.woche) },
           el("summary", {}, el("strong", {}, `Woche ab ${datumLang(e.woche)}: `), kopf),
           zeilen.length ? el("ul", { class: "small" }, ...zeilen) : el("p", { class: "small muted" }, "Keine Tage zu bestellen."));
       }));
+    if (fokusWoche) ergebnisse.querySelector(`details[data-woche="${fokusWoche}"] summary`)?.focus();
   };
   // Bis zum Laden gesperrt: Sonst überschriebe die verspätete Antwort eine schon gemachte Eingabe lautlos.
   [ein, wochen, preis].forEach((f) => { f.disabled = true; });
@@ -3639,7 +3669,8 @@ function automatikKarte() {
     if (!speichertGerade && !document.hidden) {
       try {
         const a = await api("/api/essen/automatik");
-        if (!form.isConnected || sitzung !== zustand.sitzung) return;
+        if (!form.isConnected || sitzung !== zustand.sitzung || speichertGerade) return auffrischenPlanen(a.laeuft);
+        felderAbgleichen(a);
         statusZeigen(a);
         naechstes = a.laeuft;
       } catch (fehler) {

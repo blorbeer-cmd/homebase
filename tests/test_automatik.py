@@ -436,6 +436,29 @@ class Lauf(AutomatikBasis):
         self.assertEqual(self.zustand.automatik, automatik.Einstellung(ein=True, wochen_voraus=4, preis_max_cent=450))
         self.assertEqual(len(self.anbieter.gesendet), 10)
 
+    def test_abgelehntes_ausschalten_stoppt_den_lauf_nicht(self):
+        self.einschalten()
+        antworten = []
+
+        faeden = []
+
+        def klick(kind, tag):
+            if not faeden:  # während des ersten Klicks: Ausschalten mit ungültiger Preisgrenze (wird abgelehnt)
+                faeden.append(threading.Thread(target=lambda: antworten.append(
+                    self.api("PUT", "/api/essen/automatik", {"ein": False, "preis_max_cent": 0})[0])))
+                faeden[0].start()
+                faeden[0].join(timeout=5)  # abgelehnt, bevor es auf die Sperre wartet (der Klick hält sie gerade)
+                faeden.append(faeden[0].is_alive())
+
+        self.anbieter.beim_klick = klick
+        self.zustand.automatik_pruefen()
+        faeden[0].join(timeout=10)
+        self.assertFalse(faeden[1], "Die abgelehnte Änderung hat auf die Sperre gewartet (und Klicks blockieren können)")
+        self.assertEqual(antworten, [400])
+        self.assertEqual(self.zustand._aus_wartet, 0)
+        self.assertTrue(self.zustand.automatik.ein)
+        self.assertEqual(len(self.anbieter.gesendet), 10)
+
     def test_kontowechsel_nach_dem_senden_heisst_stand_unbekannt(self):
         self.einschalten()
         self.anbieter.nach_senden_defekt = {("anna", ZIEL)}  # Folgeabruf nach dem Senden scheitert
@@ -787,6 +810,58 @@ class OberflaecheAutomatik(AutomatikBasis):
         self.assertEqual(seite.get_by_label("Preisgrenze je Essen (€)").input_value(), "5,00")
         seite.route("**/api/essen/automatik", lambda route: route.fulfill(status=503, body="{}"))
         karte.get_by_text("nicht aktualisiert", exact=False).wait_for()  # veralteter Stand gekennzeichnet
+
+    def schnelle_seite(self):
+        seite = self.seite(HANDY)
+        seite.add_init_script("window.HOMEBASE_AUTOMATIK_TAKT_MS = 200")
+        seite.reload()
+        seite.get_by_role("heading", name="Heute").wait_for()
+        ansicht_oeffnen(seite, "#/profil/einstellungen")
+        return seite, seite.locator("#automatik")
+
+    def test_anderswo_eingeschaltet_folgt_das_offene_profil_und_ausschalten_wirkt(self):
+        seite, karte = self.schnelle_seite()
+        karte.get_by_text("Ausgeschaltet", exact=False).wait_for()
+        schalter = seite.get_by_role("checkbox", name="Automatisch bestellen")
+        self.einschalten()  # anderes Gerät
+        seite.wait_for_function("() => document.getElementById('a-ein').checked")  # unveränderter Schalter folgt
+        self.assertEqual(seite.get_by_label("Preisgrenze je Essen (€)").input_value(), "4,00")
+        schalter.uncheck()
+        karte.get_by_role("button", name="Automatik speichern").click()
+        karte.get_by_text("Gespeichert.").wait_for()
+        self.assertFalse(self.zustand.automatik.ein)
+
+    def test_eigene_eingabe_bleibt_und_der_unterschied_steht_da(self):
+        seite, karte = self.schnelle_seite()
+        karte.get_by_text("Ausgeschaltet", exact=False).wait_for()
+        seite.get_by_label("Preisgrenze je Essen (€)").fill("3,50")  # eigene, ungespeicherte Eingabe
+        self.einschalten(preis_max_cent=420)  # anderes Gerät speichert eine andere Grenze
+        karte.get_by_text("Anderswo geändert", exact=False).wait_for()
+        self.assertIn("4,20 €", karte.inner_text())
+        self.assertEqual(seite.get_by_label("Preisgrenze je Essen (€)").input_value(), "3,50")
+
+    def test_auffrischen_laesst_geoeffnete_details_und_fokus_stehen(self):
+        self.einschalten()
+        self.zustand.automatik_pruefen()
+        seite, karte = self.schnelle_seite()
+        kopf = karte.locator("summary").first
+        kopf.wait_for()
+        kopf.focus()
+        seite.keyboard.press("Space")
+        details = karte.locator("details").first
+        seite.wait_for_function("() => document.querySelector('#automatik details').open")
+        with seite.expect_response("**/api/essen/automatik"):
+            pass  # mindestens ein weiteres Auffrischen abwarten
+        with seite.expect_response("**/api/essen/automatik"):
+            pass
+        self.assertTrue(details.evaluate("d => d.open && d.isConnected"))
+        self.assertTrue(seite.evaluate("document.activeElement?.tagName === 'SUMMARY'"))
+        # Ändert sich ein Ergebnis, bleiben die Woche geöffnet und der Fokus an ihrem Kopf.
+        self.zustand.speicher.bestellanfrage_ersetzen(automatik.anfrage_id(ZIEL), {
+            **self.zustand.speicher.bestellanfrage_laden(automatik.anfrage_id(ZIEL)), "summe_cent": 1}, JETZT)
+        seite.wait_for_function("() => document.querySelector('#automatik summary').textContent.includes('0,01')")
+        self.assertTrue(seite.evaluate("document.querySelector('#automatik details').open"))
+        self.assertTrue(seite.evaluate("document.activeElement?.closest('details')?.dataset.woche === '2026-12-28'"))
 
     def test_einschalten_im_profil_und_ergebnis_sehen(self):
         for groesse in (HANDY, PC):
