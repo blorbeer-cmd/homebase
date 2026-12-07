@@ -3662,20 +3662,26 @@ function automatikKarte() {
   form.setAttribute("aria-busy", "true");
   // Die offene Karte frischt Termin, Lauf und Ergebnisse selbst auf (während eines Laufs öfter); ungespeicherte Eingaben bleiben.
   // Scheitert das Auffrischen, steht der Stand des letzten erfolgreichen Abrufs mit Uhrzeit da.
+  // speicherNummer zählt jeden begonnenen Speichervorgang: Eine Statusantwort, deren Abfrage vor dem Speichern begann, kann
+  // nach „Gespeichert.“ ankommen und zeigte sonst den alten Stand (z. B. „aus“) – sie wird verworfen.
   let speichertGerade = false;
+  let speicherNummer = 0;
   const auffrischenPlanen = (laeuft) => setTimeout(async () => {
     if (!form.isConnected || sitzung !== zustand.sitzung) return;
     let naechstes = laeuft;
     if (!speichertGerade && !document.hidden) {
+      const nummer = speicherNummer;
       try {
         const a = await api("/api/essen/automatik");
-        if (!form.isConnected || sitzung !== zustand.sitzung || speichertGerade) return auffrischenPlanen(a.laeuft);
+        if (!form.isConnected || sitzung !== zustand.sitzung) return;
+        if (speichertGerade || nummer !== speicherNummer) return auffrischenPlanen(a.laeuft);
         felderAbgleichen(a);
         statusZeigen(a);
         naechstes = a.laeuft;
       } catch (fehler) {
         if (!form.isConnected || sitzung !== zustand.sitzung) return;
         if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
+        if (speichertGerade || nummer !== speicherNummer) return auffrischenPlanen(laeuft);
         const uhr = statusStand ? `${String(statusStand.getHours()).padStart(2, "0")}:${String(statusStand.getMinutes()).padStart(2, "0")}` : "?";
         if (!lage.dataset.veraltet) lage.append(` (Stand von ${uhr} Uhr – nicht aktualisiert: ${fehler.message})`);
         lage.dataset.veraltet = "1";
@@ -3710,6 +3716,7 @@ function automatikKarte() {
     const felder = [ein, wochen, preis, speichern];
     felder.forEach((f) => { f.disabled = true; });
     speichertGerade = true;
+    speicherNummer += 1;
     form.setAttribute("aria-busy", "true");
     try {
       const a = await api("/api/essen/automatik", { method: "PUT",
