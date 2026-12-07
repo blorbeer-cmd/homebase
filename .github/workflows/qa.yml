@@ -2,8 +2,8 @@ name: QA
 
 # Ablauf für jeden PR und jeden Merge auf main:
 # - „QA“ (Ubuntu): Lint, Regeln, API, Secret-Scan. Läuft immer und schützt main (Pflicht-Check).
-# - „Browsertests (Linux)“ und „Docker“ laufen danach parallel, wenn QA grün ist und Code geändert
-#   wurde. Browsertests bei PRs erst ab „Ready for review“ und auf Knopfdruck.
+# - „Browsertests (Linux)“ (drei parallele Teile) und „Docker“ laufen danach parallel, wenn QA grün ist
+#   und Code geändert wurde. Browsertests bei PRs erst ab „Ready for review“ und auf Knopfdruck.
 # - „Tests (Windows)“ (alle Tests mit Microsoft Edge unter Windows, dazu der Windows-Prototyp)
 #   läuft nur nachts und auf Knopfdruck (Actions → QA → Run workflow, Branch wählbar), nie
 #   automatisch bei PRs. Der Server läuft unter Linux; Windows betrifft nur den Prototyp und den
@@ -71,13 +71,19 @@ jobs:
           CI: "true"
 
   browser:
-    name: Browsertests (Linux)
+    # Drei parallele Teile (tests/teilen.py): jeder Test läuft in genau einem Teil, zusammen alle Tests.
+    name: Browsertests (Linux, Teil ${{ matrix.teil }}/3)
     needs: qa
     if: >-
       needs.qa.outputs.code == 'true' && (github.event_name == 'workflow_dispatch'
       || (github.event_name == 'pull_request' && !github.event.pull_request.draft))
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      # Alle Teile laufen zu Ende, damit ein Lauf alle Fehler zeigt.
+      fail-fast: false
+      matrix:
+        teil: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
@@ -88,8 +94,8 @@ jobs:
       - name: Install dependencies
         # pywin32 gibt es nur unter Windows; die Web-App braucht es nicht.
         run: grep -v '^pywin32' requirements.txt > /tmp/anforderungen.txt && python -m pip install -r /tmp/anforderungen.txt
-      - name: homebase tests (rules, API, browser with Microsoft Edge)
-        run: python -m unittest discover -s tests -t . -v
+      - name: homebase tests, Teil ${{ matrix.teil }}/3 (rules, API, browser with Microsoft Edge)
+        run: python -m tests.teilen "${{ matrix.teil }}" 3
         env:
           HOMEBASE_UI_PFLICHT: "1"
 
