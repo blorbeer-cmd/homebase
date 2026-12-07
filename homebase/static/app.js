@@ -1640,6 +1640,24 @@ const handyDatumFormat = new Intl.DateTimeFormat("de-DE", {
 });
 const handyMonatFormat = new Intl.DateTimeFormat("de-DE", { month: "long", year: "numeric", timeZone: "UTC" });
 const datumUTC = (iso) => new Date(`${iso}T00:00:00Z`);
+// Datum im Handykopf mit fester Breite: Unter dem sichtbaren Datum liegen unsichtbar in derselben Rasterzelle Platzhalter für
+// den breitesten möglichen Tag (jeder wechselnde Teil so breit wie sein breitester Wert) und die breiteste Woche. So springen
+// Datum und „Heute“ weder beim Blättern noch beim Wechsel zwischen Tag und Woche, egal welche Schrift das Gerät hat; das Datum
+// selbst bleibt linksbündig ohne Lücken. Unsichtbarer Text zählt weder für innerText noch für Screenreader.
+const breitester = (werte) => el("span", { class: "breite-fest" }, ...werte.map((w) => el("span", {}, w)));
+const HANDY_WOCHENTAGE = [...Array(7).keys()].map((i) => handyDatumFormat.formatToParts(datumUTC(plusTage("2026-11-30", i)))
+  .find((t) => t.type === "weekday").value);
+const HANDY_MONATE = [...Array(12).keys()].map((i) => handyDatumFormat.formatToParts(datumUTC(`2026-${String(i + 1).padStart(2, "0")}-15`))
+  .find((t) => t.type === "month").value);
+function datumFesterBreite(text) {
+  const ziffern = breitester(["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);  // breiteste Ziffer der Schrift
+  const zahl = () => [ziffern.cloneNode(true), ziffern.cloneNode(true)];
+  const tag = handyDatumFormat.formatToParts(datumUTC("2026-11-28")).map(({ type, value }) =>
+    type === "weekday" ? breitester(HANDY_WOCHENTAGE) : type === "month" ? breitester(HANDY_MONATE) : type === "day" ? zahl() : value);
+  const woche = [...zahl(), ".", ...zahl(), ". – ", ...zahl(), ".", ...zahl(), "."];
+  const platzhalter = (inhalt) => el("span", { class: "breite-platzhalter", "aria-hidden": "true" }, ...inhalt);
+  return el("span", { class: "breite-fest" }, el("span", {}, text), platzhalter(tag), platzhalter(woche));
+}
 const tagPfad = (datum, heute) => datum === heute ? "#/heute" : `#/tag/${datum}`;
 const erlaubtesDatum = (datum) => datum >= ERSTES_DATUM && datum <= LETZTES_DATUM;
 
@@ -1820,9 +1838,9 @@ function monatErlaubt(anfang) {
 function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mitUmschalter = true, fest = false } = {}) {
   const springen = pfad || ((d) => woche ? `#/woche/${d}` : tagPfad(d, heute));
   const wochenstart = montagVon(datum);
-  const titel = woche
+  const titel = datumFesterBreite(woche
     ? `${datumKurz(wochenstart)} – ${datumKurz(plusTage(wochenstart, 6))}`
-    : handyDatumFormat.format(datumUTC(datum));
+    : handyDatumFormat.format(datumUTC(datum)));
   const oeffnen = el("button", {
     class: "handy-datumwahl", type: "button", "aria-expanded": "false", "aria-controls": "handy-monat",
     "aria-describedby": "handy-datum-hilfe", "data-fokus": "handy-datumwahl",
@@ -2000,23 +2018,58 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
 // Eine Tageszeile der Woche: Datum und Änderungen als Link zum Tag, daneben die Essenskürzel (eigene Knöpfe).
 // Ein unklarer Stand steht als „?“ am Datum (wie im Monatskalender) und einmal als Text über der Liste. Eine Zeile ohne
 // bekannte Änderung behauptet dann nicht „Kita wie geplant“, sondern nennt den unklaren Stand.
+// Ausnahmen eines Tages für die Wochenzeile am Handy: offene Punkte zuerst, dann Abwesenheiten, abweichendes Bringen und Abholen
+// und entfallene Termine. Gleiche Angaben mehrerer Kinder stehen in einer Zeile („Mila & Jonas“); die eigene Aufgabe heißt „Du“.
+function wochenAusnahmen(tag) {
+  const ich = zustand.person?.name;
+  const namen = new Map(tag.kinder.map((k) => [k.id, k.name]));
+  const gruppen = new Map();
+  const hinzu = (schluessel, eintrag, name) => {
+    if (!gruppen.has(schluessel)) gruppen.set(schluessel, { ...eintrag, namen: [] });
+    if (name && !gruppen.get(schluessel).namen.includes(name)) gruppen.get(schluessel).namen.push(name);
+  };
+  for (const h of tag.hinweise) hinzu(`offen|${h.text}`, { offen: true, sort: 0, text: h.text }, namen.get(h.kind));
+  for (const kind of tag.kinder) {
+    if (kind.abwesend) {
+      hinzu(`zuhause|${kind.abwesend}|${kind.abwesend_notiz || ""}`, { sort: 1, text: kind.abwesend, notiz: kind.abwesend_notiz }, kind.name);
+      continue;
+    }
+    if (!kind.kita) continue;
+    let notiz = kind.abweichung_notiz;  // die Notiz der Ausnahme einmal je Kind, an der ersten Abweichung
+    for (const [plan, verb, du] of [[kind.bringen, "bringt", "Du bringst"], [kind.abholen, "holt ab", "Du holst ab"]]) {
+      if (!plan?.abweichung || plan.offen) continue;
+      const text = `${plan.person === ich ? du : `${plan.person} ${verb}`} · ${plan.zeit}`;
+      hinzu(`plan|${text}|${notiz || ""}`, { sort: 2, text, notiz }, kind.name);
+      notiz = null;
+    }
+  }
+  for (const x of zustand.offlineAnzeige ? [] : tag.entfaellt || []) hinzu(`entfaellt|${x.text}`, { sort: 3, text: x.text });
+  return [...gruppen.values()].sort((x, y) => x.sort - y.sort)
+    .map((g) => ({ ...g, meta: [namenListe(g.namen), g.notiz].filter(Boolean).join(" · ") }));
+}
+
 function handyWochenTag(tag, offline) {
-  const aenderung = tag.meine_aufgaben?.find((a) => a.aenderung);
-  const offen = tag.hinweise.length;
+  const ausnahmen = wochenAusnahmen(tag);
   const unklar = offline || tagStandUnklar(tag);
-  const beschreibung = [
-    aenderung ? `${aenderung.text} · ${aenderung.kind}` : null,
-    offen ? `${offen} ${offen === 1 ? "Punkt" : "Punkte"} zu klären` : null,
-  ].filter(Boolean).join(" · ") || (unklar ? "Stand unklar" : tag.kinder.some((k) => k.kita) ? "Kita wie geplant" : "Keine Kita");
+  const ruhig = unklar ? "Stand unklar" : tag.kinder.some((k) => k.kita) ? "Kita wie geplant" : "Keine Kita";
   const erreichbar = erlaubtesDatum(tag.datum);
+  // Die Termine des Tages als eine leise Zeile (ganztägige zuerst, dann nach Uhrzeit); Einzelheiten zeigt der Tag.
+  const termine = [...tag.termine].sort((x, y) => (x.ganztaegig ? "!" : x.start).localeCompare(y.ganztaegig ? "!" : y.start))
+    .map((t) => t.ganztaegig ? t.titel : `${t.start} ${t.titel}`).join(" · ");
   return el("li", { class: "handy-wochenzeile", "data-stand-unklar": unklar ? "" : null },
     el(erreichbar ? "a" : "span", { class: "handy-wochentag", href: erreichbar ? `#/tag/${tag.datum}` : null,
       "aria-current": tag.ist_heute ? "date" : null,
-      "aria-label": [tag.titel, beschreibung, unklar && (aenderung || offen) ? "Stand unklar" : null,
+      "aria-label": [tag.titel, ...(ausnahmen.length ? ausnahmen.map((a) => [a.text, a.meta].filter(Boolean).join(" · ")) : [ruhig]),
+        unklar && ausnahmen.length ? "Stand unklar" : null, termine ? `Termine: ${termine}` : null,
         tag.ist_heute ? "Heute" : null].filter(Boolean).join(", ") },
     el("span", { class: "handy-wochendatum" }, wochentagKurz(tag.datum), " ", datumKurz(tag.datum),
       tag.ist_heute ? el("small", {}, "Heute") : null),
-    el("span", { class: offen ? "handy-wochen-aenderung" : aenderung ? "handy-wochen-ruhig" : unklar ? "muted" : null }, beschreibung)),
+    el("span", { class: "handy-wochen-inhalt" },
+      ausnahmen.length
+        ? el("ul", { class: "handy-wochen-ausnahmen" }, ausnahmen.map((a) => el("li", { class: a.offen ? "handy-wochen-aenderung" : "handy-wochen-ruhig" },
+          el("span", { class: "handy-ausnahme-text" }, a.text), a.meta ? el("span", { class: "handy-ausnahme-meta" }, a.meta) : null)))
+        : el("span", { class: unklar ? "muted" : null }, ruhig),
+      termine ? el("span", { class: "handy-wochen-termine" }, termine) : null)),
     kuerzelReihe(tag));
 }
 

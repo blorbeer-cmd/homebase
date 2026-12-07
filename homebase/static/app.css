@@ -344,6 +344,10 @@ input.datum-wahl { width: auto; background: var(--sheet); }
     font-weight: 650; font-size: 0.9375rem;
   }
   .handy-datumwahl > span { overflow-wrap: normal; }
+  /* Feste Breite des Datums (app.js, breiteFest): sichtbares Datum und unsichtbarer Platzhalter teilen sich eine Rasterzelle */
+  .breite-fest { display: inline-grid; justify-items: start; }
+  .breite-fest > * { grid-area: 1 / 1; }
+  .breite-platzhalter { visibility: hidden; }
   .handy-wochenpfeil + .handy-datumwahl > span { white-space: nowrap; }
   .ohne-wochenpfeile .handy-datumwahl > span { white-space: normal; }
   @media (max-width: 359px) {
@@ -406,6 +410,14 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   .handy-wochenstatus { margin: 0 0 var(--space-1); color: var(--alert); font-size: 0.75rem; }
   .handy-wochen-aenderung { color: var(--alert); }
   .handy-wochen-ruhig { font-weight: 600; }  /* eine bekannte Änderung ist keine offene Frage: neutral, nur kräftiger */
+  /* Alle Ausnahmen des Tages untereinander: Was (kräftig) und darunter klein für wen, mit Notiz */
+  .handy-wochen-ausnahmen { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  .handy-wochen-ausnahmen > li { display: grid; line-height: 1.3; }
+  .handy-ausnahme-meta { color: var(--muted-ink); font-size: 0.75rem; font-weight: 400; }
+  .handy-wochen-inhalt { display: grid; gap: 6px; min-width: 0; }
+  .handy-wochen-termine { color: var(--muted-ink); font-size: 0.75rem; }
+  .handy-wochentag { align-items: start; }
+  .handy-wochendatum { padding-top: 1px; }
   .handy-wochenhinweis { margin-top: var(--space-2); }
   .handy-tag { display: grid; gap: var(--space-3); font-size: 0.9375rem; }
   .handy-tag > .panel { padding: var(--space-3); }

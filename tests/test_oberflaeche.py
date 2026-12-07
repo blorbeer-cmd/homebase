@@ -546,6 +546,57 @@ class OberflaecheA6(unittest.TestCase):
             self.assertGreaterEqual(link["width"], 150)
         self.pruefe_ohne_ueberlauf(seite, "Essen mit sechs Kindern")
 
+    def test_datum_im_handykopf_hat_feste_breite(self):
+        # Wunsch des Nutzers vom 07.12.2026: Beim Blättern und beim Wechsel Tag/Woche springen Datum und „Heute“ nicht.
+        for breite in (320, 375, 412):
+            with self.subTest(breite=breite):
+                seite = self.persoenliche_handyseite(breite=breite, hoehe=800)
+                datum = seite.locator(".handy-datumwahl")
+                lagen = set()
+                for ziel, text in (("#/tag/2026-12-01", "Di., 1. Dez."), ("#/tag/2026-09-30", "Mi., 30. Sept."),
+                                   ("#/tag/2026-05-11", "Mo., 11. Mai"), ("#/woche/2026-11-30", "30.11. – 6.12."),
+                                   ("#/woche/2026-12-28", "28.12. – 3.1.")):
+                    seite.evaluate("(z) => { location.hash = z; }", ziel)
+                    self.warte_bis(seite, lambda t=text: datum.inner_text().strip() == t, f"{ziel} im Kopf")
+                    heute = seite.get_by_role("button", name="Heute", exact=True).bounding_box()
+                    lagen.add((round(datum.bounding_box()["width"]), round(heute["x"])))
+                    # Das sichtbare Datum passt immer in seine Fläche; die Platzhalter sind für Screenreader unsichtbar.
+                    self.assertTrue(datum.evaluate("b => b.scrollWidth <= b.clientWidth + 1"), ziel)
+                    self.assertEqual(datum.evaluate(
+                        "b => [...b.querySelectorAll('.breite-platzhalter')].every(p => getComputedStyle(p).visibility === 'hidden'"
+                        " && p.getAttribute('aria-hidden') === 'true')"), True)
+                self.assertEqual(len(lagen), 1, lagen)
+
+    def test_handy_woche_zeigt_alle_ausnahmen_und_termine_je_tag(self):
+        # Wunsch des Nutzers vom 07.12.2026: mehr Angaben zu den Ausnahmen in der Wochenübersicht.
+        seite = self.persoenliche_handyseite(breite=375, hoehe=812)
+        seite.evaluate("location.hash = '#/woche/2026-11-30'")
+        liste = seite.get_by_role("list", name="Tage der Woche")
+        liste.wait_for()
+        zeilen = liste.locator(":scope > li")
+        zeile = lambda i: " | ".join(zeilen.nth(i).locator(".handy-wochen-ausnahmen > li").all_inner_texts()).replace("\n", " ")
+        # Montag: Krankheit mit Notiz (Elternansicht) statt nur „Abholen entfällt“; Termine als leise Zeile.
+        self.assertEqual(zeile(0), "Krank · bleibt zu Hause Mila · Erkältung (erfunden)")
+        self.assertEqual(zeilen.nth(0).locator(".handy-wochen-termine").inner_text(), "16:30 Bibliothek · 19:00 Chorprobe")
+        # Dienstag: offene Punkte einzeln; gleiche Punkte beider Kinder in einer Zeile.
+        self.assertIn("Mittagessen prüfen Mila & Jonas", zeile(1))
+        self.assertIn("Termin während der Kita-Zeit Jonas", zeile(1))
+        # Mittwoch: Abweichung mit Uhrzeit und Notiz; Donnerstag: beide offenen Punkte, auffällig gefärbt.
+        self.assertEqual(zeile(2), "Papa bringt · 09:00 Jonas · Frühstück zu Hause")
+        self.assertEqual(zeilen.nth(3).locator(".handy-wochen-aenderung").count(), 2)
+        self.assertIn("14:30 · Abholung offen Jonas", zeile(3))
+        self.assertIn("Essen fehlt Jonas", zeile(3))
+        # Freitag: der Schließtag gilt für beide Kinder (vorher stand nur „Abholen entfällt · Mila“).
+        self.assertEqual(zeile(4), "Kita geschlossen (Teamtag) Mila & Jonas")
+        # Der Link nennt alles auch für Screenreader.
+        name = zeilen.nth(4).get_by_role("link").get_attribute("aria-label")
+        self.assertIn("Kita geschlossen (Teamtag) · Mila & Jonas", name)
+        self.assertIn("Termine: 19:30 Elternabend Schule", name)
+        self.pruefe_ohne_ueberlauf(seite, "Handy-Woche mit Ausnahmen")
+        for i in range(7):  # Kürzel überdecken den Text nicht
+            link, reihe = zeilen.nth(i).locator(".handy-wochentag").bounding_box(), zeilen.nth(i).locator(".kuerzel-reihe").bounding_box()
+            self.assertLessEqual(link["x"] + link["width"], reihe["x"] + 1, i)
+
     def test_wochenpfeile_bleiben_bei_320_px_fuer_tastatur_erreichbar(self):
         seite = self.persoenliche_handyseite()
         seite.locator(".handy-umschalter").get_by_text("Woche").tap()

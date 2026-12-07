@@ -30,8 +30,14 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
 - Bei geschlossenem Kalender steht unten im Tag eine Leiste mit fünf Tagen. Wischen und
   Pfeile blättern die Leiste. Ein Tipp wählt den Tag. Bei einem Abruffehler oder offline
   steht der Status im Monatskalender und in der Datumsleiste als Text.
-- Die Woche zeigt sieben Tageszeilen: Datum und Änderungen oder offene Punkte öffnen den Tag,
-  rechts stehen die Essenskürzel der Kinder. Waagerechtes Wischen über die Liste wechselt die
+- Das Datum im Kopf hat in Tag und Woche immer dieselbe Breite (Platz für das längste mögliche
+  Datum); „Heute“ und Tag/Woche bleiben beim Blättern an ihrem Platz.
+- Die Woche zeigt sieben Tageszeilen: Die Zeile nennt alle Ausnahmen des Tages untereinander
+  (offene Punkte zuerst und auffällig, dann Abwesenheiten wie krank oder Schließtag, abweichendes
+  Bringen und Abholen mit Uhrzeit, entfallene Termine), jeweils klein darunter die Kinder und die
+  Notiz; gleiche Angaben mehrerer Kinder stehen in einer Zeile. Darunter stehen leise die Termine
+  des Tages mit Uhrzeit. Ohne Ausnahme steht „Kita wie geplant“ bzw. „Keine Kita“. Ein Tipp auf die
+  Zeile öffnet den Tag; rechts stehen die Essenskürzel der Kinder. Waagerechtes Wischen über die Liste wechselt die
   Woche; passt der Wochentitel daneben ganz in die Zeile, stehen dafür zusätzlich Pfeile mit
   voller Berührungsfläche neben dem Datum (sonst bleiben Wischen und Monatskalender). Ein unklarer Stand steht einmal als Text über der Liste
   und als „?“ am Datum des Tages; eine Zeile ohne bekannte Änderung nennt dann „Stand unklar“
