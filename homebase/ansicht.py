@@ -151,13 +151,24 @@ def _kind_tag(daten, kind, tag, jetzt, einst, rolle, person) -> tuple[dict, list
         info["abwesend"] = "Kein Wochenrhythmus hinterlegt"
 
     if plan.kita:
-        abweichend = any(_ausnahme(daten, a).get("bringen") or "bringt" in _ausnahme(daten, a) for a in plan.abweichungen)
-        info["bringen"] = {"zeit": uhr(plan.bringen), "person": _name(daten, plan.bringt), "offen": plan.bringen_offen, "abweichung": abweichend}
-        abholen_abweichend = any(_ausnahme(daten, a).get("abholen") or "holt" in _ausnahme(daten, a) for a in plan.abweichungen)
+        ausnahmen = [_ausnahme(daten, a) for a in plan.abweichungen]
+
+        def betrifft(zeit_feld: str, person_feld: str) -> list[dict]:
+            return [a for a in ausnahmen if a.get(zeit_feld) or person_feld in a]
+
+        def notiz(liste: list[dict]) -> str | None:
+            return " · ".join(a["notiz"] for a in liste if a.get("notiz")) or None
+
+        # Je Bringen und Abholen nur die Notizen der Ausnahmen, die genau das ändern (Wochenzeile am Handy).
+        bringen_aus, abholen_aus = betrifft("bringen", "bringt"), betrifft("abholen", "holt")
+        info["bringen"] = {"zeit": uhr(plan.bringen), "person": _name(daten, plan.bringt), "offen": plan.bringen_offen,
+                           "abweichung": bool(bringen_aus), "notiz": notiz(bringen_aus)}
         info["abholen"] = {"zeit": uhr(plan.abholen), "person": _name(daten, plan.holt), "offen": plan.abholung_offen,
-                           "abweichung": abholen_abweichend}
-        notizen = [_ausnahme(daten, a).get("notiz") for a in plan.abweichungen]
-        info["abweichung_notiz"] = " · ".join(n for n in notizen if n) or None
+                           "abweichung": bool(abholen_aus), "notiz": notiz(abholen_aus)}
+        verzicht = [a for a in ausnahmen if a.get("art") == "essen_verzicht"]
+        if verzicht:
+            info["essen_verzicht"] = {"notiz": notiz(verzicht)}
+        info["abweichung_notiz"] = notiz(ausnahmen)
         for art, offen, zeit, wegen in (
             (regeln.BRINGEN_OFFEN, plan.bringen_offen, plan.bringen, plan.bringen_offen_wegen),
             (regeln.ABHOLUNG_OFFEN, plan.abholung_offen, plan.abholen, plan.abholung_offen_wegen),

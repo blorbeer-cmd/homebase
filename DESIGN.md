@@ -32,12 +32,14 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
   Pfeile blättern die Leiste. Ein Tipp wählt den Tag. Bei einem Abruffehler oder offline
   steht der Status im Monatskalender und in der Datumsleiste als Text.
 - Die Woche zeigt sieben Tageszeilen: Die Zeile nennt alle Ausnahmen des Tages untereinander
-  (offene Punkte zuerst und auffällig, dann Abwesenheiten wie krank oder Schließtag, abweichendes
-  Bringen und Abholen mit Uhrzeit, entfallene Termine), jeweils klein darunter die Kinder und die
-  Notiz; gleiche Angaben mehrerer Kinder stehen in einer Zeile. Darunter stehen leise die Termine
-  des Tages mit Uhrzeit. Ohne Ausnahme steht „Kita wie geplant“ bzw. „Keine Kita“. Ein Tipp auf die
-  Zeile öffnet den Tag. Das Essen je Kind steht als kleine Kürzel (mit ✓, ✕, – oder ?) unter dem
-  Datum; sie sind Teil der Zeile, Details zum Essen öffnen die Kürzel im Tag und unter Essen. Waagerechtes Wischen über die Liste wechselt die
+  (offene Punkte zuerst und auffällig, vorläufige mit „Vorläufig: Kalender veraltet“, dann
+  Abwesenheiten wie krank oder Schließtag, abweichendes Bringen und Abholen mit Uhrzeit, „Isst nicht
+  mit“, entfallene Termine), jeweils klein darunter die Kinder und die Notiz genau dieser Ausnahme;
+  gleiche Angaben mehrerer Kinder stehen in einer Zeile. Darunter stehen leise die Termine des Tages
+  mit Uhrzeit, ein Termin aus veraltetem Kalender mit „(Stand veraltet)“. Ohne Ausnahme steht „Kita wie geplant“ bzw. „Keine Kita“. Ein Tipp auf die
+  Zeile oder das Datum öffnet den Tag. Das Essen je Kind steht als kleine Kürzel (mit ✓, ✕, – oder ?)
+  unter dem Datum; zusammen sind sie ein Knopf (44 px Berührungsfläche), der das Essen des Tages mit
+  ausgeschriebenem Status je Kind öffnet und von dort die Details eines Kindes. Waagerechtes Wischen über die Liste wechselt die
   Woche; passt der Wochentitel daneben ganz in die Zeile, stehen dafür zusätzlich Pfeile mit
   voller Berührungsfläche neben dem Datum (sonst bleiben Wischen und Monatskalender). Ein unklarer Stand steht einmal als Text über der Liste
   und als „?“ am Datum des Tages; eine Zeile ohne bekannte Änderung nennt dann „Stand unklar“

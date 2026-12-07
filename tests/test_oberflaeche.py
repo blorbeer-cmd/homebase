@@ -579,7 +579,8 @@ class OberflaecheA6(unittest.TestCase):
         zeile = lambda i: " | ".join(zeilen.nth(i).locator(".handy-wochen-ausnahmen > li").all_inner_texts()).replace("\n", " ")
         # Montag: Krankheit mit Notiz (Elternansicht) statt nur „Abholen entfällt“; Termine als leise Zeile.
         self.assertEqual(zeile(0), "Krank · bleibt zu Hause Mila · Erkältung (erfunden)")
-        self.assertEqual(zeilen.nth(0).locator(".handy-wochen-termine").inner_text(), "16:30 Bibliothek · 19:00 Chorprobe")
+        # Ein Termin aus veraltetem Kalender sagt das am Eintrag (Review PR #27).
+        self.assertEqual(zeilen.nth(0).locator(".handy-wochen-termine").inner_text(), "16:30 Bibliothek · 19:00 Chorprobe (Stand veraltet)")
         # Dienstag: offene Punkte einzeln; gleiche Punkte beider Kinder in einer Zeile.
         self.assertIn("Mittagessen prüfen Mila & Jonas", zeile(1))
         self.assertIn("Termin während der Kita-Zeit Jonas", zeile(1))
@@ -595,13 +596,44 @@ class OberflaecheA6(unittest.TestCase):
         self.assertIn("Kita geschlossen (Teamtag) · Mila & Jonas", name)
         self.assertIn("Termine: 19:30 Elternabend Schule", name)
         self.pruefe_ohne_ueberlauf(seite, "Handy-Woche mit Ausnahmen")
-        # Essen je Kind klein unter dem Datum (mit Zeichen, nicht nur Farbe); der Text nutzt die ganze restliche Breite.
-        self.assertEqual(zeilen.nth(3).locator(".handy-wochendatum .kuerzel-mini .marke").all_text_contents(), ["M✓", "J✕"])
-        self.assertIn("Essen: Mila Bestellt, Jonas Nicht bestellt", zeilen.nth(3).get_by_role("link").get_attribute("aria-label"))
-        self.assertEqual(liste.locator("button.kuerzel").count(), 0)
+        # Essen je Kind klein unter dem Datum (mit Zeichen, nicht nur Farbe) als ein Knopf mit 44 px Berührungsfläche;
+        # der Text der Ausnahmen nutzt die ganze restliche Breite.
         for i in range(7):
             link = zeilen.nth(i).locator(".handy-wochentag").bounding_box()
-            self.assertGreaterEqual(link["x"] + link["width"], zeilen.nth(i).bounding_box()["x"] + zeilen.nth(i).bounding_box()["width"] - 2, i)
+            zeile_box = zeilen.nth(i).bounding_box()
+            self.assertGreaterEqual(link["x"] + link["width"], zeile_box["x"] + zeile_box["width"] - 2, i)
+            essen = zeilen.nth(i).locator(".kuerzel-mini").bounding_box()
+            self.assertLessEqual(essen["x"] + essen["width"], link["x"] + 1, i)
+            self.assertGreaterEqual(min(essen["width"], essen["height"]), 44, i)
+        donnerstag = zeilen.nth(3).get_by_role("button", name="Essen am Donnerstag, 3. Dezember: Mila Bestellt, Jonas Nicht bestellt. Details öffnen")
+        self.assertEqual(donnerstag.locator(".marke").all_text_contents(), ["M✓", "J✕"])
+        # Der Knopf zeigt den ausgeschriebenen Status je Kind (auch neutrale Zustände unterscheidbar) und führt zu den Details.
+        montag = zeilen.nth(0).locator(".kuerzel-mini")
+        montag.tap()
+        dialog = seite.get_by_role("dialog", name="Essen · Montag, 30. November")
+        dialog.wait_for()
+        self.assertIn("Mila: Abbestellt", dialog.inner_text())
+        self.assertIn("Jonas: Bestellt", dialog.inner_text())
+        dialog.get_by_role("button", name="Details zu Jonas").tap()
+        seite.get_by_role("dialog", name="Jonas · Montag, 30. November").wait_for()
+        seite.keyboard.press("Escape")
+        self.warte_bis(seite, lambda: montag.evaluate("e => e === document.activeElement"), "Fokus zurück am Essen-Knopf")
+        # Notizen stehen an ihrer Ausnahme; „Isst nicht mit“ erscheint mit Notiz; ein vorläufiger Punkt sagt das (Review PR #27).
+        zeilen_text = seite.evaluate("""() => wochenAusnahmen({
+            hinweise: [{ text: "14:30 · Abholung offen", kind: "mila", vorlaeufig: true }], entfaellt: [],
+            kinder: [
+              { id: "jonas", name: "Jonas", kita: true,
+                bringen: { zeit: "09:00", person: "Papa", offen: false, abweichung: true, notiz: "Frühstück zu Hause" },
+                abholen: { zeit: "13:15", person: "Papa", offen: false, abweichung: true, notiz: "Bus um 13:30" } },
+              { id: "mila", name: "Mila", kita: true, essen_verzicht: { notiz: "Proviant dabei" },
+                bringen: { zeit: "07:45", person: "Mama", offen: false, abweichung: false },
+                abholen: { zeit: null, person: null, offen: true, abweichung: false } },
+            ] }).map((a) => `${a.text} | ${a.meta}`)""")
+        self.assertEqual(zeilen_text, ["14:30 · Abholung offen | Mila · Vorläufig: Kalender veraltet", "Papa bringt · 09:00 | Jonas · Frühstück zu Hause",
+                                       "Papa holt ab · 13:15 | Jonas · Bus um 13:30", "Isst nicht mit | Mila · Proviant dabei"])
+        # Tipp auf das Datum öffnet den Tag wie der Link.
+        zeilen.nth(2).locator(".handy-wochendatum").tap()
+        self.warte_bis(seite, lambda: seite.evaluate("location.hash") == "#/tag/2026-12-02", "Tag nach Tipp aufs Datum")
 
     def test_wochenpfeile_bleiben_bei_320_px_fuer_tastatur_erreichbar(self):
         seite = self.persoenliche_handyseite()
