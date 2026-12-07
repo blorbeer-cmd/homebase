@@ -98,10 +98,14 @@ def startzeit(jetzt: datetime) -> datetime:
 def ergebnis_zusatz(vorschau: dict, ergebnis: dict) -> dict:
     """Ergänzt das Ergebnis eines Laufs: Tage ohne lesbaren Stand heißen „Stand unbekannt“ (nie „nicht bestellt“), und
     übersprungene Tage (schon bestellt, ohne Kita oder Essen, Ausnahme) stehen je Kind und Tag mit Grund da."""
-    unbekannt = [z for z in ergebnis["nicht_gebucht"] if z["grund"].startswith(UNLESBAR)]
-    uebersprungen = [{"kind": k["kind"], "name": k["name"], "datum": t["datum"], "titel": t["titel"],
-                      "grund": "schon bestellt" if t["art"] == "bestellt" else t["text"]}
-                     for k in vorschau["kinder"] for t in k["tage"] if t["art"] in ("bestellt", "ausgelassen")]
+    zeile = lambda k, t, grund: {"kind": k["kind"], "name": k["name"], "datum": t["datum"], "titel": t["titel"], "grund": grund}  # noqa: E731
+    # Ausgelassene Tage ohne lesbaren Stand (vorschau_begrenzen): eine schon vorhandene Bestellung ist möglich, also „Stand
+    # unbekannt“ mit dem Grund des Auslassens, nicht „ausgelassen“.
+    unbekannt = [z for z in ergebnis["nicht_gebucht"] if z["grund"].startswith(UNLESBAR)] + [
+        zeile(k, t, t["text"]) for k in vorschau["kinder"] for t in k["tage"] if t["art"] == "ausgelassen" and t["text"].startswith(UNLESBAR)]
+    uebersprungen = [zeile(k, t, "schon bestellt" if t["art"] == "bestellt" else t["text"])
+                     for k in vorschau["kinder"] for t in k["tage"]
+                     if t["art"] == "bestellt" or (t["art"] == "ausgelassen" and not t["text"].startswith(UNLESBAR))]
     return {"nicht_gebucht": [z for z in ergebnis["nicht_gebucht"] if not z["grund"].startswith(UNLESBAR)],
             "stand_unbekannt": unbekannt, "uebersprungen": uebersprungen}
 
@@ -125,8 +129,12 @@ def vorschau_begrenzen(vorschau: dict, preis_max_cent: int, offen: set[tuple[str
     for kind in vorschau["kinder"]:
         summe = 0
         for t in kind["tage"]:
-            if t["art"] == "pruefen" and daten is not None and not t["text"].startswith(UNLESBAR):
-                eintrag = regeln.essen_eintrag(daten, kind["kind"], date.fromisoformat(t["datum"]))
+            tag = date.fromisoformat(t["datum"])
+            # Auch ausgelassene Werktage (z. B. krank): Eine schon vorhandene Bestellung bleibt dort möglich. Am Wochenende bietet
+            # MensaMax kein Essen an, dort fehlt der Stand auch nach einem erfolgreichen Abruf.
+            pruefen = t["art"] == "pruefen" or (t["art"] == "ausgelassen" and tag.weekday() < 5)
+            if pruefen and daten is not None and not t["text"].startswith(UNLESBAR):
+                eintrag = regeln.essen_eintrag(daten, kind["kind"], tag)
                 if eintrag is None or eintrag.get("abruf_fehler") or "status" not in eintrag:
                     t["text"] = f"{UNLESBAR} (MensaMax nicht lesbar) – {t['text']}"
             if t["art"] != "bestellen":

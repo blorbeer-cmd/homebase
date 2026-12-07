@@ -475,9 +475,37 @@ class Lauf(AutomatikBasis):
         self.assertEqual({(u["kind"], u["datum"]) for u in ergebnis["unklar"]}, {("ben", t.isoformat()) for t in WOCHE})
         self.assertEqual(len(self.anbieter.gesendet), 5)  # nichts wiederholt
 
-    def neustart(self):
+    def neustart(self, buchen_ein=True):
         return server.Zustand(None, dict(test_api.CODES), self.zustand.jetzt(), self.ordner.name, basis_roh=self.roh, echt=True,
-                              geheim_fabrik=lambda: self.ablage, buchen=True, buchen_fn=self.anbieter)
+                              geheim_fabrik=lambda: self.ablage, buchen=buchen_ein, buchen_fn=self.anbieter)
+
+    def test_abbruch_ohne_sendung_zeigt_unlesbare_tage_als_stand_unbekannt_und_bleibt_wiederholbar(self):
+        self.einschalten()
+        self.anbieter.seitenfehler = "Unbekannter Seitenaufbau."  # Bestellseite nicht lesbar: nichts gesendet
+        with patch.object(server.Zustand, "_automatik_nachbereiten", side_effect=RuntimeError("Prozess beendet")):
+            with self.assertRaises(RuntimeError):
+                self.zustand.automatik_pruefen()
+        self.assertEqual(self.anbieter.gesendet, [])
+        neu = self.neustart(buchen_ein=False)  # Buchen nach dem Neustart aus
+        neu._nachlesen_zeit = time.monotonic()
+        neu.buchungen_klaeren()
+        self.assertIsNone(neu.automatik_pruefen())
+        antwort = neu.automatik_als_json()
+        ergebnis = antwort["ergebnisse"][0]
+        werktage = {(k, t.isoformat()) for k in ("anna", "ben") for t in WOCHE}
+        self.assertFalse(werktage & {(n["kind"], n["datum"]) for n in ergebnis["nicht_gebucht"]}, ergebnis["nicht_gebucht"])
+        unklar = {(u["kind"], u["datum"]): u["grund"] for u in ergebnis["unklar"]}
+        self.assertTrue(werktage <= set(unklar))
+        self.assertTrue(all(unklar[p].startswith("Stand unbekannt") for p in werktage))
+        self.assertIsNone(antwort["naechster_lauf"])  # Buchen aus: kein Termin angekündigt
+        self.assertEqual(neu.automatik_ziel(ZIEL), automatik.anfrage_id(ZIEL, 2))  # nichts gesendet: neuer Versuch möglich
+
+    def test_ohne_buchen_wird_kein_termin_angekuendigt(self):
+        self.einschalten()
+        antwort = self.neustart(buchen_ein=False).automatik_als_json()
+        self.assertTrue(antwort["ein"])
+        self.assertIsNone(antwort["naechster_lauf"])
+        self.assertIsNone(antwort["zielwoche"])
 
     def test_offener_auftrag_haelt_die_korrektur_unlesbarer_tage_nach_dem_neustart_nicht_auf(self):
         self.einschalten()
@@ -683,6 +711,24 @@ class Lauf(AutomatikBasis):
         self.assertTrue(werktage <= set(unklar))
         self.assertTrue(unklar[("anna", ZIEL.isoformat())].startswith("Stand unbekannt"))
         self.assertIn("Wochenrhythmus", unklar[("anna", ZIEL.isoformat())])
+
+    def test_ausgelassener_werktag_ohne_lesbaren_stand_heisst_stand_unbekannt_mit_grund(self):
+        self.anbieter.lesen_fehler = "MensaMax nicht eindeutig erreichbar."
+        self.einschalten()
+        self.krank("ben", "2026-12-30", "ausnahme-0002")
+        for _ in range(automatik.VERSUCHE - 1):
+            self.assertEqual(self.zustand.automatik_pruefen(), "spaeter")
+            self.spaeter(31)
+        self.assertEqual(self.zustand.automatik_pruefen(), "fertig")
+        ergebnis = self.api("GET", "/api/essen/automatik")[1]["ergebnisse"][0]
+        unklar = {(u["kind"], u["datum"]): u["grund"] for u in ergebnis["unklar"]}
+        grund = unklar[("ben", "2026-12-30")]
+        self.assertTrue(grund.startswith("Stand unbekannt"), grund)
+        self.assertIn("krank", grund)
+        uebersprungen = {(u["kind"], u["datum"]) for u in ergebnis["uebersprungen"]}
+        self.assertNotIn(("ben", "2026-12-30"), uebersprungen)
+        self.assertIn(("ben", "2027-01-02"), uebersprungen)  # Wochenende bleibt „keine Kita“
+        self.assertEqual(self.anbieter.gesendet, [])
 
     def test_fehlversuche_und_wartefrist_ueberdauern_einen_neustart(self):
         self.anbieter.lesen_fehler = "MensaMax nicht eindeutig erreichbar."

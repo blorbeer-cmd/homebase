@@ -127,8 +127,9 @@ Voraus“ (1 bis 8 Wochen, Standard 4) und die Preisgrenze je Essen (Pflicht zum
    Grund), wird zusammen mit den geplanten Aufträgen gespeichert; während des Laufs stehen geplante Tage als „Stand unbekannt“
    da. Bricht ein Lauf nach dem Senden und vor seinem Abschluss ab, holt der Hintergrundlauf nach dem Neustart den Abschluss
    nach, sobald kein Auftrag mehr nur geplant ist: Nicht gesendete Tage ohne lesbaren Stand stehen dann als „Stand unbekannt“
-   da, auch wenn ein gesendeter Auftrag noch offen ist (er wird wie sonst nachgelesen); nichts wird erneut gesendet. Jede
-   Zielwoche wird nur einmal bestellt.
+   da, auch wenn ein gesendeter Auftrag noch offen ist (er wird wie sonst nachgelesen); nichts wird erneut gesendet. Brach
+   ein Versuch ab, der nichts gesendet hat, zeigt das Profil seine Tage ohne lesbaren Stand ebenfalls als „Stand unbekannt“;
+   der Versuch bleibt wiederholbar. Jede Zielwoche wird nur einmal bestellt.
    Kennung `auto-JJJJ-MM-TT`, weitere Versuche `…-v2` bis `…-v12` (höchstens vier Fehlversuche; Wiederholungen nach geändertem
    Vorlauf oder Neustart zählen nicht dazu). Aufträge von Hand dürfen keine Kennung mit `auto-` verwenden.
 3. Unter der Sperre `abruf.allein` wird zuerst die Zielwoche bei MensaMax gelesen (der geplante Abruf liest nur die
@@ -154,12 +155,13 @@ Wartefrist bleiben über einen Neustart und einen Wechsel des Vorlaufs erhalten)
 Versuch wird mit dem gelesenen Stand entschieden; Tage ohne belastbaren Stand stehen als „Stand unbekannt“ im Ergebnis, nie
 als „nicht bestellt“. Dasselbe gilt, wenn MensaMax beim Bestellen selbst nicht erreichbar ist: Wurde dabei nichts gesendet,
 bleibt die Woche offen und wird erneut versucht. Ein ausgelassener Tag ohne lesbaren MensaMax-Stand heißt immer „Stand
-unbekannt“, auch wenn er aus einem anderen Grund ausgelassen wurde (z. B. kein Wochenrhythmus). Wurde ein Tag gesendet und später ohne sichere Zuordnung als
+unbekannt“ (mit dem Grund des Auslassens), auch wenn er aus einem anderen Grund ausgelassen wurde (z. B. kein Wochenrhythmus oder
+krank an einem Werktag). Am Wochenende bietet MensaMax kein Essen an; dort bleibt es bei „keine Kita“. Wurde ein Tag gesendet und später ohne sichere Zuordnung als
 „nicht bestellt“ geschlossen, ohne dass MensaMax das Ergebnis belegt (weitere Tage geändert, MensaMax-Konto nach dem Senden
 gewechselt, oder MensaMax zeigt ihn inzwischen als bestellt), steht er als „Stand unbekannt“ mit Grund da. Ein Tag, den MensaMax beim Bestellen schon als bestellt zeigt, steht als
 „schon bestellt“ da. Das Protokoll nennt geplante, tatsächlich gesendete und bestätigte Tage.
 
-**Ergebnis:** Profil → Einstellungen zeigt den nächsten Lauf und die vier zuletzt gelaufenen Wochen je Kind und Tag als
+**Ergebnis:** Profil → Einstellungen zeigt den nächsten Lauf (nur wenn Buchen auf dem Server eingeschaltet ist) und die vier zuletzt gelaufenen Wochen je Kind und Tag als
 bestellt, nicht bestellt (mit Grund), Stand unbekannt oder ausgelassen (schon bestellt, keine Kita, Ausnahme). Ein älteres,
 noch offenes Profilformular übernimmt nur die darin geänderten Felder; Eingeben und Speichern gehen erst, wenn die Einstellung
 geladen ist,

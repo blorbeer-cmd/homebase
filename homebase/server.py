@@ -705,7 +705,8 @@ class Zustand:
             antwort.update(laeuft=laufend is not None, laufende_zielwoche=laufend.isoformat() if laufend else None,
                            meldung=self._auto["meldung"])
             naechster = self._auto["naechster_versuch"]
-        termin = self.automatik_termin(jetzt, einst) if einst.ein else None
+        # Ohne eingeschaltetes Buchen (HOMEBASE_BUCHEN) bestellt die Automatik nicht: dann auch keinen Termin ankündigen.
+        termin = self.automatik_termin(jetzt, einst) if einst.ein and self.buchen else None
         if termin is not None:
             lauf, ziel = termin
             if lauf <= jetzt:  # fällig: sofort bzw. nach der Pause zwischen zwei Versuchen
@@ -736,6 +737,12 @@ class Zustand:
             for z in ergebnis.get("nicht_gebucht", []):
                 zeile = gesendet.get((z["kind"], z["datum"]))
                 if zeile is None:  # nie gesendet: sicher nicht von der Automatik bestellt
+                    # Versuch nie zu Ende gelaufen (Abbruch vor der Nachbereitung): Ohne lesbaren Stand heißt der Tag „Stand
+                    # unbekannt“, wie es die Nachbereitung eingeordnet hätte. Nur in der Anzeige: Der Versuch bleibt wiederholbar.
+                    if not ergebnis.get("lauf_fertig"):
+                        eintrag = regeln.essen_eintrag(self.daten, z["kind"], date.fromisoformat(z["datum"]))
+                        if eintrag is None or eintrag.get("abruf_fehler") or "status" not in eintrag:
+                            unbekannt = unbekannt + [{**z, "grund": f"{automatik_modul.UNLESBAR} – {z['grund']}"}]
                     continue
                 if zeile["manuell"]:
                     unbekannt = unbekannt + [{**z, "grund": f"{automatik_modul.UNLESBAR} – {z['grund']}"}]
