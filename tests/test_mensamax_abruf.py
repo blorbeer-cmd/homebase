@@ -349,7 +349,9 @@ class Ablauf(MensaMaxBasis):
                         # Kita-Tage zeigen "kein Angebot", Tage ohne Kita "kein Essen geplant" – nie unbekannt oder nicht bestellt.
                         self.assertIn(essen["status"], ("kein_angebot", "kein_essen_geplant"))
                         self.assertFalse(essen["abruf_fehler"])
-                    self.assertEqual(self.essen(kind, NAECHSTE.isoformat())["status"], "kein_angebot")
+                    montag = self.essen(kind, NAECHSTE.isoformat())
+                    self.assertEqual(montag["status"], "kein_angebot")
+                    self.assertEqual(montag["gericht"], "Keine Ausgabe (Weihnachts-Betriebsferien)")  # Grund in der App sichtbar
 
     def test_fehler_ohne_vorheriger_stand_ist_nie_nicht_bestellt(self):
         self.lesen.fehler.update({("anna", NAECHSTE): "MensaMax nicht eindeutig erreichbar.",

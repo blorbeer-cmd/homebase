@@ -53,15 +53,27 @@ SNAPSHOT_JS = """(label) => {
         return {id: cell.id, category, classes: cell.className.toLowerCase().trim().split(/\\s+/),
                 text, price: cell.querySelector('.menue-preis')?.innerText || '', aktionen, titel};
     });
-    // Tage ohne Ausgabe (z. B. Betriebsferien) zeigt MensaMax ohne Menüzelle, nur mit "Keine Ausgabe" und einem Grund.
-    // Gelesen werden die innersten Elemente mit diesem Text und die Tagesköpfe ("Mo, 28.12.2026"); ausgewertet in Python.
+    // Tage ohne Ausgabe (z. B. Betriebsferien) zeigt MensaMax ohne Menüzelle, nur mit "Keine Ausgabe" und einem Grund. Jede
+    // sichtbare Meldung wird über ihre waagerechte Lage dem Tageskopf ("Mo, 28.12.2026") derselben Tabelle zugeordnet, unter dem
+    // sie steht; Meldungen ohne eindeutigen Kopf zählen als "fremd". Ausgewertet wird in Python.
+    const sichtbar = n => n.getClientRects().length > 0 && (!n.checkVisibility || n.checkVisibility({visibilityProperty: true}));
     const innerste = (pruefen) => {
-        const treffer = [...doc.querySelectorAll('body *')].filter(n => pruefen((n.innerText || '').trim()));
+        const treffer = [...doc.querySelectorAll('body *')].filter(n => sichtbar(n) && pruefen((n.innerText || '').trim()));
         return treffer.filter(n => !treffer.some(t => t !== n && n.contains(t)));
     };
-    const geschlossen = innerste(t => /^Keine Ausgabe\\b/.test(t)).map(n => n.innerText.trim().replace(/\\s+/g, ' '));
-    const koepfe = innerste(t => /^(Mo|Di|Mi|Do|Fr|Sa|So),\\s*\\d{2}\\.\\d{2}\\.\\d{4}$/.test(t)).map(n => n.innerText.trim());
-    return {marker: marker?.previousElementSibling?.className.toLowerCase() || null, items, geschlossen, koepfe,
+    const kopfElemente = innerste(t => /^(Mo|Di|Mi|Do|Fr|Sa|So),\\s*\\d{2}\\.\\d{2}\\.\\d{4}$/.test(t));
+    const koepfe = kopfElemente.map(n => ({text: n.innerText.trim(), geschlossen: []}));
+    let fremd = 0;
+    for (const n of innerste(t => /^Keine Ausgabe\\b/.test(t))) {
+        const r = n.getBoundingClientRect(), mitte = r.left + r.width / 2;
+        const passend = kopfElemente.map((k, i) => [k, i]).filter(([k]) => {
+            const kr = k.getBoundingClientRect(), tabelle = k.closest('table');
+            return tabelle && tabelle.contains(n) && kr.bottom <= r.top + 1 && kr.left <= mitte && mitte <= kr.right;
+        });
+        if (passend.length === 1) koepfe[passend[0][1]].geschlossen.push(n.innerText.trim().replace(/\\s+/g, ' '));
+        else fremd += 1;
+    }
+    return {marker: marker?.previousElementSibling?.className.toLowerCase() || null, items, koepfe, fremd,
             accounts: ['lblKontostand', 'lblVorausKontostand'].map(id => doc.getElementById(id)?.innerText || '')};
 }"""
 
@@ -130,25 +142,30 @@ def tag_auswerten(tag: date, items: list[dict], menue: str = MENUE) -> dict:
 
 
 def _ganze_woche_ohne_ausgabe(snapshot: dict, start: date) -> str | None:
-    """Hinweistext, wenn MensaMax für jeden angezeigten Tag dieser Woche ausdrücklich "Keine Ausgabe" zeigt (z. B. Betriebsferien);
-    sonst None. Nur dann ist eine Woche ohne Menüzellen "kein Angebot": Jeder Tageskopf muss in dieser Woche liegen und es muss
-    genau so viele "Keine Ausgabe"-Felder wie Tagesköpfe geben. Alles andere bleibt "Seitenaufbau unbekannt" (L15)."""
-    koepfe, geschlossen = snapshot.get("koepfe"), snapshot.get("geschlossen")
-    if not isinstance(koepfe, list) or not isinstance(geschlossen, list) or not koepfe or len(koepfe) > 7:
+    """Hinweistext, wenn MensaMax für jeden Werktag dieser Woche ausdrücklich "Keine Ausgabe" zeigt (z. B. Betriebsferien);
+    sonst None. Nur dann ist eine Woche ohne Menüzellen "kein Angebot": Montag bis Freitag haben je einen sichtbaren Tageskopf
+    dieser Woche, jeder Kopf trägt genau eine "Keine Ausgabe"-Meldung darunter und keine Meldung steht ohne eindeutigen Kopf.
+    Alles andere bleibt "Seitenaufbau unbekannt" (L15)."""
+    koepfe, fremd = snapshot.get("koepfe"), snapshot.get("fremd")
+    if not isinstance(koepfe, list) or not koepfe or len(koepfe) > 7 or fremd != 0:
         return None
-    if not all(isinstance(t, str) for t in koepfe + geschlossen):
+    tage, gruende = set(), set()
+    for kopf in koepfe:
+        if not isinstance(kopf, dict) or not isinstance(kopf.get("text"), str) or not isinstance(kopf.get("geschlossen"), list):
+            return None
+        meldungen = kopf["geschlossen"]
+        if len(meldungen) != 1 or not isinstance(meldungen[0], str):
+            return None
+        try:
+            tage.add(datetime.strptime(kopf["text"].split(",", 1)[1].strip(), "%d.%m.%Y").date())
+        except (IndexError, ValueError):
+            return None
+        gruende.add(re.sub(r"[^\w .,:+/()-]", "", meldungen[0][len("Keine Ausgabe"):]).strip(" :-")[:80])
+    woche = {start + timedelta(days=i) for i in range(7)}
+    if len(tage) != len(koepfe) or not tage <= woche or not {start + timedelta(days=i) for i in range(5)} <= tage:
         return None
-    try:
-        tage = {datetime.strptime(k.split(",", 1)[1].strip(), "%d.%m.%Y").date() for k in koepfe}
-    except (IndexError, ValueError):
-        return None
-    if len(tage) != len(koepfe) or not all(start <= t < start + timedelta(days=7) for t in tage):
-        return None
-    if len(geschlossen) != len(koepfe):
-        return None
-    gruende = {re.sub(r"[^\w .,:+/()-]", "", t[len("Keine Ausgabe"):]).strip(" :-")[:80] for t in geschlossen}
     grund = gruende.pop() if len(gruende) == 1 else ""
-    return f"Keine Ausgabe laut MensaMax{f' ({grund})' if grund else ''}."
+    return f"Keine Ausgabe ({grund})" if grund else "Keine Ausgabe"
 
 
 def woche_auswerten(snapshot: dict, start: date, menue: str = MENUE) -> dict:

@@ -538,11 +538,11 @@ def woche(*zellen, marker="tdselected", konto="Kontostand: 23,50 €"):
     return {"marker": marker, "items": list(zellen), "accounts": [konto, ""]}
 
 
-def woche_geschlossen(start: date, grund="Weihnachts-Betriebsferien", tage=5, felder=None, konto="Kontostand: 23,50 €"):
-    """Woche ohne Ausgabe wie bei MensaMax: keine Menüzelle, je Tag ein Kopf und ein Feld "Keine Ausgabe" mit Grund."""
-    koepfe = [f"{'Mo Di Mi Do Fr Sa So'.split()[i]}, {start + timedelta(i):%d.%m.%Y}" for i in range(tage)]
-    return {**woche(konto=konto), "koepfe": koepfe,
-            "geschlossen": [f"Keine Ausgabe {grund}".strip() for _ in range(tage if felder is None else felder)]}
+def woche_geschlossen(start: date, grund="Weihnachts-Betriebsferien", tage=5, je_kopf=1, fremd=0, konto="Kontostand: 23,50 €"):
+    """Woche ohne Ausgabe wie bei MensaMax: keine Menüzelle, je Tageskopf eine Meldung "Keine Ausgabe" mit Grund darunter."""
+    koepfe = [{"text": f"{'Mo Di Mi Do Fr Sa So'.split()[i]}, {start + timedelta(i):%d.%m.%Y}",
+               "geschlossen": [f"Keine Ausgabe {grund}".strip()] * je_kopf} for i in range(tage)]
+    return {**woche(konto=konto), "koepfe": koepfe, "fremd": fremd}
 
 
 MO = date(2026, 11, 30)
@@ -580,35 +580,44 @@ class MensaMaxAuswertung(unittest.TestCase):
         ergebnis = mensamax.woche_auswerten(woche_geschlossen(MO), MO)
         self.assertEqual([t["status"] for t in ergebnis["tage"]], [regeln.KEIN_ANGEBOT] * 7)
         self.assertEqual([t["datum"] for t in ergebnis["tage"]], [MO + timedelta(i) for i in range(7)])
-        self.assertEqual(ergebnis["tage"][0]["hinweis"], "Keine Ausgabe laut MensaMax (Weihnachts-Betriebsferien).")
+        self.assertEqual(ergebnis["tage"][0]["hinweis"], "Keine Ausgabe (Weihnachts-Betriebsferien)")
         self.assertEqual(ergebnis["guthaben_cent"], 2350)
+        self.assertEqual({t["status"] for t in mensamax.woche_auswerten(woche_geschlossen(MO, tage=7), MO)["tage"]},
+                         {regeln.KEIN_ANGEBOT})  # mit Wochenende
         # Verschiedene oder fehlende Gründe: trotzdem kein Angebot, nur ohne Grund im Hinweis.
         gemischt = woche_geschlossen(MO)
-        gemischt["geschlossen"][1] = "Keine Ausgabe Brückentag"
+        gemischt["koepfe"][1]["geschlossen"] = ["Keine Ausgabe Brückentag"]
         for snap in (gemischt, woche_geschlossen(MO, grund="")):
-            with self.subTest(snap=snap["geschlossen"][:2]):
+            with self.subTest(snap=snap["koepfe"][1]["geschlossen"]):
                 tage = mensamax.woche_auswerten(snap, MO)["tage"]
                 self.assertEqual({t["status"] for t in tage}, {regeln.KEIN_ANGEBOT})
-                self.assertEqual(tage[0]["hinweis"], "Keine Ausgabe laut MensaMax.")
+                self.assertEqual(tage[0]["hinweis"], "Keine Ausgabe")
 
     def test_woche_ohne_ausgabe_nur_bei_eindeutiger_seite(self):
-        # Fehlt für einen Tag das "Keine Ausgabe"-Feld, liegt ein Tageskopf außerhalb der Woche oder fehlen die Köpfe, bleibt
-        # die Woche "Seitenaufbau unbekannt" (L15) – nie "kein Angebot".
+        # Fehlt einem Tag seine Meldung, steht eine Meldung ohne Tag, liegt ein Kopf außerhalb der Woche oder fehlt ein Werktag,
+        # bleibt die Woche "Seitenaufbau unbekannt" (L15) – nie "kein Angebot". Review PR #32: Zuordnung je Tag, nicht nur Anzahl.
+        ein_tag_ohne = woche_geschlossen(MO)
+        ein_tag_ohne["koepfe"][4]["geschlossen"] = []
         fremder_kopf = woche_geschlossen(MO)
-        fremder_kopf["koepfe"][4] = "Fr, 11.12.2026"
+        fremder_kopf["koepfe"][4]["text"] = "Fr, 11.12.2026"
         doppelter_kopf = woche_geschlossen(MO)
-        doppelter_kopf["koepfe"][4] = doppelter_kopf["koepfe"][3]
-        for name, snap in [("ein Feld fehlt", woche_geschlossen(MO, felder=4)),
-                           ("ein Feld zu viel", woche_geschlossen(MO, felder=6)),
-                           ("Kopf außerhalb", fremder_kopf), ("Kopf doppelt", doppelter_kopf),
-                           ("Kopf unlesbar", {**woche_geschlossen(MO), "koepfe": ["Montag"] * 5}),
+        doppelter_kopf["koepfe"][4]["text"] = doppelter_kopf["koepfe"][3]["text"]
+        unlesbar = woche_geschlossen(MO)
+        unlesbar["koepfe"][0]["text"] = "Montag"
+        for name, snap in [("ein Tag ohne Meldung", ein_tag_ohne),
+                           ("vier Meldungen und eine fremde", {**ein_tag_ohne, "fremd": 1}),
+                           ("zwei Meldungen unter einem Kopf", woche_geschlossen(MO, je_kopf=2)),
+                           ("Meldung ohne Tag", woche_geschlossen(MO, fremd=1)),
+                           ("nur Montag", woche_geschlossen(MO, tage=1)),
+                           ("Kopf außerhalb", fremder_kopf), ("Kopf doppelt", doppelter_kopf), ("Kopf unlesbar", unlesbar),
                            ("keine Köpfe", {**woche_geschlossen(MO), "koepfe": []}),
-                           ("kaputte Werte", {**woche_geschlossen(MO), "koepfe": "Mo, 30.11.2026"}),
+                           ("kaputte Werte", {**woche_geschlossen(MO), "koepfe": ["Mo, 30.11.2026"]}),
+                           ("fremd fehlt", {k: v for k, v in woche_geschlossen(MO).items() if k != "fremd"}),
                            ("ohne Felder", woche())]:
             with self.subTest(name), self.assertRaisesRegex(mensamax.MensaMaxFehler, "Keine Menüzellen"):
                 mensamax.woche_auswerten(snap, MO)
         # Mit Menüzellen gilt die bisherige Auswertung je Tag; "Keine Ausgabe" an einzelnen Tagen ändert daran nichts.
-        teilweise = {**woche(zelle(MO, 1, klassen=("speiseplan-menue", "tdselected"))), "koepfe": [], "geschlossen": ["Keine Ausgabe"]}
+        teilweise = {**woche(zelle(MO, 1, klassen=("speiseplan-menue", "tdselected"))), "koepfe": [], "fremd": 3}
         self.assertEqual(mensamax.woche_auswerten(teilweise, MO)["tage"][0]["status"], regeln.BESTELLT)
 
     def test_doppelte_menues_sind_unbekannt(self):
@@ -1089,25 +1098,44 @@ class LesebetriebImBrowser(unittest.TestCase):
         self.assertEqual(ergebnis["tage"][0]["gericht"], "Reis")  # Zusatzstoffe entfernt
         self.assertEqual((ergebnis["tage"][0]["preis_cent"], ergebnis["guthaben_cent"]), (400, 4000))
 
-    def test_liest_woche_ohne_ausgabe(self):
-        # Aufbau wie bei MensaMax (Bens Screenshot 12/2026): Tagesköpfe, je Tag "Keine Ausgabe", Grund und Bild, keine Menüzelle.
-        tage = "".join(f'<td>Keine Ausgabe<br><br>Weihnachts-Betriebsferien<br><img alt=""></td>' for _ in range(5))
-        koepfe = "".join(f"<th>{t}, {MO + timedelta(i):%d.%m.%Y}</th>" for i, t in enumerate("Mo Di Mi Do Fr".split()))
+    def geschlossene_seite(self, tage=5, zusatz=""):
+        """Aufbau wie bei MensaMax (Bens Screenshot 12/2026): Tagesköpfe, je Tag "Keine Ausgabe", Grund und Bild, keine Menüzelle."""
+        felder = "".join('<td>Keine Ausgabe<br><br>Weihnachts-Betriebsferien<br><img alt=""></td>' for _ in range(tage))
+        koepfe = "".join(f"<th>{t}, {MO + timedelta(i):%d.%m.%Y}</th>" for i, t in enumerate("Mo Di Mi Do Fr".split()[:tage]))
         seite = self.browser.new_page()
         self.addCleanup(seite.close)
         seite.set_content(f"""
             <span id="lblWoche">30.11.2026 - 06.12.2026</span>
             <span class="tdselected"></span><span>= bereits bestellt</span>
             <span id="lblKontostand">Guthaben 40,00 €</span>
-            <table><tr><th></th>{koepfe}</tr><tr><td class="menueCell">Tagesessen Kita</td>{tage}</tr></table>""")
+            <table><tr><th></th>{koepfe}</tr><tr><td class="menueCell">Tagesessen Kita</td>{felder}</tr></table>{zusatz}""")
+        return seite
+
+    def test_liest_woche_ohne_ausgabe(self):
+        seite = self.geschlossene_seite()
         ergebnis = LokalesPortal(seite).woche_lesen(MO)
         self.assertEqual({t["status"] for t in ergebnis["tage"]}, {regeln.KEIN_ANGEBOT})
-        self.assertEqual(ergebnis["tage"][2]["hinweis"], "Keine Ausgabe laut MensaMax (Weihnachts-Betriebsferien).")
+        self.assertEqual(ergebnis["tage"][2]["hinweis"], "Keine Ausgabe (Weihnachts-Betriebsferien)")
         self.assertEqual(ergebnis["guthaben_cent"], 4000)
-        # Ein Tag ohne "Keine Ausgabe" (z. B. umgebaute Seite): Stand unbekannt.
-        seite.locator("td", has_text="Keine Ausgabe").first.evaluate("n => n.textContent = ''")
-        with self.assertRaisesRegex(mensamax.MensaMaxFehler, "Keine Menüzellen"):
-            LokalesPortal(seite).woche_lesen(MO)
+        # Ausgeblendete Meldungen zählen nicht (weder als Tag noch als fremd).
+        seite = self.geschlossene_seite(zusatz='<div style="display:none">Keine Ausgabe</div>')
+        self.assertEqual({t["status"] for t in LokalesPortal(seite).woche_lesen(MO)["tage"]}, {regeln.KEIN_ANGEBOT})
+
+    def test_woche_ohne_ausgabe_unklar_bleibt_unbekannt(self):
+        # Review PR #32: Ein Tag ohne Meldung darf nicht durch einen Text außerhalb des Speiseplans "aufgefüllt" werden, ein
+        # ausgeblendeter Text nicht als Meldung zählen und eine verkürzte Tabelle (nur Montag) nicht die ganze Woche schließen.
+        def ohne_freitag(seite):
+            seite.locator("td", has_text="Keine Ausgabe").nth(4).evaluate("n => n.textContent = ''")
+            return seite
+        faelle = {
+            "Text außerhalb": ohne_freitag(self.geschlossene_seite(zusatz="<p>Keine Ausgabe</p>")),
+            "ausgeblendet": ohne_freitag(self.geschlossene_seite(zusatz='<p style="visibility:hidden">Keine Ausgabe</p>')),
+            "nur Montag": self.geschlossene_seite(tage=1),
+            "Meldung ohne Tag": self.geschlossene_seite(zusatz="<p>Keine Ausgabe – Hinweis der Küche</p>"),
+        }
+        for name, seite in faelle.items():
+            with self.subTest(name), self.assertRaisesRegex(mensamax.MensaMaxFehler, "Keine Menüzellen"):
+                LokalesPortal(seite).woche_lesen(MO)
 
     def test_umbenannte_menuezellen_ergeben_stand_unbekannt(self):
         with self.assertRaisesRegex(mensamax.MensaMaxFehler, "Keine Menüzellen"):
