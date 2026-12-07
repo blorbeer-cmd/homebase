@@ -13,7 +13,8 @@ HOMEBASE_BUCHEN=ein
 ```
 
 Ohne `HOMEBASE_BUCHEN=ein` bleibt alles wie vorher: Aktionen antworten mit 409, die Oberfläche
-zeigt keine Bestellknöpfe. Der Windows-Prototyp „Familienmensa“ bleibt der Betriebsweg. Prototyp und
+zeigt keine Bestellknöpfe. Betriebsweg ist seit 07.12.2026 homebase auf dem Home-Lab-Server; der Windows-Prototyp
+„Familienmensa“ bucht, bis dort Buchen eingeschaltet und die erste Buchung geprüft ist, und bleibt danach Rückweg. Prototyp und
 homebase sollen nie gleichzeitig für dieselben Tage buchen; beide sind durch die Zustandsprüfung im
 Portal gegen Doppelbuchung geschützt (siehe 3), aber nicht gegeneinander abgestimmt.
 

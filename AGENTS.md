@@ -67,7 +67,9 @@ nachts und auf Knopfdruck (`DEVELOPMENT_GUIDELINES.md`, Abschnitt 4).
   Entwurf ist keine Rechteprüfung.
 - **Kein Approve, kein Push auf `main`.** Merge nur nach ausdrücklicher Freigabe für genau diesen
   PR (`GEMEINSAME_REGELN.md`, Abschnitt 8).
-- Der Windows-Prototyp bleibt der Betriebsweg, bis ein Wechsel separat beschlossen und geprüft ist.
+- Betriebsweg ist homebase auf dem Home-Lab-Server (Entscheidung des Nutzers vom 07.12.2026). Gebucht wird dort erst,
+  wenn der Nutzer `HOMEBASE_BUCHEN` selbst eingeschaltet und die erste Buchung geprüft hat; bis dahin bucht er im
+  Windows-Prototyp. Der Prototyp bleibt Rückweg; nie beide gleichzeitig buchen lassen.
 
 ## Review guidelines
 

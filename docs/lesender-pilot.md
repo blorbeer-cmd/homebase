@@ -156,7 +156,8 @@ set HOMEBASE_BUCHEN=ein
 python -m homebase
 ```
 
-**Der Windows-Prototyp „Familienmensa“ bleibt der Betriebsweg**, bis ihr den Wechsel beschließt.
+**Betriebsweg ist seit 07.12.2026 homebase auf dem Home-Lab-Server** (`docs/server-betrieb.md`); Buchen im
+lesenden Piloten auf dem PC bleibt aus. Der Windows-Prototyp „Familienmensa“ ist nur noch Rückweg.
 Prototyp und homebase sollen nicht gleichzeitig für dieselben Tage buchen: Beide prüfen vor dem Klick
 den Zustand in MensaMax (nichts doppelt), stimmen sich aber nicht untereinander ab.
 
