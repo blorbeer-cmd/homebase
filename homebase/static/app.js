@@ -1127,7 +1127,9 @@ function datenstand(tage, daten, offline) {
   if (offline) zeilen.unshift(zustand.offlineGrund === "server"
     ? { name: "Abruf", text: "fehlgeschlagen (Server meldet einen Fehler) – angezeigt wird der letzte Stand", problem: true }
     : { name: "Verbindung", text: "offline – angezeigt wird der letzte Stand", problem: true });
-  zeilen.push(daten.lesebetrieb && daten.buchen ? "Echte Daten · Google nur lesen · MensaMax: Bestellen und Abbestellen nur nach Ihrer Bestätigung"
+  zeilen.push(daten.lesebetrieb && daten.buchen && daten.automatik
+    ? "Echte Daten · Google nur lesen · MensaMax: von Hand nur nach Ihrer Bestätigung; außerdem bestellt homebase einmal je Woche automatisch (Profil → Einstellungen)"
+    : daten.lesebetrieb && daten.buchen ? "Echte Daten · Google nur lesen · MensaMax: Bestellen und Abbestellen nur nach Ihrer Bestätigung"
     : daten.lesebetrieb ? "Echte Daten · nur lesen (MensaMax und Google werden nicht geändert)"
     : `Beispieldaten · Uhrzeit der Demo ${standText(daten.jetzt)}`);
   return { status: gesamt, zeilen };
@@ -3429,7 +3431,7 @@ function zeichneProfil(r) {
     return inhalt.replaceChildren(...profilKopf("einstellungen", "Einstellungen", "Gelten für beide Eltern und das Küchentablet",
       "einstellungen-titel"), el("a", { class: "zeilen-link", href: RHYTHMUS_PFAD },
       el("span", {}, el("strong", {}, "Wochenrhythmus"), el("small", {}, "Kita, Bringen, Abholen, Essen und Arbeitszeiten der üblichen Woche")),
-      icon("rechts")), einstellungenKarte());
+      icon("rechts")), einstellungenKarte(), ...(zustand.lesebetrieb ? [automatikKarte()] : []));
   }
   return zeichneZugang();
 }
@@ -3555,6 +3557,214 @@ function zugangKarte() {
 }
 
 const ZEITRAEUME = [["2w", "2 Wochen"], ["1m", "1 Monat"], ["3m", "3 Monate"], ["6m", "6 Monate"], ["12m", "12 Monate"]];
+
+// Automatisch bestellen (nur Eltern): einmal je Woche die Essen einer Woche im Voraus bei MensaMax bestellen.
+// Der Server prüft Rechte und Werte und bestellt selbst; hier nur Einstellung und Ergebnis.
+// Auffrischen der offenen Automatik-Karte (Profil → Einstellungen); während eines Laufs öfter. Tests können es verkürzen.
+const AUTOMATIK_TAKT_MS = Number(window.HOMEBASE_AUTOMATIK_TAKT_MS) || 30000;
+const AUTOMATIK_TAKT_LAUF_MS = Math.min(5000, AUTOMATIK_TAKT_MS);
+function automatikKarte() {
+  const meldung = el("p", { class: "form-meldung", role: "alert" });
+  const status = el("p", { class: "small ok-text", role: "status" });
+  const lage = el("p", { class: "small", role: "status" }, "Lädt …");
+  const ergebnisse = el("div", { class: "automatik-ergebnisse" });
+  const ein = el("input", { type: "checkbox", id: "a-ein", name: "ein" });
+  const wochen = el("select", { id: "a-wochen", name: "wochen_voraus" },
+    [1, 2, 3, 4, 5, 6, 7, 8].map((n) => el("option", { value: String(n) }, n === 1 ? "1 Woche" : `${n} Wochen`)));
+  const preis = el("input", { id: "a-preis", name: "preis_max", type: "text", inputmode: "decimal", autocomplete: "off",
+    placeholder: "z. B. 4,00", maxlength: 6, "aria-describedby": "a-preis-hinweis" });
+  // Erst nach dem Laden speicherbar: Ohne geladenen Stand könnten Standardwerte eine gespeicherte Einstellung überschreiben.
+  const speichern = el("button", { type: "submit", class: "primary", disabled: true }, "Automatik speichern");
+  const form = el("form", { class: "einstellungen", novalidate: true, "aria-labelledby": "automatik-titel" },
+    el("h2", { id: "automatik-titel" }, "Essen automatisch bestellen"),
+    el("p", { class: "small muted" }, "Jeden Montag ab 6:30 Uhr bestellt homebase bei MensaMax die Essen für eine Woche im Voraus: "
+      + "nur an Tagen mit Kita und Essen laut Wochenrhythmus und ohne Ausnahme (krank, Schließtag, isst nicht mit). "
+      + "homebase bestellt nur, bestellt nie ab, und prüft jeden Tag einzeln und danach in MensaMax."),
+    el("p", {}, el("span", { class: "haken" }, ein, el("label", { for: "a-ein" }, "Automatisch bestellen"))),
+    el("label", { for: "a-wochen" }, "Wie weit im Voraus"),
+    wochen,
+    el("label", { for: "a-preis" }, "Preisgrenze je Essen (€)"),
+    preis,
+    el("p", { class: "small muted", id: "a-preis-hinweis" }, "Kostet ein Essen mehr oder ändert sich der Preis vor dem Bestellen, "
+      + "bestellt homebase diesen Tag nicht und nennt den Grund."),
+    lage, meldung, status,
+    el("div", { class: "actions links" }, speichern),
+    ergebnisse);
+  const sitzung = zustand.sitzung;
+  const centAus = (text) => {
+    const t = text.trim().replace("€", "").trim();
+    if (!t) return null;
+    if (!/^[0-9]{1,2}([,.][0-9]{1,2})?$/.test(t)) return NaN;
+    return Math.round(Number(t.replace(",", ".")) * 100);
+  };
+  let geladen = null;  // Stand beim Laden: der Server übernimmt nur die hier geänderten Felder
+  const preisText = (cent) => (cent == null ? "" : (cent / 100).toFixed(2).replace(".", ","));
+  const FELDER = {
+    ein: { lesen: () => ein.checked, setzen: (w) => { ein.checked = w; }, text: (w) => (w ? "eingeschaltet" : "ausgeschaltet") },
+    wochen_voraus: { lesen: () => Number(wochen.value), setzen: (w) => { wochen.value = String(w); },
+      text: (w) => (w === 1 ? "1 Woche" : `${w} Wochen`) },
+    preis_max_cent: { lesen: () => centAus(preis.value), setzen: (w) => { preis.value = preisText(w); },
+      text: (w) => (w == null ? "keine Preisgrenze" : `${preisText(w)} €`) },
+  };
+  const zeigen = (a) => {
+    geladen = { ein: a.ein, wochen_voraus: a.wochen_voraus, preis_max_cent: a.preis_max_cent };
+    for (const [feld, f] of Object.entries(FELDER)) f.setzen(a[feld]);
+    statusZeigen(a);
+  };
+  // Beim Auffrischen: Felder, die hier niemand geändert hat, folgen dem gespeicherten Stand (samt Ausgangsstand) – sonst ginge ein
+  // sichtbarer Wert beim Speichern als „unverändert“ verloren. Hat jemand hier etwas geändert und anderswo wurde dasselbe Feld
+  // gespeichert, bleibt die Eingabe stehen und der Unterschied steht ausdrücklich da; Speichern übernimmt dann die Eingabe.
+  const felderAbgleichen = (a) => {
+    if (!geladen) return;
+    const konflikte = [];
+    for (const [feld, f] of Object.entries(FELDER)) {
+      if (a[feld] === geladen[feld]) continue;
+      if (f.lesen() === geladen[feld]) f.setzen(a[feld]);
+      else if (f.lesen() !== a[feld]) konflikte.push(`„${feld === "ein" ? "Automatisch bestellen" : feld === "wochen_voraus" ? "Wie weit im Voraus" : "Preisgrenze"}“ ist inzwischen gespeichert als ${f.text(a[feld])}`);
+      geladen[feld] = a[feld];
+    }
+    if (konflikte.length) {
+      meldung.textContent = `Anderswo geändert: ${konflikte.join("; ")}. Deine Eingabe hier ist noch nicht gespeichert und gilt erst nach „Automatik speichern“.`;
+    }
+  };
+  // Status und Ergebnisse ohne die Formularfelder: wird auch beim Auffrischen der offenen Karte genutzt (Eingaben bleiben).
+  let statusStand = null;
+  let ergebnisSignatur = null;
+  const statusZeigen = (a) => {
+    statusStand = new Date();
+    const teile = [];
+    if (!a.verfuegbar) teile.push("Wirkt erst, wenn Buchen bei echtem MensaMax eingeschaltet ist (HOMEBASE_BUCHEN=ein). Bis dahin wird nichts bestellt.");
+    else if (!a.ein) teile.push("Ausgeschaltet: homebase bestellt nichts von selbst.");
+    if (a.laeuft && a.laufende_zielwoche) teile.push(`Läuft gerade: Woche ab ${datumLang(a.laufende_zielwoche)}.`);
+    else if (a.ein && a.naechster_lauf) {
+      teile.push(`Nächste Bestellung: ${datumLang(a.naechster_lauf)} ab ${uhrzeitAus(a.naechster_lauf)} Uhr für die Woche ab ${datumLang(a.zielwoche)}.`);
+    }
+    // „Versucht es erneut“ nur, wenn ein weiterer Versuch tatsächlich ansteht (eingeschaltet, Buchen an, Termin bekannt).
+    if (a.meldung) teile.push(`Letzter Versuch: ${a.meldung}${a.verfuegbar && a.ein && (a.naechster_lauf || a.laeuft) ? " homebase versucht es erneut." : ""}`);
+    lage.textContent = teile.join(" ");
+    delete lage.dataset.veraltet;
+    // Unveränderte Ergebnisse bleiben stehen (geöffnete Details und Fokus bleiben); sonst Zustand und Fokus je Woche übernehmen.
+    const signatur = JSON.stringify(a.ergebnisse);
+    if (signatur === ergebnisSignatur) return;
+    ergebnisSignatur = signatur;
+    const offen = new Set([...ergebnisse.querySelectorAll("details[open]")].map((d) => d.dataset.woche));
+    const fokusWoche = ergebnisse.contains(document.activeElement) ? document.activeElement.closest("details")?.dataset.woche : null;
+    ergebnisse.replaceChildren(...(a.ergebnisse.length ? [el("h3", {}, "Letzte automatische Bestellungen")] : []),
+      ...a.ergebnisse.map((e) => {
+        const zeilen = [
+          ...e.gebucht.map((g) => el("li", {}, `Bestellt: ${g.name} · ${g.titel}`)),
+          ...e.unklar.map((g) => el("li", {}, `Stand unbekannt: ${g.name} · ${g.titel} – ${g.grund}`)),
+          ...e.nicht_gebucht.map((g) => el("li", {}, `Nicht bestellt: ${g.name} · ${g.titel} – ${g.grund}`)),
+          ...e.uebersprungen.map((g) => el("li", {}, `Ausgelassen: ${g.name} · ${g.titel} – ${g.grund}`)),
+        ];
+        const kopf = e.fehler ? e.fehler
+          : `${e.gebucht.length} bestellt (${euro(e.summe_cent)})${e.nicht_gebucht.length ? `, ${e.nicht_gebucht.length} nicht bestellt` : ""}`
+            + `${e.unklar.length ? `, ${e.unklar.length} Stand unbekannt` : ""}${e.uebersprungen.length ? `, ${e.uebersprungen.length} ausgelassen` : ""}.`;
+        return el("details", { class: "automatik-ergebnis", "data-woche": e.woche, open: offen.has(e.woche) },
+          el("summary", {}, el("strong", {}, `Woche ab ${datumLang(e.woche)}: `), kopf),
+          zeilen.length ? el("ul", { class: "small" }, ...zeilen) : el("p", { class: "small muted" }, "Keine Tage zu bestellen."));
+      }));
+    if (fokusWoche) ergebnisse.querySelector(`details[data-woche="${fokusWoche}"] summary`)?.focus();
+  };
+  // Bis zum Laden gesperrt: Sonst überschriebe die verspätete Antwort eine schon gemachte Eingabe lautlos.
+  [ein, wochen, preis].forEach((f) => { f.disabled = true; });
+  form.setAttribute("aria-busy", "true");
+  // Die offene Karte frischt Termin, Lauf und Ergebnisse selbst auf (während eines Laufs öfter); ungespeicherte Eingaben bleiben.
+  // Scheitert das Auffrischen, steht der Stand des letzten erfolgreichen Abrufs mit Uhrzeit da.
+  // speicherNummer zählt jeden begonnenen Speichervorgang: Eine Statusantwort, deren Abfrage vor dem Speichern begann, kann
+  // nach „Gespeichert.“ ankommen und zeigte sonst den alten Stand (z. B. „aus“) – sie wird verworfen.
+  let speichertGerade = false;
+  let speicherNummer = 0;
+  const auffrischenPlanen = (laeuft) => setTimeout(async () => {
+    if (!form.isConnected || sitzung !== zustand.sitzung) return;
+    let naechstes = laeuft;
+    if (!speichertGerade && !document.hidden) {
+      const nummer = speicherNummer;
+      try {
+        const a = await api("/api/essen/automatik");
+        if (!form.isConnected || sitzung !== zustand.sitzung) return;
+        if (speichertGerade || nummer !== speicherNummer) return auffrischenPlanen(a.laeuft);
+        felderAbgleichen(a);
+        statusZeigen(a);
+        naechstes = a.laeuft;
+      } catch (fehler) {
+        if (!form.isConnected || sitzung !== zustand.sitzung) return;
+        if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
+        if (speichertGerade || nummer !== speicherNummer) return auffrischenPlanen(laeuft);
+        const uhr = statusStand ? `${String(statusStand.getHours()).padStart(2, "0")}:${String(statusStand.getMinutes()).padStart(2, "0")}` : "?";
+        if (!lage.dataset.veraltet) lage.append(` (Stand von ${uhr} Uhr – nicht aktualisiert: ${fehler.message})`);
+        lage.dataset.veraltet = "1";
+      }
+    }
+    auffrischenPlanen(naechstes);
+  }, laeuft ? AUTOMATIK_TAKT_LAUF_MS : AUTOMATIK_TAKT_MS);
+  api("/api/essen/automatik").then((a) => {
+    if (sitzung !== zustand.sitzung) return;
+    zeigen(a);
+    [ein, wochen, preis].forEach((f) => { f.disabled = false; });
+    speichern.disabled = false;
+    form.removeAttribute("aria-busy");
+    auffrischenPlanen(a.laeuft);
+  }).catch((fehler) => {
+    if (sitzung !== zustand.sitzung) return;
+    if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
+    lage.textContent = "";
+    meldung.textContent = `Automatik nicht geladen: ${fehler.message} Speichern ist erst nach dem Laden möglich – bitte die Seite neu laden.`;
+  });
+  form.addEventListener("submit", async (ereignis) => {
+    ereignis.preventDefault();
+    if (!geladen) return;
+    meldung.textContent = "";
+    status.textContent = "";
+    const cent = centAus(preis.value);
+    if (Number.isNaN(cent)) {
+      meldung.textContent = "Preisgrenze bitte als Betrag angeben, z. B. 4,00.";
+      return preis.focus();
+    }
+    // Während des Speicherns gesperrt: Ein zweiter Wunsch mit demselben alten Ausgangsstand ginge sonst verloren.
+    const felder = [ein, wochen, preis, speichern];
+    felder.forEach((f) => { f.disabled = true; });
+    speichertGerade = true;
+    speicherNummer += 1;
+    form.setAttribute("aria-busy", "true");
+    try {
+      const a = await api("/api/essen/automatik", { method: "PUT",
+        body: JSON.stringify({ ein: ein.checked, wochen_voraus: Number(wochen.value), preis_max_cent: cent, basis: geladen }) });
+      if (sitzung !== zustand.sitzung) return;
+      zeigen(a);
+      status.textContent = "Gespeichert.";
+    } catch (fehler) {
+      if (sitzung !== zustand.sitzung) return;
+      if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
+      if (fehler.status === 400 || fehler.status === 403 || fehler.status === 409) {
+        meldung.textContent = fehler.message;  // vom Server abgelehnt: nichts gespeichert, der Ausgangsstand gilt weiter
+      } else {
+        // Ausgang unbekannt (Verbindung weg, Antwort verloren, Serverfehler): Der Server kann gespeichert haben. Mit dem alten
+        // Ausgangsstand ginge ein weiterer Wunsch (z. B. ausschalten) als „unverändert“ verloren – deshalb erst neu laden.
+        geladen = null;
+        meldung.textContent = `${fehler.message} Ob gespeichert wurde, ist unklar – der aktuelle Stand wird neu geladen.`;
+        try {
+          const a = await api("/api/essen/automatik");
+          if (sitzung !== zustand.sitzung) return;
+          zeigen(a);
+          meldung.textContent = `${fehler.message} Ob gespeichert wurde, war unklar – unten steht jetzt der gespeicherte Stand. `
+            + "Bitte prüfen und bei Bedarf erneut speichern.";
+        } catch (neu) {
+          if (sitzung !== zustand.sitzung) return;
+          if (neu instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
+          meldung.textContent = `${fehler.message} Ob gespeichert wurde, ist unklar und der Stand ließ sich nicht neu laden. `
+            + "Speichern ist erst nach dem Laden möglich – bitte die Seite neu laden.";
+        }
+      }
+    } finally {
+      [ein, wochen, preis].forEach((f) => { f.disabled = !geladen; });
+      speichern.disabled = !geladen;  // ohne geladenen Ausgangsstand weder ändern noch speichern
+      speichertGerade = false;
+      form.removeAttribute("aria-busy");
+    }
+  });
+  return el("section", { class: "panel einstellungen-panel", id: "automatik" }, form);
+}
 
 function einstellungenKarte() {
   const meldung = el("p", { class: "form-meldung", role: "alert" });

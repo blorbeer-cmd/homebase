@@ -4,6 +4,7 @@ Kein Test spricht MensaMax an. Der Lesedienst `mensamax.buchen` wird durch einen
 Klickablauf selbst (`Portal.buchen_woche`) läuft im Browsertest gegen eine lokale Testseite.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -55,6 +56,7 @@ class Anbieter:
         self.preise: dict[date, int] = {}
         self.ablehnen: set[tuple[str, date]] = set()  # MensaMax führt den Klick nicht aus (z. B. Frist, Guthaben)
         self.seitenfehler: str | None = None  # unbekannter Seitenaufbau vor dem Senden
+        self.seitenfehler_kinder: set[str] = set()  # dasselbe nur für diese Kinder
         self.nach_senden_defekt: set[tuple[str, date]] = set()  # Wochenseite danach nicht lesbar (Tag des Kindes)
         self.absturz_nach_senden: bool = False  # Prozess/Verbindung bricht nach "gesendet" ab
         self.aufrufe: list[dict] = []
@@ -63,16 +65,17 @@ class Anbieter:
         self.lesen_fehler: str | None = None
         self.nebenwirkung: set[tuple[str, date]] = set()  # Klick ändert auch andere Tage: Ergebnis "unklar" mit Warnung (manuell)
         self.vor_hook = None  # optional: wird unmittelbar vor dem Speichern von "gesendet" gerufen (Kind, Tag)
+        self.beim_klick = None  # optional: nach dem Speichern von "gesendet", unmittelbar vor dem Klick (Kind, Tag)
 
-    def __call__(self, konten, geheim_, auftraege, aktion, vor_senden, kanal=None):
+    def __call__(self, konten, geheim_, auftraege, aktion, vor_senden, kanal=None, klick_sperre=None):
         self.aufrufe.append({"aktion": aktion, "auftraege": auftraege})
         ergebnis = {}
         for konto in konten:
             je_woche = {}
             ergebnis[konto.kind] = {"wochen": je_woche}
             for montag, tage in auftraege[konto.kind].items():
-                if self.seitenfehler:
-                    je_woche[montag] = f"{self.seitenfehler} Nichts gesendet."
+                if self.seitenfehler or konto.kind in self.seitenfehler_kinder:
+                    je_woche[montag] = f"{self.seitenfehler or 'Unbekannter Seitenaufbau.'} Nichts gesendet."
                     continue
                 ziel_bestellt = aktion == "bestellen"
                 ergebnis_tage, gesendet = {}, []
@@ -86,23 +89,27 @@ class Anbieter:
                         ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht",
                                               "grund": "Der Preis hat sich seit der Vorschau geändert – nichts gesendet."}
                     else:
-                        try:  # wie Portal.buchen_woche: Scheitert das Speichern des Zustands, wird nicht gesendet
-                            if self.vor_hook:
-                                self.vor_hook(konto.kind, tag)
-                            vor_senden(konto.kind, tag)
-                        except mensamax.NichtSenden as grund:
-                            ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": str(grund)}
-                            continue
-                        except Exception:  # noqa: BLE001
-                            ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht",
-                                                  "grund": "Der Auftrag konnte nicht gespeichert werden – nichts gesendet."}
-                            continue
-                        self.gesendet.append((konto.kind, tag, aktion))
-                        gesendet.append(tag)
-                        if self.absturz_nach_senden:
-                            raise ConnectionResetError("Verbindung abgebrochen")
-                        if schluessel not in self.ablehnen:
-                            (self.bestellt.add if ziel_bestellt else self.bestellt.discard)(schluessel)
+                        if self.vor_hook:
+                            self.vor_hook(konto.kind, tag)
+                        # wie Portal.buchen_woche: klick_sperre umschließt Prüfung, Speichern von „gesendet“ und den Klick
+                        with klick_sperre if klick_sperre is not None else contextlib.nullcontext():
+                            try:  # Scheitert das Speichern des Zustands, wird nicht gesendet
+                                vor_senden(konto.kind, tag)
+                            except mensamax.NichtSenden as grund:
+                                ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": str(grund)}
+                                continue
+                            except Exception:  # noqa: BLE001
+                                ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht",
+                                                      "grund": "Der Auftrag konnte nicht gespeichert werden – nichts gesendet."}
+                                continue
+                            if self.beim_klick:
+                                self.beim_klick(konto.kind, tag)
+                            self.gesendet.append((konto.kind, tag, aktion))
+                            gesendet.append(tag)
+                            if self.absturz_nach_senden:
+                                raise ConnectionResetError("Verbindung abgebrochen")
+                            if schluessel not in self.ablehnen:
+                                (self.bestellt.add if ziel_bestellt else self.bestellt.discard)(schluessel)
                         ergebnis_tage[tag] = {"gesendet": True, "ergebnis": "unklar", "grund": "Nach dem Senden nicht bestätigt."}
                 woche_ = auswertung(montag, self.bestellt, self.preise, konto.kind)
                 for tag in gesendet:
