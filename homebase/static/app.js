@@ -647,6 +647,7 @@ async function route(optionen = {}) {
   const ziel = location.hash;
   const merker = kalenderFokusMerken();
   const fertig = await routeZeichnen(optionen);
+  if (wischEinflug?.ziel === ziel && location.hash === ziel) wischEinflug = null;  // Übergang nach dem Wischen ist gezeigt (oder entfällt)
   if (fertig === true && location.hash === ziel) inhalt.dataset.route = ziel;
   kalenderFokusZurueck(merker);
 }
@@ -982,6 +983,7 @@ function erhaltenerPlatz(klasse) {
 
 window.addEventListener("hashchange", () => {
   zustand.handyMonatOffen = null;
+  if (wischEinflug && wischEinflug.ziel !== location.hash) wischEinflug = null;  // anderes Ziel als das gewischte
   const fokusAmHandyUmschalter = document.activeElement?.matches(".handy-umschalter input");
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
   route();
@@ -1648,9 +1650,12 @@ const erlaubtesDatum = (datum) => datum >= ERSTES_DATUM && datum <= LETZTES_DATU
 // moeglich(richtung): ob es in diese Richtung weitergeht. einflug: der Inhalt wird an Ort und Stelle neu gefüllt (Monatskalender,
 // Tagesleiste) und gleitet deshalb selbst wieder herein; andere Flächen ersetzt die neu gezeichnete Ansicht (wischEinflugHolen).
 const wenigBewegung = matchMedia("(prefers-reduced-motion: reduce)");
-let wischEinflug = null;  // { richtung, bis } des zuletzt eingerasteten Wischens, bis die neue Ansicht steht
+// { richtung, ziel } des zuletzt eingerasteten Wischens: gilt, bis die Ansicht für genau dieses Ziel fertig gezeichnet ist (auch nach
+// einem langsamen Abruf), und verfällt bei jeder anderen Navigation (Codex-Review PR #26).
+let wischEinflug = null;
+let wischNummer = 0;  // jede eingerastete Geste bekommt eine Nummer; nur die jüngste darf noch umschalten
 function wischEinflugHolen() {
-  return wischEinflug && Date.now() < wischEinflug.bis ? wischEinflug.richtung : 0;
+  return wischEinflug && wischEinflug.ziel === location.hash ? wischEinflug.richtung : 0;
 }
 function wischHerein(element, richtung) {
   if (!richtung || !element.animate) return;
@@ -1712,13 +1717,16 @@ function handyWischen(flaeche, weiter, { nurHandy = false, moeglich = () => true
     if (!weitGenug || Math.abs(dx) <= 1.4 * dy || !moeglich(richtung)) { zurueckfedern(); return; }
     klickSperre = Date.now() + 250;
     gezogen = false;
-    wischEinflug = { richtung, bis: Date.now() + 1500 };
+    // Der Wechsel gilt nur für die Ansicht, in der gewischt wurde: Hat inzwischen etwas anderes navigiert (z. B. ein Tipp auf
+    // „Profil“ während des Hinausgleitens) oder eine neuere Geste begonnen, wird er verworfen.
+    const ausgang = location.hash, geste = ++wischNummer;
+    const gueltig = () => flaeche.isConnected && location.hash === ausgang && geste === wischNummer;
     const vorher = flaeche.style.translate, opacity = flaeche.style.opacity;
     setzen(0);
     const umschalten = () => {
       weiter(richtung);
-      if (einflug && flaeche.isConnected) {
-        wischEinflug = null;
+      if (location.hash !== ausgang) wischEinflug = { richtung, ziel: location.hash };
+      else if (einflug && flaeche.isConnected) {
         wischHerein(flaeche, richtung);
         if (hinweis) wischHinweis(hinweis, richtung);
       }
@@ -1728,6 +1736,7 @@ function handyWischen(flaeche, weiter, { nurHandy = false, moeglich = () => true
     const raus = flaeche.animate([{ translate: vorher || "0 0", opacity: opacity || 1 },
       { translate: `${-richtung * 100}% 0`, opacity: 0 }], { duration: 140, easing: "ease-in", fill: "forwards" });
     raus.onfinish = () => {
+      if (!gueltig()) { raus.cancel(); return; }
       umschalten();
       if (einflug || !flaeche.isConnected) { raus.cancel(); return; }
       // Steht die neue Ansicht nach kurzer Zeit noch nicht (langsamer Abruf), kehrt der alte Inhalt bis dahin zurück.
@@ -1788,11 +1797,7 @@ function datumWischflaeche(flaeche, datum, pfad, woche = false) {
     if (d) location.hash = pfad(d);
   }, { nurHandy: true, moeglich: (richtung) => Boolean(ziel(richtung)) });
   // Neu gezeichnet nach einem eingerasteten Wischen: Der neue Tag bzw. die neue Woche gleitet von der Seite herein.
-  const richtung = wischEinflugHolen();
-  if (richtung) {
-    wischEinflug = null;
-    wischHerein(flaeche, richtung);
-  }
+  wischHerein(flaeche, wischEinflugHolen());
   return flaeche;
 }
 

@@ -332,6 +332,21 @@ class OberflaecheA6(unittest.TestCase):
             cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
         return cdp
 
+    def uebergaenge_aufzeichnen(self, seite):
+        """Zeichnet ab jetzt jede Animation im Browser auf (Element, Schlüsselbilder bzw. CSS-Name): auch eine bereits beendete bleibt
+        prüfbar (Codex-Review PR #26)."""
+        seite.evaluate("""() => {
+            window.__uebergaenge = [];
+            const animate = Element.prototype.animate;
+            Element.prototype.animate = function (bilder, optionen) {
+                window.__uebergaenge.push({ klasse: String(this.className), bilder: JSON.stringify(bilder) });
+                return animate.call(this, bilder, optionen);
+            };
+            document.addEventListener("animationstart", (e) =>
+                window.__uebergaenge.push({ klasse: String(e.target.className), name: e.animationName }));
+        }""")
+        return lambda: seite.evaluate("() => window.__uebergaenge.splice(0)")
+
     def test_wischen_folgt_dem_finger_rastet_ein_oder_federt_zurueck(self):
         # Wunsch des Nutzers vom 07.12.2026: Beim Wischen soll spürbar sein, dass etwas passiert.
         seite = self.persoenliche_handyseite(breite=360)
@@ -349,12 +364,11 @@ class OberflaecheA6(unittest.TestCase):
         seite.wait_for_timeout(300)
         self.assertEqual(datum.inner_text(), anfang)
         # Weit genug: der nächste Tag gleitet herein und das Datum oben leuchtet kurz auf.
+        uebergaenge = self.uebergaenge_aufzeichnen(seite)
         self.wischgeste(seite, flaeche, -150)
         self.warte_bis(seite, lambda: datum.inner_text() != anfang, "nächster Tag nach Wischen")
         self.assertIn("/tag/", seite.evaluate("location.hash"))
-        self.assertNotEqual(seite.locator(".handy-datumwahl").evaluate("e => getComputedStyle(e).backgroundColor"),
-                            "rgba(0, 0, 0, 0)", "Datum leuchtet nicht auf")
-        self.assertTrue(seite.locator(".handy-wischflaeche").evaluate("e => e.getAnimations().length > 0"), "kein Hereingleiten")
+        self.pruefe_wischuebergang(seite, uebergaenge, verschoben=True)
         # Zurück nach rechts: wieder der Ausgangstag.
         self.wischgeste(seite, seite.locator(".handy-wischflaeche"), 150)
         self.warte_bis(seite, lambda: datum.inner_text() == anfang, "voriger Tag nach Wischen")
@@ -376,15 +390,44 @@ class OberflaecheA6(unittest.TestCase):
         flaeche = seite.locator(".handy-wischflaeche")
         datum = seite.locator(".handy-datumwahl")
         anfang = datum.inner_text()
+        uebergaenge = self.uebergaenge_aufzeichnen(seite)
         cdp = self.wischgeste(seite, flaeche, -150, loslassen=False)
         seite.wait_for_timeout(100)
         self.assertEqual(flaeche.evaluate("e => e.style.translate"), "")
         cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
         self.warte_bis(seite, lambda: datum.inner_text() != anfang, "nächster Tag nach Wischen")
         # Nur eine kurze Überblendung, keine Verschiebung.
-        keyframes = seite.locator(".handy-wischflaeche").evaluate(
-            "e => e.getAnimations().flatMap(a => a.effect.getKeyframes()).map(k => k.translate ?? '')")
-        self.assertTrue(all(not k or k in ("none", "0px 0px", "0 0") for k in keyframes), keyframes)
+        self.pruefe_wischuebergang(seite, uebergaenge, verschoben=False)
+
+    def pruefe_wischuebergang(self, seite, uebergaenge, verschoben):
+        """Nach einem Wischen: Die neue Fläche kam herein (seitlich oder nur überblendet) und das Datum oben leuchtete auf."""
+        self.warte_bis(seite, lambda: seite.evaluate(
+            "() => window.__uebergaenge.some(u => u.name === 'wisch-hinweis' && u.klasse.includes('handy-datumwahl'))"),
+            "Datum leuchtet auf")
+        alle = uebergaenge()
+        herein = [u["bilder"] for u in alle if "handy-wischflaeche" in u["klasse"] and "bilder" in u and '"opacity":0' in u["bilder"].replace(" ", "")
+                  and '"opacity":1' in u["bilder"].replace(" ", "") and "100%" not in u["bilder"]]
+        self.assertTrue(herein, f"kein Hereingleiten bzw. keine Überblendung: {alle}")
+        self.assertEqual(any("translate" in b and "36%" in b for b in herein), verschoben, herein)
+        if not verschoben:
+            self.assertFalse([u for u in alle if "bilder" in u and "translate" in u["bilder"]], alle)
+
+    def test_wischen_bleibt_bei_neuerer_navigation_und_zeigt_uebergang_auch_nach_langsamem_abruf(self):
+        # Codex-Review PR #26: Ein Tipp auf „Profil“ während des Hinausgleitens gewinnt; ein langsamer Abruf verliert den Übergang nicht.
+        seite = self.persoenliche_handyseite(breite=360)
+        datum = seite.locator(".handy-datumwahl")
+        self.wischgeste(seite, seite.locator(".handy-wischflaeche"), -150)
+        seite.evaluate("() => { location.hash = '#/profil'; }")
+        seite.wait_for_timeout(600)
+        self.assertEqual(seite.evaluate("location.hash"), "#/profil")
+        seite.evaluate("() => { location.hash = '#/heute'; }")
+        seite.locator(".handy-wischflaeche").wait_for()
+        anfang = datum.inner_text()
+        seite.route("**/api/tag?*", lambda route: (seite.wait_for_timeout(1800), route.continue_()))
+        uebergaenge = self.uebergaenge_aufzeichnen(seite)
+        self.wischgeste(seite, seite.locator(".handy-wischflaeche"), -150)
+        self.warte_bis(seite, lambda: datum.inner_text() != anfang, "nächster Tag nach langsamem Abruf")
+        self.pruefe_wischuebergang(seite, uebergaenge, verschoben=True)
 
     def test_kalendertage_in_den_formularen_sind_bei_320_px_mindestens_44_px_breit(self):
         seite = self.persoenliche_handyseite(breite=320)
