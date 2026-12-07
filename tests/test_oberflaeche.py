@@ -3437,6 +3437,23 @@ class OberflaecheA6(unittest.TestCase):
         angehalten[0].continue_()
         seite.get_by_text("Gespeichert. Gilt ab").wait_for()
 
+    def test_wochenrhythmus_entwurf_bleibt_im_heimnetz_beim_wiederverbinden(self):
+        # Codex-Review PR #15: Die Sperre der Planung bei Störungen gilt nur am Fernzugang. Im Heimnetz lädt das Wiederverbinden die
+        # Ansicht nicht neu und sperrt nichts: Ungespeicherte Eingaben bleiben erhalten.
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
+        seite.get_by_role("heading", name="Wochenrhythmus", exact=True).wait_for()
+        seite.locator("#r-mama-bis").fill("15:45")
+        seite.context.set_offline(True)
+        seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
+        self.assertFalse(seite.evaluate("document.querySelector('main').inert"))
+        seite.context.set_offline(False)
+        with seite.expect_response(lambda r: "/api/sitzung" in r.url):
+            seite.evaluate("() => window.dispatchEvent(new Event('online'))")
+        self.assertEqual(seite.locator("#r-mama-bis").input_value(), "15:45")
+        self.assertTrue(seite.get_by_role("button", name="Woche speichern").is_enabled())
+
     def test_umplanen_keine_vorschau_waehrend_des_speicherns(self):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
