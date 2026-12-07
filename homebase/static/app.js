@@ -1640,27 +1640,103 @@ const datumUTC = (iso) => new Date(`${iso}T00:00:00Z`);
 const tagPfad = (datum, heute) => datum === heute ? "#/heute" : `#/tag/${datum}`;
 const erlaubtesDatum = (datum) => datum >= ERSTES_DATUM && datum <= LETZTES_DATUM;
 
-function handyWischen(flaeche, weiter, { nurHandy = false } = {}) {
-  let start, klickSperre = 0;
+// Wischen mit spürbarer Rückmeldung (Wunsch des Nutzers vom 07.12.2026): Der Inhalt folgt dem Finger. Ab der Schwelle (ein Viertel
+// der Breite, höchstens 80 px, oder ein schneller Schwung) rastet der Wechsel ein: Der alte Inhalt gleitet hinaus, der neue kommt
+// von der anderen Seite herein und das Datum oben leuchtet kurz auf. Darunter federt der Inhalt zurück; gibt es in diese Richtung
+// nichts mehr (Ende des erlaubten Zeitraums), folgt er nur gebremst und federt immer zurück. Mit „Bewegung reduzieren“ verschiebt
+// sich nichts: Nach dem Wechsel blendet der neue Inhalt nur kurz über.
+// moeglich(richtung): ob es in diese Richtung weitergeht. einflug: der Inhalt wird an Ort und Stelle neu gefüllt (Monatskalender,
+// Tagesleiste) und gleitet deshalb selbst wieder herein; andere Flächen ersetzt die neu gezeichnete Ansicht (wischEinflugHolen).
+const wenigBewegung = matchMedia("(prefers-reduced-motion: reduce)");
+let wischEinflug = null;  // { richtung, bis } des zuletzt eingerasteten Wischens, bis die neue Ansicht steht
+function wischEinflugHolen() {
+  return wischEinflug && Date.now() < wischEinflug.bis ? wischEinflug.richtung : 0;
+}
+function wischHerein(element, richtung) {
+  if (!richtung || !element.animate) return;
+  element.animate(wenigBewegung.matches
+    ? [{ opacity: 0.4 }, { opacity: 1 }]
+    : [{ translate: `${richtung * 36}% 0`, opacity: 0 }, { translate: "0 0", opacity: 1 }],
+  { duration: wenigBewegung.matches ? 140 : 220, easing: "cubic-bezier(0.2, 0.7, 0.3, 1)" });
+}
+function wischHinweis(element, richtung) {
+  if (!richtung) return;
+  element.classList.remove("wisch-hinweis");
+  void element.offsetWidth;  // Animation neu starten, wenn das Element bleibt (Monatstitel)
+  element.classList.add("wisch-hinweis");
+  element.addEventListener("animationend", () => element.classList.remove("wisch-hinweis"), { once: true });
+}
+
+function handyWischen(flaeche, weiter, { nurHandy = false, moeglich = () => true, einflug = false, hinweis = null } = {}) {
+  let start, klickSperre = 0, gezogen = false;
+  const breite = () => flaeche.getBoundingClientRect().width || document.documentElement.clientWidth;
+  const setzen = (dx) => {
+    if (wenigBewegung.matches) return;
+    flaeche.style.translate = dx ? `${dx}px 0` : "";
+    flaeche.style.opacity = dx ? String(1 - Math.min(Math.abs(dx) / breite(), 1) * 0.35) : "";
+  };
+  const zurueckfedern = () => {
+    const vorher = flaeche.style.translate;
+    if (!gezogen || !vorher) { setzen(0); gezogen = false; return; }
+    const opacity = flaeche.style.opacity;
+    setzen(0);
+    gezogen = false;
+    flaeche.animate?.([{ translate: vorher, opacity }, { translate: "0 0", opacity: 1 }],
+      { duration: 260, easing: "cubic-bezier(0.3, 1.4, 0.5, 1)" });
+  };
+  const gebremst = (dx, richtung) => moeglich(richtung) ? dx : Math.sign(dx) * Math.min(Math.abs(dx) * 0.25, 40);
   flaeche.addEventListener("pointerdown", (e) => {
     if (!e.isPrimary || e.pointerType !== "touch" || e.clientX < 20 || e.clientX > document.documentElement.clientWidth - 20) return;
     if (nurHandy && !handyBreite.matches) return;
     klickSperre = 0;
-    start = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    gezogen = false;
+    start = { id: e.pointerId, x: e.clientX, y: e.clientY, zeit: e.timeStamp };
   });
   flaeche.addEventListener("pointermove", (e) => {
     if (start?.id !== e.pointerId) return;
-    const dx = Math.abs(e.clientX - start.x), dy = Math.abs(e.clientY - start.y);
-    if (dx > 14 && dx > 1.4 * dy) flaeche.setPointerCapture(e.pointerId);
+    const dx = e.clientX - start.x, dy = Math.abs(e.clientY - start.y);
+    if (!gezogen && Math.abs(dx) > 14 && Math.abs(dx) > 1.4 * dy) {
+      flaeche.setPointerCapture(e.pointerId);
+      gezogen = true;
+    }
+    if (gezogen) setzen(gebremst(dx, dx < 0 ? 1 : -1));
   });
-  flaeche.addEventListener("pointercancel", () => { start = null; });
+  flaeche.addEventListener("pointercancel", () => { start = null; zurueckfedern(); });
   flaeche.addEventListener("pointerup", (e) => {
     if (start?.id !== e.pointerId) return;
     const dx = e.clientX - start.x, dy = Math.abs(e.clientY - start.y);
+    const tempo = Math.abs(dx) / Math.max(e.timeStamp - start.zeit, 1);  // px je ms
     start = null;
-    if (Math.abs(dx) <= 32 || Math.abs(dx) <= 1.4 * dy) return;
+    const richtung = dx < 0 ? 1 : -1;
+    const weitGenug = Math.abs(dx) > Math.min(80, breite() / 4) || (Math.abs(dx) > 32 && tempo > 0.4);
+    if (!weitGenug || Math.abs(dx) <= 1.4 * dy || !moeglich(richtung)) { zurueckfedern(); return; }
     klickSperre = Date.now() + 250;
-    weiter(dx < 0 ? 1 : -1);
+    gezogen = false;
+    wischEinflug = { richtung, bis: Date.now() + 1500 };
+    const vorher = flaeche.style.translate, opacity = flaeche.style.opacity;
+    setzen(0);
+    const umschalten = () => {
+      weiter(richtung);
+      if (einflug && flaeche.isConnected) {
+        wischEinflug = null;
+        wischHerein(flaeche, richtung);
+        if (hinweis) wischHinweis(hinweis, richtung);
+      }
+    };
+    if (wenigBewegung.matches || !flaeche.animate) { umschalten(); return; }
+    // Hinausgleiten, dann umschalten.
+    const raus = flaeche.animate([{ translate: vorher || "0 0", opacity: opacity || 1 },
+      { translate: `${-richtung * 100}% 0`, opacity: 0 }], { duration: 140, easing: "ease-in", fill: "forwards" });
+    raus.onfinish = () => {
+      umschalten();
+      if (einflug || !flaeche.isConnected) { raus.cancel(); return; }
+      // Steht die neue Ansicht nach kurzer Zeit noch nicht (langsamer Abruf), kehrt der alte Inhalt bis dahin zurück.
+      setTimeout(() => {
+        if (!flaeche.isConnected) return;
+        raus.cancel();
+        flaeche.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150 });
+      }, 400);
+    };
   });
   flaeche.addEventListener("click", (e) => {
     if (e.detail && Date.now() < klickSperre) { e.preventDefault(); e.stopPropagation(); }
@@ -1703,10 +1779,20 @@ function wochenZiel(datum, richtung) {
 
 function datumWischflaeche(flaeche, datum, pfad, woche = false) {
   flaeche.classList.add("handy-wischflaeche");
+  const ziel = (richtung) => {
+    const d = woche ? wochenZiel(datum, richtung) : plusTage(datum, richtung);
+    return d && erlaubtesDatum(d) ? d : null;
+  };
   handyWischen(flaeche, (richtung) => {
-    const ziel = woche ? wochenZiel(datum, richtung) : plusTage(datum, richtung);
-    if (ziel && erlaubtesDatum(ziel)) location.hash = pfad(ziel);
-  }, { nurHandy: true });
+    const d = ziel(richtung);
+    if (d) location.hash = pfad(d);
+  }, { nurHandy: true, moeglich: (richtung) => Boolean(ziel(richtung)) });
+  // Neu gezeichnet nach einem eingerasteten Wischen: Der neue Tag bzw. die neue Woche gleitet von der Seite herein.
+  const richtung = wischEinflugHolen();
+  if (richtung) {
+    wischEinflug = null;
+    wischHerein(flaeche, richtung);
+  }
   return flaeche;
 }
 
@@ -1754,6 +1840,7 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
     mitUmschalter ? umschalter : null,
     el("span", { id: "handy-datum-hilfe", hidden: true }, "Monatskalender"));
   if (!fest) standPlatzieren(kopf);
+  if (!fest) wischHinweis(oeffnen, wischEinflugHolen());  // nach einem Wischen leuchtet das neue Datum kurz auf
   if (woche && !fest) {
     // Die Pfeile erscheinen nur, wenn der Wochentitel daneben ganz hineinpasst (Schrift und Titellänge schwanken);
     // sonst bleiben Wischen und Monatskalender. Die Pfeile behalten immer ihre volle Berührungsfläche.
@@ -1871,7 +1958,8 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
     naechsterMonat.disabled = !monatErlaubt(monatVersetzt(1));
     handyAenderungen(tage.filter((t) => !t.disabled), monatStatus, offline);
   }
-  handyWischen(tageRaster, monatWechseln);
+  handyWischen(tageRaster, monatWechseln,
+    { moeglich: (richtung) => monatErlaubt(monatVersetzt(richtung)), einflug: true, hinweis: monatTitel });
 
   if (!woche && !fest) {
     const letzterStart = plusTage(LETZTES_DATUM, -4);
@@ -1892,7 +1980,9 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
       handyAenderungen(tage, leistenStatus, offline);
     }
     tageLeiste.append(zurueck, raster, vor);
-    handyWischen(raster, weiter);
+    handyWischen(raster, weiter, {
+      einflug: true, moeglich: (richtung) => begrenzterStart(plusTage(start, 5 * richtung)) !== start,
+    });
     zeigeTage();
   }
   return { kopf, monat, leiste: fest ? null : leiste };
@@ -2423,7 +2513,7 @@ function monatsZeitraum(von, bis, heute, { schluessel = "essen", einzeln = () =>
         : `${handyDatumFormat.format(datumUTC(von.value))} – ${handyDatumFormat.format(datumUTC(bis.value))}${wartetAufEnde ? " · Ende antippen" : ""}`)
       : "Anfang antippen";
   }
-  handyWischen(raster, monatWechseln);
+  handyWischen(raster, monatWechseln, { moeglich: (richtung) => monatErlaubt(versetzt(richtung)), einflug: true, hinweis: titel });
   for (const feld of [von, bis]) feld.hidden = true;
   zeigen();
   const legende = el("legend", {}, "Zeitraum");

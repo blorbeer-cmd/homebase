@@ -196,6 +196,11 @@ a { color: var(--plum); }
 
 main { max-width: 1400px; margin: 0 auto; padding: var(--space-5) clamp(var(--space-3), 3vw, var(--space-5)) 48px; }
 main:focus { outline: none; }
+/* Nach einem Wischen leuchtet das neue Datum bzw. der neue Monat kurz auf (nur Farbe, auch bei „Bewegung reduzieren“). */
+.wisch-hinweis { animation: wisch-hinweis 0.7s ease-out; }
+@keyframes wisch-hinweis { from { background-color: var(--lilac); color: var(--plum); } }
+/* Beim Wischen gleitet Inhalt seitlich hinaus: nichts davon darf die Seite waagerecht verbreitern (kein Scrollcontainer, sticky bleibt). */
+main { overflow-x: clip; }
 .state { padding: var(--space-5); text-align: center; color: var(--muted-ink); }
 .state.fehler { color: var(--alert); background: var(--apricot); border-radius: var(--radius-m); }
 .state .primary { margin-top: var(--space-3); }
@@ -360,6 +365,7 @@ input.datum-wahl { width: auto; background: var(--sheet); }
     background: var(--paper); border-block: 1px solid var(--edge);
   }
   :is(.handy-monatstage, .handy-streifentage, .handy-wischflaeche) { touch-action: pan-y pinch-zoom; }
+  .handy-datumsleiste { overflow-x: clip; }  /* Wischen: die Tage gleiten seitlich hinaus, ohne die Seite zu verbreitern */
   :is(.handy-monatstage, .handy-streifentage) { user-select: none; }
   .handy-streifentage .handy-datum[data-aenderung]::after { inset: 8px 7px auto auto; }
   .handy-datum[data-stand-unklar]::before {

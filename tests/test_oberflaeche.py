@@ -319,6 +319,73 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("list", name="Mittagessen der Woche").wait_for()
         self.assertIn("14.12.", seite.locator(".handy-datumwahl").inner_text())
 
+    def wischgeste(self, seite, flaeche, dx, schritte=8, loslassen=True):
+        """Echte Touch-Geste über die DevTools (Pointer-Ereignisse mit pointerType "touch") quer über eine Fläche."""
+        cdp = seite.context.new_cdp_session(seite)
+        box = flaeche.bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + min(box["height"] / 2, 60)
+        punkt = lambda dx_: [{"x": x + dx_, "y": y}]  # noqa: E731
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": punkt(0)})
+        for i in range(1, schritte + 1):
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": punkt(dx * i / schritte)})
+        if loslassen:
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        return cdp
+
+    def test_wischen_folgt_dem_finger_rastet_ein_oder_federt_zurueck(self):
+        # Wunsch des Nutzers vom 07.12.2026: Beim Wischen soll spürbar sein, dass etwas passiert.
+        seite = self.persoenliche_handyseite(breite=360)
+        flaeche = seite.locator(".handy-wischflaeche")
+        datum = seite.locator(".handy-datumwahl")
+        anfang = datum.inner_text()
+        # Während der Geste folgt der Inhalt dem Finger.
+        cdp = self.wischgeste(seite, flaeche, -60, loslassen=False)
+        self.warte_bis(seite, lambda: flaeche.evaluate("e => parseFloat(e.style.translate) || 0") == -60, "Inhalt folgt dem Finger")
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchCancel", "touchPoints": []})
+        self.warte_bis(seite, lambda: flaeche.evaluate("e => e.style.translate") == "", "Zurückfedern nach Abbruch")
+        # Zu kurz: federt zurück, der Tag bleibt.
+        self.wischgeste(seite, flaeche, -28)
+        self.assertEqual(flaeche.evaluate("e => e.style.translate"), "")
+        seite.wait_for_timeout(300)
+        self.assertEqual(datum.inner_text(), anfang)
+        # Weit genug: der nächste Tag gleitet herein und das Datum oben leuchtet kurz auf.
+        self.wischgeste(seite, flaeche, -150)
+        self.warte_bis(seite, lambda: datum.inner_text() != anfang, "nächster Tag nach Wischen")
+        self.assertIn("/tag/", seite.evaluate("location.hash"))
+        self.assertNotEqual(seite.locator(".handy-datumwahl").evaluate("e => getComputedStyle(e).backgroundColor"),
+                            "rgba(0, 0, 0, 0)", "Datum leuchtet nicht auf")
+        self.assertTrue(seite.locator(".handy-wischflaeche").evaluate("e => e.getAnimations().length > 0"), "kein Hereingleiten")
+        # Zurück nach rechts: wieder der Ausgangstag.
+        self.wischgeste(seite, seite.locator(".handy-wischflaeche"), 150)
+        self.warte_bis(seite, lambda: datum.inner_text() == anfang, "voriger Tag nach Wischen")
+        # Am Ende des erlaubten Zeitraums folgt der Inhalt nur gebremst und federt immer zurück.
+        seite.evaluate("location.hash = '#/tag/2035-12-31'")
+        self.warte_bis(seite, lambda: "31. Dez" in datum.inner_text(), "letzter erlaubter Tag")
+        flaeche = seite.locator(".handy-wischflaeche")
+        cdp = self.wischgeste(seite, flaeche, -200, loslassen=False)
+        self.warte_bis(seite, lambda: flaeche.evaluate("e => parseFloat(e.style.translate) || 0") == -40, "gebremst am Ende des Zeitraums")
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        seite.wait_for_timeout(300)
+        self.assertEqual(seite.evaluate("location.hash"), "#/tag/2035-12-31")
+        self.assertEqual(flaeche.evaluate("e => e.style.translate"), "")
+        self.pruefe_ohne_ueberlauf(seite, "nach dem Wischen")
+
+    def test_wischen_mit_bewegung_reduzieren_verschiebt_nichts(self):
+        seite = self.persoenliche_handyseite(breite=360)
+        seite.emulate_media(reduced_motion="reduce")
+        flaeche = seite.locator(".handy-wischflaeche")
+        datum = seite.locator(".handy-datumwahl")
+        anfang = datum.inner_text()
+        cdp = self.wischgeste(seite, flaeche, -150, loslassen=False)
+        seite.wait_for_timeout(100)
+        self.assertEqual(flaeche.evaluate("e => e.style.translate"), "")
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        self.warte_bis(seite, lambda: datum.inner_text() != anfang, "nächster Tag nach Wischen")
+        # Nur eine kurze Überblendung, keine Verschiebung.
+        keyframes = seite.locator(".handy-wischflaeche").evaluate(
+            "e => e.getAnimations().flatMap(a => a.effect.getKeyframes()).map(k => k.translate ?? '')")
+        self.assertTrue(all(not k or k in ("none", "0px 0px", "0 0") for k in keyframes), keyframes)
+
     def test_kalendertage_in_den_formularen_sind_bei_320_px_mindestens_44_px_breit(self):
         seite = self.persoenliche_handyseite(breite=320)
         for pfad, wurzel in (("#/organisieren/ausnahmen/neu", "form .zeitraum-monat"), ("#/organisieren/essen/zeitraum", ".zeitraum-monat")):
@@ -1660,6 +1727,9 @@ class OberflaecheA6(unittest.TestCase):
         self.fail(f"Zeitüberschreitung: {beschreibung}")
 
     def pruefe_ohne_ueberlauf(self, seite, name):
+        # Laufende Übergänge (z. B. nach dem Wischen gleitet der Inhalt herein) erst zu Ende laufen lassen; Endlosanimationen zählen nicht.
+        seite.evaluate("() => Promise.all(document.getAnimations()"
+                       ".filter(a => a.effect?.getComputedTiming().endTime !== Infinity).map(a => a.finished.catch(() => null)))")
         breite = seite.evaluate("() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]")
         self.assertLessEqual(breite[0], breite[1], f"{name}: waagerechtes Scrollen")
         # Nichts ragt über den rechten Rand hinaus (abgeschnittene Inhalte).
