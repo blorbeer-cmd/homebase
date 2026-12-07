@@ -235,6 +235,12 @@ class Lauf(AutomatikBasis):
         self.assertEqual(geaendert, [200])
         self.assertEqual(self.anbieter.gesendet, [])
         self.assertTrue(all("Wie weit im Voraus" in b["grund"] for b in self.zeilen()))
+        # Der alte Lauf hat nichts gesendet: Die neue Zielwoche (04.01.) läuft noch in derselben Kalenderwoche
+        self.anbieter.vor_hook = None
+        antwort = self.api("GET", "/api/essen/automatik")[1]
+        self.assertEqual(antwort["zielwoche"], "2027-01-04")
+        self.assertEqual(self.zustand.automatik_pruefen(), "fertig")
+        self.assertEqual({t for _, t in self.gesendet()}, {date(2027, 1, 4) + timedelta(days=i) for i in range(5)})
 
     def test_mensamax_beim_bestellen_nicht_erreichbar_versucht_es_erneut(self):
         self.einschalten()
@@ -287,6 +293,39 @@ class Lauf(AutomatikBasis):
         self.zustand.jetzt_fest = datetime(2026, 12, 7, 6, 30, tzinfo=regeln.ZEITZONE)  # nächste Woche wieder
         self.assertEqual(self.zustand.automatik_pruefen(), "fertig")
         self.assertEqual({t for _, t in self.gesendet()} - set(WOCHE), {date(2027, 1, 11) + timedelta(days=i) for i in range(5)})
+
+    def test_abbruch_nach_dem_senden_zaehlt_als_lauf_der_woche(self):
+        self.einschalten()
+        setzen = self.zustand.speicher.automatik_woche_setzen
+
+        def abbruch_beim_abschluss(wert):
+            if wert.get("abgeschlossen"):
+                raise RuntimeError("Prozess beendet")  # Abbruch nach den bestätigten Buchungen, vor der Wochenmarke
+            setzen(wert)
+
+        with patch.object(self.zustand.speicher, "automatik_woche_setzen", abbruch_beim_abschluss):
+            with self.assertRaises(RuntimeError):
+                self.zustand.automatik_pruefen()
+        self.assertEqual(len(self.anbieter.gesendet), 10)
+        self.zustand._auto["laeuft"] = False
+        self.api("PUT", "/api/essen/automatik", {"wochen_voraus": 5})
+        self.spaeter(5)
+        self.assertIsNone(self.zustand.automatik_pruefen())  # dieselbe Kalenderwoche: kein zweiter kostenpflichtiger Lauf
+        self.assertEqual(len(self.anbieter.gesendet), 10)
+
+    def test_offener_anderer_auftrag_heisst_stand_unbekannt(self):
+        sp = self.zustand.speicher
+        sp.buchung_planen("hand-00001", "bestellen", [("anna", ZIEL.isoformat(), 380)], JETZT, sp.mensamax_kennzeichen())
+        sp.buchung_senden("hand-00001", "anna", ZIEL.isoformat(), JETZT)
+        sp.buchung_setzen("hand-00001", "anna", ZIEL.isoformat(), "unklar", "nicht lesbar", JETZT, nur_aus=("gesendet",))
+        self.zustand._nachlesen_zeit = time.monotonic()
+        self.einschalten()
+        self.zustand.automatik_pruefen()
+        self.assertNotIn(("anna", ZIEL), self.gesendet())
+        ergebnis = self.api("GET", "/api/essen/automatik")[1]["ergebnisse"][0]
+        self.assertNotIn(("anna", "2026-12-28"), {(n["kind"], n["datum"]) for n in ergebnis["nicht_gebucht"]})
+        grund = next(u["grund"] for u in ergebnis["unklar"] if (u["kind"], u["datum"]) == ("anna", "2026-12-28"))
+        self.assertIn("anderer Auftrag offen", grund)
 
     def test_terminanzeige_ueberspringt_erledigte_zielwochen(self):
         self.einschalten()

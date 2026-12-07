@@ -27,6 +27,8 @@ PREIS_MAX_GRENZE = 2000  # Cent; Eingaben darüber sind sicher Tippfehler
 VERSUCHE = 4  # je Zielwoche, wenn MensaMax nicht lesbar ist
 PAUSE = timedelta(minutes=30)  # zwischen zwei Versuchen
 PAUSE_BELEGT = timedelta(minutes=2)  # wenn gerade ein anderer Abruf läuft (zählt nicht als Versuch)
+UNLESBAR = "Stand unbekannt"  # Anfang jedes Grundes, der nicht „nicht bestellt“ heißen darf
+VORLAUF_GEAENDERT = "„Wie weit im Voraus“ wurde inzwischen geändert – nichts gesendet."
 
 
 @dataclass(frozen=True)
@@ -92,9 +94,6 @@ def startzeit(jetzt: datetime) -> datetime:
     return datetime.combine(mensamax.montag(regeln.lokal(jetzt).date()), START, regeln.ZEITZONE)
 
 
-UNLESBAR = "Stand unbekannt"
-
-
 def ergebnis_zusatz(vorschau: dict, ergebnis: dict) -> dict:
     """Ergänzt das Ergebnis eines Laufs: Tage ohne lesbaren Stand heißen „Stand unbekannt“ (nie „nicht bestellt“), und
     übersprungene Tage (schon bestellt, ohne Kita oder Essen, Ausnahme) stehen je Kind und Tag mit Grund da."""
@@ -126,7 +125,7 @@ def vorschau_begrenzen(vorschau: dict, preis_max_cent: int, offen: set[tuple[str
             if t["art"] != "bestellen":
                 continue
             if (kind["kind"], t["datum"]) in offen:
-                t["art"], t["text"] = "pruefen", "Für diesen Tag ist noch eine andere Bestellung offen – nicht automatisch bestellt"
+                t["art"], t["text"] = "pruefen", f"{UNLESBAR} – für diesen Tag ist noch ein anderer Auftrag offen, nicht automatisch bestellt"
             elif t["preis_cent"] is None or t["preis_cent"] > preis_max_cent:
                 preis = "unbekannt" if t["preis_cent"] is None else _euro(t["preis_cent"])
                 t["art"], t["text"] = "pruefen", f"Preis {preis} über der Grenze von {_euro(preis_max_cent)} – nicht automatisch bestellt"

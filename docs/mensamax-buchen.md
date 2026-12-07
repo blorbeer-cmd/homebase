@@ -116,14 +116,16 @@ Voraus“ (1 bis 8 Wochen, Standard 4) und die Preisgrenze je Essen (Pflicht zum
 
 1. Fällig ab Montag 6:30 Uhr (nach dem geplanten Abruf um 6 Uhr). Lief homebase am Montag nicht, wird der Lauf bis Sonntag
    nachgeholt. Der Lauf gehört zur Web-App (Hintergrundlauf, jede Minute geprüft); der Zeitplan-Dienst bucht weiter nie.
-2. Zielwoche: Montag der laufenden Woche plus „Wie weit im Voraus“. Je Kalenderwoche schließt höchstens ein Lauf ab (gespeichert,
-   auch über einen Neustart und eine Änderung von „Wie weit im Voraus“ hinweg), und jede Zielwoche wird nur einmal bestellt.
+2. Zielwoche: Montag der laufenden Woche plus „Wie weit im Voraus“. Je Kalenderwoche gibt es höchstens einen Lauf, der etwas
+   sendet: Die Woche wird vor dem ersten möglichen Senden mit dem Auftrag gespeichert und gilt auch nach einem Abbruch, Neustart
+   oder geänderten Vorlauf als gelaufen. Hat ein Lauf nichts gesendet, weil der Vorlauf vor dem ersten Klick geändert wurde,
+   darf die neue Zielwoche in derselben Woche noch laufen. Jede Zielwoche wird nur einmal bestellt.
    Kennung `auto-JJJJ-MM-TT`, weitere Versuche `…-v2` bis `…-v4`. Aufträge von Hand dürfen keine Kennung mit `auto-` verwenden.
 3. Unter der Sperre `abruf.allein` wird zuerst die Zielwoche bei MensaMax gelesen (der geplante Abruf liest nur die
    laufende und nächste Woche).
 4. Bestellt wird nur, was die normale Vorschau als „bestellen“ zeigt: Kita mit Essen laut Wochenrhythmus, keine Ausnahme
    (krank, Schließtag, isst nicht mit), frischer Stand, Frist offen, Menüzelle mit Preis. Zusätzlich nicht: Preis über der
-   Grenze, oder für den Tag ist noch eine andere Aktion offen.
+   Grenze, oder für den Tag ist noch ein anderer Auftrag offen (dann „Stand unbekannt“).
 5. Danach derselbe Weg wie von Hand (Abschnitte 2 und 3): Planen, einzeln je Kind und Tag senden, Preis und Zustand
    unmittelbar vor dem Klick prüfen (ein seit dem Lesen geänderter Preis stoppt den Tag), danach nachlesen.
    Die Einstellung gilt im Augenblick der Planung und jedes Klicks: Ausgeschaltet, Preisgrenze gesenkt oder „Wie weit im

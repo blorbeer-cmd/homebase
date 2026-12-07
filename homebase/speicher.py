@@ -712,15 +712,20 @@ class Speicher:
         with self.sperre, self._verbindung() as db:
             db.execute("INSERT OR REPLACE INTO meta VALUES ('automatik', ?)", (json.dumps(werte),))
 
-    def automatik_woche(self) -> str | None:
-        """Montag der Kalenderwoche, in der die Automatik zuletzt einen Lauf abgeschlossen hat."""
+    def automatik_woche(self) -> dict | None:
+        """Lauf der Automatik in der zuletzt bearbeiteten Kalenderwoche: {"woche": Montag, "kennung", "abgeschlossen"}. Wird vor dem
+        ersten möglichen Senden gespeichert, damit ein Neustart den Lauf wiedererkennt."""
         with self._verbindung() as db:
             zeile = db.execute("SELECT wert FROM meta WHERE schluessel = 'automatik_woche'").fetchone()
-        return zeile[0] if zeile else None
+        try:
+            wert = json.loads(zeile[0]) if zeile else None
+        except (TypeError, ValueError):
+            return None
+        return wert if isinstance(wert, dict) and isinstance(wert.get("woche"), str) else None
 
-    def automatik_woche_setzen(self, montag: str) -> None:
+    def automatik_woche_setzen(self, wert: dict) -> None:
         with self.sperre, self._verbindung() as db:
-            db.execute("INSERT OR REPLACE INTO meta VALUES ('automatik_woche', ?)", (montag,))
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('automatik_woche', ?)", (json.dumps(wert),))
 
     def bestellanfragen(self, praefix: str, anzahl: int) -> list[tuple[str, dict, str]]:
         """Die neuesten gespeicherten Ergebnisse, deren Kennung mit `praefix` beginnt: (Kennung, Ergebnis, erstellt)."""

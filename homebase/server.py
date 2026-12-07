@@ -419,8 +419,13 @@ class Zustand:
         return None
 
     def automatik_woche_gelaufen(self, jetzt: datetime) -> bool:
-        """Höchstens ein abgeschlossener Lauf je Kalenderwoche, auch wenn „Wie weit im Voraus“ danach geändert wird."""
-        return self.speicher.automatik_woche() == mensamax.montag(regeln.lokal(jetzt).date()).isoformat()
+        """Höchstens ein Lauf je Kalenderwoche, auch wenn „Wie weit im Voraus“ danach geändert wird. Die Woche gilt als gelaufen,
+        sobald ihr Lauf abgeschlossen ist oder etwas gesendet hat (auch nach einem Abbruch und Neustart mitten im Lauf). Ein Lauf,
+        der nichts gesendet hat (z. B. Vorlauf vor dem ersten Klick geändert), lässt die Woche für die neue Zielwoche offen."""
+        marke = self.speicher.automatik_woche()
+        if marke is None or marke["woche"] != mensamax.montag(regeln.lokal(jetzt).date()).isoformat():
+            return False
+        return bool(marke.get("abgeschlossen")) or any(b["gesendet"] for b in self.speicher.buchungen(marke.get("kennung")))
 
     def automatik_pruefen(self) -> str | None:
         """Hintergrund: Bestellt die Zielwoche, wenn die Automatik eingeschaltet und fällig ist. Gibt zurück, was geschah
@@ -458,8 +463,11 @@ class Zustand:
                 self._auto["meldung"] = text
             return "spaeter"
 
-        def abschliessen() -> str:
-            self.speicher.automatik_woche_setzen(mensamax.montag(regeln.lokal(jetzt).date()).isoformat())
+        woche = mensamax.montag(regeln.lokal(jetzt).date()).isoformat()
+
+        def abschliessen(abgeschlossen: bool = True) -> str:
+            if abgeschlossen:
+                self.speicher.automatik_woche_setzen({"woche": woche, "kennung": kennung, "abgeschlossen": True})
             with self._auto_sperre:
                 self._auto["meldung"] = None
                 self._auto["naechster_versuch"] = None
@@ -523,7 +531,7 @@ class Zustand:
                     if not jetzt_einst.ein:
                         return "Automatisch bestellen wurde inzwischen ausgeschaltet – nichts gesendet."
                     if automatik_modul.zielwoche(self.jetzt(), jetzt_einst.wochen_voraus) != ziel:
-                        return "„Wie weit im Voraus“ wurde inzwischen geändert – nichts gesendet."
+                        return automatik_modul.VORLAUF_GEAENDERT
                     preis = preise.get((kind, tag.isoformat()))
                     if preis is None or jetzt_einst.preis_max_cent is None or preis > jetzt_einst.preis_max_cent:
                         return "Die Preisgrenze wurde inzwischen gesenkt – nichts gesendet."
@@ -537,27 +545,31 @@ class Zustand:
                         ergebnis, senden = buchen_modul.planen(self.speicher, kennung, "bestellen", vorschau, auswahl, jetzt, konten)
                         # Ergänzungen der Automatik: Tage ohne lesbaren Stand nie als „nicht bestellt“, übersprungene Tage mit Grund
                         ergebnis.update(automatik_modul.ergebnis_zusatz(vorschau, ergebnis))
-                        if not senden:
+                        if senden:  # vor dem ersten möglichen Senden: die Kalenderwoche gehört ab jetzt zu diesem Lauf
+                            self.speicher.automatik_woche_setzen({"woche": woche, "kennung": kennung, "abgeschlossen": False})
+                        else:
                             self.speicher.bestellanfrage_ersetzen(kennung, ergebnis, jetzt)
                     if senden:  # ohne Schreibsperre: der Browserlauf dauert
                         buchen_modul.ausfuehren(self.speicher, geheim, kennung, "bestellen", ergebnis, senden, self.jetzt, kanal,
                                                 self.buchen_fn or buchen_modul.mensamax.buchen, vor_klick)
-                    wiederholen = self._automatik_nachbereiten(kennung, letzter)
+                    folge = self._automatik_nachbereiten(kennung, letzter)
         except abruf_modul.AbrufBelegt:
             return spaeter("Ein anderer MensaMax-Abruf lief gerade.", automatik_modul.PAUSE_BELEGT, zaehlt=False)
         except buchen_modul.BuchungAbgelehnt as fehler:
             return aufgeben(str(fehler)) if letzter else spaeter(str(fehler))
         self.auffrischen()
-        if wiederholen:
+        if folge == "vorlauf":  # nichts gesendet, weil der Vorlauf geändert wurde: die neue Zielwoche darf diese Woche noch laufen
+            return abschliessen(abgeschlossen=False)
+        if folge == "wiederholen":
             return spaeter("MensaMax hat die Bestellung nicht angenommen (Seite nicht erreichbar oder nicht lesbar), es wurde nichts "
                            "gesendet.")
         return abschliessen()
 
-    def _automatik_nachbereiten(self, kennung: str, letzter: bool) -> bool:
+    def _automatik_nachbereiten(self, kennung: str, letzter: bool) -> str:
         """Trennt im Ergebnis, was MensaMax zuletzt belastbar zeigte, davon, ob die Automatik gesendet hat: Ein nicht gesendeter
         Tag ohne lesbaren Stand heißt „Stand unbekannt“, ein inzwischen schon bestellter „schon bestellt“. Protokolliert, was
-        tatsächlich gesendet und bestätigt wurde. Gibt True zurück, wenn nichts gesendet wurde, weil MensaMax nicht lesbar war,
-        und noch ein Versuch bleibt (die Woche bleibt dann offen)."""
+        tatsächlich gesendet und bestätigt wurde. Rückgabe: "wiederholen" (nichts gesendet, weil MensaMax nicht lesbar war, und
+        noch ein Versuch bleibt), "vorlauf" (nichts gesendet, weil „Wie weit im Voraus“ geändert wurde) oder "fertig"."""
         zeilen = self.speicher.buchungen(kennung)
         daten = self.speicher.daten()
         ergebnis = self.speicher.bestellanfrage_laden(kennung) or {}
@@ -581,7 +593,11 @@ class Zustand:
         self.speicher.protokollieren("mensamax-automatik", kennung, bool(zeilen) and bestaetigt == len(zeilen),
                                      f"{len(zeilen)} geplant, {gesendet} gesendet, {bestaetigt} bestätigt"
                                      + (" – neuer Versuch folgt" if wiederholen else ""), self.jetzt())
-        return wiederholen
+        if wiederholen:
+            return "wiederholen"
+        if zeilen and gesendet == 0 and all(b["grund"] == automatik_modul.VORLAUF_GEAENDERT for b in zeilen):
+            return "vorlauf"
+        return "fertig"
 
     def automatik_termin(self, jetzt: datetime, einst) -> tuple[datetime, date] | None:
         """Nächster Lauf nach derselben Regel wie automatik_pruefen: Montag 6:30 der ersten Woche, die noch nicht gelaufen ist und
