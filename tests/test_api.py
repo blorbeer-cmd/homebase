@@ -418,11 +418,14 @@ class FamilienbildschirmA4(ServerTest):
 
     def test_kuechentablet_sieht_alltag_aber_keine_privaten_termine(self):
         # Entscheidung vom 07.12.2026: Das Küchentablet kann im Alltag alles, was Eltern können, und sieht deshalb
-        # Guthaben, Preise und Notizen zu Ausnahmen der Kinder. Private Termine und Notizen der Erwachsenen nie.
+        # Guthaben, Preise und Notizen zu Ausnahmen der Kinder. Private Termine, Notizen der Erwachsenen und den Grund einer
+        # Krankheit (FAMILIENALLTAG-REGELN, geschützte Elternansicht; Review PR #22) nie.
         keks = self.anmelden(FAMILIE)
         kinder = {k["id"] for k in self.daten["kinder"]}
         privat = [t["titel"] for t in self.daten["termine"] if t["vertraulich"]]
-        privat += [a["notiz"] for a in self.daten["ausnahmen"] if a.get("notiz") and a.get("kind") not in kinder]
+        privat += [a["notiz"] for a in self.daten["ausnahmen"]
+                   if a.get("notiz") and (a.get("kind") not in kinder or a["art"] == "krank")]
+        self.assertTrue(any(a["art"] == "krank" and a.get("notiz") for a in self.daten["ausnahmen"]))
         felder = set()
         for pfad in ("/api/woche?datum=2026-11-30", *(f"/api/tag?datum=2026-12-0{t}" for t in range(1, 7)), "/api/tag"):
             with self.subTest(pfad=pfad):
@@ -432,7 +435,8 @@ class FamilienbildschirmA4(ServerTest):
                 felder |= set(alle_schluessel(json.loads(inhalt)))
                 for text in privat:
                     self.assertNotIn(text, inhalt)
-        self.assertTrue({"guthaben", "preis_cent", "abwesend_notiz"} <= felder)
+        self.assertTrue({"guthaben", "preis_cent"} <= felder)
+        self.assertNotIn("abwesend_notiz", felder)
 
     def test_eltern_sehen_dieselben_angaben_vollstaendig(self):
         keks = self.anmelden(ELTERN)

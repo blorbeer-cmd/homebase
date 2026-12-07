@@ -3737,6 +3737,28 @@ class OberflaecheA6(unittest.TestCase):
         ansicht_oeffnen(seite, "#/heute")
         seite.locator(".abhol-uebersicht").wait_for()
 
+    def test_dashboard_knopf_behaelt_den_entwurf_einer_ausnahme(self):
+        # Review PR #22: Der Wechsel darf eine begonnene Eingabe nicht verwerfen. Der Hinweis unter der Notiz sagt, wer sie liest.
+        self.planen_einrichten()
+        for breite, hoehe in ((375, 812), (1024, 768)):
+            with self.subTest(breite=breite):
+                seite = self.seite(FAMILIE, breite, hoehe, "light")
+                seite.get_by_role("heading", name="Heute").wait_for()
+                seite.evaluate("location.hash = '#/organisieren/ausnahmen'")
+                seite.locator("#a-art").wait_for()
+                seite.locator("#a-art").select_option("krank")
+                feld = seite.locator("#a-notiz").locator("xpath=..")
+                self.assertIn("nur für die Eltern", feld.inner_text())
+                seite.locator("#a-art").select_option("frueher_abholen")
+                self.assertIn("auf dem Küchentablet", feld.inner_text())
+                seite.locator("#a-notiz").fill("Notiz (erfunden)")
+                knopf = seite.get_by_role("button", name="Dashboard")
+                vorher = knopf.get_attribute("aria-pressed")
+                knopf.click()
+                self.assertNotEqual(knopf.get_attribute("aria-pressed"), vorher)
+                self.assertEqual(seite.locator("#a-notiz").input_value(), "Notiz (erfunden)")
+                self.assertEqual(seite.locator("#a-art").input_value(), "frueher_abholen")
+
     def test_unterbrochene_abmeldung_sperrt_ansicht_bis_zur_bestaetigung(self):
         seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
         seite.route("**/api/abmelden", lambda route: route.abort("internetdisconnected"))

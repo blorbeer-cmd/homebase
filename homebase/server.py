@@ -723,7 +723,7 @@ def termin_stand(termin: dict) -> str:
 
 def planung_als_json(z: "Zustand", person: str | None, rolle: str = ELTERN) -> dict:
     """Alles, was die Planungsansicht braucht (Rohwerte zum Bearbeiten). Das Küchentablet sieht Ausnahmen der Erwachsenen
-    nur neutral, wie ein anderer Elternteil."""
+    nur neutral, wie ein anderer Elternteil, und keine Notiz zu „Krank“."""
     if z.speicher is None:
         return {"aenderbar": False}
     roh = z.speicher.roh()
@@ -742,6 +742,8 @@ def planung_als_json(z: "Zustand", person: str | None, rolle: str = ELTERN) -> d
         if a["art"] in daten_modul.AUSNAHME_ARTEN_PERSON and (rolle != ELTERN or person not in (None, a["person"])):
             # Nur die für die gemeinsame Planung nötige Abwesenheit ausgeben.
             a = {**{k: a[k] for k in ("id", "person", "datum", "von", "bis") if k in a}, "art": "nicht_verfuegbar"}
+        elif a["art"] == "krank" and rolle != ELTERN:
+            a = {k: v for k, v in a.items() if k != "notiz"}  # Krankheitsgrund nur für die Eltern
         ausnahmen.append(a)
     return {
         "aenderbar": True,

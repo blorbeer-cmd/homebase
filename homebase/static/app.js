@@ -461,6 +461,8 @@ function dashboardSetzen(ein) {
   dashboardWahl = ein ? "ein" : "aus";
   try { localStorage.setItem(DASHBOARD_SCHLUESSEL, dashboardWahl); } catch { /* gesperrt oder voll: gilt bis zum Neuladen */ }
   ansichtsartSetzen();
+  // Ein begonnener Entwurf oder eine angezeigte Vorschau bleibt erhalten; die Ansicht folgt beim nächsten Wechsel.
+  if (inhalt.querySelector(".vorschau-box:not(:empty), .vorschau-laedt, form[data-entwurf]")) return;
   route();
 }
 
@@ -4647,7 +4649,7 @@ function ausnahmeFormular(planung, vorgabe, { handy = false } = {}) {
     holt: feldZeile("Wer holt ab?", "a-holt", holt),
     von: feldZeile("Von (Uhrzeit)", "a-von", zeitVon),
     zbis: feldZeile("Bis (Uhrzeit)", "a-zbis", zeitBis),
-    notiz: feldZeile("Notiz zum Kind (für beide Eltern sichtbar, freiwillig)", "a-notiz", notiz),
+    notiz: feldZeile("Notiz zum Kind (freiwillig)", "a-notiz", notiz, " "),
   };
   // Handy: Datum und Zeitraum wählt der Monatskalender; die Datumsfelder bleiben versteckt die Werte.
   if (handy) zustand.zeitraumKalender = null;  // ein neues Formular beginnt ohne halbe Auswahl
@@ -4681,6 +4683,10 @@ function ausnahmeFormular(planung, vorgabe, { handy = false } = {}) {
     zeilen.von.hidden = zeilen.zbis.hidden = !["nicht_verfuegbar", "laenger_arbeiten"].includes(art.value);
     zeilen.von.querySelector("p")?.remove();
     if (art.value === "nicht_verfuegbar") zeilen.von.append(el("p", { class: "small muted" }, "Ohne Uhrzeit gilt der ganze Tag."));
+    // Wer die Notiz liest: Ein Krankheitsgrund bleibt bei den Eltern, alle anderen Notizen zeigt auch das Küchentablet.
+    zeilen.notiz.querySelector("p").textContent = art.value === "krank"
+      ? "Sichtbar nur für die Eltern, nicht auf dem Küchentablet."
+      : "Sichtbar für die Eltern und auf dem Küchentablet.";
     ungueltig();
   }
 

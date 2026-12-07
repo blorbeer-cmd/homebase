@@ -143,7 +143,8 @@ def _kind_tag(daten, kind, tag, jetzt, einst, rolle, person) -> tuple[dict, list
         info["abwesend"] = plan.schliesstag
     elif plan.krank:
         info["abwesend"] = "Krank · bleibt zu Hause"
-        notiz = _ausnahme(daten, plan.krank_ausnahme).get("notiz")
+        # Ein Krankheitsgrund ist privat und bleibt in der Elternansicht, nie auf dem Küchentablet (FAMILIENALLTAG-REGELN).
+        notiz = _ausnahme(daten, plan.krank_ausnahme).get("notiz") if rolle == ELTERN else None
         if notiz:
             info["abwesend_notiz"] = notiz
     elif not plan.plan_bekannt:

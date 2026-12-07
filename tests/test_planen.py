@@ -211,6 +211,21 @@ class PlanenApi(ServerTest):
         _, inhalt = self.anfrage("GET", "/api/tag?datum=2026-12-02", keks=familie)
         self.assertIn("Arzttermin", inhalt)
 
+        # Der Grund einer Krankheit bleibt in der Elternansicht: nicht in Tag, Woche oder Planung des Küchentablets,
+        # auch nicht für einen schon gespeicherten Eintrag (Review PR #22). Die Abwesenheit selbst sieht es.
+        krank = {"art": "krank", "kind": "jonas", "von": "2026-12-03", "bis": "2026-12-03", "notiz": "Fieber (erfunden)"}
+        self.json("POST", "/api/ausnahmen", {"ausnahme": krank, "anfrage_id": "ui-anfrage-02"}, status=201)
+        for pfad in ("/api/tag?datum=2026-12-03", "/api/woche?datum=2026-11-30", "/api/planung"):
+            with self.subTest(pfad=pfad):
+                self.assertIn("Fieber (erfunden)", self.anfrage("GET", pfad, keks=self.keks)[1])
+                _, inhalt = self.anfrage("GET", pfad, keks=familie)
+                self.assertNotIn("Fieber", inhalt)
+        jonas = next(k for k in self.json("GET", "/api/tag?datum=2026-12-03")["tag"]["kinder"] if k["id"] == "jonas")
+        self.assertEqual(jonas["abwesend_notiz"], "Fieber (erfunden)")
+        _, inhalt = self.anfrage("GET", "/api/tag?datum=2026-12-03", keks=familie)
+        jonas = next(k for k in json.loads(inhalt)["tag"]["kinder"] if k["id"] == "jonas")
+        self.assertEqual((jonas["abwesend"], jonas.get("abwesend_notiz")), ("Krank · bleibt zu Hause", None))
+
         self.json("DELETE", f"/api/ausnahmen/{antwort['id']}")
         self.json("DELETE", f"/api/ausnahmen/{antwort['id']}", status=404)
         tag = self.json("GET", "/api/tag?datum=2026-12-02")["tag"]

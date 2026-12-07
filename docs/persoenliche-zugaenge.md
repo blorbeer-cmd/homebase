@@ -17,7 +17,8 @@ für heute und morgen mit Status als Text. Die Woche bleibt über den Reiter err
 Der Server leitet die Person aus dem verwendeten Code ab. Der Gerätezugang darf seit 07.12.2026 im
 Alltag alles wie die Eltern (Ausnahmen, Essen bestellen und abbestellen, Termine umplanen, Abrufen)
 und sieht dafür Guthaben, Preise und Notizen zu Kinderausnahmen. Er erhält keine vertraulichen
-Termintitel und keine privaten Gründe der Erwachsenen; Familie, Quellen, Einstellungen,
+Termintitel, keine privaten Gründe der Erwachsenen und nicht den Grund einer Krankheit (Notiz zu
+„Krank“, auch nicht in Tag, Woche oder Planung); Familie, Quellen, Einstellungen,
 Wochenrhythmus und Codes bleiben bei den Eltern. Änderungen vom Gerätezugang tragen keine Person.
 Den Titel vertraulicher Erwachsenentermine im persönlichen Kalender sieht die zugeordnete
 Person. Bei vertraulichen Terminen im gemeinsamen Kalender zählt die Zuordnung zum Termin.

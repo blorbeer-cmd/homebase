@@ -12,9 +12,10 @@ Abweichung melden.
    sehen nur berechtigte Personen. Ausnahme Küchentablet (Entscheidung des Nutzers vom 07.12.2026,
    Ergänzung zu `GEMEINSAME_REGELN.md` Abschnitt 7): Es steht im Haushalt und darf im Alltag alles,
    was Eltern dürfen (Ausnahmen, Essen bestellen, Termine umplanen, Abrufen), und sieht dafür
-   Guthaben, Preise und Notizen zu Ausnahmen der Kinder. Titel privater Termine und private Gründe
-   der Erwachsenen erhält es nie; Familie, Quellen, Einstellungen, Wochenrhythmus und Codes bleiben
-   den Eltern vorbehalten.
+   Guthaben, Preise und Notizen zu Ausnahmen der Kinder. Titel privater Termine, private Gründe
+   der Erwachsenen und den Grund einer Krankheit (Notiz zu „Krank“, `FAMILIENALLTAG-REGELN.md`)
+   erhält es nie; Familie, Quellen, Einstellungen, Wochenrhythmus und Codes bleiben den Eltern
+   vorbehalten.
 2. **Verlässliche Aussagen:** Ein falscher Erfolg ist schlimmer als „Stand unbekannt“. Jede
    Anzeige nennt Quelle und Stand; Aktionen werden beim Anbieter erneut gelesen und pro Kind und
    Tag bestätigt.
