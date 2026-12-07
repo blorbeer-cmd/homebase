@@ -429,10 +429,10 @@ input.datum-wahl { width: auto; background: var(--sheet); }
     content: "?"; position: absolute; inset: var(--space-1) auto auto 2px; font-size: 0.6875rem; font-weight: 650;
   }
   .uebersicht-zeile[data-stand-unklar] .handy-wochentag::before { content: none; }
-  /* Kleine Kürzel, aber 44 px hohe Berührungsfläche (die Ränder ragen in den Zeilenabstand) */
+  /* Kleine Kürzel, aber 44 px hohe Berührungsfläche; sie beginnt unter dem Datum (keine Überlappung) und ragt nur nach unten in den Zeilenabstand */
   .kuerzel-mini {
     display: flex; flex-wrap: wrap; align-content: center; gap: 3px; min-width: var(--touch); min-height: var(--touch);
-    margin: -6px 0 -10px -4px; padding: 0 4px; border: 0; border-radius: var(--radius-s); background: transparent; cursor: pointer;
+    margin: 2px 0 -8px -4px; padding: 0 4px; border: 0; border-radius: var(--radius-s); background: transparent; cursor: pointer;
   }
   .kuerzel-mini:hover .marke { box-shadow: 0 0 0 2px var(--plum); }
   .kuerzel-mini:focus-visible { outline: 3px solid var(--plum); outline-offset: -2px; }
@@ -821,6 +821,10 @@ input[type="text"] {
 .termin-verschiebung { margin: 0 0 var(--space-2); }
 .dialog-head > button { flex: none; }
 .dialog-head > h2 { min-width: 0; }
+/* Kleines Kreuz zum Schließen (Essensfenster): 44 px Berührungsfläche, ohne Rahmen */
+.dialog-kreuz { display: inline-grid; place-items: center; width: var(--touch); height: var(--touch); margin: calc(-1 * var(--space-2)); padding: 0; border: 0; background: transparent; color: var(--muted-ink); }
+.dialog-kreuz:hover { background: var(--lilac); color: var(--plum); }
+.dialog-kreuz .icon { width: 20px; height: 20px; }
 
 /* Datumsleiste: "Heute" bzw. "Diese Woche" steht immer links und springt nicht */
 .datum-nav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }

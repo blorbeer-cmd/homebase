@@ -39,7 +39,8 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
   mit Uhrzeit, ein Termin aus veraltetem Kalender mit „(Stand veraltet)“. Ohne Ausnahme steht „Kita wie geplant“ bzw. „Keine Kita“. Ein Tipp auf die
   Zeile oder das Datum öffnet den Tag. Das Essen je Kind steht als kleine Kürzel (mit ✓, ✕, – oder ?)
   unter dem Datum; zusammen sind sie ein Knopf (44 px Berührungsfläche), der das Essen des Tages mit
-  ausgeschriebenem Status je Kind öffnet und von dort die Details eines Kindes. Waagerechtes Wischen über die Liste wechselt die
+  ausgeschriebenem Status je Kind öffnet und von dort die Details eines Kindes. Das Essensfenster
+  schließt ein kleines Kreuz oben rechts oder ein Tipp neben das Fenster. Waagerechtes Wischen über die Liste wechselt die
   Woche; passt der Wochentitel daneben ganz in die Zeile, stehen dafür zusätzlich Pfeile mit
   voller Berührungsfläche neben dem Datum (sonst bleiben Wischen und Monatskalender). Ein unklarer Stand steht einmal als Text über der Liste
   und als „?“ am Datum des Tages; eine Zeile ohne bekannte Änderung nennt dann „Stand unklar“

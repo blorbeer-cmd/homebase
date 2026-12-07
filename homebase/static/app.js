@@ -216,6 +216,7 @@ const ICONS = {
   organisieren: ["M4 6l2 2 3-4", "M4 13l2 2 3-4", "M12 7h8", "M12 14h8", "M12 20h8"],
   zuhause: ["M3 11 12 4l9 7", "M5 10v10h14V10", "M10 20v-5h4v5"],
   essen: ["M7 3v18", "M4 3v5a3 3 0 0 0 6 0V3", "M17 21V3c-2 1.5-3 4-3 7s1 4 3 4"],
+  schliessen: ["M6 6l12 12", "M18 6 6 18"],
   links: ["M15 6l-6 6 6 6"],
   rechts: ["M9 6l6 6-6 6"],
   unten: ["M6 9l6 6 6-6"],
@@ -1533,7 +1534,7 @@ function kuerzelKlasse(e) {
 // Kleine Essenskürzel der Wochenzeile am Handy: ein gemeinsamer Knopf (volle Berührungsfläche) öffnet das Essen des Tages
 // mit dem ausgeschriebenen Status je Kind; von dort geht es zu den Details eines Kindes.
 function kuerzelMini(tag) {
-  return el("button", { type: "button", class: "kuerzel-mini", "aria-haspopup": "dialog",
+  return el("button", { type: "button", class: "kuerzel-mini", "aria-haspopup": "dialog", "data-datum": tag.datum,
     "aria-label": `Essen am ${tag.titel}: ${tag.kinder.map((k) => `${k.name} ${k.essen.text}`).join(", ")}. Details öffnen`,
     onclick: (ev) => essenTagDetails(tag, ev.currentTarget) },
   tag.kinder.map((k) => el("span", { class: `marke ${kuerzelKlasse(k.essen)}`, "aria-hidden": "true" },
@@ -2023,9 +2024,12 @@ function wochenAusnahmen(tag) {
     if (name && !gruppen.get(schluessel).namen.includes(name)) gruppen.get(schluessel).namen.push(name);
   };
   // Ein vorläufiger Punkt (aus veraltetem Kalender) trägt das wie im Tag am Eintrag selbst.
+  // Ein offenes Bringen oder Abholen trägt die Notiz der Ausnahme, die die Uhrzeit geändert hat.
+  const kinder = new Map(tag.kinder.map((k) => [k.id, k]));
   for (const h of tag.hinweise) {
-    hinzu(`offen|${h.text}|${Boolean(h.vorlaeufig)}`, { offen: true, sort: 0, text: h.text,
-      notiz: h.vorlaeufig ? "Vorläufig: Kalender veraltet" : null }, namen.get(h.kind));
+    const plan = h.art === "abholung_offen" ? kinder.get(h.kind)?.abholen : h.art === "bringen_offen" ? kinder.get(h.kind)?.bringen : null;
+    const notiz = [plan?.notiz, h.vorlaeufig ? "Vorläufig: Kalender veraltet" : null].filter(Boolean).join(" · ") || null;
+    hinzu(`offen|${h.text}|${notiz || ""}`, { offen: true, sort: 0, text: h.text, notiz }, namen.get(h.kind));
   }
   for (const kind of tag.kinder) {
     if (kind.abwesend) {
@@ -4685,6 +4689,15 @@ handyBreite.addEventListener("change", () => {
 for (const knopf of document.querySelectorAll("[data-schliessen]")) {
   knopf.addEventListener("click", () => knopf.closest("dialog").close());
 }
+// Essensfenster (Wunsch des Nutzers vom 07.12.2026): kleines Kreuz statt „Schließen“, ein Tipp neben das Fenster schließt es auch.
+for (const kreuz of document.querySelectorAll(".dialog-kreuz")) kreuz.append(icon("schliessen"));
+document.getElementById("essen-dialog")?.addEventListener("click", (ereignis) => {
+  const dialog = ereignis.currentTarget;
+  if (ereignis.target !== dialog) return;  // Klicks auf den Inhalt treffen dessen Elemente
+  const r = dialog.getBoundingClientRect();
+  const innen = ereignis.clientX >= r.left && ereignis.clientX <= r.right && ereignis.clientY >= r.top && ereignis.clientY <= r.bottom;
+  if (!innen) dialog.close();
+});
 
 let essenDetailsAnsicht = null;  // {kind, datum} des offenen Detailfensters
 function essenDetailsAuffrischen() {
@@ -4703,10 +4716,17 @@ function essenTagDetails(tag, ausloeser) {
   essenDetailsAnsicht = { kind: null, datum: tag.datum };
   essenTagInhalt(tag);
   if (dialog.open) return;
-  dialog.addEventListener("close", () => { essenDetailsAnsicht = null; ausloeser.focus(); }, { once: true });
+  // Wurde die Woche inzwischen neu gezeichnet (Abruf, Verbindung), geht der Fokus an den neuen Essensknopf desselben Tages.
+  dialog.addEventListener("close", () => {
+    essenDetailsAnsicht = null;
+    (ausloeser.isConnected ? ausloeser : document.querySelector(`.kuerzel-mini[data-datum="${tag.datum}"]`))?.focus();
+  }, { once: true });
   dialog.showModal();
 }
 function essenTagInhalt(tag) {
+  // Beim Auffrischen bleibt der Fokus am entsprechenden Knopf (Kennzeichen data-fokus), auch wenn der Inhalt ersetzt wird.
+  const huelle = document.getElementById("essen-dialog");
+  const fokus = huelle.contains(document.activeElement) ? document.activeElement.dataset.fokus || null : null;
   document.getElementById("essen-titel").textContent = `Essen · ${tag.titel}`;
   document.getElementById("essen-inhalt").replaceChildren(el("ul", { class: "essen-tag-liste" }, tag.kinder.map((kind) =>
     el("li", {},
@@ -4719,6 +4739,7 @@ function essenTagInhalt(tag) {
         essenDetailsInhalt(kind, tag);
         document.querySelector("#essen-dialog [data-schliessen]")?.focus();
       }, "aria-label": `Details zu ${kind.name}` }, "Details")))));
+  if (fokus) [...huelle.querySelectorAll("[data-fokus]")].find((x) => x.dataset.fokus === fokus)?.focus({ preventScroll: true });
 }
 
 function essenDetails(kind, tag, ausloeser) {

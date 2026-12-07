@@ -614,23 +614,54 @@ class OberflaecheA6(unittest.TestCase):
         dialog.wait_for()
         self.assertIn("Mila: Abbestellt", dialog.inner_text())
         self.assertIn("Jonas: Bestellt", dialog.inner_text())
+        # Statt „Schließen“ ein kleines Kreuz (44 px Fläche); ein Tipp neben das Fenster schließt es, einer hinein nicht.
+        kreuz = dialog.get_by_role("button", name="Schließen")
+        self.assertEqual(kreuz.inner_text().strip(), "")
+        self.assertGreaterEqual(min(kreuz.bounding_box()["width"], kreuz.bounding_box()["height"]), 44)
+        box = dialog.bounding_box()
+        seite.mouse.click(box["x"] + 20, box["y"] + box["height"] - 6)
+        self.assertTrue(dialog.is_visible())
+        seite.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] + 30)
+        dialog.wait_for(state="hidden")
+        montag.tap()
+        dialog.wait_for()
         dialog.get_by_role("button", name="Details zu Jonas").tap()
         seite.get_by_role("dialog", name="Jonas · Montag, 30. November").wait_for()
         seite.keyboard.press("Escape")
         self.warte_bis(seite, lambda: montag.evaluate("e => e === document.activeElement"), "Fokus zurück am Essen-Knopf")
         # Notizen stehen an ihrer Ausnahme; „Isst nicht mit“ erscheint mit Notiz; ein vorläufiger Punkt sagt das (Review PR #27).
         zeilen_text = seite.evaluate("""() => wochenAusnahmen({
-            hinweise: [{ text: "14:30 · Abholung offen", kind: "mila", vorlaeufig: true }], entfaellt: [],
+            hinweise: [{ art: "abholung_offen", text: "14:30 · Abholung offen", kind: "mila", vorlaeufig: true }], entfaellt: [],
             kinder: [
               { id: "jonas", name: "Jonas", kita: true,
                 bringen: { zeit: "09:00", person: "Papa", offen: false, abweichung: true, notiz: "Frühstück zu Hause" },
                 abholen: { zeit: "13:15", person: "Papa", offen: false, abweichung: true, notiz: "Bus um 13:30" } },
               { id: "mila", name: "Mila", kita: true, essen_verzicht: { notiz: "Proviant dabei" },
                 bringen: { zeit: "07:45", person: "Mama", offen: false, abweichung: false },
-                abholen: { zeit: null, person: null, offen: true, abweichung: false } },
+                abholen: { zeit: "14:30", person: null, offen: true, abweichung: true, notiz: "Kita schließt früher" } },
             ] }).map((a) => `${a.text} | ${a.meta}`)""")
-        self.assertEqual(zeilen_text, ["14:30 · Abholung offen | Mila · Vorläufig: Kalender veraltet", "Papa bringt · 09:00 | Jonas · Frühstück zu Hause",
+        self.assertEqual(zeilen_text, ["14:30 · Abholung offen | Mila · Kita schließt früher · Vorläufig: Kalender veraltet", "Papa bringt · 09:00 | Jonas · Frühstück zu Hause",
                                        "Papa holt ab · 13:15 | Jonas · Bus um 13:30", "Isst nicht mit | Mila · Proviant dabei"])
+        # Datum und Essen haben getrennte Tippflächen (Review PR #27): Die Essensfläche beginnt unter dem Datum.
+        for i in range(7):
+            datum_box = zeilen.nth(i).locator(".handy-wochendatum").bounding_box()
+            self.assertGreaterEqual(zeilen.nth(i).locator(".kuerzel-mini").bounding_box()["y"], datum_box["y"] + datum_box["height"] - 0.5, i)
+        # Per Tastatur geöffnet: Beim Neuzeichnen (Verbindung weg) bleibt der Fokus am Detailknopf, beim Schließen am Essensknopf.
+        montag.focus()
+        alter_knopf = montag.element_handle()
+        seite.keyboard.press("Enter")
+        dialog.wait_for()
+        dialog.get_by_role("button", name="Details zu Jonas").focus()
+        seite.context.set_offline(True)
+        self.addCleanup(lambda: seite.context.set_offline(False))
+        self.warte_bis(seite, lambda: "Stand unbekannt" in dialog.inner_text(), "Dialog zeigt den Offline-Stand")
+        self.assertEqual(seite.evaluate("document.activeElement?.dataset.fokus"), "essen-kind-jonas")
+        self.assertFalse(alter_knopf.evaluate("e => e.isConnected"), "Die Woche wurde neu gezeichnet")
+        seite.keyboard.press("Escape")
+        self.warte_bis(seite, lambda: seite.evaluate(
+            "document.activeElement?.matches('.kuerzel-mini[data-datum=\"2026-11-30\"]') && document.activeElement.isConnected"),
+            "Fokus zurück am aktuellen Essensknopf")
+        seite.context.set_offline(False)
         # Tipp auf das Datum öffnet den Tag wie der Link.
         zeilen.nth(2).locator(".handy-wochendatum").tap()
         self.warte_bis(seite, lambda: seite.evaluate("location.hash") == "#/tag/2026-12-02", "Tag nach Tipp aufs Datum")
