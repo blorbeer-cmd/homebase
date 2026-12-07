@@ -2,6 +2,16 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Echte Daten auf dem Home-Lab-Server (Schritt 6, ADR 0007)
+
+**Auftrag vom 06.12.2026** (Nutzer: „mach das“ zu den Schritten 5 bis 7 aus ADR 0007 im Home-Lab-Repo): homebase liest Google und
+MensaMax auf dem Mini-PC, im Heimnetz hinter Traefik, auch vor dem Fernzugang. Umsetzung hinter dem Schalter `HOMEBASE_SERVER`
+(standardmäßig aus): Startregel statt „nur localhost“ (Proxy, nur persönliche Codes, Zugangsdaten auf eigenem eingehängtem
+Datenträger), Einrichtung der Zugänge per SSH (Google mit eingefügter Rückleitungsadresse), Zeitplan-Dienst (Google alle 10 Minuten,
+MensaMax 6 und 14 Uhr, Sperre `abruf.allein`). `HOMEBASE_BUCHEN` bleibt aus; die erste echte Buchung macht der Nutzer. Fernzugang mit
+echten Daten nur im Server-Betrieb. Details: [`docs/server-betrieb.md`](server-betrieb.md). Baut auf PR #15 (Fernzugang) auf.
+Stack und Anleitung für den Umzug: Home-Lab-Repo (Schritt 7). Nur erfundene Daten und Simulatoren. Abschluss als Draft-PR.
+
 ## Anmeldung über Cloudflare Access (Fernzugang, Schritt 3)
 
 **Auftrag vom 06.12.2026** (Nutzer: Konzept freigegeben, ADR 0007 im Home-Lab-Repo gemergt; „mache die Anpassung bitte in einer
