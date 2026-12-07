@@ -1160,10 +1160,14 @@ class OberflaecheA6(unittest.TestCase):
         seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
         self.warte_bis(seite, lambda: senden.is_disabled(), "Bestätigung offline gesperrt")
         self.assertIn("Stand unbekannt", seite.locator(".vorschau-box").inner_text())
+        # Bannertexte mitschreiben: Wieder online kann ein zweites Neuladen (Browserereignis und das hier ausgelöste) den Hinweis
+        # gleich wieder durch den normalen Stand ersetzen. Geprüft wird, dass er beim Verwerfen erschien.
+        seite.evaluate("""() => { window.__banner = []; const b = document.getElementById('banner');
+            new MutationObserver(() => window.__banner.push(b.textContent)).observe(b, { childList: true, characterData: true, subtree: true }); }""")
         seite.context.set_offline(False)
         seite.evaluate("() => window.dispatchEvent(new Event('online'))")
         self.warte_bis(seite, lambda: seite.locator(".vorschau-box").count() == 0, "Vorschau verworfen")
-        self.assertIn("Wieder verbunden", seite.locator("#banner").inner_text())
+        self.warte_bis(seite, lambda: any("Wieder verbunden" in t for t in seite.evaluate("window.__banner")), "Hinweis „Wieder verbunden“")
         self.assertIn("Essen fehlt", seite.locator(".handy-essen-aufruf").inner_text())
         seite.get_by_role("button", name="Bestellen", exact=True).click()
         self.warte_bis(seite, lambda: senden.count() == 1 and senden.is_enabled(), "neue Vorschau bestätigbar")
