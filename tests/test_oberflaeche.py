@@ -558,6 +558,8 @@ class OberflaecheA6(unittest.TestCase):
                                    ("#/woche/2026-11-30", "30.11. – 6.12."), ("#/woche/2026-12-28", "28.12. – 3.1.")):
                     seite.evaluate("(z) => { location.hash = z; }", ziel)
                     self.warte_bis(seite, lambda t=text: datum.inner_text().strip() == t, f"{ziel} im Kopf")
+                    # Die Wochenpfeile blendet ein ResizeObserver erst im nächsten Frame aus: Lage erst danach messen.
+                    seite.evaluate("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
                     heute = seite.locator(".handy-datumkopf").get_by_role("button", name="Heute", exact=True).bounding_box()
                     umschalter = seite.locator(".handy-umschalter").bounding_box()
                     lagen.add(round(heute["x"]))
