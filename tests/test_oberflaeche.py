@@ -177,6 +177,17 @@ class OberflaecheA6(unittest.TestCase):
                 self.assertEqual(seite.get_by_role("link", name="Essen", exact=True).get_attribute("aria-current"), "page")
                 self.assertEqual(liste.locator(".kuerzel").count(), 14)
                 self.assertEqual(seite.get_by_role("heading", name="Essen", level=1).count(), 1)
+                # Wie in der Übersicht: Pfeile, Datum und „Heute“ stehen beisammen, nur das Datenstand-Symbol rechts;
+                # die helle Reiterleiste ist niedriger als der Datumskopf.
+                kopf = seite.locator(".handy-datumkopf")
+                for breite in (430, 320):
+                    seite.set_viewport_size({"width": breite, "height": 640})
+                    datum = datumswahl.bounding_box()
+                    heute = kopf.get_by_role("button", name="Heute", exact=True).bounding_box()
+                    self.assertLessEqual(heute["x"] - (datum["x"] + datum["width"]), 60)  # höchstens der Wochenpfeil dazwischen
+                    stand, rand = kopf.locator(".stand-knopf").bounding_box(), kopf.bounding_box()
+                    self.assertAlmostEqual(stand["x"] + stand["width"], rand["x"] + rand["width"], delta=1)
+                    self.assertLess(seite.locator("main > .unter-reiter").bounding_box()["height"], rand["height"])
                 aufruf = seite.locator(".handy-essen-aufruf")
                 self.assertIn("1 Essen fehlt", aufruf.inner_text())
                 self.assertIn("Jonas · Do 3.12.", aufruf.inner_text())
