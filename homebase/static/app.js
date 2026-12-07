@@ -733,6 +733,12 @@ async function routeZeichnen({ hintergrund = false } = {}) {
       location.reload();
       return;
     }
+    // Der Server sagt bei jedem Abruf, ob er echt bucht. Nach einem Neustart mit geänderter Einstellung gilt dieser Stand, nicht der
+    // von der Anmeldung (sonst stünde in der Vorschau „Simulation“, obwohl echt gebucht wird).
+    if (typeof daten.lesebetrieb === "boolean" && typeof daten.buchen === "boolean") {
+      zustand.lesebetrieb = daten.lesebetrieb;
+      zustand.buchen = daten.lesebetrieb && daten.buchen;
+    }
     offeneAuftraegeAbgleichen(daten, abrufBeginn);
     if (!istAktuell()) return;
     // Eine Antwort auf einen Abruf, der vor einer Störung (Offline, Serverfehler) begann, kann überholt sein: Sie gibt nichts frei
@@ -2480,9 +2486,7 @@ function zeichneEssen(daten, offline) {
   if (mensaFokus) document.getElementById(mensaFokus)?.focus({ preventScroll: true });  // Neuzeichnen im Hintergrund
 }
 
-const ECHT_BUCHEN_HINWEIS = "Echtes MensaMax: Gesendet wird erst nach Ihrer Bestätigung der Vorschau, und nur, was die Vorschau zeigt. "
-  + "Danach liest homebase jeden Tag bei MensaMax erneut und meldet nur bestätigte Buchungen als gebucht; sonst steht der Tag auf „unklar“ "
-  + "und wird nie automatisch wiederholt. Bitte nicht gleichzeitig im Programm Familienmensa für dieselben Tage buchen.";
+const ECHT_BUCHEN_HINWEIS = "Echtes MensaMax: Gesendet wird nur, was die Vorschau zeigt. Als gebucht gilt nur, was MensaMax bestätigt.";
 
 // Bestellung über einen längeren Zeitraum für ein oder mehrere Kinder (nur Vorschau, wie die Serienbestellung in MensaMax).
 // Essen auf dem Handy (persönliche Zugänge): gleicher Kopf wie die Übersicht, eine Zeile je Tag, Wischen wechselt die Woche.
@@ -2636,8 +2640,8 @@ function zeitraumBestellen(daten) {
   const aktion = () => aktionen.find((a) => a.feld.checked).wert;
   const erklaeren = () => {
     erklaerung.textContent = aktion() === "bestellen"
-      ? "Für ein oder mehrere Kinder alle Kita-Tage mit Mittagessen in einem Zeitraum. Tage ohne Kita, Krankheit, Schließtage und schon bestellte Essen werden ausgelassen."
-      : "Alle bestellten Essen im Zeitraum abbestellen, z. B. für Urlaub. Tage ohne Bestellung werden ausgelassen, Tage nach Ablauf der Abbestellfrist zum Prüfen gemeldet.";
+      ? "Alle Kita-Tage mit Mittagessen im Zeitraum. Freie, kranke und schon bestellte Tage werden ausgelassen."
+      : "Alle bestellten Essen im Zeitraum abbestellen, z. B. für Urlaub.";
   };
   erklaeren();
   const form = el("form", { class: "einstellungen", novalidate: true, "aria-labelledby": "zeitraum-titel" },
@@ -2732,8 +2736,8 @@ function zeitraumAnzeige(v, anfrage, abbrechen) {
     el("p", { class: "small muted" }, v.frist_regel
       || `Die ${ab ? "Abbestellfrist" : "Bestellfrist"} der Kita ist nicht hinterlegt (Profil → Einstellungen).`),
     meldung, el("div", { class: "actions links" }, knopf, abbrechenKnopf),
-    el("p", { class: "small muted" }, zustand.buchen ? ECHT_BUCHEN_HINWEIS
-      : "Simulation mit Beispieldaten: Es wird nichts bei MensaMax bestellt. Nach dem Senden liest homebase jeden Tag erneut und meldet nur bestätigte Buchungen als gebucht."));
+    el("p", { class: "small muted" }, zustand.buchen ? "Echtes MensaMax: Bestätigen bucht wirklich."
+      : "Simulation mit Beispieldaten: Es wird nichts bei MensaMax bestellt."));
 }
 
 // Bestellantwort lesbar? Sonst ist offen, ob gesendet wurde (Stand unbekannt).
@@ -3121,7 +3125,7 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
         zustand.essenAuftragLaeuft ? "Ein Essensauftrag wird gesendet … Weitere Essensaktionen sind so lange gesperrt."
           : standVeraltet ? "Der aktuelle Stand konnte nicht geladen werden. Essensaktionen sind gesperrt, bis er geladen ist." : ""),
       el("p", { class: "small muted" }, zustand.buchen ? ECHT_BUCHEN_HINWEIS : zustand.lesebetrieb
-        ? "Bestellen und Abbestellen bitte direkt in MensaMax oder im Programm Familienmensa."
+        ? "Bestellen und Abbestellen bitte direkt in MensaMax."
         : "Bestellen und Abbestellen laufen über den MensaMax-Simulator (Beispieldaten).")),
     terminAbschnitt(tag, standVeraltet)].filter(Boolean));
   if (!dialog.open) {

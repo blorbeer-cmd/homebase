@@ -47,8 +47,10 @@ SNAPSHOT_JS = """(label) => {
             return copy.textContent.trim().replace(/\\s+/g, ' ');
         }).filter(Boolean);
         const aktionen = [...cell.querySelectorAll('td[title="Bestellen"], td[title="Stornieren"]')].map(n => n.getAttribute('title'));
+        // Alle Hinweistexte (title) in der Zelle, nur zur Fehlermeldung: zeigt, wie MensaMax eine unbekannte Aktion benennt.
+        const titel = [...new Set([cell, ...cell.querySelectorAll('[title]')].map(n => (n.getAttribute('title') || '').trim()).filter(Boolean))];
         return {id: cell.id, category, classes: cell.className.toLowerCase().trim().split(/\\s+/),
-                text, price: cell.querySelector('.menue-preis')?.innerText || '', aktionen};
+                text, price: cell.querySelector('.menue-preis')?.innerText || '', aktionen, titel};
     });
     // Tage ohne Ausgabe (z. B. Betriebsferien) zeigt MensaMax ohne Menüzelle, nur mit "Keine Ausgabe" und einem Grund.
     // Gelesen werden die innersten Elemente mit diesem Text und die Tagesköpfe ("Mo, 28.12.2026"); ausgewertet in Python.
@@ -345,7 +347,9 @@ class Portal:
                     nein(tag, "Der Preis hat sich seit der Vorschau geändert – nichts gesendet. Bitte die Vorschau neu anzeigen.")
                     continue
                 if zelle.get("aktionen") != [knopf_titel]:
-                    nein(tag, f"MensaMax bietet „{knopf_titel}“ für diesen Tag nicht eindeutig an – nichts gesendet.")
+                    gefunden = [re.sub(r"[^\w .,:+/()-]", "", str(t))[:30] for t in (zelle.get("titel") or [])[:5]]
+                    nein(tag, f"MensaMax bietet „{knopf_titel}“ für diesen Tag nicht eindeutig an (gefunden: "
+                              f"{', '.join(f'„{t}“' for t in gefunden) or 'keine Aufschrift'}) – nichts gesendet.")
                     continue
                 auswahl = '[class~="tdSelected" i]' if not bestellen else ':not([class~="tdSelected" i])'
                 feld = self.frame.locator(f'td[id="{zelle["id"]}"].speiseplan-menue{auswahl}')

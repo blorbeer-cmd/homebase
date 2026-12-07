@@ -1017,6 +1017,7 @@ class LokalerAnbieterPortal(mensamax.Portal):
         self.ablehnen: set[date] = set()
         self.gesperrt: set[date] = set()
         self.ohne_knopf: set[date] = set()
+        self.titel_bestellt = "Stornieren"  # Aufschrift der Aktion an einem bestellten Tag
         self.ohne_gericht: set[date] = set()
         self.dialogtext: str | None = None
         self.nach_senden_defekt = False
@@ -1047,7 +1048,7 @@ class LokalerAnbieterPortal(mensamax.Portal):
             bestellt = tag in self.bestellt
             klassen = "speiseplan-menue" + (" tdSelected" if bestellt else "") + (" tdDisabled" if tag in self.gesperrt else "")
             knopf = "" if tag in self.ohne_knopf else (
-                f'<tr><td title="{"Stornieren" if bestellt else "Bestellen"}" onclick="klick(this)">Auswählen</td></tr>')
+                f'<tr><td title="{self.titel_bestellt if bestellt else "Bestellen"}" onclick="klick(this)">Auswählen</td></tr>')
             zeilen += (f'<td id="td{tag:%Y%m%d}_{i + 1}" class="{klassen}"><table>{knopf}<tr><td><ul>{"" if tag in self.ohne_gericht else "<li>Nudeln</li>"}</ul></td></tr></table>'
                        f'<span class="menue-preis">{preis // 100},{preis % 100:02d} €</span></td>')
         text = self.dialogtext
@@ -1244,6 +1245,22 @@ class KlickablaufImBrowser(unittest.TestCase):
         ergebnis, gesendet = self.buchen(portal, {MONTAG: 380, DIENSTAG: 380})
         self.assertEqual({e["ergebnis"] for e in ergebnis["tage"].values()}, {"nicht_gebucht"})
         self.assertEqual((gesendet, portal.klicks), ([], []))
+
+    def test_unbekannte_aufschrift_beim_abbestellen_wird_nicht_geklickt_und_genannt(self):
+        # Bens Meldung 12/2026: Abbestellen scheiterte mit „bietet Stornieren nicht eindeutig an“. Die Meldung nennt jetzt die
+        # Aufschrift, die MensaMax tatsächlich zeigt, damit sie geprüft und ergänzt werden kann. Geklickt wird sie nie.
+        portal = self.portal(bestellt={MONTAG, DIENSTAG})
+        portal.titel_bestellt = "Neu unbekannt"
+        portal.zeichnen()
+        ergebnis, gesendet = self.buchen(portal, {MONTAG: 380, DIENSTAG: 380}, "abbestellen")
+        for tag in (MONTAG, DIENSTAG):
+            self.assertEqual(ergebnis["tage"][tag]["ergebnis"], "nicht_gebucht")
+            self.assertIn("(gefunden: „Neu unbekannt“)", ergebnis["tage"][tag]["grund"])
+        self.assertEqual((gesendet, portal.klicks, portal.bestellt), ([], [], {MONTAG, DIENSTAG}))
+        portal.ohne_knopf = {MONTAG}
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
+        self.assertIn("(gefunden: keine Aufschrift)", ergebnis["tage"][MONTAG]["grund"])
 
     def test_tag_ohne_menue_wird_nicht_gesendet(self):
         portal = self.portal()
@@ -1472,6 +1489,22 @@ class OberflaecheOhneBuchen(OberflaecheBuchen):
         dialog.get_by_role("button", name="Schließen").click()
         seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember.*Details öffnen")).click()
         self.assertEqual(seite.get_by_role("button", name="Bestellen …").count(), 0)
+
+    def test_buchen_nach_neustart_eingeschaltet_zeigt_echte_vorschau(self):
+        # Bens Meldung 12/2026: Angemeldet vor dem Einschalten, danach stand in der Vorschau „Simulation“, gebucht wurde aber echt.
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/essen/2026-12-07")
+        seite.get_by_text("homebase liest MensaMax nur").wait_for()
+        self.zustand.buchen = True  # Server mit HOMEBASE_BUCHEN=ein neu gestartet, die Seite bleibt angemeldet
+        seite.evaluate("() => route({hintergrund: true})")
+        seite.get_by_role("heading", name="Für einen Zeitraum bestellen oder abbestellen").wait_for()
+        seite.locator("#z-von").fill("2026-12-07")
+        seite.locator("#z-bis").fill("2026-12-08")
+        seite.get_by_role("button", name="Vorschau berechnen").click()
+        box = seite.locator(".zeitraum-ergebnis")
+        box.get_by_text("Anna: 2 zu bestellen", exact=False).wait_for()
+        self.assertIn("Echtes MensaMax", box.inner_text())
+        self.assertNotIn("Simulation", box.inner_text())
 
     # Die geerbten Tests laufen nur mit eingeschaltetem Buchen.
     test_organisieren_essen_zeitraum_bestellen_und_abbestellen_am_handy = None
