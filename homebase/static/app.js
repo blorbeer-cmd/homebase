@@ -5351,7 +5351,8 @@ function rhythmusKarte(planung) {
     tagOffen = true;
     zeichneAnsicht();
     tagTitel.focus({ preventScroll: true });
-    ansicht.scrollIntoView?.({ block: "nearest" });
+    // Der Tag beginnt oben mit Titel und „‹ Woche“, auch wenn er weiter unten in der Woche stand (Review PR #30).
+    tagKopf.scrollIntoView?.({ block: "start" });
   }
 
   function zeichneAnsicht() {
@@ -5434,13 +5435,13 @@ function rhythmusKarte(planung) {
     for (const k of planung.kinder) {
       for (const [t, name] of WOCHENTAGE) {
         const r = woche.kinder[k.id][t];
-        if (r.kita && (!r.bringen || !r.abholen)) { zeigeFehlerTag(t); meldung.textContent = `${k.name}, ${name}: Bitte Bring- und Abholzeit angeben.`; return; }
+        if (r.kita && (!r.bringen || !r.abholen)) { zeigeFehlerTag(t, `r-${k.id}-${r.bringen ? "abholen" : "bringen"}`); meldung.textContent = `${k.name}, ${name}: Bitte Bring- und Abholzeit angeben.`; return; }
       }
     }
     for (const p of eltern) {
       for (const [t, name] of WOCHENTAGE) {
         const b = (woche.eltern[p.id][t] || [])[0];
-        if (b && (!b.von || !b.bis)) { zeigeFehlerTag(t); meldung.textContent = `Arbeitszeit ${p.name}, ${name}: Bitte Beginn und Ende angeben.`; return; }
+        if (b && (!b.von || !b.bis)) { zeigeFehlerTag(t, `r-${p.id}-${b.von ? "bis" : "von"}`); meldung.textContent = `Arbeitszeit ${p.name}, ${name}: Bitte Beginn und Ende angeben.`; return; }
       }
     }
     const kinderKopie = Object.fromEntries(planung.kinder.map((k) => [k.id, Object.fromEntries(WOCHENTAGE.map(([t]) => {
@@ -5472,12 +5473,16 @@ function rhythmusKarte(planung) {
       for (const f of felder) if (f.isConnected) f.disabled = false;
     }
   });
-  // Ein Fehler öffnet den betroffenen Tag, damit das fehlende Feld zu sehen ist.
-  function zeigeFehlerTag(t) {
-    if (tagOffen && tag === t) return;
-    tag = t;
-    tagOffen = true;
-    zeichneAnsicht();
+  // Ein Fehler öffnet den betroffenen Tag und holt das fehlende Feld mit Fokus in die Mitte des Fensters (Review PR #30).
+  function zeigeFehlerTag(t, feldId) {
+    if (!tagOffen || tag !== t) {
+      tag = t;
+      tagOffen = true;
+      zeichneAnsicht();
+    }
+    const feld = document.getElementById(feldId);
+    feld?.scrollIntoView?.({ block: "center" });
+    feld?.focus({ preventScroll: true });
   }
   tagBereich.addEventListener("change", () => { geaendert = true; form.dataset.entwurf = ""; });
   zeichneAnsicht();

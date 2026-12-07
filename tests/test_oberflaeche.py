@@ -2384,16 +2384,43 @@ class OberflaecheA6(unittest.TestCase):
         angehalten[0].continue_()
         seite.get_by_text("Gespeichert. Gilt ab", exact=False).wait_for()
 
+    def im_fenster(self, seite, locator):
+        box = locator.bounding_box()
+        hoehe = seite.viewport_size["height"]
+        nav = seite.locator("#handy-nav").bounding_box()
+        unten = min(hoehe, seite.locator(".rhythmus-speichern").bounding_box()["y"], nav["y"] if nav else hoehe)
+        return box["y"] >= 0 and box["y"] + box["height"] <= unten
+
     def test_wochenrhythmus_fehler_oeffnet_den_betroffenen_tag(self):
-        seite = self.persoenliche_handyseite(breite=360, hoehe=740)
+        # Review PR #30: Ein weit unten geöffneter Tag beginnt oben; bei einem Fehler steht das Feld sichtbar und hat den Fokus.
+        seite = self.persoenliche_handyseite(breite=360, hoehe=640)
         ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
-        seite.get_by_role("button", name="Donnerstag bearbeiten").tap()
+        freitag = seite.get_by_role("button", name="Freitag bearbeiten")
+        freitag.scroll_into_view_if_needed()
+        freitag.click()
+        seite.get_by_role("heading", name="Freitag", exact=True).wait_for()
+        self.assertTrue(self.im_fenster(seite, seite.locator(".rhythmus-tagkopf")), "Tageskopf sichtbar")
+        seite.get_by_role("button", name="Woche", exact=True).click()
+        seite.get_by_role("button", name="Montag bearbeiten").click()
+        seite.locator("#r-mila-bringen").fill("")
+        seite.locator("#r-mila-bringen").dispatch_event("change")
         seite.locator("#r-papa-bis").fill("")
         seite.locator("#r-papa-bis").dispatch_event("change")
-        seite.get_by_role("button", name="Woche", exact=True).tap()
-        seite.get_by_role("button", name="Woche speichern").tap()
-        seite.get_by_role("heading", name="Donnerstag", exact=True).wait_for()
-        self.assertIn("Arbeitszeit Papa, Do: Bitte Beginn und Ende angeben.", seite.locator(".rhythmus .form-meldung").inner_text())
+        seite.get_by_role("button", name="Woche", exact=True).click()
+        seite.get_by_role("button", name="Sonntag bearbeiten").scroll_into_view_if_needed()
+        seite.get_by_role("button", name="Woche speichern").click()
+        seite.get_by_role("heading", name="Montag", exact=True).wait_for()
+        self.assertIn("Mila, Mo: Bitte Bring- und Abholzeit angeben.", seite.locator(".rhythmus .form-meldung").inner_text())
+        self.assertEqual(seite.evaluate("document.activeElement.id"), "r-mila-bringen")
+        self.assertTrue(self.im_fenster(seite, seite.locator("#r-mila-bringen")), "Bringzeit sichtbar")
+        # Zweiter Fehler am selben Tag (Tag schon offen): auch dieses Feld kommt in den sichtbaren Bereich.
+        seite.locator("#r-mila-bringen").fill("07:45")
+        seite.locator("#r-mila-bringen").dispatch_event("change")
+        seite.evaluate("window.scrollTo(0, 0)")
+        seite.get_by_role("button", name="Woche speichern").click()
+        self.warte_bis(seite, lambda: "Arbeitszeit Papa, Mo" in seite.locator(".rhythmus .form-meldung").inner_text(), "Fehler Arbeitszeit")
+        self.assertEqual(seite.evaluate("document.activeElement.id"), "r-papa-bis")
+        self.assertTrue(self.im_fenster(seite, seite.locator("#r-papa-bis")), "Arbeitsende sichtbar")
 
     def test_alte_rhythmus_adresse_leitet_um(self):
         self.planen_einrichten()
