@@ -145,21 +145,13 @@ Aufgabenplanung ──► python -m homebase.abruf google|mensamax ──► hom
 
 ## Bestellen und Abbestellen bei MensaMax (vorgezogene Etappe E, Schalter)
 
-**Standardmäßig aus.** Eingeschaltet wird es nur mit der Umgebungsvariable `HOMEBASE_BUCHEN=ein`
-zusammen mit `HOMEBASE_QUELLEN=echt` (ohne den Lesebetrieb startet homebase nicht). Beim Start steht
-dann eine Warnung im Fenster. Ohne die Variable antwortet der Server auf Bestellen und Abbestellen mit
-409 und die Oberfläche zeigt keine Knöpfe, wie zuvor.
-
-```cmd
-set HOMEBASE_QUELLEN=echt
-set HOMEBASE_BUCHEN=ein
-python -m homebase
-```
-
-**Betriebsweg ist seit 07.12.2026 homebase auf dem Home-Lab-Server** (`docs/server-betrieb.md`); Buchen im
-lesenden Piloten auf dem PC bleibt aus. Der Windows-Prototyp „Familienmensa“ ist nur noch Rückweg.
-Prototyp und homebase sollen nicht gleichzeitig für dieselben Tage buchen: Beide prüfen vor dem Klick
-den Zustand in MensaMax (nichts doppelt), stimmen sich aber nicht untereinander ab.
+**Standardmäßig aus, auf dem PC nicht einschalten.** Betriebsweg ist seit 07.12.2026 homebase auf dem
+Home-Lab-Server (`docs/server-betrieb.md`). Echtes Buchen (`HOMEBASE_BUCHEN=ein` zusammen mit
+`HOMEBASE_QUELLEN=echt`) wird nur dort eingeschaltet, in der Reihenfolge der [Home-Lab-Anleitung, Abschnitt 9](https://github.com/blorbeer-cmd/Home-Lab/blob/main/docs/anleitungen/homebase-echte-daten.md#9-buchen-einschalten-erst-wenn-du-es-willst).
+Im lesenden Piloten auf dem PC bleibt es aus: Der Server antwortet auf Bestellen und Abbestellen mit 409
+und die Oberfläche zeigt keine Knöpfe. Der Windows-Prototyp „Familienmensa“ ist nur noch Rückweg. Es bucht
+nie mehr als eine Stelle: Alle prüfen vor dem Klick den Zustand in MensaMax (nichts doppelt), stimmen sich
+aber nicht untereinander ab.
 
 **Wo?** Organisieren → Essen (einzelne Tage und Zeiträume, mehrere Kinder), „Tag bearbeiten“ und per
 Tipp auf das Essens-Symbol eines Kindes („Bestellen …“ bzw. „Abbestellen …“, öffnet „Tag bearbeiten“
@@ -431,8 +423,8 @@ gleichzeitig verhindert homebase. Ein Abruf mit Fehler endet mit einem Rückgabe
    Kind und diese Woche werden gelesen, das Ergebnis steht dort als Text.
 8. Internet kurz trennen und `python -m homebase.abruf alle` ausführen: Kalender und Essen zeigen
    „Stand unbekannt“, nicht „keine Termine“ oder „nicht bestellt“.
-9. **Erste echte Buchung (nur mit `HOMEBASE_BUCHEN=ein`; macht der Nutzer selbst, ein einzelner Tag):**
-   Vorher Prototyp „Familienmensa“ schließen. „MensaMax abrufen“ für die Woche, dann bei einem Kind einen
+9. **Erste echte Buchung (auf dem Server nach Home-Lab-Anleitung `homebase-echte-daten.md` Abschnitt 9; macht der
+   Nutzer selbst, ein einzelner Tag):** Vorher im Prototyp „Familienmensa“ nicht mehr buchen. „MensaMax abrufen“ für die Woche, dann bei einem Kind einen
    künftigen Tag mit Kita-Essen und Preis wählen (Organisieren → Essen oder „Tag bearbeiten“ → „Bestellen“).
    Die Vorschau zeigt Kind, Tag, Preis und Frist; „Jetzt bestellen“ bestätigen. Erwartet: „✓ Gebucht
    (von MensaMax bestätigt)“, und in MensaMax selbst ist der Tag bestellt (Guthaben um den Preis
