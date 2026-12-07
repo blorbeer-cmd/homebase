@@ -123,9 +123,12 @@ Voraus“ (1 bis 8 Wochen, Standard 4) und die Preisgrenze je Essen (Pflicht zum
    derselben Woche noch laufen; die ungesendete Zielwoche bleibt offen und wird bestellt, sobald sie wieder an der Reihe ist.
    Bricht ein Lauf nach der Planung und vor dem ersten Klick ab (Neustart), wird die Zielwoche mit einem neuen Versuch erneut
    gelesen und bestellt; gesendete oder noch offene Aufträge sperren sie weiter. Ob ein Versuch zu Ende lief, steht am Versuch
-   selbst, nicht nur an der Kalenderwoche. Bricht ein Lauf nach dem Senden und vor seinem Abschluss ab, holt der
-   Hintergrundlauf nach dem Neustart den Abschluss nach, sobald alle Aufträge geklärt sind: Nicht gesendete Tage ohne lesbaren
-   Stand stehen dann als „Stand unbekannt“ da, nichts wird erneut gesendet. Jede Zielwoche wird nur einmal bestellt.
+   selbst, nicht nur an der Kalenderwoche. Was schon vor dem ersten Klick feststeht (Stand unbekannt, übersprungene Tage mit
+   Grund), wird zusammen mit den geplanten Aufträgen gespeichert; während des Laufs stehen geplante Tage als „Stand unbekannt“
+   da. Bricht ein Lauf nach dem Senden und vor seinem Abschluss ab, holt der Hintergrundlauf nach dem Neustart den Abschluss
+   nach, sobald kein Auftrag mehr nur geplant ist: Nicht gesendete Tage ohne lesbaren Stand stehen dann als „Stand unbekannt“
+   da, auch wenn ein gesendeter Auftrag noch offen ist (er wird wie sonst nachgelesen); nichts wird erneut gesendet. Jede
+   Zielwoche wird nur einmal bestellt.
    Kennung `auto-JJJJ-MM-TT`, weitere Versuche `…-v2` bis `…-v12` (höchstens vier Fehlversuche; Wiederholungen nach geändertem
    Vorlauf oder Neustart zählen nicht dazu). Aufträge von Hand dürfen keine Kennung mit `auto-` verwenden.
 3. Unter der Sperre `abruf.allein` wird zuerst die Zielwoche bei MensaMax gelesen (der geplante Abruf liest nur die

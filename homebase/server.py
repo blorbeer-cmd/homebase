@@ -493,10 +493,11 @@ class Zustand:
                 self._auto.update(laeuft=False, ziel=None)
 
     def automatik_nachholen(self) -> None:
-        """Holt die Nachbereitung eines Laufs nach, der nach dem Senden abbrach (z. B. Neustart zwischen Klick und Nachbereitung):
-        Alle Aufträge sind abgeschlossen, mindestens einer wurde gesendet, das Ergebnis ist aber nie fertig geschrieben worden.
-        Nicht gesendete Tage werden dann wie sonst nach dem gespeicherten MensaMax-Stand eingeordnet (nicht lesbar heißt „Stand
-        unbekannt“). Es wird nichts erneut gesendet. Offene Aufträge warten, bis sie geklärt sind."""
+        """Holt die Nachbereitung eines Laufs nach, der nach dem Senden abbrach (z. B. Neustart im Browserlauf oder zwischen Klick
+        und Nachbereitung): Mindestens ein Auftrag wurde gesendet, keiner ist mehr nur geplant und der Lauf ist nie zu Ende
+        gelaufen. Nicht gesendete Tage werden dann wie sonst nach dem gespeicherten MensaMax-Stand eingeordnet (nicht lesbar heißt
+        „Stand unbekannt“). Gesendete, noch offene Aufträge bleiben offen und werden wie bisher nachgelesen; es wird nichts
+        erneut gesendet."""
         with self._auto_sperre:
             if self._auto["laeuft"]:
                 return
@@ -506,8 +507,8 @@ class Zustand:
                 if ergebnis.get("lauf_fertig"):
                     continue
                 zeilen = self.speicher.buchungen(kennung)
-                if (not any(b["gesendet"] for b in zeilen)
-                        or any(b["zustand"] in speicher_modul.BUCHUNG_OFFEN for b in zeilen)):
+                if (not any(b["gesendet"] for b in zeilen) or any(b["zustand"] == "geplant" for b in zeilen)
+                        or self.auftrag_laeuft(kennung)):
                     continue
                 self._automatik_nachbereiten(kennung, letzter=True)
         finally:
@@ -617,8 +618,10 @@ class Zustand:
                         ergebnis.update(automatik_modul.ergebnis_zusatz(vorschau, ergebnis))
                         if senden:  # vor dem ersten möglichen Senden: die Kalenderwoche gehört ab jetzt zu diesem Lauf
                             self.speicher.automatik_woche_setzen({"woche": woche, "kennung": kennung, "abgeschlossen": False})
-                        else:
-                            self.speicher.bestellanfrage_ersetzen(kennung, ergebnis, jetzt)
+                        # Die Ergebnisgrundlage (Stand unbekannt, übersprungene und nicht gesendete Tage mit Grund) sofort mit den
+                        # geplanten Aufträgen speichern: Bricht der Prozess im Browserlauf ab, baut die Klärung das Ergebnis aus ihr
+                        # und dem Aktionsprotokoll wieder auf, statt diese Tage zu verlieren.
+                        self.speicher.bestellanfrage_ersetzen(kennung, ergebnis, jetzt)
                     if senden:  # ohne Schreibsperre: der Browserlauf dauert
                         buchen_modul.ausfuehren(self.speicher, geheim, kennung, "bestellen", ergebnis, senden, self.jetzt, kanal,
                                                 self.buchen_fn or buchen_modul.mensamax.buchen, vor_klick,
@@ -720,7 +723,16 @@ class Zustand:
             # bestellt“ anzeigen, sondern als Stand unbekannt mit Grund. Das gilt, wenn der Ausgang nur in MensaMax zu klären ist
             # (weitere Tage geändert, MensaMax-Konto nach dem Senden gewechselt – der Stand des neuen Kontos sagt nichts darüber)
             # oder MensaMax das Essen inzwischen als bestellt zeigt.
-            gesendet = {(b["kind"], b["datum"]): b for b in self.speicher.buchungen(kennung) if b["gesendet"]}
+            zeilen = self.speicher.buchungen(kennung)
+            gesendet = {(b["kind"], b["datum"]): b for b in zeilen if b["gesendet"]}
+            # Läuft der Versuch noch (oder brach er ab und ist noch nicht geklärt), steht die gespeicherte Grundlage schon da; offene
+            # Aufträge, die sie noch nicht nennt, erscheinen als „Stand unbekannt“, nie als fehlend oder „nicht bestellt“.
+            genannt = {(z["kind"], z["datum"]) for liste in ("gebucht", "nicht_gebucht", "unklar", "stand_unbekannt", "uebersprungen")
+                       for z in ergebnis.get(liste, [])}
+            unbekannt = unbekannt + [{**buchen_modul._zeile(self.daten, b), "grund": "Bestellung läuft oder ist noch nicht von "
+                                      "MensaMax bestätigt – homebase liest nach."}
+                                     for b in zeilen if b["zustand"] in speicher_modul.BUCHUNG_OFFEN
+                                     and (b["kind"], b["datum"]) not in genannt]
             for z in ergebnis.get("nicht_gebucht", []):
                 zeile = gesendet.get((z["kind"], z["datum"]))
                 if zeile is None:  # nie gesendet: sicher nicht von der Automatik bestellt

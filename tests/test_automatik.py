@@ -475,6 +475,82 @@ class Lauf(AutomatikBasis):
         self.assertEqual({(u["kind"], u["datum"]) for u in ergebnis["unklar"]}, {("ben", t.isoformat()) for t in WOCHE})
         self.assertEqual(len(self.anbieter.gesendet), 5)  # nichts wiederholt
 
+    def neustart(self):
+        return server.Zustand(None, dict(test_api.CODES), self.zustand.jetzt(), self.ordner.name, basis_roh=self.roh, echt=True,
+                              geheim_fabrik=lambda: self.ablage, buchen=True, buchen_fn=self.anbieter)
+
+    def test_offener_auftrag_haelt_die_korrektur_unlesbarer_tage_nach_dem_neustart_nicht_auf(self):
+        self.einschalten()
+        self.anbieter.seitenfehler_kinder = {"ben"}  # Bestellseite für Ben nicht lesbar
+        self.anbieter.nach_senden_defekt = {("anna", ZIEL)}  # Annas Montag gesendet, Ausgang offen
+        with patch.object(server.Zustand, "_automatik_nachbereiten", side_effect=RuntimeError("Prozess beendet")):
+            with self.assertRaises(RuntimeError):
+                self.zustand.automatik_pruefen()
+        neu = self.neustart()
+        neu.buchungen_klaeren()
+        self.assertIsNone(neu.automatik_pruefen())
+        kennung = automatik.anfrage_id(ZIEL)
+        self.assertIn("unklar", {b["zustand"] for b in neu.speicher.buchungen(kennung)})  # Annas Montag bleibt offen
+        ergebnis = neu.automatik_als_json()["ergebnisse"][0]
+        self.assertNotIn("ben", {n["kind"] for n in ergebnis["nicht_gebucht"]})
+        unklar = {(u["kind"], u["datum"]) for u in ergebnis["unklar"]}
+        self.assertTrue({("ben", t.isoformat()) for t in WOCHE} <= unklar)
+        self.assertIn(("anna", ZIEL.isoformat()), unklar)
+        self.assertEqual(len(self.anbieter.gesendet), 5)  # nichts wiederholt
+
+    def test_abbruch_im_browserlauf_behaelt_uebersprungene_tage_mit_grund(self):
+        self.einschalten()
+        self.krank("ben", "2026-12-30", "ausnahme-0002")
+
+        class ProzessEnde(BaseException):
+            pass
+
+        def abbrechen(kind, tag):
+            raise ProzessEnde()  # Prozess endet nach dem Vormerken als „gesendet“, vor dem Klick
+
+        self.anbieter.beim_klick = abbrechen
+        with self.assertRaises(ProzessEnde):
+            self.zustand.automatik_pruefen()
+        self.anbieter.beim_klick = None
+        neu = self.neustart()
+        neu.buchungen_klaeren()
+        self.assertIsNone(neu.automatik_pruefen())
+        kennung = automatik.anfrage_id(ZIEL)
+        sp = neu.speicher
+        gesendet = [b for b in sp.buchungen(kennung) if b["gesendet"]]
+        self.assertEqual(len(gesendet), 1)
+        ergebnis = neu.automatik_als_json()["ergebnisse"][0]
+        uebersprungen = {(u["kind"], u["datum"]): u["grund"] for u in ergebnis["uebersprungen"]}
+        self.assertEqual(uebersprungen[("ben", "2026-12-30")], "krank")
+        self.assertIn((gesendet[0]["kind"], gesendet[0]["datum"]), {(u["kind"], u["datum"]) for u in ergebnis["unklar"]})
+        # Die gesendete Bestellung wird geklärt (wie buchen.klaeren nach einem Abruf): übersprungene Tage bleiben mit Grund stehen.
+        self.assertTrue(sp.buchung_setzen(kennung, gesendet[0]["kind"], gesendet[0]["datum"], "bestaetigt", None, JETZT,
+                                          nur_aus=("gesendet", "unklar")))
+        frueher = sp.bestellanfrage_laden(kennung)
+        buchen.ergebnis_erneuern(sp, neu.daten, kennung, {**frueher, "gebucht": [], "unklar": []}, JETZT)
+        ergebnis = neu.automatik_als_json()["ergebnisse"][0]
+        self.assertEqual({(u["kind"], u["datum"]): u["grund"] for u in ergebnis["uebersprungen"]}, uebersprungen)
+        self.assertEqual(len(ergebnis["gebucht"]), 1)
+        self.assertEqual(self.anbieter.gesendet, [])  # nie geklickt, nichts wiederholt
+
+    def test_waehrend_des_laufs_stehen_geplante_tage_als_stand_unbekannt(self):
+        self.einschalten()
+        self.krank("ben", "2026-12-30", "ausnahme-0002")
+        gesehen = []
+
+        def ansehen(kind, tag):
+            if not gesehen:
+                gesehen.append(self.zustand.automatik_als_json()["ergebnisse"][0])
+
+        self.anbieter.vor_hook = ansehen
+        self.zustand.automatik_pruefen()
+        laufend = gesehen[0]
+        self.assertEqual(laufend["nicht_gebucht"], [])
+        self.assertEqual(len(laufend["unklar"]), 9)
+        self.assertIn(("ben", "2026-12-30", "krank"), {(u["kind"], u["datum"], u["grund"]) for u in laufend["uebersprungen"]})
+        fertig = self.zustand.automatik_als_json()["ergebnisse"][0]
+        self.assertEqual((len(fertig["gebucht"]), fertig["unklar"]), (9, []))
+
     def test_kontowechsel_nach_dem_senden_heisst_stand_unbekannt(self):
         self.einschalten()
         self.anbieter.nach_senden_defekt = {("anna", ZIEL)}  # Folgeabruf nach dem Senden scheitert
