@@ -15,7 +15,7 @@ from homebase.quellen import konfiguration, mensamax
 from . import test_api
 from .hilfen import ansicht_oeffnen
 from .test_abrufzeitraum import GROESSEN, PFLICHT, AbrufenBasis
-from .test_quellen import JETZT, MO, woche, zelle
+from .test_quellen import JETZT, MO, woche, woche_geschlossen, zelle
 
 try:
     from playwright.sync_api import sync_playwright
@@ -33,6 +33,7 @@ class Lesesimulator:
         self.aufrufe: list[list[date]] = []
         self.konten: list[list[str]] = []
         self.fehler: dict[tuple[str, date], str] = {}  # (Kind, Wochenmontag) -> Fehlertext
+        self.geschlossen: set[tuple[str, date]] = set()  # (Kind, Wochenmontag): MensaMax zeigt "Keine Ausgabe" (Betriebsferien)
         self.schritt = None  # optional: wird vor jeder gelesenen Woche (Kind, Montag) aufgerufen
         self.vorher = None  # optional: wird vor dem Ergebnis aufgerufen (z. B. blockieren oder Zuordnung ändern)
 
@@ -56,6 +57,9 @@ class Lesesimulator:
                     self.schritt(konto.kind, w)
                 if (konto.kind, w) in self.fehler:
                     je_woche[w] = self.fehler[(konto.kind, w)]
+                    continue
+                if (konto.kind, w) in self.geschlossen:
+                    je_woche[w] = mensamax.woche_auswerten(woche_geschlossen(w), w)
                     continue
                 zellen = [zelle(w + timedelta(i), i + 1, klassen=("speiseplan-menue", "tdselected") if i == 0 else ("speiseplan-menue",))
                           for i in range(5)]
@@ -327,6 +331,25 @@ class Ablauf(MensaMaxBasis):
             self.assertEqual((anna["status"], anna["abruf_fehler"]), ("unbekannt", True), datum)  # nie "nicht bestellt"
         self.assertEqual(self.essen("ben", "2026-12-07")["status"], "bestellt")
         self.assertEqual(self.essen("anna", "2026-11-30")["status"], "bestellt")  # andere Woche unverändert
+
+    def test_betriebsferien_sind_kein_angebot_fuer_beide_kinder(self):
+        # Bens Meldung 12/2026: Woche ohne Ausgabe war "Stand unbekannt". Jetzt "kein Angebot", auch beim zweiten Abruf.
+        self.lesen.geschlossen.update({("anna", NAECHSTE), ("ben", NAECHSTE)})
+        for runde in range(2):
+            with self.subTest(runde=runde):
+                if runde:
+                    self.freigeben_mensamax()
+                self.starten("2026-12-08")
+                ende = self.abwarten()
+                self.assertEqual((ende["zustand"], ende["ok"]), ("fertig", True), ende)
+                self.assertFalse(any("Stand unbekannt" in m for m in ende["meldungen"]), ende["meldungen"])
+                for kind in ("anna", "ben"):
+                    for tag in range(7):
+                        essen = self.essen(kind, (NAECHSTE + timedelta(days=tag)).isoformat())
+                        # Kita-Tage zeigen "kein Angebot", Tage ohne Kita "kein Essen geplant" – nie unbekannt oder nicht bestellt.
+                        self.assertIn(essen["status"], ("kein_angebot", "kein_essen_geplant"))
+                        self.assertFalse(essen["abruf_fehler"])
+                    self.assertEqual(self.essen(kind, NAECHSTE.isoformat())["status"], "kein_angebot")
 
     def test_fehler_ohne_vorheriger_stand_ist_nie_nicht_bestellt(self):
         self.lesen.fehler.update({("anna", NAECHSTE): "MensaMax nicht eindeutig erreichbar.",

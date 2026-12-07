@@ -5,7 +5,9 @@ describe_day) und härtet ihn (L15). Der Prototyp selbst bleibt unverändert. Hi
 auf "Bestellen" oder "Stornieren": Es werden nur Anmeldung, Wochen-Navigation und Lesen ausgeführt.
 
 Regeln:
-- Findet die Seite keine Menüzellen, keine Bestellmarkierung oder die Menüzeile nicht, oder lässt sich
+- Zeigt MensaMax für jeden Tag der Woche ausdrücklich "Keine Ausgabe" (z. B. Betriebsferien) und gibt es keine Menüzelle,
+  ist die Woche "kein Angebot".
+- Findet die Seite sonst keine Menüzellen, keine Bestellmarkierung oder die Menüzeile nicht, oder lässt sich
   eine Menüzelle keinem Tag der Woche zuordnen, ist die ganze Woche "Stand unbekannt" (nie "kein
   Angebot" und nie "nicht bestellt").
 - "Anderes Menü bestellt" (z. B. eine andere Zeile als das Kita-Mittagessen) ist "Stand unbekannt",
@@ -48,7 +50,15 @@ SNAPSHOT_JS = """(label) => {
         return {id: cell.id, category, classes: cell.className.toLowerCase().trim().split(/\\s+/),
                 text, price: cell.querySelector('.menue-preis')?.innerText || '', aktionen};
     });
-    return {marker: marker?.previousElementSibling?.className.toLowerCase() || null, items,
+    // Tage ohne Ausgabe (z. B. Betriebsferien) zeigt MensaMax ohne Menüzelle, nur mit "Keine Ausgabe" und einem Grund.
+    // Gelesen werden die innersten Elemente mit diesem Text und die Tagesköpfe ("Mo, 28.12.2026"); ausgewertet in Python.
+    const innerste = (pruefen) => {
+        const treffer = [...doc.querySelectorAll('body *')].filter(n => pruefen((n.innerText || '').trim()));
+        return treffer.filter(n => !treffer.some(t => t !== n && n.contains(t)));
+    };
+    const geschlossen = innerste(t => /^Keine Ausgabe\\b/.test(t)).map(n => n.innerText.trim().replace(/\\s+/g, ' '));
+    const koepfe = innerste(t => /^(Mo|Di|Mi|Do|Fr|Sa|So),\\s*\\d{2}\\.\\d{2}\\.\\d{4}$/.test(t)).map(n => n.innerText.trim());
+    return {marker: marker?.previousElementSibling?.className.toLowerCase() || null, items, geschlossen, koepfe,
             accounts: ['lblKontostand', 'lblVorausKontostand'].map(id => doc.getElementById(id)?.innerText || '')};
 }"""
 
@@ -116,6 +126,28 @@ def tag_auswerten(tag: date, items: list[dict], menue: str = MENUE) -> dict:
     return {**ergebnis, "status": None, "hinweis": "Unbekannte Markierung im Speiseplan – Stand unbekannt."}
 
 
+def _ganze_woche_ohne_ausgabe(snapshot: dict, start: date) -> str | None:
+    """Hinweistext, wenn MensaMax für jeden angezeigten Tag dieser Woche ausdrücklich "Keine Ausgabe" zeigt (z. B. Betriebsferien);
+    sonst None. Nur dann ist eine Woche ohne Menüzellen "kein Angebot": Jeder Tageskopf muss in dieser Woche liegen und es muss
+    genau so viele "Keine Ausgabe"-Felder wie Tagesköpfe geben. Alles andere bleibt "Seitenaufbau unbekannt" (L15)."""
+    koepfe, geschlossen = snapshot.get("koepfe"), snapshot.get("geschlossen")
+    if not isinstance(koepfe, list) or not isinstance(geschlossen, list) or not koepfe or len(koepfe) > 7:
+        return None
+    if not all(isinstance(t, str) for t in koepfe + geschlossen):
+        return None
+    try:
+        tage = {datetime.strptime(k.split(",", 1)[1].strip(), "%d.%m.%Y").date() for k in koepfe}
+    except (IndexError, ValueError):
+        return None
+    if len(tage) != len(koepfe) or not all(start <= t < start + timedelta(days=7) for t in tage):
+        return None
+    if len(geschlossen) != len(koepfe):
+        return None
+    gruende = {re.sub(r"[^\w .,:+/()-]", "", t[len("Keine Ausgabe"):]).strip(" :-")[:80] for t in geschlossen}
+    grund = gruende.pop() if len(gruende) == 1 else ""
+    return f"Keine Ausgabe laut MensaMax{f' ({grund})' if grund else ''}."
+
+
 def woche_auswerten(snapshot: dict, start: date, menue: str = MENUE) -> dict:
     """Wertet eine gelesene Woche aus. Unbekannte Seitenstruktur löst MensaMaxFehler aus (ganze Woche unbekannt)."""
     if not isinstance(snapshot, dict) or not isinstance(snapshot.get("items"), list):
@@ -123,8 +155,14 @@ def woche_auswerten(snapshot: dict, start: date, menue: str = MENUE) -> dict:
     if snapshot.get("marker") != "tdselected":
         raise MensaMaxFehler("Die Bestellmarkierung hat sich geändert.")
     items = snapshot["items"]
-    if not items:  # L15: keine Menüzellen heißt nicht "kein Angebot"
-        raise MensaMaxFehler("Keine Menüzellen im Speiseplan gefunden – Seitenaufbau unbekannt.")
+    if not items:  # L15: keine Menüzellen heißt nicht "kein Angebot" – außer MensaMax sagt es ausdrücklich für jeden Tag
+        hinweis = _ganze_woche_ohne_ausgabe(snapshot, start)
+        if hinweis is None:
+            raise MensaMaxFehler("Keine Menüzellen im Speiseplan gefunden – Seitenaufbau unbekannt.")
+        konten = snapshot.get("accounts") or [""]
+        return {"guthaben_cent": _guthaben(konten[0]),
+                "tage": [{"datum": start + timedelta(days=i), "gericht": None, "preis_cent": None,
+                          "status": regeln.KEIN_ANGEBOT, "hinweis": hinweis} for i in range(7)]}
     if not any(i.get("category") == menue for i in items):
         raise MensaMaxFehler(f"Die Menüzeile „{menue}“ fehlt im Speiseplan.")
     # Jede Menüzelle muss über ihre Kennung genau einem Tag dieser Woche zugeordnet sein. Sonst würde eine Bestellung
