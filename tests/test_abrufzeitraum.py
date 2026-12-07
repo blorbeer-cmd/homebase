@@ -384,9 +384,10 @@ class JetztAbrufen(AbrufenBasis):
 
     def test_rechte_und_betriebsart(self):
         self.assertEqual(self.abrufen(keks=None)[0], 401)
-        self.assertEqual(self.abrufen(keks=self.anmelden(test_api.FAMILIE))[0], 403)
         self.assertEqual(self.sim.anfragen, [])  # abgelehnte Anfragen erreichen Google nie
         self.assertEqual(self.zustand.daten["termine"], [])
+        # Das Küchentablet ruft im Alltag ab wie die Eltern (Entscheidung vom 07.12.2026).
+        self.assertEqual(self.abrufen(keks=self.anmelden(test_api.FAMILIE))[0], 200)
 
     def test_abrufen_gesperrt_ohne_google_kalender_oder_zugang(self):
         self.zustand.speicher.google_verbindung_setzen("standard", None)
@@ -480,7 +481,7 @@ class JetztAbrufenBeispielbetrieb(AbrufenBasis):
         self.assertEqual(status, 409)
         self.assertIn("Lesebetrieb", antwort["fehler"])
         self.assertEqual(self.abrufen(keks=None)[0], 401)
-        self.assertEqual(self.abrufen(keks=self.anmelden(test_api.FAMILIE))[0], 403)
+        self.assertEqual(self.abrufen(keks=self.anmelden(test_api.FAMILIE))[0], 409)
         self.assertEqual(self.sim.anfragen, [])
 
 
@@ -745,12 +746,10 @@ class AbrufenImBrowser(AbrufenBasis):
                 self.assertIn("Abrufzeitraum verkürzen", text)
                 self.assertIn("Einstellungen", text)
 
-    def test_familienbildschirm_hat_keinen_knopf(self):
-        seite = self.seite(test_api.FAMILIE, "handy")
+    def test_kuechentablet_hat_den_knopf_wie_eltern(self):
+        seite = self.seite(test_api.FAMILIE, "handy")  # Alltag wie Eltern (Entscheidung vom 07.12.2026)
         seite.locator("#stand-knopf").click()
-        self.assertEqual(seite.get_by_role("button", name="Kalender abrufen").count(), 0)
-        self.assertFalse(seite.locator("#stand-abrufen").is_visible())
-        self.assertEqual(self.sim.anfragen, [])
+        self.assertTrue(seite.locator("#stand-abrufen").is_visible())
 
     def test_einstellung_abrufzeitraum_im_profil(self):
         for groesse in ("handy", "pc"):

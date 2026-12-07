@@ -56,7 +56,7 @@ die Beispieldaten bald als veraltet und die App zeigt „Stand unbekannt“ bzw.
 | Zugang | sieht | sieht nicht |
 |---|---|---|
 | **Eltern** | alles inklusive Preise, Guthaben, Titel vertraulicher Termine, Grund einer Ausnahme; dürfen Einstellungen ändern | – |
-| **Familienbildschirm** | Abholung, Essensstatus, Gerichte, alle Termine mit Titel; als vertraulich markierte nur als „Privater Termin“ mit Person | Guthaben, Preise, Titel vertraulicher Termine, Krankheitsgrund, Einstellungen |
+| **Familienbildschirm** (Küchentablet) | seit 07.12.2026 alles für den Alltag wie die Eltern (Guthaben, Preise, Notizen zu Ausnahmen der Kinder außer dem Grund einer Krankheit); als vertraulich markierte Termine nur als „Privater Termin“ mit Person | Titel vertraulicher Termine, private Gründe der Erwachsenen, Grund einer Krankheit, Familie, Quellen, Einstellungen |
 
 Die Trennung macht der Server: Der Familienbildschirm erhält diese Angaben gar nicht erst.
 Ob ein Termin vertraulich ist, kommt aus dem Kalender (in Google Kalender: Sichtbarkeit „Privat“);

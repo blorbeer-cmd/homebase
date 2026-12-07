@@ -171,8 +171,23 @@ const zustand = {
 const inhalt = document.getElementById("inhalt");
 const banner = document.getElementById("banner");
 const handyNav = document.getElementById("handy-nav");
+const dashboardKnopf = document.getElementById("dashboard-knopf");
+dashboardKnopf.addEventListener("click", () => dashboardSetzen(!dashboardAktiv()));
 const handyBreite = matchMedia("(max-width: 759px)");
-const persoenlichesHandy = () => Boolean(zustand.person && handyBreite.matches);
+// Im Alltag (Ausnahmen, Planen, Essen, Termine, Abrufen) darf jeder Zugang alles, auch das Küchentablet (Entscheidung vom
+// 07.12.2026). Nur Profil (Familie, Quellen, Einstellungen, Codes) bleibt den Eltern vorbehalten. Der Server prüft beides.
+const alltagErlaubt = () => Boolean(zustand.rolle);
+// Dashboard: große Übersicht für einen Bildschirm in der Küche. Gilt je Gerät; ohne Wahl ist sie beim Küchentablet an.
+const DASHBOARD_SCHLUESSEL = "homebase-dashboard";
+// Die Wahl gilt sofort (Arbeitsspeicher); der Browserspeicher hält sie nur über das Neuladen hinaus.
+let dashboardWahl = null;  // "ein" | "aus" | null (keine Wahl: Standard der Rolle)
+try { dashboardWahl = localStorage.getItem(DASHBOARD_SCHLUESSEL); } catch { /* privat: Standard */ }
+function dashboardAktiv() {
+  return dashboardWahl === "ein" ? true : dashboardWahl === "aus" ? false : zustand.rolle === "familie";
+}
+// Persönliche Ansicht (Mein Tag, Handy-Navigation, Monatskalender): nur mit persönlichem Zugang und ohne Dashboard.
+const persoenlicheAnsicht = () => Boolean(zustand.person) && !dashboardAktiv();
+const persoenlichesHandy = () => Boolean(persoenlicheAnsicht() && handyBreite.matches);
 
 // ---------- Hilfen ----------
 function el(tag, attrs = {}, ...kinder) {
@@ -430,10 +445,25 @@ function angemeldet({ rolle, lesebetrieb, buchen, person }) {
   zustand.lesebetrieb = Boolean(lesebetrieb);
   zustand.buchen = Boolean(lesebetrieb && buchen);
   document.getElementById("appbar").hidden = false;
-  document.body.classList.toggle("persoenlicher-zugang", Boolean(zustand.person));
-  handyNav.hidden = !zustand.person;
+  ansichtsartSetzen();
   if (!location.hash || location.hash === "#") location.hash = "#/heute";
   else route();
+}
+
+function ansichtsartSetzen() {
+  const dashboard = dashboardAktiv();
+  document.body.classList.toggle("persoenlicher-zugang", persoenlicheAnsicht());
+  handyNav.hidden = !persoenlicheAnsicht();
+  dashboardKnopf.setAttribute("aria-pressed", String(dashboard));
+  dashboardKnopf.title = dashboard ? "Dashboard ausschalten (normale Ansicht)" : "Dashboard einschalten (große Übersicht für die Küche)";
+}
+function dashboardSetzen(ein) {
+  dashboardWahl = ein ? "ein" : "aus";
+  try { localStorage.setItem(DASHBOARD_SCHLUESSEL, dashboardWahl); } catch { /* gesperrt oder voll: gilt bis zum Neuladen */ }
+  ansichtsartSetzen();
+  // Ein begonnener Entwurf oder eine angezeigte Vorschau bleibt erhalten; die Ansicht folgt beim nächsten Wechsel.
+  if (inhalt.querySelector(".vorschau-box:not(:empty), .vorschau-laedt, form[data-entwurf]")) return;
+  route();
 }
 
 function abmeldungMerken(ausstehend) {
@@ -1048,7 +1078,7 @@ function standSetzen(stand) {
   if (!stand) { standSchliessen(); standWrap.hidden = true; return; }
   standWrap.hidden = false;
   standWrap.dataset.stand = stand.status;
-  const eltern = zustand.rolle === "eltern";
+  const eltern = alltagErlaubt();
   const abrufbar = abrufErlaubt();
   const beschriftung = eltern ? "Abrufen und Datenstand" : "Datenstand";
   // Nur das Symbol ist sichtbar (amber Warnzeichen, wenn etwas nicht passt); den Stand nennen Name und Tooltip.
@@ -1084,7 +1114,7 @@ let mensaTimer = null;
 let mensaGeladen = false;    // Status dieser Sitzung schon einmal geholt?
 let mensaAnzahl = 1;         // gewählter Zeitraum (gilt für alle Auswahlfelder)
 const mensaLaeuft = () => mensaStatus?.zustand === "laeuft";
-const abrufErlaubt = () => Boolean(zustand.lesebetrieb && zustand.rolle === "eltern");
+const abrufErlaubt = () => Boolean(zustand.lesebetrieb && alltagErlaubt());
 
 function abrufAktualisieren() {
   for (const f of [...abrufAnzeigen]) {
@@ -1521,7 +1551,7 @@ function ansichtUmschalter(aktiv, datum, heute) {
 const RHYTHMUS_PFAD = "#/profil/einstellungen/wochenrhythmus";
 function organisierenTabs(aktiv) {
   const reiter = [["essen", "Essen", "#/organisieren/essen"]];
-  if (zustand.rolle === "eltern") reiter.push(["ausnahmen", "Ausnahmen", "#/organisieren/ausnahmen"]);
+  if (alltagErlaubt()) reiter.push(["ausnahmen", "Ausnahmen", "#/organisieren/ausnahmen"]);
   return unterReiter("Organisieren", reiter, aktiv);
 }
 
@@ -1974,13 +2004,13 @@ function meinTag(tag, offline, handy = false) {
 // ---------- Heute / Tag ----------
 function zeichneTag(route, daten, offline) {
   const tag = daten.tag;
-  const persoenlich = Boolean(zustand.person && tag.meine_aufgaben);
-  const familientablet = zustand.rolle === "familie";
+  const persoenlich = Boolean(persoenlicheAnsicht() && tag.meine_aufgaben);
+  const familientablet = dashboardAktiv();
   const handy = persoenlich && persoenlichesHandy();
   const istHeute = tag.ist_heute;
   const springen = (d) => tagPfad(d, daten.heute);
   standSetzen(datenstand(handy ? [tag] : [tag, daten.morgen], daten, offline));
-  const bearbeiten = zustand.rolle === "eltern"
+  const bearbeiten = alltagErlaubt()
     ? el("button", { type: "button", class: "nav-btn ghost", onclick: () => tagBearbeiten(tag) },
       icon("termin"), el("span", {}, "Tag bearbeiten")) : null;
   const kopf = handy ? null : el("div", { class: "view-head" },
@@ -2052,7 +2082,7 @@ function tagKarte(tag) {
       ? zeitachse(eintraege, true)
       : zustand.offlineAnzeige ? el("p", { class: "small muted" }, "Stand unbekannt")  // offline nie „keine Termine“
       : (kalenderstandUnklar(tag) ? null : el("p", { class: "small muted" }, "Keine Kita, keine Termine")),
-    zustand.rolle === "eltern" && erlaubtesDatum(tag.datum) ? el("button", { type: "button", class: "tag-bearbeiten", onclick: () => tagBearbeiten(tag),
+    alltagErlaubt() && erlaubtesDatum(tag.datum) ? el("button", { type: "button", class: "tag-bearbeiten", onclick: () => tagBearbeiten(tag),
       "aria-label": `${tag.titel} bearbeiten` }, "Bearbeiten") : null);
 }
 
@@ -2096,7 +2126,7 @@ function zeichneWoche(route, daten, offline) {
     kalenderHinweis && el("div", { class: "panel" },
       kalenderUnklarWoche ? el("p", { class: "small" }, "Der Kalenderstand ist für einzelne Tage unklar.") : null, kalenderHinweis),
     el("ol", { class: "woche", "aria-label": "Tage der Woche" }, daten.tage.map(tagKarte))].filter(Boolean));
-  const kalender = zustand.person ? handyDatum(auswahl, daten.heute, true, offline, { umschalter: false, fest: true }) : null;
+  const kalender = persoenlicheAnsicht() ? handyDatum(auswahl, daten.heute, true, offline, { umschalter: false, fest: true }) : null;
   inhalt.replaceChildren(kopfzeile(ansichtUmschalter("woche", tagImUmschalter, daten.heute), wochenKopf("Woche", daten, zusammenfassung, "woche")),
     kalender ? mitKalenderSpalte(kalender.monat, wochenInhalt) : datumWischflaeche(wochenInhalt, auswahl, springen, true));
 }
@@ -2105,8 +2135,8 @@ function zeichneWoche(route, daten, offline) {
 const essenPfad = (d) => `#/organisieren/essen/${d}`;
 function zeichneEssen(daten, offline) {
   standSetzen(datenstand(daten.tage, daten, offline));
-  const eltern = daten.rolle === "eltern";
-  const guthaben = eltern && daten.guthaben ? el("section", { class: "panel", "aria-labelledby": "guthaben-titel" },
+  const eltern = alltagErlaubt();  // Essen bestellen und Guthaben: jeder Zugang, auch das Küchentablet
+  const guthaben = daten.guthaben ? el("section", { class: "panel", "aria-labelledby": "guthaben-titel" },
     el("h2", { id: "guthaben-titel" }, "Guthaben"),
     el("ul", { class: "guthaben" }, daten.guthaben.map((g) => el("li", {},
       el("span", { class: "g-name" }, g.name),
@@ -2560,7 +2590,7 @@ async function bestellungAbsenden(anfrage, knopf, meldung, v, abbrechenKnopf = n
     ergebnis = await api("/api/essen/bestellen", { method: "POST", body: JSON.stringify(anfrage) });
     if (!bestellantwortLesbar(ergebnis)) throw new Verbindungsfehler("Rückmeldung nicht lesbar.");
   } catch (e) {
-    if (zustand.sitzung !== sitzung || zustand.rolle !== "eltern") return;
+    if (zustand.sitzung !== sitzung || !alltagErlaubt()) return;
     essenAuftragBeenden(auftrag);
     if (e instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
     if (eindeutigAbgelehnt(e)) {
@@ -2583,7 +2613,7 @@ async function bestellungAbsenden(anfrage, knopf, meldung, v, abbrechenKnopf = n
         + "erneut senden bucht nichts doppelt."), erneut: { anfrage, vorschau: v } };
     }
   }
-  if (zustand.sitzung !== sitzung || zustand.rolle !== "eltern") return;  // Antwort einer beendeten Sitzung
+  if (zustand.sitzung !== sitzung || !alltagErlaubt()) return;  // Antwort einer beendeten Sitzung
   essenAuftragBeenden(auftrag);
   if (!ergebnis.erneut) {
     if (zustand.buchen && ergebnis.unklar.length) {
@@ -3188,12 +3218,20 @@ function zeichneZugang() {
         feld.addEventListener("change", () => schemaSetzen(wert));
         return el("span", { class: "segment-option" }, feld, el("label", { for: id }, text));
       })),
-    el("p", { class: "small muted" }, "Gilt für dieses Gerät."));
+    el("fieldset", { class: "segment" },
+      el("legend", {}, "Ansicht"),
+      [["normal", "Normal"], ["dashboard", "Dashboard"]].map(([wert, text]) => {
+        const id = `ansicht-${wert}`;
+        const feld = el("input", { type: "radio", name: "ansichtsart", id, value: wert, checked: dashboardAktiv() === (wert === "dashboard") });
+        feld.addEventListener("change", () => dashboardSetzen(wert === "dashboard"));
+        return el("span", { class: "segment-option" }, feld, el("label", { for: id }, text));
+      })),
+    el("p", { class: "small muted" }, "Gilt für dieses Gerät. Dashboard: große Übersicht für den Bildschirm in der Küche, alle Funktionen bleiben."));
 
   const konto = el("section", { class: "panel", "aria-labelledby": "konto-titel" },
     el("h2", { id: "konto-titel" }, "Angemeldet"),
     el("p", {}, zustand.person ? `Persönlicher Zugang · ${zustand.person.name}` :
-      eltern ? "Zugang Eltern – alle Angaben und Einstellungen." : "Zugang Küchentablet – nur lesen."),
+      eltern ? "Zugang Eltern – alle Angaben und Einstellungen." : "Zugang Küchentablet – alles für den Alltag; Familie, Quellen und Einstellungen nur mit Eltern-Zugang."),
     FERNZUGANG ? el("p", { class: "small muted" }, "Von unterwegs, angemeldet über Cloudflare. Abmelden beendet auch die Anmeldung bei Cloudflare.") : null,
     el("div", { class: "actions links" }, el("button", { type: "button", class: "ghost", onclick: abmelden }, "Abmelden")));
 
@@ -4233,7 +4271,7 @@ function offeneAuftraegeAbgleichen(daten, abrufBeginn) {
 
 let klaerungLaeuft = false;
 async function offeneAuftraegeKlaeren() {
-  if (klaerungLaeuft || zustand.rolle !== "eltern") return;
+  if (klaerungLaeuft || !alltagErlaubt()) return;
   const ungeklaert = [...zustand.offeneAuftraege].filter(([, a]) => a.geklaertUm === null && !a.unterwegs).map(([id]) => id);
   if (!ungeklaert.length) return;
   klaerungLaeuft = true;
@@ -4414,11 +4452,11 @@ handyBreite.addEventListener("change", () => {
   kalenderFokusVerloren = null;
   if (merker?.wurzel === ".kalender-spalte") zustand.handyMonatUebernahme = { monatsanfang: merker.monat };
   setTimeout(() => { zustand.handyMonatUebernahme = null; kalenderFokusZurueck(merker); });  // nach dem Neuzeichnen unten
-  if (zustand.person && zuletzt && zuletzt.route.ansicht === route.ansicht && zuletzt.route.datum === route.datum
+  if (persoenlicheAnsicht() && zuletzt && zuletzt.route.ansicht === route.ansicht && zuletzt.route.datum === route.datum
       && Boolean(zuletzt.route.zeitraum) === Boolean(route.zeitraum)
       && ["heute", "tag", "woche", "essen"].includes(route.ansicht)) {
     zeichnen(zuletzt.route, zuletzt.daten, zustand.offlineAnzeige);
-  } else if (zustand.person && route.ansicht === "planen" && route.bereich === "ausnahmen") {
+  } else if (persoenlicheAnsicht() && route.ansicht === "planen" && route.bereich === "ausnahmen") {
     zeichnePlanen(route.vorgabe, route.bereich);  // Handy: Liste und Formular getrennt, PC: beides zusammen
   }
 });
@@ -4463,7 +4501,7 @@ function essenDetailsInhalt(kind, tag) {
   const fokus = huelle.contains(document.activeElement) ? document.activeElement.dataset.fokus || null : null;
   // Bestellen oder Abbestellen: öffnet "Tag bearbeiten" und startet dort die Vorschau dieses Kindes (mit Preis und Bestätigung).
   const fehlt = e.hinweis_art === "essen_fehlt" || (e.status === "kein_angebot" && kind.kita);
-  const aktion = zustand.rolle !== "eltern" || (zustand.lesebetrieb && !zustand.buchen) || e.in_bearbeitung ? null
+  const aktion = !alltagErlaubt() || (zustand.lesebetrieb && !zustand.buchen) || e.in_bearbeitung ? null
     : fehlt ? "bestellen" : e.status === "bestellt" ? "abbestellen" : null;
   const bestellKnopf = aktion ? el("button", { type: "button", class: aktion === "bestellen" ? "primary" : "ghost", "data-fokus": "essen-aktion",
     disabled: Boolean(zustand.essenAuftragLaeuft),
@@ -4505,6 +4543,13 @@ async function zeichnePlanen(vorgabe = null, bereich = "ausnahmen") {
   const abruf = ++planenAbruf;
   const adresse = location.hash;
   bereich = bereich === "rhythmus" ? "rhythmus" : (aktuelleRoute().bereich || "ausnahmen");
+  if (bereich === "rhythmus" && zustand.rolle !== "eltern") {
+    // Der Wochenrhythmus ist eine Einstellung: nur mit Eltern-Zugang (der Server lehnt das Speichern sonst ab).
+    inhalt.replaceChildren(el("div", { class: "state", role: "status" },
+      el("p", {}, "Den Wochenrhythmus ändern die Eltern mit ihrem eigenen Zugang (Profil → Einstellungen)."),
+      el("a", { class: "nav-btn ghost", href: "#/organisieren/ausnahmen" }, "Zu den Ausnahmen")));
+    return;
+  }
   const sitzung = zustand.sitzung;
   // Nur zeichnen, wenn Sitzung und Reiter (Ausnahmen bzw. Wochenrhythmus) noch dieselben sind.
   const nochAktuell = () => {
@@ -4604,7 +4649,7 @@ function ausnahmeFormular(planung, vorgabe, { handy = false } = {}) {
     holt: feldZeile("Wer holt ab?", "a-holt", holt),
     von: feldZeile("Von (Uhrzeit)", "a-von", zeitVon),
     zbis: feldZeile("Bis (Uhrzeit)", "a-zbis", zeitBis),
-    notiz: feldZeile("Notiz zum Kind (für beide Eltern sichtbar, freiwillig)", "a-notiz", notiz),
+    notiz: feldZeile("Notiz zum Kind (freiwillig)", "a-notiz", notiz, " "),
   };
   // Handy: Datum und Zeitraum wählt der Monatskalender; die Datumsfelder bleiben versteckt die Werte.
   if (handy) zustand.zeitraumKalender = null;  // ein neues Formular beginnt ohne halbe Auswahl
@@ -4638,6 +4683,10 @@ function ausnahmeFormular(planung, vorgabe, { handy = false } = {}) {
     zeilen.von.hidden = zeilen.zbis.hidden = !["nicht_verfuegbar", "laenger_arbeiten"].includes(art.value);
     zeilen.von.querySelector("p")?.remove();
     if (art.value === "nicht_verfuegbar") zeilen.von.append(el("p", { class: "small muted" }, "Ohne Uhrzeit gilt der ganze Tag."));
+    // Wer die Notiz liest: Ein Krankheitsgrund bleibt bei den Eltern, alle anderen Notizen zeigt auch das Küchentablet.
+    zeilen.notiz.querySelector("p").textContent = art.value === "krank"
+      ? "Sichtbar nur für die Eltern, nicht auf dem Küchentablet."
+      : "Sichtbar für die Eltern und auf dem Küchentablet.";
     ungueltig();
   }
 
