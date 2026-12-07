@@ -28,6 +28,8 @@ Laden von Heute, Tag, Woche und Essen merkt sich die App genau die Antwort, die 
 Entscheidung des Nutzers vom 06.12.2026: Wer Zugriff auf ein Gerät hat, sieht Kalender und Co. sowieso; deshalb gilt das für
 alle Geräte. Gelöscht wird beim Abmelden, bei einer abgelaufenen Sitzung (401) und nach 7 Tagen. Zugangscodes und Sitzungen
 liegen nicht darin.
+Am Fernzugang über Cloudflare speichert die App nur, wenn das im Browser eingeschaltet ist; Einzelheiten in
+[`docs/fernzugang.md`](fernzugang.md).
 
 ## Ohne Netz
 
