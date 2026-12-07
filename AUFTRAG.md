@@ -1,4 +1,22 @@
-# Aktueller Auftrag: Anmeldung über Cloudflare Access (Fernzugang, Schritt 3)
+# Aktueller Auftrag: Echte Daten auf dem Home-Lab-Server (Schritt 6, ADR 0007)
+
+**Auftrag vom 06.12.2026** (Nutzer: „mach das“ zu den Schritten 5 bis 7 aus ADR 0007 im Home-Lab-Repo): homebase liest Google und
+MensaMax auf dem Mini-PC, im Heimnetz hinter Traefik, auch vor dem Fernzugang. Umsetzung hinter dem Schalter `HOMEBASE_SERVER`
+(standardmäßig aus): Startregel statt „nur localhost“ (Proxy, nur persönliche Codes, Zugangsdaten auf eigenem eingehängtem
+Datenträger), Einrichtung der Zugänge per SSH (Google mit eingefügter Rückleitungsadresse), Zeitplan-Dienst (Google alle 10 Minuten,
+MensaMax 6 und 14 Uhr, Sperre `abruf.allein`). `HOMEBASE_BUCHEN` bleibt aus; die erste echte Buchung macht der Nutzer. Fernzugang mit
+echten Daten nur im Server-Betrieb. Details: [`docs/server-betrieb.md`](docs/server-betrieb.md). Baut auf PR #15 (Fernzugang) auf.
+Stack und Anleitung für den Umzug: Home-Lab-Repo (Schritt 7). Nur erfundene Daten und Simulatoren. Abschluss als Draft-PR.
+
+## Vorheriger Auftrag: Browser für MensaMax im Image (Schritt 5, ADR 0007)
+
+**Auftrag vom 06.12.2026** (Nutzer: „mach das“ zu den Schritten 5 bis 7 aus ADR 0007 im Home-Lab-Repo): Echte Daten sollen
+auf den Home-Lab-Server. Dieser Schritt bringt Playwright und den passenden Chromium ins Image (ohne Root, schreibgeschützt,
+nur `/tmp` beschreibbar) und prüft Lesen, Bestellen und Abbestellen im Image gegen ein lokales Testportal. Version, Lizenz
+und Größe: [`docs/server-browser.md`](docs/server-browser.md). Der Server bleibt im Beispielbetrieb; echte Quellen folgen in
+Schritt 6. Nur erfundene Daten, kein Zugriff auf echte Konten. Abschluss als Draft-PR.
+
+## Vorheriger Auftrag: Anmeldung über Cloudflare Access (Fernzugang, Schritt 3)
 
 **Auftrag vom 06.12.2026** (Nutzer: Konzept freigegeben, ADR 0007 im Home-Lab-Repo gemergt; „mache die Anpassung bitte in einer
 neuen Session“): homebase bekommt einen zweiten, getrennten Eingang für den Zugriff von unterwegs über Cloudflare Tunnel und
@@ -12,14 +30,6 @@ standardmäßig aus; vorerst nur Beispieldaten. Details: [`docs/fernzugang.md`](
 
 **Grenzen:** Nur Simulatoren und erfundene Daten; kein Zugriff auf Cloudflare, echte Konten oder Zugangsdaten. Abschluss als
 Draft-PR mit Cross-Review-Schleife.
-
-## Vorheriger Auftrag: Browser für MensaMax im Image (Schritt 5, ADR 0007)
-
-**Auftrag vom 06.12.2026** (Nutzer: „mach das“ zu den Schritten 5 bis 7 aus ADR 0007 im Home-Lab-Repo): Echte Daten sollen
-auf den Home-Lab-Server. Dieser Schritt bringt Playwright und den passenden Chromium ins Image (ohne Root, schreibgeschützt,
-nur `/tmp` beschreibbar) und prüft Lesen, Bestellen und Abbestellen im Image gegen ein lokales Testportal. Version, Lizenz
-und Größe: [`docs/server-browser.md`](docs/server-browser.md). Der Server bleibt im Beispielbetrieb; echte Quellen folgen in
-Schritt 6. Nur erfundene Daten, kein Zugriff auf echte Konten. Abschluss als Draft-PR.
 
 ## Vorheriger Auftrag: Letzten Stand offline anzeigen
 
