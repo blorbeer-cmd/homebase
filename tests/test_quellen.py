@@ -902,6 +902,14 @@ class Geheimablage(unittest.TestCase):
                 ablage.schreiben("mensamax/p1/kita/anna-test", "erfunden")
             self.assertIsNone(ablage.lesen("mensamax/p1/kita/anna-test"))
 
+    def test_ordner_ohne_zugriff_fuer_homebase_wird_beim_start_abgelehnt(self):
+        # Codex-Review PR #18: z. B. nach einem Umzug gehört der Ordner noch root; nicht erst beim ersten Abruf scheitern.
+        with tempfile.TemporaryDirectory() as ordner:
+            Path(ordner).chmod(0o700)
+            with patch.object(geheim.os, "access", return_value=False), \
+                    self.assertRaisesRegex(geheim.GeheimFehler, "nicht les- und beschreibbar.*chown"):
+                geheim.Ordner(ordner)
+
     @unittest.skipIf(__import__("os").name == "nt", "Dateirechte nur unter Linux/macOS")
     def test_offener_ordner_wird_abgelehnt(self):
         with tempfile.TemporaryDirectory() as ordner:
@@ -932,6 +940,35 @@ class AbrufBefehl(unittest.TestCase):
                     patch.dict("os.environ", {"HOMEBASE_DATEN": str(datei), "HOMEBASE_DATENORDNER": ordner}):
                 self.assertEqual(abruf.main(["protokoll"]), 0)
             self.assertIn("3 Termine", aus.getvalue())
+
+    def mensamax_main(self, lesen):
+        """abruf.main(["mensamax"]) mit erfundener Familie; lesen ersetzt den Lesedienst (kein Browser)."""
+        with tempfile.TemporaryDirectory() as ordner:
+            datei = Path(ordner) / "familie.json"
+            datei.write_text(json.dumps(familie_roh()), encoding="utf-8")
+            with redirect_stdout(io.StringIO()) as aus, \
+                    patch.dict("os.environ", {"HOMEBASE_DATEN": str(datei), "HOMEBASE_DATENORDNER": ordner}), \
+                    patch.object(abruf, "playwright_pruefen"), \
+                    patch.object(abruf.geheim_modul, "fuer_datenordner", return_value=geheim.Speicherintern()), \
+                    patch.object(mensamax, "lesen", side_effect=lesen):
+                return abruf.main(["mensamax"]), aus.getvalue()
+
+    def test_mensamax_ohne_gelesene_woche_ist_kein_teilabruf(self):
+        # Codex-Review PR #18: Startet der Browser gar nicht, ist das kein Teilabruf (1), sondern 4: Der Zeitplan holt nach.
+        def kaputt(*_a, **_k):
+            raise RuntimeError("Browser startet nicht")
+        rc, aus = self.mensamax_main(kaputt)
+        self.assertEqual(rc, abruf.NICHTS_GELESEN, aus)
+        self.assertIn("nicht startbar", aus)
+
+        # Eine Woche gelesen, die andere unbekannt: Teilabruf (1).
+        def teils(konten, _geheim, wochen, _kanal, **_k):
+            tage = [{"datum": wochen[0] + timedelta(days=i), "status": "bestellt"} for i in range(7)]
+            return {k.kind: {"wochen": {wochen[0]: {"tage": tage, "guthaben_cent": None},
+                                        wochen[1]: "Speiseplan nicht lesbar."}} for k in konten}
+        rc, aus = self.mensamax_main(teils)
+        self.assertEqual(rc, 1, aus)
+        self.assertIn(": gelesen", aus)
 
     def test_zweiter_abruf_gleichzeitig_wird_abgelehnt(self):
         with tempfile.TemporaryDirectory() as ordner:

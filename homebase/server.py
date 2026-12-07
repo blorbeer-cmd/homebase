@@ -64,7 +64,7 @@ class Zustand:
                  datenordner: Path | str | None = None, iterationen: int = zugang.ITERATIONEN,
                  basis_roh: dict | None = None, echt: bool = False, geheim_fabrik=geheim_modul.standard,
                  google_urls: dict | None = None, personen_codes: dict[str, str] | None = None,
-                 buchen: bool = False, buchen_fn=None, access=None, proxys=()):
+                 buchen: bool = False, buchen_fn=None, access=None, proxys=(), server_betrieb: bool = False):
         for rolle, code in codes.items():
             if rolle not in ansicht.ROLLEN or not isinstance(code, str) or not MIN_CODE_LAENGE <= len(code) <= MAX_CODE_LAENGE:
                 raise ValueError(f"Zugangscode für '{rolle}' muss {MIN_CODE_LAENGE} bis {MAX_CODE_LAENGE} Zeichen haben")
@@ -82,8 +82,8 @@ class Zustand:
         self.buchen = buchen
         # Fernzugang über Cloudflare Access (ADR 0007): Prüfer für den externen Eingang, sonst None. Echte Daten über den
         # Fernzugang kommen erst mit dem Serverbetrieb (Schritt 6); bis dahin nur Beispieldaten.
-        if access is not None and echt:
-            raise ValueError("Der Fernzugang (HOMEBASE_ACCESS=ein) ist vorerst nur mit Beispieldaten möglich, nicht mit HOMEBASE_QUELLEN=echt")
+        if access is not None and echt and not server_betrieb:
+            raise ValueError("Der Fernzugang (HOMEBASE_ACCESS=ein) mit echten Daten gibt es nur auf dem Home-Lab-Server (HOMEBASE_SERVER=ein)")
         self.access = access
         # Vertrauenswürdige Proxys (Traefik) am internen Eingang: nur deren X-Forwarded-For/-Proto zählen.
         self.proxys = tuple(proxys)
@@ -2071,10 +2071,10 @@ def main() -> int:
         jetzt_fest = daten["demo_jetzt"]
 
     host = os.environ.get("HOMEBASE_HOST", "127.0.0.1")
-    if echt and host not in LOKALE_ADRESSEN:
-        # Pilot-Entscheidung: echte Daten nur auf diesem PC. Zugriff aus dem Netz braucht eine eigene Freigabe.
-        print(f"homebase startet nicht: Im Lesebetrieb mit echten Daten ist nur eine lokale Adresse erlaubt "
-              f"({', '.join(LOKALE_ADRESSEN)}), nicht HOMEBASE_HOST={host}.", file=sys.stderr)
+    try:
+        server_betrieb = geheim_modul.server_betrieb()
+    except geheim_modul.GeheimFehler as fehler:
+        print(f"homebase startet nicht: {fehler}", file=sys.stderr)
         return 2
     buchen_wert = os.environ.get("HOMEBASE_BUCHEN", "").strip().lower()
     if buchen_wert not in ("", "aus", "ein"):
@@ -2087,7 +2087,9 @@ def main() -> int:
     port = int(os.environ.get("HOMEBASE_PORT", "8080"))
     try:
         proxys = proxys_lesen(os.environ.get("HOMEBASE_PROXY", ""))
-        pruefer, access_host, access_port = access_einrichten(echt, host, port)
+        pruefer, access_host, access_port = access_einrichten(echt, host, port, server_betrieb)
+        im_netz = lesebetrieb_im_netz_pruefen(echt, [host] + ([access_host] if pruefer is not None else []), proxys,
+                                              server_betrieb)
     except ValueError as fehler:
         print(f"homebase startet nicht: {fehler}", file=sys.stderr)
         return 2
@@ -2106,12 +2108,17 @@ def main() -> int:
                 raise zugang.ZugangFehler("HOMEBASE_CODE_PERSONEN muss ein JSON-Objekt mit persönlichen Codes sein") from None
         zustand = Zustand(daten, codes, jetzt_fest, os.environ.get("HOMEBASE_DATENORDNER") or None,
                          basis_roh=basis_roh, echt=echt, personen_codes=personen_codes,
-                         buchen=buchen_wert == "ein", access=pruefer, proxys=proxys)
+                         buchen=buchen_wert == "ein", access=pruefer, proxys=proxys, server_betrieb=server_betrieb)
     except (zugang.ZugangFehler, daten_modul.DatenFehler, sqlite3.Error) as fehler:
         print(f"homebase startet nicht: {fehler}", file=sys.stderr)
         return 2
     except ValueError as fehler:
         print(f"homebase startet nicht: {fehler}. Bitte HOMEBASE_CODE_ELTERN und HOMEBASE_CODE_FAMILIE setzen.", file=sys.stderr)
+        return 2
+    if im_netz and ELTERN in zustand.pruefer:
+        # Echte Daten im Heimnetz nur mit persönlichen Zugängen: Der gemeinsame Eltern-Code ließe sich keiner Person zuordnen.
+        print("homebase startet nicht: Echte Daten im Netz gibt es nur mit persönlichen Elternzugängen, nicht mit dem "
+              "gemeinsamen Eltern-Code. Für den ersten Start HOMEBASE_CODE_PERSONEN setzen (docs/server-betrieb.md).", file=sys.stderr)
         return 2
 
     server = extern = None
@@ -2136,7 +2143,8 @@ def main() -> int:
     zustand.hintergrund_starten()  # offene Buchungen nach einem Neustart sofort und danach regelmäßig klären (nur Lesebetrieb)
     print(f"homebase läuft auf http://{'localhost' if host in ('0.0.0.0', '127.0.0.1') else host}:{port}", flush=True)
     if echt:
-        print("Lesebetrieb mit echten Quellen: Stände kommen aus 'python -m homebase.abruf'.", flush=True)
+        print("Lesebetrieb mit echten Quellen: Stände kommen aus 'python -m homebase.abruf' "
+              f"({'Dienst homebase.zeitplan' if server_betrieb else 'geplante Aufgabe'}).", flush=True)
         if buchen_wert == "ein":
             print("ACHTUNG: Buchen ist eingeschaltet. homebase bestellt und bestellt ab bei echtem MensaMax und bucht echtes Geld. "
                   "Der Prototyp Familienmensa soll nicht für dieselben Tage buchen.", flush=True)
@@ -2173,7 +2181,36 @@ def proxys_lesen(wert: str) -> tuple:
     return tuple(netze)
 
 
-def access_einrichten(echt: bool, host: str, port: int):
+def lesebetrieb_im_netz_pruefen(echt: bool, hosts: list[str], proxys, server_betrieb: bool) -> bool:
+    """Startregel für echte Daten (ADR 0007, Schritt 6). Auf dem Windows-PC nur lokal. Auf einer anderen Adresse nur auf dem
+    Home-Lab-Server (HOMEBASE_SERVER=ein) hinter Traefik (HOMEBASE_PROXY) und mit Zugangsdaten auf eigenem Datenträger.
+    Persönliche Codes prüft main() nach dem Laden der Zugänge. Gibt True zurück, wenn echte Daten im Netz erreichbar sind;
+    ValueError mit verständlicher Meldung, wenn etwas fehlt."""
+    fremd = [h for h in hosts if h not in LOKALE_ADRESSEN]
+    if not echt:
+        return False
+    if not fremd:
+        if server_betrieb:  # Serverbetrieb prüft den Datenträger unabhängig von der Adresse (ADR 0007, Codex-Review PR #18)
+            geheimablage_pruefen()
+        return False
+    if not server_betrieb:
+        raise ValueError(f"Im Lesebetrieb mit echten Daten ist auf diesem Rechner nur eine lokale Adresse erlaubt "
+                         f"({', '.join(LOKALE_ADRESSEN)}), nicht {fremd[0]}. Auf dem Home-Lab-Server HOMEBASE_SERVER=ein "
+                         "setzen (docs/server-betrieb.md).")
+    if not proxys:
+        raise ValueError("Echte Daten im Netz nur hinter dem Reverse Proxy: HOMEBASE_PROXY auf das Netz von Traefik setzen.")
+    geheimablage_pruefen()
+    return True
+
+
+def geheimablage_pruefen() -> None:
+    try:
+        geheim_modul.standard()  # eigener Datenträger für Zugangsdaten (prüft Einhängepunkt, Gerät und Zugriff)
+    except geheim_modul.GeheimFehler as fehler:
+        raise ValueError(str(fehler)) from None
+
+
+def access_einrichten(echt: bool, host: str, port: int, server_betrieb: bool = False):
     """Liest den Schalter für den Fernzugang (HOMEBASE_ACCESS, standardmäßig aus). Gibt (Prüfer, Adresse, Port) des externen
     Eingangs zurück oder (None, None, None)."""
     wert = os.environ.get("HOMEBASE_ACCESS", "").strip().lower()
@@ -2181,8 +2218,10 @@ def access_einrichten(echt: bool, host: str, port: int):
         raise ValueError("HOMEBASE_ACCESS muss 'ein' oder 'aus' sein (ohne Angabe: aus).")
     if wert != "ein":
         return None, None, None
-    if echt:
-        raise ValueError("Der Fernzugang (HOMEBASE_ACCESS=ein) ist vorerst nur mit Beispieldaten möglich, nicht mit HOMEBASE_QUELLEN=echt.")
+    if echt and not server_betrieb:
+        # Echte Daten am Fernzugang nur auf dem Home-Lab-Server (dort gelten zusätzlich die Bedingungen der Startregel).
+        raise ValueError("Der Fernzugang (HOMEBASE_ACCESS=ein) mit HOMEBASE_QUELLEN=echt gibt es nur auf dem Home-Lab-Server "
+                         "(HOMEBASE_SERVER=ein).")
     try:
         from . import access as access_modul
     except ImportError:
