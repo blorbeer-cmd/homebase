@@ -374,15 +374,34 @@ function abmeldungMerken(ausstehend) {
   } catch { /* Die Ansicht bleibt auch ohne Browserspeicher gesperrt. */ }
 }
 
-function zeigeAbmeldung(laeuft) {
+// laeuft: Anfrage unterwegs. fernzugang: Der vorgeschaltete Fernzugang (Cloudflare Access) hat die Anfrage abgelehnt, weil seine
+// Anmeldung abgelaufen ist. homebase hat die Abmeldung dann nie gesehen; sie bleibt offen, bis der Server sie bestätigt.
+function zeigeAbmeldung(laeuft, fernzugang = false) {
   const meldung = laeuft
     ? "Abmeldung läuft …"
-    : "Die Abmeldung ist noch offen. Prüfe die Verbindung und versuche es erneut.";
+    : fernzugang
+      ? "Die Abmeldung ist noch offen. Der Fernzugang verlangt zuerst eine neue Anmeldung."
+      : "Die Abmeldung ist noch offen. Prüfe die Verbindung und versuche es erneut.";
+  const hinweis = fernzugang
+    ? "Öffne homebase einmal im Browser (z. B. Chrome) und melde dich dort bei Cloudflare an. Kommst du danach hierher zurück, wird die Abmeldung abgeschlossen."
+    : "Sobald der Server wieder erreichbar ist, wird die Abmeldung beim Zurückkehren in die App abgeschlossen.";
   inhalt.replaceChildren(el("section", { class: laeuft ? "state" : "state fehler" },
     el("h1", {}, "Abmelden"),
     el("p", { role: laeuft ? "status" : "alert" }, meldung),
+    laeuft ? null : el("p", { class: "muted" }, hinweis),
     laeuft ? null : el("button", { type: "button", class: "primary", onclick: abmelden }, "Erneut versuchen")));
   inhalt.focus();
+}
+
+function abmeldungAusstehend() {
+  try { return Boolean(localStorage.getItem(ABMELDUNG_SCHLUESSEL)); } catch { return false; }
+}
+
+// Lehnt der Fernzugang ab (Umleitung zur Anmeldeseite, 401 von Cloudflare oder eine Sperrseite ohne Meldung von homebase), ist das keine
+// Verbindungsstörung. homebase selbst antwortet auf /api/abmelden nie mit 401.
+function fernzugangAbgelehnt(fehler) {
+  if (fehler instanceof NichtAngemeldet) return true;
+  return Boolean(fehler && !fehler.lesbar && (fehler.status === 0 || fehler.status === 401 || fehler.status === 403));
 }
 
 async function abmelden() {
@@ -392,10 +411,14 @@ async function abmelden() {
   sitzungAusblenden();
   zeigeAbmeldung(true);
   try {
-    const antwort = await api("/api/abmelden", { method: "POST", signal: AbortSignal.timeout(10000) });
+    // Keine Umleitung verfolgen: Leitet der Fernzugang zur Anmeldeseite um, scheitert die Anfrage sonst wie ohne Netz. Mit
+    // X-Requested-With antwortet Cloudflare Access bei abgelaufener Anmeldung mit 401 statt mit einer Umleitung.
+    const antwort = await api("/api/abmelden", {
+      method: "POST", redirect: "manual", headers: { "X-Requested-With": "XMLHttpRequest" }, signal: AbortSignal.timeout(10000),
+    });
     if (antwort?.ok !== true) throw new Error("Abmeldung nicht bestätigt.");
-  } catch {
-    zeigeAbmeldung(false);
+  } catch (fehler) {
+    zeigeAbmeldung(false, fernzugangAbgelehnt(fehler));
     return;
   } finally {
     zustand.abmeldungLaeuft = false;
@@ -404,6 +427,14 @@ async function abmelden() {
   location.hash = "";
   zeigeAnmeldung();
 }
+
+// Eine offene Abmeldung wird von selbst erneut versucht, wenn die App wieder in den Vordergrund kommt oder das Netz zurück ist
+// (z. B. nach der Anmeldung beim Fernzugang in einem Browser-Tab). Sonst bliebe die Ansicht gesperrt, bis jemand den Knopf findet.
+function abmeldungFortsetzen() {
+  if (document.visibilityState === "visible" && !zustand.abmeldungLaeuft && abmeldungAusstehend()) abmelden();
+}
+document.addEventListener("visibilitychange", abmeldungFortsetzen);
+window.addEventListener("online", abmeldungFortsetzen);
 
 window.addEventListener("storage", (ereignis) => {
   if (ereignis.key !== ABMELDUNG_SCHLUESSEL || zustand.abmeldungLaeuft) return;
@@ -4874,9 +4905,8 @@ for (const link of handyNav.querySelectorAll("[data-icon]")) {
   link.replaceChildren(icon(link.dataset.icon), el("span", {}, link.textContent));
 }
 (async () => {
-  try {
-    if (localStorage.getItem(ABMELDUNG_SCHLUESSEL)) return zeigeAbmeldung(false);
-  } catch { /* Browserspeicher kann deaktiviert sein. */ }
+  // Offene Abmeldung vom letzten Mal: gleich erneut versuchen. Bis der Server sie bestätigt, bleibt die Ansicht gesperrt.
+  if (abmeldungAusstehend()) return abmelden();
   const sitzungsstand = zustand.sitzung;
   try {
     const sitzung = await api("/api/sitzung");

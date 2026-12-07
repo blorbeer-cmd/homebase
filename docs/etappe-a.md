@@ -44,8 +44,10 @@ Code vergessen: homebase beenden, nur `zugang.json` im Datenordner löschen (bei
 `docker compose down` mit `docker compose run --rm --entrypoint rm homebase -f /daten/zugang.json`),
 dann gilt wieder der Startcode. Wochenrhythmus, Ausnahmen und Einstellungen in `homebase.sqlite3`
 bleiben erhalten. Nicht `docker compose down -v` verwenden: Das löscht den ganzen Datenordner. Zehn falsche Versuche sperren die Anmeldung
-für zehn Minuten. Bei einer unterbrochenen Abmeldung bleibt die Ansicht gesperrt. Sobald die
-Verbindung wieder da ist, lässt sich die Abmeldung über „Erneut versuchen“ abschließen.
+für zehn Minuten. Bei einer unterbrochenen Abmeldung bleibt die Ansicht gesperrt, bis der Server sie
+bestätigt. Die App versucht es beim nächsten Start, beim Zurückkehren in die App und wenn das Netz zurück ist
+von selbst erneut, außerdem über „Erneut versuchen“. Verlangt der Fernzugang (Cloudflare) eine neue
+Anmeldung, sagt die App das: homebase einmal im Browser öffnen und dort anmelden, dann in die App zurückkehren.
 
 **Uhrzeit der Demo:** Die App tut so, als wäre es Montag, 30. November 2026, 7:30 Uhr, damit die
 Beispieldaten immer gleich aussehen. Mit `HOMEBASE_ECHTZEIT=1` gilt die echte Uhrzeit; dann gelten

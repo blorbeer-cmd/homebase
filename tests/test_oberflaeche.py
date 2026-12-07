@@ -3691,5 +3691,51 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("heading", name="Heute").wait_for()
         self.assertNotIn("Guthaben", seite.locator("main").inner_text())
 
+    def test_offene_abmeldung_wird_beim_start_und_zurueckkehren_fortgesetzt(self):
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        seite.route("**/api/abmelden", lambda route: route.abort("internetdisconnected"))
+        seite.get_by_role("link", name="Profil").click()
+        seite.get_by_role("button", name="Abmelden").click()
+        seite.get_by_text("Die Abmeldung ist noch offen.", exact=False).wait_for()
+        # Server wieder erreichbar: Der Start schließt die offene Abmeldung ohne Knopfdruck ab.
+        seite.unroute("**/api/abmelden")
+        seite.reload()
+        seite.get_by_label("Zugangscode").wait_for()
+        self.assertEqual(seite.evaluate("localStorage.getItem('homebase-abmeldung-ausstehend')"), None)
+        # Zurückkehren in die App (z. B. nach der Anmeldung beim Fernzugang im Browser) setzt sie ebenfalls fort.
+        seite.get_by_label("Zugangscode").fill(CODES[ELTERN])
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.get_by_role("heading", name="Heute").wait_for()
+        seite.route("**/api/abmelden", lambda route: route.abort("internetdisconnected"))
+        seite.get_by_role("link", name="Profil").click()
+        seite.get_by_role("button", name="Abmelden").click()
+        seite.get_by_text("Die Abmeldung ist noch offen.", exact=False).wait_for()
+        seite.unroute("**/api/abmelden")
+        seite.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        seite.get_by_label("Zugangscode").wait_for()
+
+    def test_abmeldung_vom_fernzugang_abgelehnt_nennt_den_ausweg(self):
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        # Cloudflare Access mit abgelaufener Anmeldung: Umleitung zur Anmeldeseite bzw. 401 ohne Meldung von homebase.
+        ablehnungen = [
+            {"status": 302, "headers": {"Location": "https://anmeldung.example.org/login"}},
+            {"status": 401, "content_type": "text/html", "body": "<html>Forbidden</html>"},
+        ]
+        for nummer, antwort in enumerate(ablehnungen):
+            with self.subTest(status=antwort["status"]):
+                seite.route("**/api/abmelden", lambda route, _anfrage=None, a=antwort: route.fulfill(**a))
+                if nummer == 0:
+                    seite.get_by_role("link", name="Profil").click()
+                    seite.get_by_role("button", name="Abmelden").click()
+                else:
+                    seite.reload()  # der Start versucht die offene Abmeldung erneut
+                seite.get_by_text("Der Fernzugang verlangt zuerst eine neue Anmeldung.", exact=False).wait_for()
+                self.assertIn("bei Cloudflare an", seite.locator("main").inner_text())
+                self.assertFalse(seite.get_by_label("Zugangscode").is_visible())
+                self.assertNotIn("Guthaben", seite.locator("main").inner_text())
+                seite.unroute("**/api/abmelden")
+        seite.get_by_role("button", name="Erneut versuchen").click()
+        seite.get_by_label("Zugangscode").wait_for()
+
 if __name__ == "__main__":
     unittest.main()
