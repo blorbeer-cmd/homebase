@@ -319,11 +319,12 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("list", name="Mittagessen der Woche").wait_for()
         self.assertIn("14.12.", seite.locator(".handy-datumwahl").inner_text())
 
-    def wischgeste(self, seite, flaeche, dx, schritte=8, loslassen=True):
-        """Echte Touch-Geste über die DevTools (Pointer-Ereignisse mit pointerType "touch") quer über eine Fläche."""
+    def wischgeste(self, seite, flaeche, dx, schritte=8, loslassen=True, y=None):
+        """Echte Touch-Geste über die DevTools (Pointer-Ereignisse mit pointerType "touch") quer über eine Fläche (Höhe y
+        im Fenster, sonst nahe ihrem oberen Rand)."""
         cdp = seite.context.new_cdp_session(seite)
         box = flaeche.bounding_box()
-        x, y = box["x"] + box["width"] / 2, box["y"] + min(box["height"] / 2, 60)
+        x, y = box["x"] + box["width"] / 2, y if y is not None else box["y"] + min(box["height"] / 2, 60)
         punkt = lambda dx_: [{"x": x + dx_, "y": y}]  # noqa: E731
         cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": punkt(0)})
         for i in range(1, schritte + 1):
@@ -383,6 +384,31 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.evaluate("location.hash"), "#/tag/2035-12-31")
         self.assertEqual(flaeche.evaluate("e => e.style.translate"), "")
         self.pruefe_ohne_ueberlauf(seite, "nach dem Wischen")
+
+    def test_wischen_geht_auch_unter_wenig_inhalt_bis_zur_unteren_leiste(self):
+        # Wunsch des Nutzers vom 07.12.2026: Gewischt wird überall, wo Daten stehen könnten, nicht nur auf den vorhandenen Einträgen.
+        seite = self.persoenliche_handyseite(breite=360, hoehe=740)
+        datum = seite.locator(".handy-datumwahl")
+        for ziel, unten, hoehe in (("#/tag/2026-12-05", ".handy-datumsleiste", 740), ("#/woche/2026-11-30", "#handy-nav", 900)):
+            with self.subTest(ziel=ziel):
+                seite.set_viewport_size({"width": 360, "height": hoehe})
+                ansicht_oeffnen(seite, ziel)
+                flaeche = seite.locator(".handy-wischflaeche")
+                leiste = seite.locator(unten).bounding_box()
+                box = flaeche.bounding_box()
+                self.assertGreaterEqual(box["y"] + box["height"], leiste["y"] - 24, "Wischfläche reicht bis zur unteren Leiste")
+                y = leiste["y"] - 30
+                inhalt_unten, teile = flaeche.evaluate("""e => {
+                    const sichtbar = [...e.querySelectorAll('*')].filter(k => k.checkVisibility());
+                    const unten = Math.max(...sichtbar.map(k => k.getBoundingClientRect().bottom));
+                    return [unten, sichtbar.filter(k => k.getBoundingClientRect().bottom >= unten - 1).map(k => k.outerHTML.slice(0, 80))];
+                }""")
+                self.assertGreater(y, inhalt_unten + 40, f"unter dem Inhalt ist freie Fläche {ziel} {teile}")
+                anfang = datum.inner_text()
+                self.wischgeste(seite, flaeche, -150, y=y)
+                self.warte_bis(seite, lambda: datum.inner_text() != anfang, "Wechsel nach Wischen auf freier Fläche")
+                self.pruefe_ohne_ueberlauf(seite, f"Wischfläche {ziel}")
+                self.assertLessEqual(seite.evaluate("document.documentElement.scrollHeight"), hoehe + 1, "kein zusätzliches Scrollen")
 
     def test_wischen_mit_bewegung_reduzieren_verschiebt_nichts(self):
         seite = self.persoenliche_handyseite(breite=360)
@@ -2116,7 +2142,7 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("heading", name="Wochenrhythmus", exact=True).wait_for()
         self.assertIn("#/profil/einstellungen/wochenrhythmus", seite.url)
         seite.get_by_label("Gilt ab").fill("2026-12-07")
-        seite.get_by_label("Do", exact=True).check()
+        seite.get_by_role("button", name="Donnerstag bearbeiten").click()
         seite.locator("#r-mama-bis").fill("16:00")
         seite.get_by_role("button", name="Woche speichern").click()
         seite.get_by_text("Gespeichert. Gilt ab 7.12.", exact=False).wait_for()
@@ -2137,23 +2163,70 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("link", name="Wochenrhythmus", exact=False).tap()
         seite.get_by_role("heading", name="Wochenrhythmus", exact=True, level=1).wait_for()
         self.assertEqual(seite.locator("#handy-nav").get_by_role("link", name="Profil").get_attribute("aria-current"), "page")
-        # Mo–So als feste Leiste unten über der Navigation, Speichern darüber.
-        tage = seite.get_by_role("group", name="Wochentag")
-        nav = seite.locator("#handy-nav").bounding_box()
-        leiste = tage.bounding_box()
-        self.assertLessEqual(abs(leiste["y"] + leiste["height"] - nav["y"]), 2)
-        self.assertEqual(tage.locator("input[type=radio]").count(), 7)
-        seite.set_viewport_size({"width": 320, "height": 640})
-        for name in ("mo", "di", "mi", "do", "fr", "sa", "so"):  # Codex-Review PR #8: auch 44 px breit (Berührfläche = Eingabefeld)
-            box = seite.locator(f"#rt-{name}").bounding_box()
-            self.assertGreaterEqual(box["height"], 44)
-            self.assertGreaterEqual(box["width"], 43.9, name)
-        seite.set_viewport_size({"width": 360, "height": 740})
+        # Wunsch des Nutzers vom 07.12.2026: zuerst die ganze Woche, ein Tipp öffnet den Tag (statt einer Mo–So-Leiste).
+        woche = seite.get_by_role("list", name="Tage der Woche")
+        self.assertEqual(woche.get_by_role("listitem").count(), 7)
+        self.assertIn("Mila + Jonas 7:45–14:30", woche.get_by_role("listitem").first.inner_text())
+        self.assertIn("Arbeit: Mama 8:00–14:00", woche.get_by_role("listitem").first.inner_text())
+        self.assertEqual(seite.locator("main input[type=time]").count(), 0)
         speichern = seite.get_by_role("button", name="Woche speichern")
-        self.assertLessEqual(speichern.bounding_box()["y"] + speichern.bounding_box()["height"], leiste["y"] + 2)
-        seite.locator("#rt-do").tap()  # das Eingabefeld liegt unsichtbar über dem Etikett
-        self.assertTrue(seite.locator("#rt-do").is_checked())
+        nav = seite.locator("#handy-nav").bounding_box()
+        self.assertLessEqual(speichern.bounding_box()["y"] + speichern.bounding_box()["height"], nav["y"] + 1)
+        seite.get_by_role("button", name="Dienstag bearbeiten").tap()
+        titel = seite.get_by_role("heading", name="Dienstag", exact=True)
+        titel.wait_for()
+        self.assertEqual(seite.evaluate("document.activeElement.id"), "rhythmus-tagtitel")
+        seite.locator("#r-mila-abholen").fill("16:15")
+        seite.locator("#r-mila-abholen").dispatch_event("change")
+        # Pfeile wechseln den Tag, am Rand der Woche ist Schluss; Eingaben anderer Tage bleiben im Entwurf.
+        seite.get_by_role("button", name="Nächster Wochentag").tap()
+        seite.get_by_role("heading", name="Mittwoch", exact=True).wait_for()
+        seite.get_by_role("button", name="Vorheriger Wochentag").tap()
+        titel.wait_for()
+        self.assertEqual(seite.locator("#r-mila-abholen").input_value(), "16:15")
+        seite.get_by_role("button", name="Vorheriger Wochentag").click()
+        seite.get_by_role("heading", name="Montag", exact=True).wait_for()
+        self.assertTrue(seite.get_by_role("button", name="Vorheriger Wochentag").is_disabled())
+        # Wischen wechselt ebenfalls den Tag (wie in der Übersicht); der Titel leuchtet auf.
+        flaeche = seite.locator(".rhythmus-tag")
+        self.wischgeste(seite, flaeche, -150)
+        seite.get_by_role("heading", name="Dienstag", exact=True).wait_for()
+        self.wischgeste(seite, flaeche, 150)
+        seite.get_by_role("heading", name="Montag", exact=True).wait_for()
+        cdp = self.wischgeste(seite, flaeche, 200, loslassen=False)  # vor Montag gibt es nichts: gebremst, federt zurück
+        self.warte_bis(seite, lambda: flaeche.evaluate("e => parseFloat(e.style.translate) || 0") == 40, "gebremst am Wochenanfang")
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        seite.wait_for_timeout(300)
+        self.assertEqual(seite.locator(".rhythmus-tagtitel").inner_text(), "Montag")
+        self.assertIn("#/profil/einstellungen/wochenrhythmus", seite.url)  # die Adresse bleibt, der Entwurf auch
+        # Zurück zur Woche: Der geänderte Tag ist markiert und zeigt die neue Zeit; der Fokus steht auf seiner Zeile.
+        # Nach den Touch-Gesten über die DevTools erzeugt ein weiteres Tippen dort keinen Klick mehr: Maus statt Tippen.
+        seite.get_by_role("button", name="Woche", exact=True).click()
+        dienstag = seite.get_by_role("button", name="Dienstag bearbeiten (geändert, nicht gespeichert)")
+        dienstag.wait_for()
+        self.assertIn("Mila 7:45–16:15", dienstag.inner_text())
+        self.assertIn("Geändert", dienstag.inner_text())
+        self.assertEqual(seite.get_by_text("Geändert", exact=True).count(), 1)
+        self.assertEqual(seite.evaluate("document.activeElement.dataset.tag"), "mo")  # zuletzt geöffneter Tag
+        seite.set_viewport_size({"width": 320, "height": 640})
+        for zeile in seite.locator(".rhythmus-wochentag").all():
+            self.assertGreaterEqual(zeile.bounding_box()["height"], 44)
         self.pruefe_ohne_ueberlauf(seite, "Wochenrhythmus am Handy")
+        speichern.click()
+        seite.get_by_text("Gespeichert. Gilt ab", exact=False).wait_for()
+        self.assertEqual(seite.get_by_text("Geändert", exact=True).count(), 0)
+        self.assertIn("Mila 7:45–16:15", seite.get_by_role("button", name="Dienstag bearbeiten").inner_text())
+
+    def test_wochenrhythmus_fehler_oeffnet_den_betroffenen_tag(self):
+        seite = self.persoenliche_handyseite(breite=360, hoehe=740)
+        ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
+        seite.get_by_role("button", name="Donnerstag bearbeiten").tap()
+        seite.locator("#r-papa-bis").fill("")
+        seite.locator("#r-papa-bis").dispatch_event("change")
+        seite.get_by_role("button", name="Woche", exact=True).tap()
+        seite.get_by_role("button", name="Woche speichern").tap()
+        seite.get_by_role("heading", name="Donnerstag", exact=True).wait_for()
+        self.assertIn("Arbeitszeit Papa, Do: Bitte Beginn und Ende angeben.", seite.locator(".rhythmus .form-meldung").inner_text())
 
     def test_alte_rhythmus_adresse_leitet_um(self):
         self.planen_einrichten()
@@ -2426,6 +2499,7 @@ class OberflaecheA6(unittest.TestCase):
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
         ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
         seite.get_by_role("heading", name="Wochenrhythmus", exact=True).wait_for()
+        seite.get_by_role("button", name="Montag bearbeiten").click()
         seite.locator("#r-mila-kita").focus()
         seite.keyboard.press("Space")
         self.assertEqual(seite.evaluate("document.activeElement.id"), "r-mila-kita")
@@ -2826,7 +2900,7 @@ class OberflaecheA6(unittest.TestCase):
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
         ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
         seite.get_by_role("heading", name="Wochenrhythmus", exact=True).wait_for()
-        seite.get_by_role("radio", name="Fr", exact=True).check()
+        seite.get_by_role("button", name="Freitag bearbeiten").click()
         seite.locator("#r-mama-von").fill("09:10")
         seite.locator("#r-mama-von").dispatch_event("change")
         fragen = []
@@ -3555,6 +3629,7 @@ class OberflaecheA6(unittest.TestCase):
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
         ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
         seite.get_by_role("heading", name="Wochenrhythmus", exact=True).wait_for()
+        seite.get_by_role("button", name="Montag bearbeiten").click()
         # Prüfung ohne Veränderung: Kita aus, Arbeitsende gelöscht, Speichern meldet den Fehler, Kita wieder an.
         kita = seite.locator("#r-mila-kita")
         bringen_vorher = seite.locator("#r-mila-bringen").input_value()
@@ -3585,6 +3660,7 @@ class OberflaecheA6(unittest.TestCase):
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
         ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
         seite.get_by_role("heading", name="Wochenrhythmus", exact=True).wait_for()
+        seite.get_by_role("button", name="Montag bearbeiten").click()
         seite.locator("#r-mama-bis").fill("15:45")
         seite.context.set_offline(True)
         seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
@@ -3778,7 +3854,7 @@ class OberflaecheA6(unittest.TestCase):
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
         ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
         seite.get_by_role("heading", name="Wochenrhythmus", exact=True).wait_for()
-        seite.get_by_role("radio", name="Fr", exact=True).check()
+        seite.get_by_role("button", name="Freitag bearbeiten").click()
         self.assertEqual(seite.locator("#r-mama-bis").input_value(), "16:00")
         seite.locator("#r-ab").fill("2026-12-07")
         seite.locator("#r-ab").dispatch_event("change")

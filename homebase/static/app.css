@@ -365,6 +365,11 @@ input.datum-wahl { width: auto; background: var(--sheet); }
     background: var(--paper); border-block: 1px solid var(--edge);
   }
   :is(.handy-monatstage, .handy-streifentage, .handy-wischflaeche) { touch-action: pan-y pinch-zoom; }
+  /* Gewischt wird überall dort, wo Tag oder Woche stehen könnten: Die Wischfläche reicht bis zur unteren Leiste, auch wenn
+     wenig darin steht (Wunsch des Nutzers vom 07.12.2026). Der leere Teil ist unsichtbar und gleitet mit. */
+  body.persoenlicher-zugang:has(main > .handy-wischflaeche) { display: flex; flex-direction: column; min-height: 100dvh; }
+  .persoenlicher-zugang main:has(> .handy-wischflaeche) { display: flex; flex-direction: column; flex: 1 0 auto; width: 100%; }
+  .persoenlicher-zugang main > .handy-wischflaeche { flex: 1 0 auto; margin-bottom: calc(var(--space-3) * -1); }
   .handy-datumsleiste { overflow-x: clip; }  /* Wischen: die Tage gleiten seitlich hinaus, ohne die Seite zu verbreitern */
   :is(.handy-monatstage, .handy-streifentage) { user-select: none; }
   .handy-streifentage .handy-datum[data-aenderung]::after { inset: 8px 7px auto auto; }
@@ -407,7 +412,7 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   .handy-wochen-aenderung { color: var(--alert); }
   .handy-wochen-ruhig { font-weight: 600; }  /* eine bekannte Änderung ist keine offene Frage: neutral, nur kräftiger */
   .handy-wochenhinweis { margin-top: var(--space-2); }
-  .handy-tag { display: grid; gap: var(--space-3); font-size: 0.9375rem; }
+  .handy-tag { display: grid; align-content: start; gap: var(--space-3); font-size: 0.9375rem; }
   .handy-tag > .panel { padding: var(--space-3); }
   .handy-tag h2 { font-size: var(--text-m); }
   .handy-tag h3 { font-size: var(--text-s); }
@@ -691,6 +696,38 @@ input[type="text"] {
 .rhythmus-kind legend { font-weight: 650; padding: 0 var(--space-1); }
 .rhythmus-raster { display: grid; gap: var(--space-2); grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .rhythmus-raster .haken { grid-column: 1 / -1; }
+/* Wochenrhythmus: Wochenansicht (eine Zeile je Tag) und Tag mit Pfeilen und Wischen */
+.rhythmus-ansicht { display: grid; gap: var(--space-2); min-width: 0; }
+.rhythmus-ansicht > p { margin: 0; }
+.rhythmus-ueberschrift { margin: var(--space-2) 0 0; font-size: 1rem; }
+.rhythmus-woche {
+  list-style: none; margin: 0; padding: 0; font-size: 0.875rem;
+  background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m);
+}
+.rhythmus-woche > li + li { border-top: 1px solid var(--edge); }
+.rhythmus-wochentag {
+  display: grid; grid-template-columns: 3.5rem minmax(0, 1fr) auto; align-items: center; gap: var(--space-2);
+  width: 100%; min-height: var(--touch); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border: 0; border-radius: 0; background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer;
+}
+.rhythmus-woche > li:first-child .rhythmus-wochentag { border-radius: var(--radius-m) var(--radius-m) 0 0; }
+.rhythmus-woche > li:last-child .rhythmus-wochentag { border-radius: 0 0 var(--radius-m) var(--radius-m); }
+@media (hover: hover) { .rhythmus-wochentag:hover { background: var(--lilac); } }
+.rhythmus-wochentag:focus-visible { outline: 3px solid var(--plum); outline-offset: -3px; }
+.rhythmus-wochentag .icon { color: var(--muted-ink); }
+.rhythmus-tagname { display: grid; align-self: start; }
+.rhythmus-tagname strong { font-size: 1rem; }
+.rhythmus-geaendert { color: var(--alert); font-size: 0.75rem; font-weight: 600; }
+.rhythmus-zusammenfassung { display: grid; gap: var(--space-1); min-width: 0; }
+.rhythmus-kindzeile { display: grid; }
+.rhythmus-kindzeile small, .rhythmus-arbeit { color: var(--muted-ink); font-size: 0.8125rem; }
+.rhythmus-zurwoche { border: 0; background: transparent; color: var(--plum); font: inherit; font-weight: 600; cursor: pointer; }
+.rhythmus-tagkopf { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
+.rhythmus-tagwahl { display: flex; align-items: center; gap: var(--space-1); margin-inline-start: auto; }
+.rhythmus-tagtitel { min-width: 7.5em; margin: 0; padding: 2px var(--space-2); border-radius: var(--radius-s); font-size: 1.125rem; text-align: center; }
+.rhythmus-tagtitel:focus { outline: none; }
+.rhythmus-tagtitel:focus-visible { outline: 3px solid var(--plum); outline-offset: 2px; }
+.rhythmus-tag { touch-action: pan-y pinch-zoom; }
 /* Zeitraum: Datumsfelder nebeneinander, bei Platzmangel (z. B. große Schrift) untereinander. */
 .zeitraum-daten { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); }
 .zeitraum-daten input { width: 100%; min-width: 0; }
@@ -953,18 +990,11 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
   .persoenlicher-zugang main:has(> .profil-kopf) .panel > h2 { font-size: 0.9375rem; margin-bottom: var(--space-2); }
   .persoenlicher-zugang main:has(> .profil-kopf) .profil-raster { gap: 0; }
   .persoenlicher-zugang main:has(> .profil-kopf) .zeilen-link { border: 0; border-top: 1px solid var(--edge); border-radius: 0; background: transparent; margin-bottom: 0; padding-inline: 0; }
-  /* Wochenrhythmus: Mo–So als feste Leiste unten über der Navigation, Speichern als Leiste darüber */
-  .persoenlicher-zugang main:has(> .rhythmus) { padding-bottom: calc(var(--handy-nav-hoehe) + 120px); }
+  /* Wochenrhythmus: Speichern als Leiste über der Navigation */
+  .persoenlicher-zugang main:has(> .rhythmus) { padding-bottom: calc(var(--handy-nav-hoehe) + 80px); }
   .persoenlicher-zugang .rhythmus { margin-top: var(--space-2); }
-  .persoenlicher-zugang .rhythmus-tage {
-    position: fixed; inset: auto 0 var(--handy-nav-hoehe); z-index: 14; margin: 0; border: 0; border-top: 1px solid var(--edge);
-    border-radius: 0; background: var(--sheet); padding: 3px 0; gap: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
-  }
-  .persoenlicher-zugang .rhythmus-tage legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .persoenlicher-zugang .rhythmus-tage .segment-option { min-width: 0; }
-  .persoenlicher-zugang .rhythmus-tage label { display: flex; justify-content: center; padding-inline: 0; min-height: var(--touch); }
   .persoenlicher-zugang .rhythmus-speichern {
-    position: sticky; bottom: calc(var(--handy-nav-hoehe) + 46px); z-index: 13; margin-inline: calc(var(--space-3) * -1);
+    position: sticky; bottom: var(--handy-nav-hoehe); z-index: 13; margin-inline: calc(var(--space-3) * -1);
     padding: var(--space-2) var(--space-3); background: var(--sheet); border-top: 1px solid var(--edge);
   }
   .persoenlicher-zugang #rhythmus-titel, .persoenlicher-zugang .rhythmus form > .small.muted:first-of-type {

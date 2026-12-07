@@ -2281,8 +2281,10 @@ function zeichneWoche(route, daten, offline) {
     const liste = el("ol", { class: "handy-woche", "aria-label": "Tage der Woche" }, daten.tage.map((t) => handyWochenTag(t, offline)));
     const unklar = offline ? `? ${zustand.offlineGrund === "server" ? "Abruf fehlgeschlagen" : "Offline"}: Stand unbekannt` : standUnklar ? "? Stand für einzelne Tage unklar" : null;
     inhalt.replaceChildren(...[datum.kopf, datum.monat,
-      unklar ? el("p", { class: "handy-wochenstatus" }, unklar) : null, datumWischflaeche(liste, auswahl, springen, true),
-      kalenderHinweis ? el("div", { class: "handy-wochenhinweis" }, kalenderHinweis) : null].filter(Boolean));
+      unklar ? el("p", { class: "handy-wochenstatus" }, unklar) : null,
+      // Die Liste sitzt in einer eigenen Wischfläche, die bis zur unteren Leiste reicht; die Karte selbst bleibt so hoch wie ihr Inhalt.
+      datumWischflaeche(el("div", {}, liste, kalenderHinweis ? el("div", { class: "handy-wochenhinweis" }, kalenderHinweis) : null),
+        auswahl, springen, true)].filter(Boolean));
     return;
   }
   const wochenInhalt = el("div", { class: "wochen-inhalt" }, ...[
@@ -4682,6 +4684,7 @@ function essenDetailsInhalt(kind, tag) {
 
 // ---------- Planen (nur Eltern): Ausnahmen und Wochenrhythmus ----------
 const WOCHENTAGE = [["mo", "Mo"], ["di", "Di"], ["mi", "Mi"], ["do", "Do"], ["fr", "Fr"], ["sa", "Sa"], ["so", "So"]];
+const WOCHENTAG_NAMEN = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 const AUSNAHME_ARTEN = {
   krank: { text: "Krank / bleibt zu Hause", fuer: "kind", zeitraum: true },
   spaeter_bringen: { text: "Später bringen", fuer: "kind" },
@@ -5112,10 +5115,15 @@ function rhythmusKarte(planung) {
     for (const p of eltern) w.eltern[p.id] = w.eltern[p.id] || {};
     return { woche: w, quelle: passend.gueltig_ab };
   }
+  // Wochenansicht (Wunsch des Nutzers vom 07.12.2026): zuerst alle sieben Tage im Überblick, ein Tipp öffnet den Tag zum Bearbeiten.
+  // Im Tag wechseln Pfeile und Wischen zum Nachbartag (wie in der Übersicht). Der Entwurf gilt für die ganze Woche und bleibt beim
+  // Wechsel zwischen Woche und Tagen erhalten; gespeichert wird immer die ganze Woche.
   let tag = "mo";
+  let tagOffen = false;
   const ab = el("input", { type: "date", min: ERSTES_DATUM, max: LETZTES_DATUM,
     value: vorlage.gueltig_ab > planung.heute ? vorlage.gueltig_ab : planung.heute });
   let { woche, quelle } = vorlageAb(ab.value);
+  let original = JSON.stringify(woche);
   let geaendert = false;
   const vorlageHinweis = el("p", { class: "small muted", role: "status" });
   const hinweisSetzen = (verworfen) => {
@@ -5132,19 +5140,107 @@ function rhythmusKarte(planung) {
     }
     const verworfen = geaendert;
     ({ woche, quelle } = neu);
+    original = JSON.stringify(woche);
     geaendert = false;
-    zeichneTagFelder();
+    delete form.dataset.entwurf;
+    zeichneAnsicht();
     hinweisSetzen(verworfen);
   });
+  const ansicht = el("div", { class: "rhythmus-ansicht" });
   const tagBereich = el("div", { class: "rhythmus-tag" });
   const meldung = el("p", { class: "form-meldung", role: "alert" });
   const status = el("p", { class: "small ok-text", role: "status" });
-  const tage = el("fieldset", { class: "segment rhythmus-tage" }, el("legend", {}, "Wochentag"),
-    WOCHENTAGE.map(([wert, text]) => {
-      const feld = el("input", { type: "radio", name: "rhythmus-tag", id: `rt-${wert}`, value: wert, checked: wert === tag });
-      feld.addEventListener("change", () => { tag = wert; zeichneTagFelder(); });
-      return el("span", { class: "segment-option" }, feld, el("label", { for: `rt-${wert}` }, text));
+  const namen = Object.fromEntries(planung.personen.map((p) => [p.id, p.name]));
+  const uhr = (zeit) => (zeit || "?").replace(/^0(\d)/, "$1");
+  const tagIndex = () => WOCHENTAGE.findIndex(([t]) => t === tag);
+  // Vergleichsform eines Tages: ohne Kita zählen liegengebliebene Zeiten nicht, leere Auswahl und fehlender Wert sind gleich.
+  const tagForm = (w, t) => JSON.stringify([planung.kinder.map((k) => {
+    const r = w.kinder[k.id][t];
+    return r.kita ? [r.bringen || "", r.bringt || null, r.abholen || "", r.holt || null, Boolean(r.essen)] : null;
+  }), eltern.map((p) => (w.eltern[p.id][t] || []).map((b) => [b.von || "", b.bis || ""]))]);
+  const originalTage = () => {
+    const w = JSON.parse(original);
+    return Object.fromEntries(WOCHENTAGE.map(([t]) => [t, tagForm(w, t)]));
+  };
+
+  // Je Kind die Zeiten und darunter, wer bringt und abholt; Kinder mit gleichem Tag stehen zusammen. Dazu die Arbeitszeiten.
+  // So ist der Tag lesbar, ohne ihn zu öffnen.
+  function tagZusammenfassung(t) {
+    const gruppen = new Map();
+    for (const k of planung.kinder) {
+      const r = woche.kinder[k.id][t];
+      const schluessel = r.kita ? JSON.stringify([r.bringen, r.bringt || null, r.abholen, r.holt || null, Boolean(r.essen)]) : "frei";
+      if (!gruppen.has(schluessel)) gruppen.set(schluessel, { r, namen: [] });
+      gruppen.get(schluessel).namen.push(k.name);
+    }
+    const zeilen = [...gruppen.values()].map(({ r, namen: wer }) => {
+      const kopf = el("span", { class: "rhythmus-kinder" }, el("strong", {}, wer.join(" + ")),
+        r.kita ? ` ${uhr(r.bringen)}–${uhr(r.abholen)}` : " keine Kita");
+      if (!r.kita) return kopf;
+      return el("span", { class: "rhythmus-kindzeile" }, kopf, el("small", {}, [
+        r.bringt ? `${namen[r.bringt] || "?"} bringt` : "Bringen offen",
+        r.holt ? `${namen[r.holt] || "?"} holt ab` : "Abholen offen",
+        r.essen ? "mit Essen" : "ohne Essen"].join(" · ")));
+    });
+    const arbeit = eltern.map((p) => {
+      const b = (woche.eltern[p.id][t] || []).filter((x) => x.von || x.bis);
+      return b.length ? `${p.name} ${b.map((x) => `${uhr(x.von)}–${uhr(x.bis)}`).join(", ")}` : null;
+    }).filter(Boolean);
+    if (arbeit.length) zeilen.push(el("small", { class: "rhythmus-arbeit" }, `Arbeit: ${arbeit.join(" · ")}`));
+    return zeilen;
+  }
+
+  function zeichneWoche() {
+    const vorher = originalTage();
+    const liste = el("ol", { class: "rhythmus-woche", "aria-label": "Tage der Woche" }, WOCHENTAGE.map(([t, kurz], i) => {
+      const anders = vorher[t] !== tagForm(woche, t);
+      return el("li", {}, el("button", { type: "button", class: "rhythmus-wochentag", "data-tag": t,
+        "aria-label": `${WOCHENTAG_NAMEN[i]} bearbeiten${anders ? " (geändert, nicht gespeichert)" : ""}`,
+        onclick: () => tagOeffnen(t) },
+      el("span", { class: "rhythmus-tagname" }, el("strong", {}, kurz), anders ? el("small", { class: "rhythmus-geaendert" }, "Geändert") : null),
+      el("span", { class: "rhythmus-zusammenfassung" }, tagZusammenfassung(t)), icon("rechts")));
     }));
+    ansicht.replaceChildren(el("h3", { class: "rhythmus-ueberschrift" }, "Woche"),
+      el("p", { class: "small muted" }, "Einen Tag wählen, um ihn zu ändern."), liste);
+  }
+
+  const tagTitel = el("h3", { class: "rhythmus-tagtitel", id: "rhythmus-tagtitel", tabindex: "-1", "aria-live": "polite" });
+  const tagWechseln = (richtung) => {
+    const i = tagIndex() + richtung;
+    if (i < 0 || i >= WOCHENTAGE.length) return;
+    tag = WOCHENTAGE[i][0];
+    zeichneAnsicht();
+  };
+  const vorTag = el("button", { type: "button", class: "handy-pfeil", "aria-label": "Vorheriger Wochentag", onclick: () => tagWechseln(-1) }, icon("links"));
+  const nachTag = el("button", { type: "button", class: "handy-pfeil", "aria-label": "Nächster Wochentag", onclick: () => tagWechseln(1) }, icon("rechts"));
+  const zurWoche = el("button", { type: "button", class: "handy-zurueck rhythmus-zurwoche", onclick: () => {
+    const offen = tag;
+    tagOffen = false;
+    zeichneAnsicht();
+    ansicht.querySelector(`[data-tag="${offen}"]`)?.focus();
+  } }, icon("links"), "Woche");
+  const tagKopf = el("div", { class: "rhythmus-tagkopf" }, zurWoche, el("div", { class: "rhythmus-tagwahl" }, vorTag, tagTitel, nachTag));
+  // Wischen wechselt den Tag; der Inhalt folgt dem Finger und gleitet wie in der Übersicht herein (handyWischen).
+  handyWischen(tagBereich, tagWechseln, { einflug: true, hinweis: tagTitel,
+    moeglich: (richtung) => tagIndex() + richtung >= 0 && tagIndex() + richtung < WOCHENTAGE.length });
+
+  function tagOeffnen(t) {
+    tag = t;
+    tagOffen = true;
+    zeichneAnsicht();
+    tagTitel.focus({ preventScroll: true });
+    ansicht.scrollIntoView?.({ block: "nearest" });
+  }
+
+  function zeichneAnsicht() {
+    if (!tagOffen) { zeichneWoche(); return; }
+    const i = tagIndex();
+    tagTitel.textContent = WOCHENTAG_NAMEN[i];
+    vorTag.disabled = i === 0;
+    nachTag.disabled = i === WOCHENTAGE.length - 1;
+    zeichneTagFelder();
+    ansicht.replaceChildren(tagKopf, tagBereich);
+  }
 
   function zeitFeld(wert, beschriftung, setzen) {
     const f = el("input", { type: "time", value: wert || "", "aria-label": beschriftung || null });
@@ -5205,7 +5301,7 @@ function rhythmusKarte(planung) {
     el("h2", { id: "rhythmus-titel" }, "Woche bearbeiten"),
     el("p", { class: "small muted" }, `Die übliche Woche: Kita-Zeiten, wer bringt und abholt, Mittagessen und Arbeitszeiten. Gespeicherte Versionen gelten ab: ${planung.versionen.map(datumKurz).join(", ") || "–"}`),
     feldZeile("Gilt ab", "r-ab", ab, "Ab diesem Tag gilt die neue Woche. Frühere Tage bleiben, wie sie waren."),
-    vorlageHinweis, tage, tagBereich, meldung,
+    vorlageHinweis, ansicht, meldung,
     el("div", { class: "actions links rhythmus-speichern" }, speichern), status);
   form.addEventListener("submit", async (ereignis) => {
     ereignis.preventDefault();
@@ -5215,13 +5311,13 @@ function rhythmusKarte(planung) {
     for (const k of planung.kinder) {
       for (const [t, name] of WOCHENTAGE) {
         const r = woche.kinder[k.id][t];
-        if (r.kita && (!r.bringen || !r.abholen)) { meldung.textContent = `${k.name}, ${name}: Bitte Bring- und Abholzeit angeben.`; return; }
+        if (r.kita && (!r.bringen || !r.abholen)) { zeigeFehlerTag(t); meldung.textContent = `${k.name}, ${name}: Bitte Bring- und Abholzeit angeben.`; return; }
       }
     }
     for (const p of eltern) {
       for (const [t, name] of WOCHENTAGE) {
         const b = (woche.eltern[p.id][t] || [])[0];
-        if (b && (!b.von || !b.bis)) { meldung.textContent = `Arbeitszeit ${p.name}, ${name}: Bitte Beginn und Ende angeben.`; return; }
+        if (b && (!b.von || !b.bis)) { zeigeFehlerTag(t); meldung.textContent = `Arbeitszeit ${p.name}, ${name}: Bitte Beginn und Ende angeben.`; return; }
       }
     }
     const kinderKopie = Object.fromEntries(planung.kinder.map((k) => [k.id, Object.fromEntries(WOCHENTAGE.map(([t]) => {
@@ -5251,8 +5347,15 @@ function rhythmusKarte(planung) {
       for (const f of felder) if (f.isConnected) f.disabled = false;
     }
   });
-  tagBereich.addEventListener("change", () => { geaendert = true; });
-  zeichneTagFelder();
+  // Ein Fehler öffnet den betroffenen Tag, damit das fehlende Feld zu sehen ist.
+  function zeigeFehlerTag(t) {
+    if (tagOffen && tag === t) return;
+    tag = t;
+    tagOffen = true;
+    zeichneAnsicht();
+  }
+  tagBereich.addEventListener("change", () => { geaendert = true; form.dataset.entwurf = ""; });
+  zeichneAnsicht();
   hinweisSetzen(false);
   return el("section", { class: "panel rhythmus" }, form);
 }
