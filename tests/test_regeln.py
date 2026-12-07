@@ -103,6 +103,22 @@ class DemoWocheA1(unittest.TestCase):
             self.assertNotIn("essen_verzicht", jonas)
             self.assertFalse(mila["bringen"]["abweichung"] or mila["abholen"]["abweichung"])
 
+    def test_notiz_einer_ueberschriebenen_abholzeit_erscheint_nicht(self):
+        # Review PR #27 (Runde 3): Zwei Ausnahmen für dieselbe Abholung; es gilt die zuletzt gespeicherte samt ihrer Notiz.
+        roh = daten.roh_laden()
+        roh["ausnahmen"] += [
+            {"id": "frueh-1", "art": "frueher_abholen", "kind": "jonas", "datum": "2026-12-02", "abholen": "13:45", "notiz": "Fahrt um 14:00"},
+            {"id": "frueh-2", "art": "frueher_abholen", "kind": "jonas", "datum": "2026-12-02", "abholen": "12:45", "notiz": "Fahrt um 13:00"},
+        ]
+        d = daten.pruefen(roh)
+        for _ in range(2):
+            tag = ansicht.tag(d, date(2026, 12, 2), d["demo_jetzt"], EINST, ansicht.FAMILIE)
+            jonas = next(k for k in tag["kinder"] if k["id"] == "jonas")
+            mila = next(k for k in tag["kinder"] if k["id"] == "mila")
+            self.assertEqual((jonas["abholen"]["zeit"], jonas["abholen"]["notiz"]), ("12:45", "Fahrt um 13:00"))
+            self.assertEqual(jonas["bringen"]["notiz"], "Frühstück zu Hause")  # eigene Ausnahme fürs Bringen bleibt
+            self.assertIsNone(mila["abholen"]["notiz"])
+
 
 class Plan(unittest.TestCase):
     def test_regulaerer_tag(self):

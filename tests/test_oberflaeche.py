@@ -662,6 +662,18 @@ class OberflaecheA6(unittest.TestCase):
             "document.activeElement?.matches('.kuerzel-mini[data-datum=\"2026-11-30\"]') && document.activeElement.isConnected"),
             "Fokus zurück am aktuellen Essensknopf")
         seite.context.set_offline(False)
+        # Gedreht in die breite Woche (ohne Essensknopf je Tag): Der Fokus geht beim Schließen an den Tageslink (Review PR #27).
+        seite.locator(".kuerzel-mini[data-datum='2026-11-30']").focus()
+        seite.keyboard.press("Enter")
+        dialog.wait_for()
+        seite.set_viewport_size({"width": 900, "height": 700})
+        self.warte_bis(seite, lambda: seite.locator(".kuerzel-mini").count() == 0, "breite Woche")
+        seite.keyboard.press("Escape")
+        self.warte_bis(seite, lambda: seite.evaluate("document.activeElement?.getAttribute('href')") == "#/tag/2026-11-30",
+                       "Fokus am Tageslink der breiten Woche")
+        seite.set_viewport_size({"width": 375, "height": 812})
+        self.warte_bis(seite, lambda: seite.locator(".kuerzel-mini").count() == 7, "wieder Handy-Woche")
+        zeilen = seite.get_by_role("list", name="Tage der Woche").locator(":scope > li")
         # Tipp auf das Datum öffnet den Tag wie der Link.
         zeilen.nth(2).locator(".handy-wochendatum").tap()
         self.warte_bis(seite, lambda: seite.evaluate("location.hash") == "#/tag/2026-12-02", "Tag nach Tipp aufs Datum")

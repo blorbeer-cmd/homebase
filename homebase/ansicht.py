@@ -154,7 +154,14 @@ def _kind_tag(daten, kind, tag, jetzt, einst, rolle, person) -> tuple[dict, list
         ausnahmen = [_ausnahme(daten, a) for a in plan.abweichungen]
 
         def betrifft(zeit_feld: str, person_feld: str) -> list[dict]:
-            return [a for a in ausnahmen if a.get(zeit_feld) or person_feld in a]
+            # Nur die wirksamen Ausnahmen: je Feld (Uhrzeit, Person) gilt die zuletzt angewandte, wie in regeln.gueltiger_plan.
+            # Notizen überschriebener Uhrzeiten oder Personen erscheinen so nicht an der aktuellen Angabe.
+            wirksam = []
+            for feld in (zeit_feld, person_feld):
+                letzte = next((a for a in reversed(ausnahmen) if feld in a), None)
+                if letzte is not None and letzte not in wirksam:
+                    wirksam.append(letzte)
+            return [a for a in ausnahmen if any(a is w for w in wirksam)]
 
         def notiz(liste: list[dict]) -> str | None:
             return " · ".join(a["notiz"] for a in liste if a.get("notiz")) or None

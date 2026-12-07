@@ -4719,7 +4719,10 @@ function essenTagDetails(tag, ausloeser) {
   // Wurde die Woche inzwischen neu gezeichnet (Abruf, Verbindung), geht der Fokus an den neuen Essensknopf desselben Tages.
   dialog.addEventListener("close", () => {
     essenDetailsAnsicht = null;
-    (ausloeser.isConnected ? ausloeser : document.querySelector(`.kuerzel-mini[data-datum="${tag.datum}"]`))?.focus();
+    // In der breiten Woche (z. B. nach dem Drehen) gibt es keinen Essensknopf je Tag: dann der Tageslink.
+    const ziel = ausloeser.isConnected ? ausloeser : document.querySelector(`.kuerzel-mini[data-datum="${tag.datum}"]`)
+      || inhalt.querySelector(`a.tag-link[href="#/tag/${tag.datum}"], a[href="#/tag/${tag.datum}"]`) || inhalt;
+    ziel.focus({ preventScroll: true });
   }, { once: true });
   dialog.showModal();
 }
