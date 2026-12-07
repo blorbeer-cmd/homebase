@@ -13,9 +13,11 @@ HOMEBASE_BUCHEN=ein
 ```
 
 Ohne `HOMEBASE_BUCHEN=ein` bleibt alles wie vorher: Aktionen antworten mit 409, die Oberfläche
-zeigt keine Bestellknöpfe. Der Windows-Prototyp „Familienmensa“ bleibt der Betriebsweg. Prototyp und
-homebase sollen nie gleichzeitig für dieselben Tage buchen; beide sind durch die Zustandsprüfung im
-Portal gegen Doppelbuchung geschützt (siehe 3), aber nicht gegeneinander abgestimmt.
+zeigt keine Bestellknöpfe. Betriebsweg ist seit 07.12.2026 homebase auf dem Home-Lab-Server. Eingeschaltet wird Buchen
+nur dort, nach der [Home-Lab-Anleitung, Abschnitt 9](https://github.com/blorbeer-cmd/Home-Lab/blob/main/docs/anleitungen/homebase-echte-daten.md#9-buchen-einschalten-erst-wenn-du-es-willst): zuerst im Windows-Prototyp „Familienmensa“ nicht mehr buchen und seine geplanten Aufgaben
+deaktivieren, dann `HOMEBASE_BUCHEN=ein` auf dem Server, dann die erste Buchung in MensaMax prüfen. Zurück zum Prototyp nur über
+den Abschnitt „Rückweg“ derselben Anleitung (Buchen auf dem Server aus, offene Aufträge geklärt). Es bucht nie mehr als eine
+Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, stimmt zwei Stellen aber nicht ab.
 
 ## 2. Ablauf einer Buchung
 
@@ -97,7 +99,8 @@ es nie.
 
 ## 6. Prüfschritte für die erste echte Buchung (macht der Nutzer)
 
-Siehe `docs/lesender-pilot.md`, Abschnitt „Bestellen und Abbestellen“.
+Einschalten und Reihenfolge: [Home-Lab-Anleitung, Abschnitt 9](https://github.com/blorbeer-cmd/Home-Lab/blob/main/docs/anleitungen/homebase-echte-daten.md#9-buchen-einschalten-erst-wenn-du-es-willst). Was dabei in homebase zu prüfen ist (Bestellen, Abbestellen,
+erneutes Senden, abgelaufene Frist): `docs/lesender-pilot.md`, Prüfschritt 9; auf dem Server genauso.
 
 ## 7. Automatisch bestellen (standardmäßig aus)
 

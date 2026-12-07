@@ -69,7 +69,11 @@ nachts und auf Knopfdruck (`DEVELOPMENT_GUIDELINES.md`, Abschnitt 4).
   Entwurf ist keine Rechteprüfung.
 - **Kein Approve, kein Push auf `main`.** Merge nur nach ausdrücklicher Freigabe für genau diesen
   PR (`GEMEINSAME_REGELN.md`, Abschnitt 8).
-- Der Windows-Prototyp bleibt der Betriebsweg, bis ein Wechsel separat beschlossen und geprüft ist.
+- Betriebsweg ist homebase auf dem Home-Lab-Server (Entscheidung des Nutzers vom 07.12.2026). Echtes Buchen schaltet
+  nur der Nutzer selbst ein (Home-Lab-Anleitung `homebase-echte-daten.md` Abschnitt 9): erst Buchen im Windows-Prototyp
+  und seine geplanten Aufgaben beenden, dann `HOMEBASE_BUCHEN` auf dem Server einschalten und die erste Buchung in
+  MensaMax prüfen. Der Prototyp bleibt Rückweg, erst nach Ausschalten des Buchens auf dem Server und Klären offener
+  Aufträge (Abschnitt „Rückweg“). Nie zwei Stellen gleichzeitig buchen lassen.
 
 ## Review guidelines
 
