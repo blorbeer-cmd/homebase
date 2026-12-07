@@ -487,6 +487,8 @@ class Lauf(AutomatikBasis):
             with self.assertRaises(RuntimeError):
                 self.zustand.automatik_pruefen()
         neu = self.neustart()
+        # Kein Nachlesen im Hintergrund während der Prüfung: Ein neuer, lesbarer Abruf würde die Tage zu Recht neu einordnen.
+        neu._nachlesen_zeit = time.monotonic()
         neu.buchungen_klaeren()
         self.assertIsNone(neu.automatik_pruefen())
         kennung = automatik.anfrage_id(ZIEL)
@@ -513,6 +515,8 @@ class Lauf(AutomatikBasis):
             self.zustand.automatik_pruefen()
         self.anbieter.beim_klick = None
         neu = self.neustart()
+        # Kein Nachlesen im Hintergrund während der Prüfung: Ein neuer, lesbarer Abruf würde die Tage zu Recht neu einordnen.
+        neu._nachlesen_zeit = time.monotonic()
         neu.buchungen_klaeren()
         self.assertIsNone(neu.automatik_pruefen())
         kennung = automatik.anfrage_id(ZIEL)
