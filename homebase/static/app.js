@@ -216,6 +216,7 @@ const ICONS = {
   organisieren: ["M4 6l2 2 3-4", "M4 13l2 2 3-4", "M12 7h8", "M12 14h8", "M12 20h8"],
   zuhause: ["M3 11 12 4l9 7", "M5 10v10h14V10", "M10 20v-5h4v5"],
   essen: ["M7 3v18", "M4 3v5a3 3 0 0 0 6 0V3", "M17 21V3c-2 1.5-3 4-3 7s1 4 3 4"],
+  schliessen: ["M6 6l12 12", "M18 6 6 18"],
   links: ["M15 6l-6 6 6 6"],
   rechts: ["M9 6l6 6-6 6"],
   unten: ["M6 9l6 6 6-6"],
@@ -1525,11 +1526,23 @@ document.addEventListener("keydown", (ereignis) => {
 });
 
 // ---------- Bausteine ----------
+function kuerzelKlasse(e) {
+  if (e.hinweis_art === "essen_fehlt") return "k-fehlt";
+  if (e.hinweis_art && e.status !== "unbekannt") return "k-klaeren";
+  return ESSEN_KLASSE[e.status] || "k-unbekannt";
+}
+// Kleine Essenskürzel der Wochenzeile am Handy: ein gemeinsamer Knopf (volle Berührungsfläche) öffnet das Essen des Tages
+// mit dem ausgeschriebenen Status je Kind; von dort geht es zu den Details eines Kindes.
+function kuerzelMini(tag) {
+  return el("button", { type: "button", class: "kuerzel-mini", "aria-haspopup": "dialog", "data-datum": tag.datum,
+    "aria-label": `Essen am ${tag.titel}: ${tag.kinder.map((k) => `${k.name} ${k.essen.text}`).join(", ")}. Details öffnen`,
+    onclick: (ev) => essenTagDetails(tag, ev.currentTarget) },
+  tag.kinder.map((k) => el("span", { class: `marke ${kuerzelKlasse(k.essen)}`, "aria-hidden": "true" },
+    k.kuerzel, el("span", { class: "zeichen" }, ESSEN_ZEICHEN[k.essen.status] || "?"))));
+}
 function kuerzelKnopf(kind, tag) {
   const e = kind.essen;
-  let klasse = ESSEN_KLASSE[e.status] || "k-unbekannt";
-  if (e.hinweis_art === "essen_fehlt") klasse = "k-fehlt";
-  else if (e.hinweis_art && e.status !== "unbekannt") klasse = "k-klaeren";
+  const klasse = kuerzelKlasse(e);
   const name = `${kind.name}, ${tag.titel}: ${e.text}${e.hinweis ? `, ${e.hinweis}` : ""}. Details öffnen`;
   return el("button", {
     type: "button", class: "kuerzel", "aria-label": name, title: `${kind.name}: ${e.text}`,
@@ -2000,24 +2013,72 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
 // Eine Tageszeile der Woche: Datum und Änderungen als Link zum Tag, daneben die Essenskürzel (eigene Knöpfe).
 // Ein unklarer Stand steht als „?“ am Datum (wie im Monatskalender) und einmal als Text über der Liste. Eine Zeile ohne
 // bekannte Änderung behauptet dann nicht „Kita wie geplant“, sondern nennt den unklaren Stand.
+// Ausnahmen eines Tages für die Wochenzeile am Handy: offene Punkte zuerst, dann Abwesenheiten, abweichendes Bringen und Abholen
+// und entfallene Termine. Gleiche Angaben mehrerer Kinder stehen in einer Zeile („Mila & Jonas“); die eigene Aufgabe heißt „Du“.
+function wochenAusnahmen(tag) {
+  const ich = zustand.person?.name;
+  const namen = new Map(tag.kinder.map((k) => [k.id, k.name]));
+  const gruppen = new Map();
+  const hinzu = (schluessel, eintrag, name) => {
+    if (!gruppen.has(schluessel)) gruppen.set(schluessel, { ...eintrag, namen: [] });
+    if (name && !gruppen.get(schluessel).namen.includes(name)) gruppen.get(schluessel).namen.push(name);
+  };
+  // Ein vorläufiger Punkt (aus veraltetem Kalender) trägt das wie im Tag am Eintrag selbst.
+  // Ein offenes Bringen oder Abholen trägt die Notiz der Ausnahme, die die Uhrzeit geändert hat.
+  const kinder = new Map(tag.kinder.map((k) => [k.id, k]));
+  for (const h of tag.hinweise) {
+    const plan = h.art === "abholung_offen" ? kinder.get(h.kind)?.abholen : h.art === "bringen_offen" ? kinder.get(h.kind)?.bringen : null;
+    const notiz = [plan?.notiz, h.vorlaeufig ? "Vorläufig: Kalender veraltet" : null].filter(Boolean).join(" · ") || null;
+    hinzu(`offen|${h.text}|${notiz || ""}`, { offen: true, sort: 0, text: h.text, notiz }, namen.get(h.kind));
+  }
+  for (const kind of tag.kinder) {
+    if (kind.abwesend) {
+      hinzu(`zuhause|${kind.abwesend}|${kind.abwesend_notiz || ""}`, { sort: 1, text: kind.abwesend, notiz: kind.abwesend_notiz }, kind.name);
+      continue;
+    }
+    if (!kind.kita) continue;
+    // Jede Notiz steht an der Ausnahme, zu der sie gehört (Bringen, Abholen, Essen).
+    for (const [plan, verb, du] of [[kind.bringen, "bringt", "Du bringst"], [kind.abholen, "holt ab", "Du holst ab"]]) {
+      if (!plan?.abweichung || plan.offen) continue;
+      const text = `${plan.person === ich ? du : `${plan.person} ${verb}`} · ${plan.zeit}`;
+      hinzu(`plan|${text}|${plan.notiz || ""}`, { sort: 2, text, notiz: plan.notiz }, kind.name);
+    }
+    if (kind.essen_verzicht) {
+      hinzu(`verzicht|${kind.essen_verzicht.notiz || ""}`, { sort: 2, text: "Isst nicht mit", notiz: kind.essen_verzicht.notiz }, kind.name);
+    }
+  }
+  for (const x of zustand.offlineAnzeige ? [] : tag.entfaellt || []) hinzu(`entfaellt|${x.text}`, { sort: 3, text: x.text });
+  return [...gruppen.values()].sort((x, y) => x.sort - y.sort)
+    .map((g) => ({ ...g, meta: [namenListe(g.namen), g.notiz].filter(Boolean).join(" · ") }));
+}
+
 function handyWochenTag(tag, offline) {
-  const aenderung = tag.meine_aufgaben?.find((a) => a.aenderung);
-  const offen = tag.hinweise.length;
+  const ausnahmen = wochenAusnahmen(tag);
   const unklar = offline || tagStandUnklar(tag);
-  const beschreibung = [
-    aenderung ? `${aenderung.text} · ${aenderung.kind}` : null,
-    offen ? `${offen} ${offen === 1 ? "Punkt" : "Punkte"} zu klären` : null,
-  ].filter(Boolean).join(" · ") || (unklar ? "Stand unklar" : tag.kinder.some((k) => k.kita) ? "Kita wie geplant" : "Keine Kita");
+  const ruhig = unklar ? "Stand unklar" : tag.kinder.some((k) => k.kita) ? "Kita wie geplant" : "Keine Kita";
   const erreichbar = erlaubtesDatum(tag.datum);
-  return el("li", { class: "handy-wochenzeile", "data-stand-unklar": unklar ? "" : null },
+  // Die Termine des Tages als eine leise Zeile (ganztägige zuerst, dann nach Uhrzeit); ein veralteter Termin sagt das am Eintrag.
+  const termine = [...tag.termine].sort((x, y) => (x.ganztaegig ? "!" : x.start).localeCompare(y.ganztaegig ? "!" : y.start))
+    .map((t) => `${t.ganztaegig ? "" : `${t.start} `}${t.titel}${t.stand === "veraltet" ? " (Stand veraltet)" : ""}`).join(" · ");
+  const datumText = [wochentagKurz(tag.datum), " ", datumKurz(tag.datum), tag.ist_heute ? el("small", {}, "Heute") : null];
+  // Links Datum und Essen (eigener Knopf mit ausgeschriebenem Status), rechts der Link mit allen Ausnahmen. Das Datum öffnet
+  // ebenfalls den Tag (für Tastatur und Screenreader genügt der Link rechts, er nennt Datum und Inhalt).
+  return el("li", { class: "handy-wochenzeile uebersicht-zeile", "data-stand-unklar": unklar ? "" : null },
+    el("div", { class: "handy-wochenlinks" },
+      el(erreichbar ? "a" : "span", { class: "handy-wochendatum", href: erreichbar ? `#/tag/${tag.datum}` : null,
+        tabindex: erreichbar ? "-1" : null, "aria-hidden": "true", "data-heute": tag.ist_heute ? "" : null }, datumText),
+      tag.kinder.length ? kuerzelMini(tag) : null),
     el(erreichbar ? "a" : "span", { class: "handy-wochentag", href: erreichbar ? `#/tag/${tag.datum}` : null,
       "aria-current": tag.ist_heute ? "date" : null,
-      "aria-label": [tag.titel, beschreibung, unklar && (aenderung || offen) ? "Stand unklar" : null,
+      "aria-label": [tag.titel, ...(ausnahmen.length ? ausnahmen.map((a) => [a.text, a.meta].filter(Boolean).join(" · ")) : [ruhig]),
+        unklar && ausnahmen.length ? "Stand unklar" : null, termine ? `Termine: ${termine}` : null,
         tag.ist_heute ? "Heute" : null].filter(Boolean).join(", ") },
-    el("span", { class: "handy-wochendatum" }, wochentagKurz(tag.datum), " ", datumKurz(tag.datum),
-      tag.ist_heute ? el("small", {}, "Heute") : null),
-    el("span", { class: offen ? "handy-wochen-aenderung" : aenderung ? "handy-wochen-ruhig" : unklar ? "muted" : null }, beschreibung)),
-    kuerzelReihe(tag));
+    el("span", { class: "handy-wochen-inhalt" },
+      ausnahmen.length
+        ? el("ul", { class: "handy-wochen-ausnahmen" }, ausnahmen.map((a) => el("li", { class: a.offen ? "handy-wochen-aenderung" : "handy-wochen-ruhig" },
+          el("span", { class: "handy-ausnahme-text" }, a.text), a.meta ? el("span", { class: "handy-ausnahme-meta" }, a.meta) : null)))
+        : el("span", { class: unklar ? "muted" : null }, ruhig),
+      termine ? el("span", { class: "handy-wochen-termine" }, termine) : null)));
 }
 
 // Ablauf eines Tages: Abwesenheit, Bringen und Abholen (Kinder mit gleichem Plan zusammengefasst)
@@ -4628,6 +4689,15 @@ handyBreite.addEventListener("change", () => {
 for (const knopf of document.querySelectorAll("[data-schliessen]")) {
   knopf.addEventListener("click", () => knopf.closest("dialog").close());
 }
+// Essensfenster (Wunsch des Nutzers vom 07.12.2026): kleines Kreuz statt „Schließen“, ein Tipp neben das Fenster schließt es auch.
+for (const kreuz of document.querySelectorAll(".dialog-kreuz")) kreuz.append(icon("schliessen"));
+document.getElementById("essen-dialog")?.addEventListener("click", (ereignis) => {
+  const dialog = ereignis.currentTarget;
+  if (ereignis.target !== dialog) return;  // Klicks auf den Inhalt treffen dessen Elemente
+  const r = dialog.getBoundingClientRect();
+  const innen = ereignis.clientX >= r.left && ereignis.clientX <= r.right && ereignis.clientY >= r.top && ereignis.clientY <= r.bottom;
+  if (!innen) dialog.close();
+});
 
 let essenDetailsAnsicht = null;  // {kind, datum} des offenen Detailfensters
 function essenDetailsAuffrischen() {
@@ -4635,8 +4705,44 @@ function essenDetailsAuffrischen() {
   if (!dialog?.open || !essenDetailsAnsicht) return;
   const tag = tagAusDaten(zustand.gezeichneteDaten, essenDetailsAnsicht.datum)
     || (zustand.gezeichneteDaten?.tage || []).find((t) => t.datum === essenDetailsAnsicht.datum);
+  if (tag && essenDetailsAnsicht.kind === null) return essenTagInhalt(tag);
   const kind = tag?.kinder.find((k) => k.id === essenDetailsAnsicht.kind);
   if (kind) essenDetailsInhalt(kind, tag);
+}
+
+// Essen eines Tages für alle Kinder (aus der Wochenzeile am Handy): Status ausgeschrieben, Gericht, offener Punkt.
+function essenTagDetails(tag, ausloeser) {
+  const dialog = document.getElementById("essen-dialog");
+  essenDetailsAnsicht = { kind: null, datum: tag.datum };
+  essenTagInhalt(tag);
+  if (dialog.open) return;
+  // Wurde die Woche inzwischen neu gezeichnet (Abruf, Verbindung), geht der Fokus an den neuen Essensknopf desselben Tages.
+  dialog.addEventListener("close", () => {
+    essenDetailsAnsicht = null;
+    // In der breiten Woche (z. B. nach dem Drehen) gibt es keinen Essensknopf je Tag: dann der Tageslink.
+    const ziel = ausloeser.isConnected ? ausloeser : document.querySelector(`.kuerzel-mini[data-datum="${tag.datum}"]`)
+      || inhalt.querySelector(`a.tag-link[href="#/tag/${tag.datum}"], a[href="#/tag/${tag.datum}"]`) || inhalt;
+    ziel.focus({ preventScroll: true });
+  }, { once: true });
+  dialog.showModal();
+}
+function essenTagInhalt(tag) {
+  // Beim Auffrischen bleibt der Fokus am entsprechenden Knopf (Kennzeichen data-fokus), auch wenn der Inhalt ersetzt wird.
+  const huelle = document.getElementById("essen-dialog");
+  const fokus = huelle.contains(document.activeElement) ? document.activeElement.dataset.fokus || null : null;
+  document.getElementById("essen-titel").textContent = `Essen · ${tag.titel}`;
+  document.getElementById("essen-inhalt").replaceChildren(el("ul", { class: "essen-tag-liste" }, tag.kinder.map((kind) =>
+    el("li", {},
+      el("span", { class: `marke ${kuerzelKlasse(kind.essen)}`, "aria-hidden": "true" }, kind.kuerzel,
+        el("span", { class: "zeichen" }, ESSEN_ZEICHEN[kind.essen.status] || "?")),
+      el("span", {}, el("strong", {}, `${kind.name}: ${kind.essen.text}`),
+        [kind.essen.gericht, kind.essen.hinweis].filter(Boolean).map((t) => el("span", { class: "small muted" }, t))),
+      el("button", { type: "button", class: "ghost", "data-fokus": `essen-kind-${kind.id}`, onclick: () => {
+        essenDetailsAnsicht = { kind: kind.id, datum: tag.datum };
+        essenDetailsInhalt(kind, tag);
+        document.querySelector("#essen-dialog [data-schliessen]")?.focus();
+      }, "aria-label": `Details zu ${kind.name}` }, "Details")))));
+  if (fokus) [...huelle.querySelectorAll("[data-fokus]")].find((x) => x.dataset.fokus === fokus)?.focus({ preventScroll: true });
 }
 
 function essenDetails(kind, tag, ausloeser) {
