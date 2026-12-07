@@ -769,20 +769,52 @@ class FernzugangBrowser(unittest.TestCase):
         self.zustand.speicher = speicher.Speicher(ordner.name, daten.roh_laden())  # Planen braucht einen Datenordner
         self.zustand.daten = self.zustand.speicher.daten()
 
-    def test_mit_einschalten_ist_der_wochenrhythmus_offline_gesperrt(self):
-        # Codex-Review PR #15: Auch mit Gerätefreigabe ist die Planung ohne Verbindung nicht bedienbar und sagt das.
+    def rhythmus_mit_entwurf(self):
         self.planen_einrichten()
         self.oeffnen()
         self.offline_einschalten()
         self.seite.goto(self.cf.adresse + "#/profil/einstellungen/wochenrhythmus")
         speichern = self.seite.get_by_role("button", name="Woche speichern")
         speichern.wait_for()
+        zeit = self.seite.locator("main input[type=time]").first
+        zeit.fill("06:45")  # ungespeicherter Entwurf
+        return speichern, zeit
+
+    def gesperrt(self):
+        return self.seite.evaluate("document.querySelector('main').inert")
+
+    def test_mit_einschalten_ist_der_wochenrhythmus_offline_gesperrt(self):
+        # Codex-Review PR #15: Auch mit Gerätefreigabe ist die Planung ohne Verbindung nicht bedienbar und sagt das. Nach dem
+        # Wiederverbinden ist sie wieder frei, ohne Neuladen: Der Entwurf bleibt erhalten.
+        speichern, zeit = self.rhythmus_mit_entwurf()
         self.kontext.set_offline(True)
-        self.seite.get_by_text("Änderungen sind erst nach dem Wiederverbinden möglich").wait_for()
-        self.assertTrue(speichern.is_disabled())
+        self.seite.get_by_text("Änderungen sind erst wieder möglich, wenn homebase erreichbar ist").wait_for()
+        self.assertTrue(self.gesperrt())
         self.kontext.set_offline(False)
-        self.seite.wait_for_function("() => !document.querySelector('button[type=submit]')?.disabled")
+        self.seite.wait_for_function("() => !document.querySelector('main').inert")
         self.assertTrue(speichern.is_enabled())
+        self.assertEqual(zeit.input_value(), "06:45")
+        self.assertTrue(self.seite.locator("#banner").is_hidden())
+        self.assertEqual(self.fehler, [])
+
+    def test_mit_einschalten_bleibt_die_planung_bei_serverfehler_bis_zum_erfolgreichen_abruf_gesperrt(self):
+        # Codex-Review PR #15: Ein 502 beim Speichern (Tunnel weg) sperrt die Planung wie offline. Das Ende dieses Speicherns gibt
+        # nichts frei, erst ein danach begonnener erfolgreicher Abruf. Der Entwurf bleibt erhalten.
+        speichern, zeit = self.rhythmus_mit_entwurf()
+        self.cf.stoerung = True
+        with self.seite.expect_response(lambda r: "/api/wochenrhythmus" in r.url and r.status == 502):
+            speichern.click()
+        self.seite.get_by_text("Änderungen sind erst wieder möglich, wenn homebase erreichbar ist").wait_for()
+        self.seite.wait_for_function("() => !document.querySelector('main button[type=submit]').disabled")  # Speichern beendet
+        self.assertTrue(self.gesperrt())
+        with self.seite.expect_response(lambda r: "/api/sitzung" in r.url and r.status == 502):
+            self.seite.evaluate("aktualisieren()")  # Prüfabruf während der Störung: bleibt gesperrt
+        self.assertTrue(self.gesperrt())
+        self.cf.stoerung = False
+        with self.seite.expect_response(lambda r: "/api/sitzung" in r.url and r.status == 200):
+            self.seite.evaluate("aktualisieren()")
+        self.seite.wait_for_function("() => !document.querySelector('main').inert")
+        self.assertEqual(zeit.input_value(), "06:45")
         self.assertEqual(self.fehler, [])
 
     def test_verspaetete_planungsantwort_zeichnet_offline_nichts_mehr(self):
