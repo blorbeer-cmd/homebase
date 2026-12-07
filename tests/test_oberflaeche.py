@@ -687,7 +687,11 @@ class OberflaecheA6(unittest.TestCase):
         self.warte_bis(seite, lambda: seite.evaluate(
             "document.activeElement?.matches('.kuerzel-mini[data-datum=\"2026-11-30\"]') && document.activeElement.isConnected"),
             "Fokus zurück am aktuellen Essensknopf")
+        offline_knopf = seite.locator(".kuerzel-mini[data-datum='2026-11-30']").element_handle()
         seite.context.set_offline(False)
+        # Wieder online zeichnet homebase die Woche neu. Erst danach fokussieren: Ein Enter auf den alten, gerade ersetzten Knopf
+        # öffnete nichts (rote Browsertests in der CI, 07.12.2026).
+        self.warte_bis(seite, lambda: not offline_knopf.evaluate("e => e.isConnected"), "Woche nach der Verbindung neu gezeichnet")
         # Gedreht in die breite Woche (ohne Essensknopf je Tag): Der Fokus geht beim Schließen an den Tageslink (Review PR #27).
         seite.locator(".kuerzel-mini[data-datum='2026-11-30']").focus()
         seite.keyboard.press("Enter")
