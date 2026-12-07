@@ -85,8 +85,10 @@ Der bisherige Lesepilot mit echten Daten bleibt an das lokale Gerät gebunden.
    prüfen. Die Datumsleiste unten wischen und einen Tag antippen. Oben zwischen „Tag“ und
    „Woche“ wechseln, das Datum für den Monatskalender antippen und die Rauten für die eigenen
    Änderungen prüfen. In der Woche die Essenskürzel je Tag prüfen, über die Liste wischen
-   (andere Woche) und einen Tag öffnen. Beide Eltern können eine Ausnahme
-   planen. Die Tablet-Sitzung erhält dafür auch bei einem direkten Serveraufruf eine Ablehnung.
+   (andere Woche) und einen Tag öffnen. Beide Eltern und das Küchentablet können eine Ausnahme
+   für ein Kind planen. Den Wochenrhythmus und die Einstellungen ändern nur die Eltern: Die
+   Tablet-Sitzung erhält dafür auch bei einem direkten Serveraufruf eine Ablehnung (403). Eine
+   Notiz zu „Krank“ erscheint am Tablet nicht.
 5. Zugangscode eines Kontos ändern und neu starten. Der aktuelle Code bleibt gültig. Der
    gemeinsame Eltern-Code funktioniert nicht mehr. Der andere persönliche Code und der
    Gerätecode gelten weiterhin.
