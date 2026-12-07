@@ -173,7 +173,9 @@ def main(argv: list[str] | None = None, uhr=lambda: datetime.now(regeln.ZEITZONE
                 # (2) oder keine Woche lesen konnte (4, z. B. Browser startet nicht), wird nicht vermerkt: Nach einem Neustart
                 # holt der Dienst ihn nach.
                 lauf_merken(ordner, jetzt)
-            plan.erledigt(was, uhr(), ergebnis == BELEGT)
+            # MensaMax: nächster Termin ab dem Start des Laufs, wie beim Neustart (Vermerk = Start). Ein Lauf von 13:57 bis
+            # 14:02 lässt 14 Uhr so fällig, statt ihn bis zum nächsten Morgen zu überspringen (Codex-Review PR #18).
+            plan.erledigt(was, jetzt if was == "mensamax" and ergebnis != BELEGT else uhr(), ergebnis == BELEGT)
         warten = (plan.warten_bis() - uhr()).total_seconds()
         ende.wait(min(max(warten, 1.0), 60.0))  # höchstens eine Minute am Stück: Uhrsprünge (Sommerzeit) fängt das ab
     return 0

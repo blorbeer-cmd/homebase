@@ -903,6 +903,14 @@ class Geheimablage(unittest.TestCase):
                 ablage.schreiben("mensamax/p1/kita/anna-test", "erfunden")
             self.assertIsNone(ablage.lesen("mensamax/p1/kita/anna-test"))
 
+    def test_ordner_ohne_zugriff_fuer_homebase_wird_beim_start_abgelehnt(self):
+        # Codex-Review PR #18: z. B. nach einem Umzug gehört der Ordner noch root; nicht erst beim ersten Abruf scheitern.
+        with tempfile.TemporaryDirectory() as ordner:
+            Path(ordner).chmod(0o700)
+            with patch.object(geheim.os, "access", return_value=False), \
+                    self.assertRaisesRegex(geheim.GeheimFehler, "nicht les- und beschreibbar.*chown"):
+                geheim.Ordner(ordner)
+
     @unittest.skipIf(__import__("os").name == "nt", "Dateirechte nur unter Linux/macOS")
     def test_offener_ordner_wird_abgelehnt(self):
         with tempfile.TemporaryDirectory() as ordner:

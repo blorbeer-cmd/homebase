@@ -406,6 +406,15 @@ class ZeitplanDienst(unittest.TestCase):
                 self.assertEqual(zeitplan.main([], ausfuehren=lambda was: self.fail("kein Abruf")), 2)
                 self.assertIn(erwartet, fehler.getvalue())
 
+    def test_nachholabruf_ueber_den_naechsten_termin_laesst_ihn_faellig(self):
+        # Codex-Review PR #18: Der verpasste 6-Uhr-Lauf startet um 13:57 und endet nach 14 Uhr. Der 14-Uhr-Lauf bleibt fällig
+        # (wie bei einem Neustart: Vermerk 13:57 < 14:00), statt bis zum nächsten Morgen übersprungen zu werden.
+        zeiten = [berlin(7, 13, 57)] * 3 + [berlin(7, 14, 2)] * 6
+        aufrufe = self.starten(zeiten, letzter=berlin(6, 14))
+        self.assertEqual([a[0] for a in aufrufe if a[0] == "mensamax"], ["mensamax", "mensamax"], aufrufe)
+        self.assertEqual(aufrufe[-1], ("mensamax", "07. 14:02"))
+        self.assertTrue(zeitplan.mensamax_nachholen(berlin(7, 13, 57), berlin(7, 14, 2)))  # Neustart: dieselbe Regel
+
     def test_belegter_mensamax_lauf_wird_nicht_vermerkt(self):
         t = berlin(7, 9)
         self.starten([t] * 6, ergebnisse=[0, zeitplan.BELEGT])

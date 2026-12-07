@@ -69,11 +69,13 @@ Geheimordner):
   abrufen“ und „MensaMax abrufen“ in der App, dieselben Regeln für „Stand unbekannt“, dasselbe Protokoll.
 - Läuft gerade ein anderer Abruf, versucht der Zeitplan es eine Minute später erneut (`abruf` gibt dann 3 zurück).
 - War der Dienst um 6 oder 14 Uhr nicht aktiv (Neustart, Update), holt er den MensaMax-Abruf nach, wenn seit dieser
-  Zeit kein geplanter Lauf vermerkt ist (Datei `zeitplan-mensamax` im Datenordner). Ein einzelner Abruf aus der App für
+  Zeit kein geplanter Lauf vermerkt ist (Datei `zeitplan-mensamax` im Datenordner, Startzeit des Laufs). Dieselbe
+  Regel gilt im laufenden Dienst: Endet ein nachgeholter Lauf erst nach 14 Uhr, folgt der 14-Uhr-Lauf direkt danach. Ein einzelner Abruf aus der App für
   ein Kind oder eine Woche ersetzt den geplanten Lauf nicht. Ein Lauf, der schon vor dem Lesen scheiterte (z. B.
   Zugänge nicht lesbar) oder keine einzige Woche lesen konnte (z. B. Browser startet nicht, `abruf` gibt dann 4
   zurück), gilt nicht als gelaufen. Ein Teilabruf (einzelne Wochen „Stand unbekannt“, Rückgabe 1) gilt als gelaufen.
-- Ohne lesbare Ablage für Zugangsdaten (im Server-Betrieb: eingehängter eigener Datenträger) startet der Zeitplan nicht.
+- Ohne lesbare Ablage für Zugangsdaten (im Server-Betrieb: eingehängter eigener Datenträger, Rechte 700, für den
+  Dienstbenutzer les- und beschreibbar) starten Web-App und Zeitplan nicht.
   Docker zeigt ihn dann als neu startend statt gesund, etwa nach einer Wiederherstellung der VM ohne die Platte.
 - Der Zeitplan bucht nie. Offene Bestellaufträge klärt die Web-App selbst (nur lesend, auch bei ausgeschaltetem Buchen).
 - Docker-Prüfung: `python -m homebase.zeitplan --gesund` (Lebenszeichen in `/tmp`, höchstens 15 Minuten alt).

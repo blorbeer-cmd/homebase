@@ -119,6 +119,11 @@ class Ordner(Speicher):
             raise GeheimFehler(f"Ordner für Zugangsdaten '{self.ordner}' existiert nicht.")
         if os.name != "nt" and self.ordner.stat().st_mode & 0o077:
             raise GeheimFehler(f"Ordner für Zugangsdaten '{self.ordner}' ist für andere lesbar (chmod 700 nötig).")
+        if not os.access(self.ordner, os.R_OK | os.W_OK | os.X_OK):
+            # Schon beim Start melden, nicht erst beim ersten Abruf (Codex-Review PR #18): z. B. nach einem Umzug gehört der
+            # Ordner noch root, homebase läuft aber als eigener Benutzer.
+            raise GeheimFehler(f"Ordner für Zugangsdaten '{self.ordner}' ist für homebase nicht les- und beschreibbar. Der "
+                               f"Ordner muss dem Benutzer gehören, unter dem homebase läuft (Server: chown 65534:65534).")
 
     def _unterordner(self, name: str) -> Path:
         """Je erstem Namensteil (Bereich eines Datenordners) ein Unterordner; der Name verrät nichts."""
