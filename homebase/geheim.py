@@ -119,6 +119,11 @@ class Ordner(Speicher):
             raise GeheimFehler(f"Ordner für Zugangsdaten '{self.ordner}' existiert nicht.")
         if os.name != "nt" and self.ordner.stat().st_mode & 0o077:
             raise GeheimFehler(f"Ordner für Zugangsdaten '{self.ordner}' ist für andere lesbar (chmod 700 nötig).")
+        if not os.access(self.ordner, os.R_OK | os.W_OK | os.X_OK):
+            # Schon beim Start melden, nicht erst beim ersten Abruf (Codex-Review PR #18): z. B. nach einem Umzug gehört der
+            # Ordner noch root, homebase läuft aber als eigener Benutzer.
+            raise GeheimFehler(f"Ordner für Zugangsdaten '{self.ordner}' ist für homebase nicht les- und beschreibbar. Der "
+                               f"Ordner muss dem Benutzer gehören, unter dem homebase läuft (Server: chown 65534:65534).")
 
     def _unterordner(self, name: str) -> Path:
         """Je erstem Namensteil (Bereich eines Datenordners) ein Unterordner; der Name verrät nichts."""
@@ -231,15 +236,50 @@ def fuer_datenordner(speicher, ablage: Speicher | None = None) -> Bereich:
     return Bereich(ablage if ablage is not None else standard(), speicher.geheim_bereich())
 
 
+def server_betrieb() -> bool:
+    """HOMEBASE_SERVER=ein: homebase läuft auf dem Home-Lab-Server (ADR 0007, Schritt 6; docs/server-betrieb.md)."""
+    wert = os.environ.get("HOMEBASE_SERVER", "").strip().lower()
+    if wert not in ("", "aus", "ein"):
+        raise GeheimFehler("HOMEBASE_SERVER muss 'ein' oder 'aus' sein (ohne Angabe: aus).")
+    return wert == "ein"
+
+
+def eigener_datentraeger_pruefen(ordner: Path | str, datenordner: Path | str | None) -> None:
+    """Server: Der Ordner für Zugangsdaten muss ein eigener, eingehängter Datenträger sein (ADR 0007), nicht nur ein Ordner.
+
+    Geprüft wird, dass er ein Einhängepunkt ist und auf einem anderen Gerät liegt als der Datenordner. Fehlt der Datenträger
+    auf der VM, zeigt der Pfad auf einen leeren Ordner der Systemplatte: dann teilt er sich das Gerät mit dem Datenordner
+    (beide auf der Systemplatte) und der Start wird verweigert, statt Zugangsdaten in die normale Sicherung zu schreiben.
+    """
+    pfad = Path(ordner)
+    hinweis = ("Den eigenen Datenträger für Zugangsdaten auf der VM einhängen (docs/server-betrieb.md) und homebase "
+               "neu starten.")
+    try:
+        geheim_geraet = pfad.stat().st_dev
+        daten_geraet = Path(datenordner).stat().st_dev if datenordner else None
+    except OSError:
+        raise GeheimFehler(f"Ordner für Zugangsdaten '{pfad}' fehlt. {hinweis}") from None
+    if not os.path.ismount(pfad):
+        raise GeheimFehler(f"Ordner für Zugangsdaten '{pfad}' ist kein eingehängter Datenträger. {hinweis}")
+    if daten_geraet is None or geheim_geraet == daten_geraet:
+        raise GeheimFehler(f"Ordner für Zugangsdaten '{pfad}' liegt auf demselben Datenträger wie der Datenordner. {hinweis}")
+
+
 def standard() -> Speicher:
-    """Windows-Anmeldespeicher unter Windows (verbindlich), sonst HOMEBASE_GEHEIMORDNER."""
+    """Windows-Anmeldespeicher unter Windows (verbindlich), sonst HOMEBASE_GEHEIMORDNER (Server: eigener Datenträger)."""
     ordner = os.environ.get("HOMEBASE_GEHEIMORDNER")
     if os.name == "nt":
         # Unter Windows nie eine Dateiablage: Dort fehlt die Rechteprüfung, Werte lägen im Klartext.
         if ordner:
             raise GeheimFehler("HOMEBASE_GEHEIMORDNER ist unter Windows nicht erlaubt. Zugangsdaten liegen nur im "
                                "Windows-Anmeldespeicher. Bitte die Variable entfernen.")
+        if server_betrieb():
+            raise GeheimFehler("HOMEBASE_SERVER=ein gilt nur auf dem Home-Lab-Server, nicht unter Windows.")
         return Windows()
+    if server_betrieb():
+        if not ordner:
+            raise GeheimFehler("HOMEBASE_SERVER=ein braucht HOMEBASE_GEHEIMORDNER auf dem eigenen Datenträger.")
+        eigener_datentraeger_pruefen(ordner, os.environ.get("HOMEBASE_DATENORDNER"))
     if ordner:
         return Ordner(ordner)
     raise GeheimFehler("Keine Ablage für Zugangsdaten: unter Windows den Anmeldespeicher nutzen, sonst "

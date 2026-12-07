@@ -44,8 +44,11 @@ Code vergessen: homebase beenden, nur `zugang.json` im Datenordner löschen (bei
 `docker compose down` mit `docker compose run --rm --entrypoint rm homebase -f /daten/zugang.json`),
 dann gilt wieder der Startcode. Wochenrhythmus, Ausnahmen und Einstellungen in `homebase.sqlite3`
 bleiben erhalten. Nicht `docker compose down -v` verwenden: Das löscht den ganzen Datenordner. Zehn falsche Versuche sperren die Anmeldung
-für zehn Minuten. Bei einer unterbrochenen Abmeldung bleibt die Ansicht gesperrt. Sobald die
-Verbindung wieder da ist, lässt sich die Abmeldung über „Erneut versuchen“ abschließen.
+für zehn Minuten. Bei einer unterbrochenen Abmeldung bleibt die Ansicht gesperrt, bis der Server sie
+bestätigt. Die App versucht es beim nächsten Start, beim Zurückkehren in die App und wenn das Netz zurück ist
+von selbst erneut (ein Anstoß während eines laufenden Versuchs wird danach nachgeholt), außerdem über „Erneut versuchen“.
+Offene Tabs desselben Browsers melden nacheinander ab, nie gleichzeitig. Verlangt der Fernzugang (Cloudflare) eine neue
+Anmeldung, sagt die App das: homebase einmal im Browser öffnen und dort anmelden, dann in die App zurückkehren.
 
 **Uhrzeit der Demo:** Die App tut so, als wäre es Montag, 30. November 2026, 7:30 Uhr, damit die
 Beispieldaten immer gleich aussehen. Mit `HOMEBASE_ECHTZEIT=1` gilt die echte Uhrzeit; dann gelten
@@ -56,7 +59,7 @@ die Beispieldaten bald als veraltet und die App zeigt „Stand unbekannt“ bzw.
 | Zugang | sieht | sieht nicht |
 |---|---|---|
 | **Eltern** | alles inklusive Preise, Guthaben, Titel vertraulicher Termine, Grund einer Ausnahme; dürfen Einstellungen ändern | – |
-| **Familienbildschirm** | Abholung, Essensstatus, Gerichte, alle Termine mit Titel; als vertraulich markierte nur als „Privater Termin“ mit Person | Guthaben, Preise, Titel vertraulicher Termine, Krankheitsgrund, Einstellungen |
+| **Familienbildschirm** (Küchentablet) | seit 07.12.2026 alles für den Alltag wie die Eltern (Guthaben, Preise, Notizen zu Ausnahmen der Kinder außer dem Grund einer Krankheit); als vertraulich markierte Termine nur als „Privater Termin“ mit Person | Titel vertraulicher Termine, private Gründe der Erwachsenen, Grund einer Krankheit, Familie, Quellen, Einstellungen |
 
 Die Trennung macht der Server: Der Familienbildschirm erhält diese Angaben gar nicht erst.
 Ob ein Termin vertraulich ist, kommt aus dem Kalender (in Google Kalender: Sichtbarkeit „Privat“);

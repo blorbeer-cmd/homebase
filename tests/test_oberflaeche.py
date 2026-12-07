@@ -134,7 +134,9 @@ class OberflaecheA6(unittest.TestCase):
                     self.assertLess(seite.get_by_role("heading", name="Meine Aufgaben").bounding_box()["y"], hoehe)
                 else:
                     self.assertIn("Stand unbekannt", bereich.inner_text())
-                    self.assertEqual(seite.get_by_role("button", name="Tag bearbeiten").count(), 0)
+                    # Das Küchentablet (Dashboard) bearbeitet den Tag wie die Eltern (Entscheidung vom 07.12.2026).
+                    self.assertEqual(seite.get_by_role("button", name="Tag bearbeiten").count(), 1)
+                    self.assertEqual(seite.get_by_role("button", name="Dashboard").get_attribute("aria-pressed"), "true")
 
     def persoenliche_handyseite(self, breite=320, hoehe=640, schema="light", uhr=False):
         """Eigener Server mit persönlichen Zugängen (Beispieldaten, Datenordner); angemeldet als Mama am Handy."""
@@ -1795,14 +1797,12 @@ class OberflaecheA6(unittest.TestCase):
         self.assertTrue(seite.get_by_label("Dunkel", exact=True).is_checked())
         self.pruefe_ohne_ueberlauf(seite, "Profil")
 
-    def test_familienbildschirm_ohne_einstellungen_und_guthaben(self):
+    def test_kuechentablet_bestellt_essen_aber_ohne_einstellungen(self):
         seite = self.seite(FAMILIE, *GROESSEN["pc"], "light")
-        self.assertNotIn("Guthaben", seite.locator("main").inner_text())
         seite.get_by_role("link", name="Organisieren").click()
-        seite.get_by_role("heading", name="Mittagessen der Woche").wait_for()
-        text = seite.locator("main").inner_text()
-        for verboten in ("Guthaben", "€", "Bestellen"):
-            self.assertNotIn(verboten, text)
+        seite.get_by_role("heading", name="Guthaben").wait_for()  # Essen wie bei den Eltern (Entscheidung vom 07.12.2026)
+        self.assertIn("Vorschau: 1 Essen · 3,80", seite.locator("main").inner_text())
+        self.assertFalse(seite.get_by_role("button", name="Bestellen", exact=True).is_disabled())
         seite.get_by_role("link", name="Profil").click()
         seite.get_by_role("heading", name="Darstellung").wait_for()
         self.assertEqual(seite.get_by_role("heading", name="Einstellungen").count(), 0)
@@ -1871,7 +1871,8 @@ class OberflaecheA6(unittest.TestCase):
     def test_morgen_ohne_tag_oeffnen_und_kinder_zusammengefasst(self):
         seite = self.seite(FAMILIE, *GROESSEN["handy"], "light")
         morgen = seite.locator("section[aria-labelledby=morgen-titel]")
-        self.assertEqual(morgen.get_by_role("link").count(), 0)
+        # Kein Link zum Tag; vorausgefüllte Ausnahmen (Küchentablet plant wie Eltern) sind erlaubt.
+        self.assertEqual(morgen.locator("a[href^='#/tag']").count(), 0)
         self.assertIn("Omi + Opa holt ab", morgen.inner_text())
         self.assertIn("Mila & Jonas", morgen.inner_text())
 
@@ -3691,15 +3692,83 @@ class OberflaecheA6(unittest.TestCase):
         self.assertIn("Ergebnis der Abbestellung", karte.inner_text())
         self.pruefe_ohne_ueberlauf(seite, "Abbestellen Handy")
 
-    def test_familienbildschirm_hat_kein_planen(self):
+    def test_kuechentablet_traegt_ausnahme_ein_aber_keinen_wochenrhythmus(self):
+        # Entscheidung vom 07.12.2026: Am Küchentablet geht im Alltag alles, was Eltern können; nur die Ansicht ist anders.
         self.planen_einrichten()
-        seite = self.seite(FAMILIE, *GROESSEN["handy"], "light")
+        seite = self.seite(FAMILIE, 1024, 768, "light")
+        self.assertEqual(seite.get_by_role("button", name="Dashboard").get_attribute("aria-pressed"), "true")
+        self.assertEqual(seite.get_by_role("button", name="Tag bearbeiten").count(), 1)
         seite.get_by_role("link", name="Organisieren").click()
-        seite.get_by_role("heading", name="Mittagessen der Woche").wait_for()
-        self.assertEqual(seite.get_by_role("link", name="Ausnahmen", exact=True).count(), 0)
-        self.assertEqual(seite.get_by_role("button", name="Tag bearbeiten").count(), 0)
-        ansicht_oeffnen(seite, "#/planen")
-        seite.get_by_text("Nur Eltern dürfen planen.", exact=False).wait_for()
+        seite.get_by_role("link", name="Ausnahmen", exact=True).click()
+        seite.get_by_role("heading", name="Ausnahme eintragen").wait_for()
+        seite.get_by_label("Art").select_option("krank")
+        seite.get_by_label("Wer?").select_option("jonas")
+        seite.locator("#a-datum").fill("2026-12-03")
+        seite.get_by_label("Bis einschließlich").fill("2026-12-03")
+        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.locator(".vorschau-box").get_by_text("Jonas: Krank · bleibt zu Hause").wait_for()
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("Gespeichert.", exact=False).first.wait_for()
+        self.assertIn("3.12. · Jonas · Krank / bleibt zu Hause", seite.locator(".ausnahmen").inner_text())
+        ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
+        seite.get_by_text("Den Wochenrhythmus ändern die Eltern", exact=False).wait_for()
+        self.assertEqual(seite.get_by_role("button", name="Woche speichern").count(), 0)
+
+    def test_dashboard_knopf_wirkt_auch_ohne_browserspeicher(self):
+        # Codex-Review PR #22: Ist der Browserspeicher gesperrt oder voll, gilt die Wahl trotzdem für die laufende Sitzung.
+        kontext = self.browser.new_context(viewport={"width": 1024, "height": 768}, locale="de-DE")
+        self.addCleanup(kontext.close)
+        kontext.add_init_script("Storage.prototype.setItem = function () { throw new DOMException('voll', 'QuotaExceededError'); };")
+        seite = kontext.new_page()
+        seite.goto(self.basis + "/")
+        seite.get_by_label("Zugangscode").fill(CODES[FAMILIE])
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.locator(".abhol-uebersicht").wait_for()
+        knopf = seite.get_by_role("button", name="Dashboard")
+        knopf.click()
+        self.assertEqual(knopf.get_attribute("aria-pressed"), "false")
+        seite.locator(".layout").first.wait_for()
+        self.assertEqual(seite.locator(".abhol-uebersicht").count(), 0)
+        knopf.click()
+        seite.locator(".abhol-uebersicht").wait_for()
+
+    def test_dashboard_knopf_schaltet_die_ansicht_je_geraet(self):
+        seite = self.seite(FAMILIE, 1024, 768, "light")
+        knopf = seite.get_by_role("button", name="Dashboard")
+        seite.locator(".abhol-uebersicht").wait_for()
+        knopf.click()
+        self.assertEqual(knopf.get_attribute("aria-pressed"), "false")
+        seite.locator(".layout").first.wait_for()
+        self.assertEqual(seite.locator(".abhol-uebersicht").count(), 0)
+        seite.reload()  # gilt für dieses Gerät, auch nach dem Neuladen
+        seite.locator(".layout").first.wait_for()
+        self.assertEqual(seite.get_by_role("button", name="Dashboard").get_attribute("aria-pressed"), "false")
+        seite.get_by_role("link", name="Profil").click()
+        seite.get_by_label("Dashboard", exact=True).check()
+        ansicht_oeffnen(seite, "#/heute")
+        seite.locator(".abhol-uebersicht").wait_for()
+
+    def test_dashboard_knopf_behaelt_den_entwurf_einer_ausnahme(self):
+        # Review PR #22: Der Wechsel darf eine begonnene Eingabe nicht verwerfen. Der Hinweis unter der Notiz sagt, wer sie liest.
+        self.planen_einrichten()
+        for breite, hoehe in ((375, 812), (1024, 768)):
+            with self.subTest(breite=breite):
+                seite = self.seite(FAMILIE, breite, hoehe, "light")
+                seite.get_by_role("heading", name="Heute").wait_for()
+                seite.evaluate("location.hash = '#/organisieren/ausnahmen'")
+                seite.locator("#a-art").wait_for()
+                seite.locator("#a-art").select_option("krank")
+                feld = seite.locator("#a-notiz").locator("xpath=..")
+                self.assertIn("nur für die Eltern", feld.inner_text())
+                seite.locator("#a-art").select_option("frueher_abholen")
+                self.assertIn("auf dem Küchentablet", feld.inner_text())
+                seite.locator("#a-notiz").fill("Notiz (erfunden)")
+                knopf = seite.get_by_role("button", name="Dashboard")
+                vorher = knopf.get_attribute("aria-pressed")
+                knopf.click()
+                self.assertNotEqual(knopf.get_attribute("aria-pressed"), vorher)
+                self.assertEqual(seite.locator("#a-notiz").input_value(), "Notiz (erfunden)")
+                self.assertEqual(seite.locator("#a-art").input_value(), "frueher_abholen")
 
     def test_unterbrochene_abmeldung_sperrt_ansicht_bis_zur_bestaetigung(self):
         seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
@@ -3718,6 +3787,126 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("button", name="Anmelden").click()
         seite.get_by_role("heading", name="Heute").wait_for()
         self.assertNotIn("Guthaben", seite.locator("main").inner_text())
+
+    def test_offene_abmeldung_wird_beim_start_und_zurueckkehren_fortgesetzt(self):
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        seite.route("**/api/abmelden", lambda route: route.abort("internetdisconnected"))
+        seite.get_by_role("link", name="Profil").click()
+        seite.get_by_role("button", name="Abmelden").click()
+        seite.get_by_text("Die Abmeldung ist noch offen.", exact=False).wait_for()
+        # Server wieder erreichbar: Der Start schließt die offene Abmeldung ohne Knopfdruck ab.
+        seite.unroute("**/api/abmelden")
+        seite.reload()
+        seite.get_by_label("Zugangscode").wait_for()
+        self.assertEqual(seite.evaluate("localStorage.getItem('homebase-abmeldung-ausstehend')"), None)
+        # Zurückkehren in die App (z. B. nach der Anmeldung beim Fernzugang im Browser) setzt sie ebenfalls fort.
+        seite.get_by_label("Zugangscode").fill(CODES[ELTERN])
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.get_by_role("heading", name="Heute").wait_for()
+        seite.route("**/api/abmelden", lambda route: route.abort("internetdisconnected"))
+        seite.get_by_role("link", name="Profil").click()
+        seite.get_by_role("button", name="Abmelden").click()
+        seite.get_by_text("Die Abmeldung ist noch offen.", exact=False).wait_for()
+        seite.unroute("**/api/abmelden")
+        seite.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        seite.get_by_label("Zugangscode").wait_for()
+
+    def test_abmeldung_vom_fernzugang_abgelehnt_nennt_den_ausweg(self):
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        # Cloudflare Access mit abgelaufener Anmeldung: Umleitung zur Anmeldeseite bzw. 401 ohne Meldung von homebase.
+        ablehnungen = [
+            {"status": 302, "headers": {"Location": "https://anmeldung.example.org/login"}},
+            {"status": 401, "content_type": "text/html", "body": "<html>Forbidden</html>"},
+        ]
+        for nummer, antwort in enumerate(ablehnungen):
+            with self.subTest(status=antwort["status"]):
+                seite.route("**/api/abmelden", lambda route, _anfrage=None, a=antwort: route.fulfill(**a))
+                if nummer == 0:
+                    seite.get_by_role("link", name="Profil").click()
+                    seite.get_by_role("button", name="Abmelden").click()
+                else:
+                    seite.reload()  # der Start versucht die offene Abmeldung erneut
+                seite.get_by_text("Der Fernzugang verlangt zuerst eine neue Anmeldung.", exact=False).wait_for()
+                self.assertIn("bei Cloudflare an", seite.locator("main").inner_text())
+                self.assertFalse(seite.get_by_label("Zugangscode").is_visible())
+                self.assertNotIn("Guthaben", seite.locator("main").inner_text())
+                seite.unroute("**/api/abmelden")
+        seite.get_by_role("button", name="Erneut versuchen").click()
+        seite.get_by_label("Zugangscode").wait_for()
+
+    def test_anstoss_waehrend_laufender_abmeldung_wird_nachgeholt(self):
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        gehalten = []
+
+        def erste_halten(route):  # nur der erste Versuch hängt, alle weiteren erreichen den Server
+            if gehalten:
+                route.continue_()
+            else:
+                gehalten.append(route)
+
+        seite.route("**/api/abmelden", erste_halten)
+        seite.get_by_role("link", name="Profil").click()
+        with seite.expect_request("**/api/abmelden"):
+            seite.get_by_role("button", name="Abmelden").click()
+        for _ in range(200):  # der Route-Handler läuft erst bei der nächsten Rückfrage an den Browser
+            if gehalten:
+                break
+            seite.evaluate("1")
+        # Verbindung zurück, während der erste Versuch noch hängt; danach scheitert dieser.
+        seite.evaluate("window.dispatchEvent(new Event('online'))")
+        gehalten[0].abort("internetdisconnected")
+        seite.get_by_label("Zugangscode").wait_for()
+        self.assertEqual(seite.evaluate("localStorage.getItem('homebase-abmeldung-ausstehend')"), None)
+
+    def test_offene_abmeldung_laeuft_browserweit_nur_einmal(self):
+        erster = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        erster.route("**/api/abmelden", lambda route: route.abort("internetdisconnected"))
+        erster.get_by_role("link", name="Profil").click()
+        erster.get_by_role("button", name="Abmelden").click()
+        erster.get_by_text("Die Abmeldung ist noch offen.", exact=False).wait_for()
+        erster.unroute("**/api/abmelden")
+        # Ein zweiter Tab startet mit der offenen Abmeldung; seine Anfrage hängt.
+        zweiter = erster.context.new_page()
+        gehalten = []
+        zweiter.route("**/api/abmelden", lambda route: gehalten.append(route))
+        with zweiter.expect_request("**/api/abmelden"):
+            zweiter.goto(self.basis + "/")
+        for _ in range(200):
+            if gehalten:
+                break
+            zweiter.evaluate("1")
+        # Der erste Tab versucht es erneut: Er wartet, bis der zweite fertig ist, statt parallel abzumelden.
+        erster.get_by_role("button", name="Erneut versuchen").click()
+        erster.get_by_text("Abmeldung läuft", exact=False).wait_for()
+        wartet = "async () => (await navigator.locks.query()).pending.some((l) => l.name === 'homebase-abmeldung')"
+        self.assertTrue(any(erster.evaluate(wartet) for _ in range(200)), "erster Tab wartet nicht auf den laufenden Versuch")
+        self.assertEqual(erster.get_by_label("Zugangscode").count(), 0)
+        gehalten[0].continue_()
+        erster.get_by_label("Zugangscode").wait_for()
+        zweiter.get_by_label("Zugangscode").wait_for()
+        # Neue Sitzung im ersten Tab bleibt bestehen: Keine verspätete Abmeldeantwort löscht ihr Cookie.
+        erster.get_by_label("Zugangscode").fill(CODES[ELTERN])
+        erster.get_by_role("button", name="Anmelden").click()
+        erster.get_by_role("heading", name="Heute").wait_for()
+        erster.reload()
+        erster.get_by_role("heading", name="Heute").wait_for()
+
+    def test_abmeldung_ohne_schreibbaren_speicher_meldet_trotzdem_ab(self):
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        # Volle Speicherquote: Die Marke der offenen Abmeldung lässt sich nicht schreiben, Lesen geht weiter.
+        seite.evaluate("""() => {
+          const original = Storage.prototype.setItem;
+          Storage.prototype.setItem = function (schluessel, wert) {
+            if (schluessel === "homebase-abmeldung-ausstehend") throw new DOMException("voll", "QuotaExceededError");
+            return original.call(this, schluessel, wert);
+          };
+        }""")
+        seite.get_by_role("link", name="Profil").click()
+        with seite.expect_response("**/api/abmelden"):
+            seite.get_by_role("button", name="Abmelden").click()
+        seite.get_by_label("Zugangscode").wait_for()
+        seite.reload()
+        seite.get_by_label("Zugangscode").wait_for()
 
 if __name__ == "__main__":
     unittest.main()
