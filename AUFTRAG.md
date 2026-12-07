@@ -8,6 +8,14 @@ MensaMax 6 und 14 Uhr, Sperre `abruf.allein`). `HOMEBASE_BUCHEN` bleibt aus; die
 echten Daten nur im Server-Betrieb. Details: [`docs/server-betrieb.md`](docs/server-betrieb.md). Baut auf PR #15 (Fernzugang) auf.
 Stack und Anleitung für den Umzug: Home-Lab-Repo (Schritt 7). Nur erfundene Daten und Simulatoren. Abschluss als Draft-PR.
 
+## Vorheriger Auftrag: Browser für MensaMax im Image (Schritt 5, ADR 0007)
+
+**Auftrag vom 06.12.2026** (Nutzer: „mach das“ zu den Schritten 5 bis 7 aus ADR 0007 im Home-Lab-Repo): Echte Daten sollen
+auf den Home-Lab-Server. Dieser Schritt bringt Playwright und den passenden Chromium ins Image (ohne Root, schreibgeschützt,
+nur `/tmp` beschreibbar) und prüft Lesen, Bestellen und Abbestellen im Image gegen ein lokales Testportal. Version, Lizenz
+und Größe: [`docs/server-browser.md`](docs/server-browser.md). Der Server bleibt im Beispielbetrieb; echte Quellen folgen in
+Schritt 6. Nur erfundene Daten, kein Zugriff auf echte Konten. Abschluss als Draft-PR.
+
 ## Vorheriger Auftrag: Anmeldung über Cloudflare Access (Fernzugang, Schritt 3)
 
 **Auftrag vom 06.12.2026** (Nutzer: Konzept freigegeben, ADR 0007 im Home-Lab-Repo gemergt; „mache die Anpassung bitte in einer

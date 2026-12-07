@@ -35,7 +35,7 @@ nachts und auf Knopfdruck (`DEVELOPMENT_GUIDELINES.md`, Abschnitt 4).
   Oberfläche (`static/`) und Beispieldaten
 - `tests/`: Tests der Web-App (Regeln, API und Rechte, Browser); `tests/live/`: Tests gegen das
   Google-Testkonto, CI-Ablauf „Google-Testkonto“ (`docs/google-testkonto.md`)
-- `Dockerfile`, `compose.yaml`: lokaler Start der Web-App, Bedienung in `docs/etappe-a.md` und
+- `Dockerfile`, `compose.yaml`: lokaler Start der Web-App (Browser für MensaMax im Image: `docs/server-browser.md`), Bedienung in `docs/etappe-a.md` und
   `docs/etappe-b.md` (Planen)
 - `*.py`, `familienmensa.pyw`, `test_mensa.py`: Windows-Prototyp „Familienmensa“ und Offline-Tests
 - `homebase/access.py`, `docs/fernzugang.md`: Fernzugang über Cloudflare Access (externer Eingang, Schalter `HOMEBASE_ACCESS`,
