@@ -36,6 +36,8 @@ nachts und auf Knopfdruck (`DEVELOPMENT_GUIDELINES.md`, Abschnitt 4).
 - `Dockerfile`, `compose.yaml`: lokaler Start der Web-App (Browser für MensaMax im Image: `docs/server-browser.md`), Bedienung in `docs/etappe-a.md` und
   `docs/etappe-b.md` (Planen)
 - `*.py`, `familienmensa.pyw`, `test_mensa.py`: Windows-Prototyp „Familienmensa“ und Offline-Tests
+- `homebase/access.py`, `docs/fernzugang.md`: Fernzugang über Cloudflare Access (externer Eingang, Schalter `HOMEBASE_ACCESS`,
+  standardmäßig aus)
 - `homebase/static/sw.js`, `manifest.webmanifest`, `docs/pwa.md`: Installation als App und Start ohne Netz (Oberfläche
   im Service Worker, letzter Stand im Browserspeicher)
 - `docs/windows-prototyp.md`: Bedienung des Prototyps (nur für Betriebsaufträge)
