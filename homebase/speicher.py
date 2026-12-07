@@ -727,6 +727,24 @@ class Speicher:
         with self.sperre, self._verbindung() as db:
             db.execute("INSERT OR REPLACE INTO meta VALUES ('automatik_woche', ?)", (json.dumps(wert),))
 
+    def automatik_wartet(self) -> dict | None:
+        """Fehlversuche und Wartefrist der Automatik für die zuletzt versuchte Zielwoche (überdauert einen Neustart):
+        {"ziel", "versuche", "naechster", "meldung"} oder None."""
+        with self._verbindung() as db:
+            zeile = db.execute("SELECT wert FROM meta WHERE schluessel = 'automatik_wartet'").fetchone()
+        try:
+            wert = json.loads(zeile[0]) if zeile else None
+        except (TypeError, ValueError):
+            return None
+        return wert if isinstance(wert, dict) else None
+
+    def automatik_wartet_setzen(self, wert: dict | None) -> None:
+        with self.sperre, self._verbindung() as db:
+            if wert is None:
+                db.execute("DELETE FROM meta WHERE schluessel = 'automatik_wartet'")
+            else:
+                db.execute("INSERT OR REPLACE INTO meta VALUES ('automatik_wartet', ?)", (json.dumps(wert),))
+
     def bestellanfragen(self, praefix: str, anzahl: int) -> list[tuple[str, dict, str]]:
         """Die neuesten gespeicherten Ergebnisse, deren Kennung mit `praefix` beginnt: (Kennung, Ergebnis, erstellt)."""
         muster = praefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"

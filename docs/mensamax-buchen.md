@@ -124,7 +124,8 @@ Voraus“ (1 bis 8 Wochen, Standard 4) und die Preisgrenze je Essen (Pflicht zum
    Bricht ein Lauf nach der Planung und vor dem ersten Klick ab (Neustart), wird die Zielwoche mit einem neuen Versuch erneut
    gelesen und bestellt; gesendete oder noch offene Aufträge sperren sie weiter. Ob ein Versuch zu Ende lief, steht am Versuch
    selbst, nicht nur an der Kalenderwoche. Jede Zielwoche wird nur einmal bestellt.
-   Kennung `auto-JJJJ-MM-TT`, weitere Versuche `…-v2` bis `…-v4`. Aufträge von Hand dürfen keine Kennung mit `auto-` verwenden.
+   Kennung `auto-JJJJ-MM-TT`, weitere Versuche `…-v2` bis `…-v12` (höchstens vier Fehlversuche; Wiederholungen nach geändertem
+   Vorlauf oder Neustart zählen nicht dazu). Aufträge von Hand dürfen keine Kennung mit `auto-` verwenden.
 3. Unter der Sperre `abruf.allein` wird zuerst die Zielwoche bei MensaMax gelesen (der geplante Abruf liest nur die
    laufende und nächste Woche).
 4. Bestellt wird nur, was die normale Vorschau als „bestellen“ zeigt: Kita mit Essen laut Wochenrhythmus, keine Ausnahme
@@ -134,13 +135,15 @@ Voraus“ (1 bis 8 Wochen, Standard 4) und die Preisgrenze je Essen (Pflicht zum
    unmittelbar vor dem Klick prüfen (ein seit dem Lesen geänderter Preis stoppt den Tag), danach nachlesen.
    Die Einstellung gilt im Augenblick der Planung und jedes Klicks: Ausgeschaltet, Preisgrenze gesenkt oder „Wie weit im
    Voraus“ geändert, während MensaMax gelesen oder gebucht wird, wird nichts bzw. dieser Tag nicht gesendet. Die letzte
-   Prüfung vor dem Klick und das Vormerken als „gesendet“ geschehen unter derselben Sperre wie das Speichern der Einstellung:
-   Hat das Profil „Ausgeschaltet“ bestätigt, folgt keine Sendung mehr. Ebenso prüft homebase vor jedem Klick Wochenrhythmus und
+   Prüfung vor dem Klick, das Vormerken als „gesendet“ und der Klick selbst geschehen unter derselben Sperre wie das Speichern
+   der Einstellung: Hat das Profil „Ausgeschaltet“ bestätigt, folgt kein Klick mehr. Während eines Klicks wartet das Speichern
+   (höchstens wenige Sekunden). Ebenso prüft homebase vor jedem Klick Wochenrhythmus und
    Ausnahmen neu (z. B. eine gerade eingetragene Krankmeldung).
 6. **Nur bestellen, nie abbestellen.** Abbestellen bleibt bei den Eltern (Hinweis „abbestellen?“ in Tag und Woche).
 
 **Fehler:** Läuft gerade ein anderer Abruf, versucht es homebase nach 2 Minuten erneut. Ist MensaMax nicht vollständig
-lesbar oder fehlen Programme oder Zugangsdaten, gibt es bis zu vier Versuche im Abstand von 30 Minuten; beim letzten
+lesbar oder fehlen Programme oder Zugangsdaten, gibt es bis zu vier Versuche im Abstand von 30 Minuten (Zahl und Wartefrist
+bleiben über einen Neustart erhalten); beim letzten
 Versuch wird mit dem gelesenen Stand entschieden; Tage ohne belastbaren Stand stehen als „Stand unbekannt“ im Ergebnis, nie
 als „nicht bestellt“. Dasselbe gilt, wenn MensaMax beim Bestellen selbst nicht erreichbar ist: Wurde dabei nichts gesendet,
 bleibt die Woche offen und wird erneut versucht. Wurde ein Tag gesendet und später ohne sichere Zuordnung als

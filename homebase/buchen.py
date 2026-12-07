@@ -8,7 +8,6 @@ beim erneuten Lesen zeigt.
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import json
 from datetime import date, datetime, timedelta
@@ -112,22 +111,22 @@ def ausfuehren(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, s
         auftraege.setdefault(z["kind"], {}).setdefault(mensamax.montag(tag), {})[tag] = z["preis_cent"]
 
     def vor_senden(kind: str, tag: date) -> None:
-        # sperre (optional): Prüfung und Übergang zu „gesendet“ gemeinsam, damit eine vorher bestätigte Änderung (z. B. Automatik
-        # ausgeschaltet) nie zwischen Prüfung und Senden durchrutscht.
-        with sperre if sperre is not None else contextlib.nullcontext():
-            # Die Zuordnung kann sich während des Browserlaufs ändern (z. B. in einem anderen Tab): Dann nie auf das neue Konto senden.
-            if speicher.mensamax_kennzeichen().get(kind) != geplant_konto.get((kind, tag.isoformat())):
-                raise mensamax.NichtSenden("Das MensaMax-Konto des Kindes wurde nach der Vorschau geändert – nichts gesendet.")
-            grund = frist_fn(kind, tag) if frist_fn else None  # Aufträge dauern: Die Frist gilt im Augenblick des Sendens
-            if grund:
-                raise mensamax.NichtSenden(grund)
-            speicher.buchung_senden(anfrage_id, kind, tag.isoformat(), jetzt_fn())
+        # Mit sperre hält der Browserlauf sie über Prüfung, Übergang zu „gesendet“ und Klick (klick_sperre): Eine vorher bestätigte
+        # Änderung (z. B. Automatik ausgeschaltet) rutscht nie dazwischen durch.
+        # Die Zuordnung kann sich während des Browserlaufs ändern (z. B. in einem anderen Tab): Dann nie auf das neue Konto senden.
+        if speicher.mensamax_kennzeichen().get(kind) != geplant_konto.get((kind, tag.isoformat())):
+            raise mensamax.NichtSenden("Das MensaMax-Konto des Kindes wurde nach der Vorschau geändert – nichts gesendet.")
+        grund = frist_fn(kind, tag) if frist_fn else None  # Aufträge dauern: Die Frist gilt im Augenblick des Sendens
+        if grund:
+            raise mensamax.NichtSenden(grund)
+        speicher.buchung_senden(anfrage_id, kind, tag.isoformat(), jetzt_fn())
 
     ergebnisse: dict = {}
     fehler_text = None
     if auftraege:
         try:
-            ergebnisse = buchen_fn([konten[k] for k in auftraege], geheim, auftraege, aktion, vor_senden, kanal)
+            zusatz = {"klick_sperre": sperre} if sperre is not None else {}
+            ergebnisse = buchen_fn([konten[k] for k in auftraege], geheim, auftraege, aktion, vor_senden, kanal, **zusatz)
         except ImportError:
             fehler_text = f"Playwright fehlt. {abruf_modul.INSTALLIEREN}"
         except Exception as fehler:  # noqa: BLE001 - Details nur als Art des Fehlers, nie Kontodaten

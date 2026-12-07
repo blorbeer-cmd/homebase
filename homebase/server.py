@@ -117,6 +117,7 @@ class Zustand:
         self.automatik = automatik_modul.laden(self.speicher.automatik_laden()) if self.speicher is not None else automatik_modul.Einstellung()
         self._auto_sperre = threading.Lock()
         self._auto: dict = {"laeuft": False, "versuche": {}, "naechster_versuch": None, "meldung": None, "ziel": None}
+        self._automatik_wartet_laden()
         self.gespeichert, self.pruefer = self._zugaenge_laden(codes, personen_codes)
         if access is not None:
             eltern = {p["id"] for p in self.daten["personen"].values() if p["art"] == "elternteil"}
@@ -409,7 +410,7 @@ class Zustand:
         """Kennung für den nächsten Versuch der Zielwoche, oder None, wenn sie erledigt ist. Jeder Versuch mit Buchungsauftrag hat
         eine eigene Kennung; ein Versuch, bei dem MensaMax nichts annehmen konnte (nichts gesendet, Stand unbekannt), ist mit
         „wiederholen“ markiert und gibt die Woche für den nächsten frei. Alles andere schließt die Woche ab."""
-        for versuch in range(1, automatik_modul.VERSUCHE + 1):
+        for versuch in range(1, automatik_modul.KENNUNGEN + 1):
             kennung = automatik_modul.anfrage_id(ziel, versuch)
             ergebnis = self.speicher.bestellanfrage_laden(kennung)
             zeilen = self.speicher.buchungen(kennung)
@@ -425,6 +426,24 @@ class Zustand:
                 continue
             return None
         return None
+
+    def _automatik_wartet_laden(self) -> None:
+        """Fehlversuche und Wartefrist der zuletzt versuchten Zielwoche aus dem Datenordner: Ein Neustart beginnt nicht wieder beim
+        ersten Versuch. Unlesbare Angaben werden ignoriert (dann zählt es neu, höchstens VERSUCHE weitere Male)."""
+        wert = self.speicher.automatik_wartet() if self.speicher is not None else None
+        if not wert:
+            return
+        try:
+            ziel = date.fromisoformat(wert["ziel"])
+            versuche = int(wert["versuche"])
+            naechster = datetime.fromisoformat(wert["naechster"]) if wert.get("naechster") else None
+            if naechster is not None and naechster.tzinfo is None:
+                raise ValueError("ohne Zeitzone")
+        except (KeyError, TypeError, ValueError):
+            return
+        meldung = wert.get("meldung")
+        self._auto.update(versuche={ziel: max(0, versuche)}, naechster_versuch=naechster,
+                          meldung=meldung if isinstance(meldung, str) else None)
 
     def automatik_woche_gelaufen(self, jetzt: datetime) -> bool:
         """Höchstens ein Lauf je Kalenderwoche, auch wenn „Wie weit im Voraus“ danach geändert wird. Die Woche gilt als gelaufen,
@@ -461,7 +480,9 @@ class Zustand:
 
     def _automatik_lauf(self, ziel: date, kennung: str, jetzt: datetime) -> str:
         versuch = self._auto["versuche"].get(ziel, 0) + 1
-        letzter = versuch >= automatik_modul.VERSUCHE or kennung == automatik_modul.anfrage_id(ziel, automatik_modul.VERSUCHE)
+        # Letzter Versuch: nach VERSUCHE - 1 Fehlversuchen (auch über Neustarts gezählt) oder mit der letzten freien Kennung.
+        # Wiederholungen nach geänderter Vorlaufzeit oder Abbruch zählen nicht als Fehlversuch.
+        letzter = versuch >= automatik_modul.VERSUCHE or kennung == automatik_modul.anfrage_id(ziel, automatik_modul.KENNUNGEN)
 
         def spaeter(text: str, pause: timedelta = automatik_modul.PAUSE, zaehlt: bool = True) -> str:
             with self._auto_sperre:
@@ -469,6 +490,9 @@ class Zustand:
                     self._auto["versuche"][ziel] = versuch
                 self._auto["naechster_versuch"] = self.jetzt() + pause
                 self._auto["meldung"] = text
+                stand = {"ziel": ziel.isoformat(), "versuche": self._auto["versuche"].get(ziel, 0),
+                         "naechster": self._auto["naechster_versuch"].isoformat(), "meldung": text}
+            self.speicher.automatik_wartet_setzen(stand)  # überdauert einen Neustart
             return "spaeter"
 
         woche = mensamax.montag(regeln.lokal(jetzt).date()).isoformat()
@@ -479,6 +503,8 @@ class Zustand:
             with self._auto_sperre:
                 self._auto["meldung"] = None
                 self._auto["naechster_versuch"] = None
+                self._auto["versuche"].pop(ziel, None)
+            self.speicher.automatik_wartet_setzen(None)
             return "fertig"
 
         def aufgeben(text: str) -> str:
@@ -647,7 +673,7 @@ class Zustand:
                 lauf = max(jetzt, naechster) if naechster is not None else jetzt
             antwort.update(naechster_lauf=lauf.isoformat(timespec="minutes"), zielwoche=ziel.isoformat())
         gesehen = set()
-        for kennung, ergebnis, erstellt in self.speicher.bestellanfragen(automatik_modul.PRAEFIX, 4 * automatik_modul.VERSUCHE):
+        for kennung, ergebnis, erstellt in self.speicher.bestellanfragen(automatik_modul.PRAEFIX, 4 * automatik_modul.KENNUNGEN):
             woche = automatik_modul.woche_aus(kennung)
             if ergebnis.get("wiederholen") or woche in gesehen or len(gesehen) == 4:
                 continue

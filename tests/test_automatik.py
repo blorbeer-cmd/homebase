@@ -371,36 +371,45 @@ class Lauf(AutomatikBasis):
         self.assertIn("MensaMax zeigt das Essen als bestellt", grund)
 
     def test_ausschalten_waehrend_der_pruefung_vor_dem_klick_stoppt_jede_spaetere_sendung(self):
+        self.ausschalten_dazwischen("pruefung")
+
+    def test_ausschalten_zwischen_gesendet_und_klick_wird_erst_nach_dem_klick_bestaetigt(self):
+        self.ausschalten_dazwischen("klick")
+
+    def ausschalten_dazwischen(self, stelle):
         self.einschalten()
-        gueltiger_plan = regeln.gueltiger_plan
         ablauf, faeden = [], []
 
         def ausschalten():
             self.assertEqual(self.api("PUT", "/api/essen/automatik", {"ein": False})[0], 200)
             ablauf.append("aus bestätigt")
 
-        scharf = []
-        self.anbieter.vor_hook = lambda kind, tag: scharf.append(1)  # ab hier läuft die Prüfung unmittelbar vor dem Klick
-
-        def plan_mit_ausschalten(*args, **kwargs):
-            if scharf and not faeden:  # Profil schaltet aus, während die letzte Prüfung vor dem ersten Klick läuft
+        def dazwischen():
+            if not faeden:  # Profil schaltet aus, während Prüfung bzw. Klick laufen
                 faeden.append(threading.Thread(target=ausschalten))
                 faeden[0].start()
-                faeden[0].join(timeout=0.5)  # mit gemeinsamer Sperre wartet das Speichern bis nach dem Übergang zu „gesendet“
+                faeden[0].join(timeout=0.5)  # mit gemeinsamer Sperre wartet das Speichern bis nach dem Klick
+
+        scharf = []
+        self.anbieter.vor_hook = lambda kind, tag: scharf.append(1)  # ab hier: Prüfung unmittelbar vor dem Klick
+        gueltiger_plan = regeln.gueltiger_plan
+
+        def plan(*args, **kwargs):
+            if scharf and stelle == "pruefung":
+                dazwischen()
             return gueltiger_plan(*args, **kwargs)
 
-        senden = self.zustand.speicher.buchung_senden
+        def klick(kind, tag):
+            if stelle == "klick":
+                dazwischen()  # „gesendet“ ist gespeichert, der Klick steht noch aus
+            ablauf.append("geklickt")
 
-        def senden_merken(*args, **kwargs):
-            ablauf.append("gesendet")
-            return senden(*args, **kwargs)
-
-        with patch.object(regeln, "gueltiger_plan", plan_mit_ausschalten), \
-                patch.object(self.zustand.speicher, "buchung_senden", senden_merken):
+        self.anbieter.beim_klick = klick
+        with patch.object(regeln, "gueltiger_plan", plan):
             self.zustand.automatik_pruefen()
             faeden[0].join(timeout=10)
-        # Ein bestätigtes Ausschalten kommt nie vor einer Sendung; danach wird nichts mehr gesendet.
-        self.assertEqual(ablauf, ["gesendet", "aus bestätigt"])
+        # Ein bestätigtes Ausschalten kommt nie vor einem Klick, den es hätte verhindern sollen; danach wird nichts gesendet.
+        self.assertEqual(ablauf, ["geklickt", "aus bestätigt"])
         self.assertEqual(len(self.anbieter.gesendet), 1)
 
     def test_kontowechsel_nach_dem_senden_heisst_stand_unbekannt(self):
@@ -512,6 +521,48 @@ class Lauf(AutomatikBasis):
         self.assertTrue(all("unbekannt" in n["grund"] for n in ergebnis["unklar"]))
         self.spaeter(31)
         self.assertIsNone(self.zustand.automatik_pruefen())  # die Woche ist abgeschlossen
+
+    def test_fehlversuche_und_wartefrist_ueberdauern_einen_neustart(self):
+        self.anbieter.lesen_fehler = "MensaMax nicht eindeutig erreichbar."
+        self.einschalten()
+        for _ in range(automatik.VERSUCHE - 1):
+            self.assertEqual(self.zustand.automatik_pruefen(), "spaeter")
+            self.spaeter(31)
+        self.spaeter(-20)  # noch in der Wartefrist
+        neu = server.Zustand(None, dict(test_api.CODES), self.zustand.jetzt(), self.ordner.name, basis_roh=self.roh, echt=True,
+                             geheim_fabrik=lambda: self.ablage, buchen=True, buchen_fn=self.anbieter)
+        self.assertIsNone(neu.automatik_pruefen())  # die Wartefrist gilt auch nach dem Neustart
+        self.assertIn("nicht vollständig lesbar", neu.automatik_als_json()["meldung"])
+        neu.jetzt_fest = neu.jetzt() + timedelta(minutes=20)
+        self.assertEqual(neu.automatik_pruefen(), "fertig")  # vierter Versuch: Ergebnis mit Gründen statt eines neuen ersten
+        ergebnis = neu.automatik_als_json()["ergebnisse"][0]
+        self.assertEqual((len(ergebnis["unklar"]), ergebnis["gebucht"]), (10, []))
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_vorlauf_beim_letzten_versuch_geaendert_laesst_die_zielwoche_offen(self):
+        self.einschalten()
+        self.anbieter.seitenfehler = "Unbekannter Seitenaufbau."  # drei Fehlversuche beim Öffnen der Bestellseite
+        for _ in range(automatik.VERSUCHE - 1):
+            self.assertEqual(self.zustand.automatik_pruefen(), "spaeter")
+            self.spaeter(31)
+        self.anbieter.seitenfehler = None
+        geaendert = []
+
+        def vor_klick(kind, tag):
+            if not geaendert:
+                geaendert.append(self.api("PUT", "/api/essen/automatik", {"wochen_voraus": 3})[0])
+
+        self.anbieter.vor_hook = vor_klick
+        self.zustand.automatik_pruefen()  # vierter Versuch: vor dem ersten Klick auf 3 Wochen verkürzt, nichts gesendet
+        self.anbieter.vor_hook = None
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.assertEqual(self.zustand.automatik_pruefen(), "fertig")  # Ersatzlauf derselben Woche für den 21.12.
+        self.zustand.jetzt_fest = datetime(2026, 12, 7, 6, 30, tzinfo=regeln.ZEITZONE)  # nächster Montag: wieder der 28.12.
+        self.assertEqual(self.api("GET", "/api/essen/automatik")[1]["zielwoche"], "2026-12-28")
+        self.assertEqual(self.zustand.automatik_pruefen(), "fertig")
+        self.assertTrue(set(WOCHE) <= {t for _, t in self.gesendet()})
+        woche = next(e for e in self.api("GET", "/api/essen/automatik")[1]["ergebnisse"] if e["woche"] == "2026-12-28")
+        self.assertEqual(len(woche["gebucht"]), 10)
 
     def test_belegte_sperre_wartet_kurz_und_zaehlt_nicht_als_versuch(self):
         from homebase import abruf

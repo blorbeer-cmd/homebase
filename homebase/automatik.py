@@ -25,6 +25,7 @@ START = time(6, 30)  # Montag: nach dem geplanten MensaMax-Abruf um 6 Uhr
 WOCHEN_MIN, WOCHEN_MAX = 1, 8  # MensaMax zeigt höchstens acht Wochen im Voraus (abruf.MENSAMAX_MAX_WOCHEN_VORAUS)
 PREIS_MAX_GRENZE = 2000  # Cent; Eingaben darüber sind sicher Tippfehler
 VERSUCHE = 4  # je Zielwoche, wenn MensaMax nicht lesbar ist
+KENNUNGEN = 12  # Versuche mit Auftrag je Zielwoche: Fehlversuche (VERSUCHE) plus Wiederholungen nach Vorlaufänderung oder Neustart
 PAUSE = timedelta(minutes=30)  # zwischen zwei Versuchen
 PAUSE_BELEGT = timedelta(minutes=2)  # wenn gerade ein anderer Abruf läuft (zählt nicht als Versuch)
 UNLESBAR = "Stand unbekannt"  # Anfang jedes Grundes, der nicht „nicht bestellt“ heißen darf
