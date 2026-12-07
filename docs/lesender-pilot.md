@@ -372,7 +372,7 @@ gleichzeitig verhindert homebase. Ein Abruf mit Fehler endet mit Rückgabewert 1
 |---|---|
 | Zweck | Wer zur Familie gehört und welche Kalender und MensaMax-Konten homebase liest |
 | Felder | Namen und Kürzel der Kinder, Namen und Rolle der Personen, E-Mail-Adressen für die Zuordnung von Einladungen, Kalendernamen und Google-Kalender-IDs, MensaMax-Projekt, -Einrichtung und -Benutzer. Kennwörter und Google-Zugang nur im Windows-Anmeldespeicher |
-| Empfänger | Nur Eltern (Einstellungsseite). Der Familienbildschirm sieht Namen und Kürzel, keine Adressen, IDs oder Konten |
+| Empfänger | Nur Eltern (Einstellungsseite). Der Familienbildschirm (Küchentablet) sieht Namen und Kürzel, keine Adressen, IDs oder Konten |
 | Ablage | Familiendatei (Startwerte) und `homebase.sqlite3` im Datenordner auf dem Windows-PC |
 | Löschfrist | Solange die Familie homebase nutzt; entfernte Kinder und Personen erscheinen nicht mehr, ihre Planungsdaten bleiben bis zum Löschen des Datenordners gespeichert |
 | Widerruf | Einträge in der Einstellungsseite entfernen bzw. Datenordner löschen |

@@ -1,6 +1,6 @@
 # Design von homebase
 
-**Entwurf für den Review.** Das Küchentablet dient dem schnellen Überblick. Das Handy ist der bevorzugte Ort für Änderungen. Die Wochenansicht unterstützt zusätzlich die Planung am PC.
+**Entwurf für den Review.** Das Küchentablet dient dem schnellen Überblick; Alltagsänderungen gehen dort ebenfalls (seit 07.12.2026). Das Handy ist der bevorzugte Ort für Änderungen. Die Wochenansicht unterstützt zusätzlich die Planung am PC.
 
 Für persönliche Zugänge startet dieselbe Oberfläche auf Handy und Rechner mit **Mein Tag**.
 Eigene Bring- und Abholaufgaben und Änderungen stehen zuerst, gefolgt von gemeinsam offenen

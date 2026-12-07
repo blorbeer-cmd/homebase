@@ -9,13 +9,16 @@ Offene Punkte für beide Kinder erscheinen unter „Gemeinsam zu klären“. Bei
 „Organisieren“ und die gemeinsamen Planungseinstellungen.
 
 Am Rechner nutzt dieselbe Ansicht den zusätzlichen Platz neben „Meine Aufgaben“. Der
-Gerätecode öffnet den Familienbildschirm fürs Küchentablet. Er zeigt Abholung und Essen
+Gerätecode öffnet den Familienbildschirm fürs Küchentablet (Ansicht „Dashboard“). Er zeigt Abholung und Essen
 für heute und morgen mit Status als Text. Die Woche bleibt über den Reiter erreichbar.
 
 ## Rechte
 
-Der Server leitet die Person aus dem verwendeten Code ab. Der Gerätezugang darf lesen. Er
-erhält keine Guthaben, Preise, Krankheitsgründe oder vertraulichen Termintitel.
+Der Server leitet die Person aus dem verwendeten Code ab. Der Gerätezugang darf seit 07.12.2026 im
+Alltag alles wie die Eltern (Ausnahmen, Essen bestellen und abbestellen, Termine umplanen, Abrufen)
+und sieht dafür Guthaben, Preise und Notizen zu Kinderausnahmen. Er erhält keine vertraulichen
+Termintitel und keine privaten Gründe der Erwachsenen; Familie, Quellen, Einstellungen,
+Wochenrhythmus und Codes bleiben bei den Eltern. Änderungen vom Gerätezugang tragen keine Person.
 Den Titel vertraulicher Erwachsenentermine im persönlichen Kalender sieht die zugeordnete
 Person. Bei vertraulichen Terminen im gemeinsamen Kalender zählt die Zuordnung zum Termin.
 Für andere Zugänge erscheint „Privater Termin“ mit Zeit und Person, damit die Verfügbarkeit
@@ -25,7 +28,7 @@ Ausnahmenliste und Vorschauen. In den persönlichen Konten sind Notizen zu Kinde
 für beide Eltern sichtbar. Die Eltern sehen gemeinsame Kindertermine. Private Absagen aus
 gemeinsamen Kalendern ohne Zuordnung erscheinen neutral.
 
-Gemeinsame Einstellungen, Wochenrhythmus und Ausnahmen verwalten beide Eltern. Im persönlichen
+Gemeinsame Einstellungen und Wochenrhythmus verwalten beide Eltern, Ausnahmen auch das Küchentablet. Im persönlichen
 Betrieb lassen sich Familie und Quellen direkt am homebase-PC ändern. Elternteile mit
 persönlichem Zugang können dort umbenannt werden. Ihre feste Kennung und ihr Status als
 Elternteil bleiben bestehen.
