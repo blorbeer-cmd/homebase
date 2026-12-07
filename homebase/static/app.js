@@ -5226,6 +5226,8 @@ function rhythmusKarte(planung) {
   // Wechsel zwischen Woche und Tagen erhalten; gespeichert wird immer die ganze Woche.
   let tag = "mo";
   let tagOffen = false;
+  // Während des Speicherns steht der gesendete Inhalt fest: kein Tageswechsel (Pfeile, Wischen), der neue, freie Felder zeichnen würde.
+  let speichert = false;
   const ab = el("input", { type: "date", min: ERSTES_DATUM, max: LETZTES_DATUM,
     value: vorlage.gueltig_ab > planung.heute ? vorlage.gueltig_ab : planung.heute });
   let { woche, quelle } = vorlageAb(ab.value);
@@ -5313,13 +5315,14 @@ function rhythmusKarte(planung) {
   const tagTitel = el("h3", { class: "rhythmus-tagtitel", id: "rhythmus-tagtitel", tabindex: "-1", "aria-live": "polite" });
   const tagWechseln = (richtung) => {
     const i = tagIndex() + richtung;
-    if (i < 0 || i >= WOCHENTAGE.length) return;
+    if (speichert || i < 0 || i >= WOCHENTAGE.length) return;
     tag = WOCHENTAGE[i][0];
     zeichneAnsicht();
   };
   const vorTag = el("button", { type: "button", class: "handy-pfeil", "aria-label": "Vorheriger Wochentag", onclick: () => tagWechseln(-1) }, icon("links"));
   const nachTag = el("button", { type: "button", class: "handy-pfeil", "aria-label": "Nächster Wochentag", onclick: () => tagWechseln(1) }, icon("rechts"));
   const zurWoche = el("button", { type: "button", class: "handy-zurueck rhythmus-zurwoche", onclick: () => {
+    if (speichert) return;
     const offen = tag;
     tagOffen = false;
     zeichneAnsicht();
@@ -5328,9 +5331,10 @@ function rhythmusKarte(planung) {
   const tagKopf = el("div", { class: "rhythmus-tagkopf" }, zurWoche, el("div", { class: "rhythmus-tagwahl" }, vorTag, tagTitel, nachTag));
   // Wischen wechselt den Tag; der Inhalt folgt dem Finger und gleitet wie in der Übersicht herein (handyWischen).
   handyWischen(tagBereich, tagWechseln, { einflug: true, hinweis: tagTitel,
-    moeglich: (richtung) => tagIndex() + richtung >= 0 && tagIndex() + richtung < WOCHENTAGE.length });
+    moeglich: (richtung) => !speichert && tagIndex() + richtung >= 0 && tagIndex() + richtung < WOCHENTAGE.length });
 
   function tagOeffnen(t) {
+    if (speichert) return;
     tag = t;
     tagOffen = true;
     zeichneAnsicht();
@@ -5433,6 +5437,7 @@ function rhythmusKarte(planung) {
     // Während des Schreibens sind alle Felder gesperrt: Es geht keine spätere Eingabe verloren.
     const felder = [...form.querySelectorAll("input, select, button")].filter((f) => !f.disabled);
     for (const f of felder) f.disabled = true;
+    speichert = true;
     status.textContent = "Wird gespeichert …";
     try {
       await api("/api/wochenrhythmus", { method: "PUT", body: JSON.stringify({ gueltig_ab: ab.value, kinder: kinderKopie, eltern: woche.eltern,
@@ -5450,6 +5455,7 @@ function rhythmusKarte(planung) {
         meldung.append(" ", el("button", { type: "button", class: "ghost klein", onclick: () => zeichnePlanen(null, "rhythmus") }, "Neu laden"));
       }
     } finally {
+      speichert = false;
       for (const f of felder) if (f.isConnected) f.disabled = false;
     }
   });

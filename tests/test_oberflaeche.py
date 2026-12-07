@@ -2349,6 +2349,25 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.get_by_text("Geändert", exact=True).count(), 0)
         self.assertIn("Mila 7:45–16:15", seite.get_by_role("button", name="Dienstag bearbeiten").inner_text())
 
+    def test_wochenrhythmus_waehrend_des_speicherns_kein_tageswechsel(self):
+        # Codex-Review PR #30: Während des Speicherns zeichnet weder Wischen noch ein Pfeil neue, freie Felder.
+        seite = self.persoenliche_handyseite(breite=360, hoehe=740)
+        ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
+        seite.get_by_role("button", name="Dienstag bearbeiten").click()
+        seite.locator("#r-mila-abholen").fill("16:15")
+        seite.locator("#r-mila-abholen").dispatch_event("change")
+        angehalten = []
+        seite.route("**/api/wochenrhythmus", lambda route: angehalten.append(route))
+        seite.get_by_role("button", name="Woche speichern").click()
+        self.warte_bis(seite, lambda: bool(angehalten), "Speicheranfrage unterwegs")
+        self.wischgeste(seite, seite.locator(".rhythmus-tag"), -150)
+        seite.wait_for_timeout(300)
+        self.assertEqual(seite.locator(".rhythmus-tagtitel").inner_text(), "Dienstag")
+        self.assertTrue(seite.locator("#r-mila-abholen").is_disabled())
+        self.assertTrue(seite.get_by_role("button", name="Nächster Wochentag").is_disabled())
+        angehalten[0].continue_()
+        seite.get_by_text("Gespeichert. Gilt ab", exact=False).wait_for()
+
     def test_wochenrhythmus_fehler_oeffnet_den_betroffenen_tag(self):
         seite = self.persoenliche_handyseite(breite=360, hoehe=740)
         ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
