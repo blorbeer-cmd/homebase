@@ -1,0 +1,853 @@
+"""Fernzugang über Cloudflare Access (ADR 0007): Prüfung des Nachweises, getrennte Eingänge, Sperre je Gerät, Startschalter.
+
+Alle Schlüssel und Nachweise sind für den Test erzeugt; es gibt keinen Zugriff auf Cloudflare.
+"""
+
+import http.client
+import io
+import ipaddress
+import json
+import os
+import tempfile
+import threading
+import time
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from unittest.mock import patch
+
+import jwt
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from homebase import access, daten, server, speicher, zugang
+from homebase.ansicht import ELTERN, FAMILIE
+from tests.test_api import CODES
+from tests.test_quellen import JETZT, familie_roh
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:  # pragma: no cover - abhängig von der Umgebung
+    sync_playwright = None
+
+PFLICHT = os.environ.get("HOMEBASE_UI_PFLICHT") == "1"
+
+TEAM = "testfamilie.cloudflareaccess.com"
+AUSSTELLER = f"https://{TEAM}"
+AUD = "a" * 64
+PERSONEN = {"Mama@Example.org": "mama", "papa@example.org": "papa"}
+
+
+def schluesselpaar():
+    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
+SCHLUESSEL = {"k1": schluesselpaar(), "k2": schluesselpaar()}
+FREMD = schluesselpaar()
+
+
+def jwk(kid, privat):
+    eintrag = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(privat.public_key()))
+    return {**eintrag, "kid": kid, "alg": "RS256", "use": "sig"}
+
+
+class Schluesselserver:
+    """Ersatz für https://<team>/cdn-cgi/access/certs: liefert die eingestellten Schlüssel und zählt die Abrufe."""
+
+    def __init__(self, *kids):
+        self.kids = list(kids)
+        self.abrufe = 0
+        self.fehler = False
+
+    def __call__(self, adresse):
+        self.abrufe += 1
+        assert adresse == f"https://{TEAM}/cdn-cgi/access/certs"
+        if self.fehler:
+            raise OSError("nicht erreichbar")
+        return json.dumps({"keys": [jwk(k, SCHLUESSEL[k]) for k in self.kids]}).encode()
+
+
+class Uhr:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+def nachweis(email="mama@example.org", kid="k1", privat=None, **felder):
+    jetzt = int(time.time())
+    inhalt = {"aud": [AUD], "email": email, "exp": jetzt + 300, "iat": jetzt, "nbf": jetzt, "iss": AUSSTELLER,
+              "type": "app", "sub": "test-nutzer"}
+    inhalt.update(felder)
+    inhalt = {k: v for k, v in inhalt.items() if v is not None}
+    return jwt.encode(inhalt, privat or SCHLUESSEL[kid], algorithm="RS256", headers={"kid": kid})
+
+
+class Pruefung(unittest.TestCase):
+    def setUp(self):
+        self.schluessel = Schluesselserver("k1")
+        self.uhr = Uhr()
+        self.pruefer = access.Pruefer(TEAM, AUD, PERSONEN, holen=self.schluessel, uhr=self.uhr)
+
+    def abgelehnt(self, token):
+        with self.assertRaises(access.Abgelehnt):
+            self.pruefer.pruefen(token)
+
+    def test_gueltiger_nachweis_ergibt_die_zugeordnete_person(self):
+        self.assertEqual(self.pruefer.pruefen(nachweis()), "mama")
+        self.assertEqual(self.pruefer.pruefen(nachweis(email="PAPA@example.org")), "papa")  # Groß-/Kleinschreibung egal
+        self.assertEqual(self.schluessel.abrufe, 1)  # Schlüssel werden vorgehalten
+
+    def test_falscher_aussteller_und_falsche_anwendung(self):
+        self.abgelehnt(nachweis(iss="https://fremd.cloudflareaccess.com"))
+        self.abgelehnt(nachweis(aud=["b" * 64]))
+
+    def test_abgelaufen_und_noch_nicht_gueltig(self):
+        jetzt = int(time.time())
+        self.abgelehnt(nachweis(exp=jetzt - access.SPIELRAUM - 5, iat=jetzt - 600, nbf=jetzt - 600))
+        self.abgelehnt(nachweis(nbf=jetzt + access.SPIELRAUM + 60, iat=jetzt))
+        # Kleine Uhrabweichung innerhalb des Spielraums wird toleriert
+        self.assertEqual(self.pruefer.pruefen(nachweis(exp=jetzt - 5)), "mama")
+
+    def test_pflichtangaben_fehlen(self):
+        for feld in ("exp", "iat", "nbf", "iss", "aud", "email"):
+            with self.subTest(feld=feld):
+                self.abgelehnt(nachweis(**{feld: None}))
+
+    def test_falsche_signatur_anderer_algorithmus_und_unlesbares(self):
+        self.abgelehnt(nachweis(privat=FREMD))  # gleiche Kennung, falscher Schlüssel
+        hs = jwt.encode({"email": "mama@example.org", "aud": [AUD], "iss": AUSSTELLER}, "geheim-geheim-geheim-geheim-1234",
+                        algorithm="HS256", headers={"kid": "k1"})
+        self.abgelehnt(hs)
+        ohne = jwt.encode({"email": "mama@example.org"}, None, algorithm="none", headers={"kid": "k1"})
+        self.abgelehnt(ohne)
+        for kaputt in (None, "", "kein.jwt", "a" * (access.MAX_NACHWEIS + 1)):
+            with self.subTest(kaputt=kaputt):
+                self.abgelehnt(kaputt)
+        ohne_kid = jwt.encode({"email": "mama@example.org"}, SCHLUESSEL["k1"], algorithm="RS256")
+        self.abgelehnt(ohne_kid)
+
+    def test_nicht_freigegebene_adresse(self):
+        self.abgelehnt(nachweis(email="fremd@example.org"))
+
+    def test_unbekannter_schluessel_laedt_hoechstens_einmal_pro_minute_nach(self):
+        self.pruefer.pruefen(nachweis())
+        # Innerhalb der Pause: nicht prüfbar (503), nicht „abgelehnt“ – die App behält ihren Stand
+        with self.assertRaises(access.NichtPruefbar):
+            self.pruefer.pruefen(nachweis(kid="k2"))
+        self.assertEqual(self.schluessel.abrufe, 1)
+        self.uhr.t += access.NACHLADEN_PAUSE
+        self.abgelehnt(nachweis(kid="k2"))  # nachgeladen, Schlüssel gibt es bei Cloudflare nicht
+        self.assertEqual(self.schluessel.abrufe, 2)
+        with self.assertRaises(access.NichtPruefbar):
+            self.pruefer.pruefen(nachweis(kid="k2"))
+        self.assertEqual(self.schluessel.abrufe, 2)
+
+    def test_schluesselwechsel(self):
+        self.assertEqual(self.pruefer.pruefen(nachweis(kid="k1")), "mama")
+        self.schluessel.kids = ["k1", "k2"]  # Cloudflare veröffentlicht den neuen Schlüssel, der alte gilt weiter
+        self.uhr.t += access.NACHLADEN_PAUSE
+        self.assertEqual(self.pruefer.pruefen(nachweis(kid="k2")), "mama")
+        self.assertEqual(self.pruefer.pruefen(nachweis(kid="k1")), "mama")
+        self.schluessel.kids = ["k2"]  # alter Schlüssel zurückgezogen: gilt nach dem stündlichen Auffrischen nicht mehr
+        self.uhr.t += access.AUFFRISCHEN
+        self.abgelehnt(nachweis(kid="k1"))
+        self.assertEqual(self.pruefer.pruefen(nachweis(kid="k2")), "mama")
+
+    def test_ohne_schluessel_wird_nicht_zugelassen(self):
+        self.schluessel.fehler = True
+        with self.assertRaises(access.NichtPruefbar):
+            self.pruefer.pruefen(nachweis())
+        self.uhr.t += access.FEHLER_PAUSE  # nach einem Fehler bald erneut versuchen
+        self.schluessel.fehler = False
+        self.assertEqual(self.pruefer.pruefen(nachweis()), "mama")
+
+    def test_auffrischen_fehlgeschlagen_behaelt_die_vorhandenen_schluessel(self):
+        self.pruefer.pruefen(nachweis())
+        self.schluessel.fehler = True
+        self.uhr.t += access.AUFFRISCHEN
+        self.assertEqual(self.pruefer.pruefen(nachweis()), "mama")
+
+    def test_unbrauchbare_schluesseldatei(self):
+        for roh in (b"kein json", b"{}", b'{"keys": []}', json.dumps({"keys": [{"kty": "EC", "kid": "k1"}]}).encode(),
+                    json.dumps({"keys": [{**jwk("k1", SCHLUESSEL["k1"]), "alg": "RS512"}]}).encode()):
+            with self.subTest(roh=roh[:30]):
+                pruefer = access.Pruefer(TEAM, AUD, PERSONEN, holen=lambda _a, r=roh: r, uhr=self.uhr)
+                with self.assertRaises(access.NichtPruefbar):
+                    pruefer.pruefen(nachweis())
+
+    def test_konfiguration_wird_geprueft(self):
+        for team, aud, personen in (("example.org", AUD, PERSONEN), ("http://x.cloudflareaccess.com", AUD, PERSONEN),
+                                    (TEAM, "kurz", PERSONEN), (TEAM, AUD, {}), (TEAM, AUD, {"keine-adresse": "mama"}),
+                                    (TEAM, AUD, {"a@example.org": ""}), (TEAM, AUD, ["mama"]),
+                                    (TEAM, AUD, {"a@example.org": "mama", "A@example.org": "papa"})):
+            with self.subTest(team=team, aud=aud, personen=personen), self.assertRaises(ValueError):
+                access.Pruefer(team, aud, personen, holen=self.schluessel)
+
+    def test_schluessel_nur_ueber_https(self):
+        with self.assertRaises(access.NichtPruefbar):
+            access.schluessel_holen("http://testfamilie.cloudflareaccess.com/cdn-cgi/access/certs")
+
+
+class Eingaenge(unittest.TestCase):
+    """Interner Eingang (Codes) und externer Eingang (nur Access-Nachweis) teilen den Zustand, nicht die Anmeldung."""
+
+    def setUp(self):
+        self.daten = daten.laden()
+        self.schluessel = Schluesselserver("k1")
+        self.pruefer = access.Pruefer(TEAM, AUD, PERSONEN, holen=self.schluessel)
+        self.zustand = server.Zustand(self.daten, dict(CODES), self.daten["demo_jetzt"], access=self.pruefer)
+        self.intern = self._starten(extern=False)
+        self.extern = self._starten(extern=True)
+
+    def _starten(self, extern):
+        sv = server.erzeugen(self.zustand, "127.0.0.1", 0, protokoll=False, extern=extern)
+        threading.Thread(target=sv.serve_forever, daemon=True).start()
+        self.addCleanup(sv.server_close)
+        self.addCleanup(sv.shutdown)
+        return sv.server_address[1]
+
+    def anfrage(self, port, methode, pfad, koerper=None, kopf=None):
+        verbindung = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        kopfzeilen = dict(kopf or {})
+        roh = None
+        if koerper is not None:
+            roh = json.dumps(koerper).encode()
+            kopfzeilen.setdefault("Content-Type", "application/json")
+        verbindung.request(methode, pfad, body=roh, headers=kopfzeilen)
+        antwort = verbindung.getresponse()
+        inhalt = antwort.read().decode("utf-8")
+        verbindung.close()
+        return antwort, inhalt
+
+    def extern_mit(self, methode, pfad, koerper=None, token=None, kopf=None):
+        k = {access.KOPF: token or nachweis(), **(kopf or {})}
+        return self.anfrage(self.extern, methode, pfad, koerper, k)
+
+    def keks(self, rolle):
+        antwort, _ = self.anfrage(self.intern, "POST", "/api/anmelden", {"code": CODES[rolle]})
+        self.assertEqual(antwort.status, 200)
+        return antwort.getheader("Set-Cookie").split(";")[0]
+
+    def test_ohne_nachweis_gibt_es_am_fernzugang_nichts(self):
+        for pfad in ("/api/sitzung", "/api/tag", "/api/woche"):
+            with self.subTest(pfad=pfad):
+                antwort, inhalt = self.anfrage(self.extern, "GET", pfad)
+                self.assertEqual(antwort.status, 401)
+                self.assertEqual(json.loads(inhalt)["access"], "abgelehnt")
+        antwort, inhalt = self.anfrage(self.extern, "GET", "/")
+        self.assertEqual(antwort.status, 401)
+        self.assertIn("Neu anmelden", inhalt)
+        self.assertNotIn("app.js", inhalt)  # nicht einmal die Oberfläche
+        for kopf in ({access.KOPF: "kaputt"}, {access.KOPF: nachweis(email="fremd@example.org")},
+                     {access.KOPF: nachweis(privat=FREMD)}):
+            with self.subTest(kopf=list(kopf.values())[0][:20]):
+                self.assertEqual(self.anfrage(self.extern, "GET", "/api/tag", kopf=kopf)[0].status, 401)
+
+    def test_mit_nachweis_ist_die_person_angemeldet(self):
+        antwort, inhalt = self.extern_mit("GET", "/api/sitzung")
+        self.assertEqual(antwort.status, 200, inhalt)
+        sitzung = json.loads(inhalt)
+        self.assertEqual((sitzung["rolle"], sitzung["person"]["id"], sitzung["zugang"]), (ELTERN, "mama", "access"))
+        self.assertEqual(self.extern_mit("GET", "/api/tag")[0].status, 200)
+        sitzung = json.loads(self.extern_mit("GET", "/api/sitzung", token=nachweis(email="papa@example.org"))[1])
+        self.assertEqual(sitzung["person"]["id"], "papa")
+        self.assertIsNotNone(self.extern_mit("GET", "/api/tag")[0].getheader("X-Homebase-Version"))
+
+    def test_keine_code_anmeldung_und_kein_cookie_am_fernzugang(self):
+        for code in CODES.values():
+            antwort, _ = self.extern_mit("POST", "/api/anmelden", {"code": code})
+            self.assertEqual(antwort.status, 403)
+            self.assertIsNone(antwort.getheader("Set-Cookie"))
+            # auch ohne Nachweis und mit vorgetäuschter Adresse kein Code-Login
+            antwort, _ = self.anfrage(self.extern, "POST", "/api/anmelden", {"code": code}, {"Host": "localhost"})
+            self.assertEqual(antwort.status, 401)
+        familie = self.keks(FAMILIE)
+        self.assertEqual(self.anfrage(self.extern, "GET", "/api/tag", kopf={"Cookie": familie})[0].status, 401)
+        # Cookie des Familienbildschirms ändert nichts an der Person aus dem Nachweis
+        sitzung = json.loads(self.extern_mit("GET", "/api/sitzung", kopf={"Cookie": familie})[1])
+        self.assertEqual((sitzung["rolle"], sitzung["person"]["id"]), (ELTERN, "mama"))
+
+    def test_nachweis_am_internen_eingang_zaehlt_nicht(self):
+        antwort, _ = self.anfrage(self.intern, "GET", "/api/sitzung", kopf={access.KOPF: nachweis()})
+        self.assertEqual(antwort.status, 401)
+
+    def test_codes_nur_im_heimnetz_und_nie_lokal(self):
+        self.assertEqual(self.extern_mit("GET", "/api/zugangscode")[0].status, 403)
+        antwort, _ = self.extern_mit("PUT", "/api/zugangscode", {"aktuell": CODES[ELTERN], "neu": "neuer-code-1234"})
+        self.assertEqual(antwort.status, 403)
+        # Zugänge einrichten geht nur „am PC selbst“; der Fernzugang ist das nie, auch mit Host localhost
+        antwort, _ = self.extern_mit("PUT", "/api/quellen/mensamax/anna", {"kennwort": "x"}, kopf={"Host": "localhost"})
+        self.assertIn(antwort.status, (403, 409))
+
+    def test_abmelden_nennt_die_cloudflare_abmeldung(self):
+        antwort, inhalt = self.extern_mit("POST", "/api/abmelden")
+        self.assertEqual(antwort.status, 200)
+        self.assertEqual(json.loads(inhalt), {"ok": True, "weiter": "/cdn-cgi/access/logout"})
+        self.assertIsNone(antwort.getheader("Set-Cookie"))
+
+    def test_ohne_schluessel_antwortet_der_fernzugang_503_ohne_daten(self):
+        self.schluessel.fehler = True
+        antwort, inhalt = self.extern_mit("GET", "/api/tag")
+        self.assertEqual(antwort.status, 503)
+        self.assertNotIn("access", json.loads(inhalt))  # kein „abgelehnt“: die App behält ihren Stand als veraltet
+        self.assertNotIn("kinder", inhalt)
+
+    def test_oberflaeche_kennt_den_eingang(self):
+        _, extern = self.extern_mit("GET", "/")
+        _, intern = self.anfrage(self.intern, "GET", "/")
+        self.assertIn('name="homebase-zugang" content="access"', extern)
+        self.assertIn('name="homebase-zugang" content="code"', intern)
+        self.assertIn('crossorigin="use-credentials"', extern)
+        _, sw_extern = self.extern_mit("GET", "/sw.js")
+        _, sw_intern = self.anfrage(self.intern, "GET", "/sw.js")
+        self.assertIn('const ZUGANG = "access";', sw_extern)
+        self.assertIn('const ZUGANG = "code";', sw_intern)
+
+    def test_fremde_herkunft_bleibt_gesperrt(self):
+        antwort, _ = self.extern_mit("POST", "/api/abmelden", kopf={"Origin": "https://fremde-seite.example"})
+        self.assertEqual(antwort.status, 403)
+
+
+class Grenzen(unittest.TestCase):
+    def setUp(self):
+        self.daten = daten.laden()
+        self.pruefer = access.Pruefer(TEAM, AUD, PERSONEN, holen=Schluesselserver("k1"))
+
+    def test_externer_eingang_nie_ohne_pruefer(self):
+        zustand = server.Zustand(self.daten, dict(CODES), self.daten["demo_jetzt"])
+        with self.assertRaises(ValueError):
+            server.erzeugen(zustand, "127.0.0.1", 0, protokoll=False, extern=True)
+
+    def test_zuordnung_nur_zu_eltern(self):
+        pruefer = access.Pruefer(TEAM, AUD, {"omi@example.org": "omi-opa"}, holen=Schluesselserver("k1"))
+        with self.assertRaises(zugang.ZugangFehler):
+            server.Zustand(self.daten, dict(CODES), self.daten["demo_jetzt"], access=pruefer)
+
+    def test_vorerst_nicht_mit_echten_daten(self):
+        with self.assertRaises(ValueError):
+            server.Zustand(None, dict(CODES), None, None, basis_roh={}, echt=True, access=self.pruefer)
+
+
+class FamilieMitFernzugang(unittest.TestCase):
+    """Codex-Review PR #15: Die Zuordnung E-Mail → Elternteil gilt auch nach Änderungen an der Familie."""
+
+    def setUp(self):
+        ordner = tempfile.TemporaryDirectory()
+        self.addCleanup(ordner.cleanup)
+        roh = familie_roh()
+        for k in roh["kalender"]:
+            k.update(abgerufen="2026-12-03T06:55:00", abgedeckt_von="2026-11-30", abgedeckt_bis="2026-12-13")
+        pruefer = access.Pruefer(TEAM, AUD, PERSONEN, holen=Schluesselserver("k1"))
+        self.zustand = server.Zustand(daten.pruefen(roh), dict(CODES), JETZT, ordner.name, basis_roh=roh, access=pruefer)
+        self.ports = {}
+        for extern in (False, True):
+            sv = server.erzeugen(self.zustand, "127.0.0.1", 0, protokoll=False, extern=extern)
+            threading.Thread(target=sv.serve_forever, daemon=True).start()
+            self.addCleanup(sv.server_close)
+            self.addCleanup(sv.shutdown)
+            self.ports[extern] = sv.server_address[1]
+
+    def anfrage(self, methode, pfad, koerper=None, kopf=None, extern=False):
+        verbindung = http.client.HTTPConnection("127.0.0.1", self.ports[extern], timeout=10)
+        roh = json.dumps(koerper).encode() if koerper is not None else None
+        verbindung.request(methode, pfad, body=roh, headers={"Content-Type": "application/json", **(kopf or {})})
+        antwort = verbindung.getresponse()
+        inhalt = antwort.read().decode("utf-8")
+        verbindung.close()
+        return antwort, inhalt
+
+    def test_zugeordnete_person_bleibt_elternteil(self):
+        antwort, _ = self.anfrage("POST", "/api/anmelden", {"code": CODES[ELTERN]})
+        keks = {"Cookie": antwort.getheader("Set-Cookie").split(";")[0]}
+        f = json.loads(self.anfrage("GET", "/api/familie", kopf=keks)[1])
+        for p in f["personen"]:
+            if p["id"] == "papa":
+                p["art"] = "grosseltern"
+        koerper = {k: f[k] for k in ("stand", "personen", "kinder", "kalender")}
+        antwort, inhalt = self.anfrage("PUT", "/api/familie", koerper, kopf=keks)
+        self.assertEqual(antwort.status, 400, inhalt)
+        self.assertIn("Fernzugang", json.loads(inhalt)["fehler"])
+        papa = {access.KOPF: nachweis(email="papa@example.org")}
+        self.assertEqual(self.anfrage("GET", "/api/sitzung", kopf=papa, extern=True)[0].status, 200)
+
+    def test_familie_aendern_nie_am_fernzugang(self):
+        # Codex-Review PR #15: mit und ohne intern noch eingerichteten gemeinsamen Eltern-Code
+        papa = {access.KOPF: nachweis(email="papa@example.org")}
+        f = json.loads(self.anfrage("GET", "/api/familie", kopf=papa, extern=True)[1])
+        koerper = {k: f[k] for k in ("stand", "personen", "kinder", "kalender")}
+        koerper["kinder"][0]["name"] = "Anders"
+        for mit_gemeinsamem_code in (True, False):
+            with self.subTest(gemeinsamer_code=mit_gemeinsamem_code):
+                if not mit_gemeinsamem_code:
+                    self.zustand.pruefer.pop(ELTERN)
+                antwort, inhalt = self.anfrage("PUT", "/api/familie", koerper, kopf=papa, extern=True)
+                self.assertEqual(antwort.status, 403, inhalt)
+        self.assertNotEqual(json.loads(self.anfrage("GET", "/api/familie", kopf=papa, extern=True)[1])["kinder"][0]["name"], "Anders")
+
+    def test_fernzugang_prueft_die_rolle_bei_jeder_anfrage(self):
+        # Fällt die Rolle auf anderem Weg weg (z. B. Datenstand eines älteren Programms), lehnt der Eingang ab statt Elternrechte zu geben.
+        self.zustand.daten["personen"]["papa"]["art"] = "grosseltern"
+        antwort, inhalt = self.anfrage("GET", "/api/tag", kopf={access.KOPF: nachweis(email="papa@example.org")}, extern=True)
+        self.assertEqual(antwort.status, 401)
+        self.assertEqual(json.loads(inhalt)["access"], "abgelehnt")
+        self.assertEqual(self.anfrage("GET", "/api/tag", kopf={access.KOPF: nachweis()}, extern=True)[0].status, 200)
+
+
+class SperreJeGeraet(unittest.TestCase):
+    """Hinter Traefik kommt jede Anfrage von derselben Adresse: Fehlversuche zählen je Gerät (X-Forwarded-For vom Proxy)."""
+
+    def starten(self, proxys):
+        d = daten.laden()
+        self.zustand = server.Zustand(d, dict(CODES), d["demo_jetzt"], proxys=proxys)
+        sv = server.erzeugen(self.zustand, "127.0.0.1", 0, protokoll=False)
+        threading.Thread(target=sv.serve_forever, daemon=True).start()
+        self.addCleanup(sv.server_close)
+        self.addCleanup(sv.shutdown)
+        self.port = sv.server_address[1]
+        warten = patch.object(server.zeit, "sleep", lambda _: None)
+        warten.start()
+        self.addCleanup(warten.stop)
+
+    def anmelden(self, code, kopf):
+        verbindung = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        verbindung.request("POST", "/api/anmelden", body=json.dumps({"code": code}).encode(),
+                           headers={"Content-Type": "application/json", **kopf})
+        antwort = verbindung.getresponse()
+        antwort.read()
+        verbindung.close()
+        return antwort
+
+    def test_fehlversuche_eines_geraets_sperren_nur_dieses(self):
+        self.starten((ipaddress.ip_network("127.0.0.1/32"),))
+        for _ in range(server.FEHLVERSUCHE_LIMIT):
+            self.assertEqual(self.anmelden("falsch-falsch", {"X-Forwarded-For": "192.0.2.10"}).status, 401)
+        self.assertEqual(self.anmelden(CODES[ELTERN], {"X-Forwarded-For": "192.0.2.10"}).status, 429)
+        # Ein anderes Gerät (z. B. das Küchentablet) bleibt unberührt; maßgeblich ist der letzte Eintrag (vom Proxy gesetzt)
+        self.assertEqual(self.anmelden(CODES[FAMILIE], {"X-Forwarded-For": "192.0.2.10, 192.0.2.20"}).status, 200)
+
+    def test_ohne_eingetragenen_proxy_zaehlt_x_forwarded_for_nicht(self):
+        self.starten(())
+        for i in range(server.FEHLVERSUCHE_LIMIT):
+            self.anmelden("falsch-falsch", {"X-Forwarded-For": f"192.0.2.{i}"})  # wechselnde Angabe hebelt die Sperre nicht aus
+        self.assertEqual(self.anmelden(CODES[ELTERN], {"X-Forwarded-For": "192.0.2.99"}).status, 429)
+
+    def test_secure_cookie_nur_hinter_https_proxy(self):
+        self.starten((ipaddress.ip_network("127.0.0.0/8"),))
+        sicher = self.anmelden(CODES[ELTERN], {"X-Forwarded-For": "192.0.2.1", "X-Forwarded-Proto": "https"})
+        self.assertIn("; Secure", sicher.getheader("Set-Cookie"))
+        offen = self.anmelden(CODES[ELTERN], {"X-Forwarded-For": "192.0.2.1", "X-Forwarded-Proto": "http"})
+        self.assertNotIn("Secure", offen.getheader("Set-Cookie"))
+
+    def test_proxy_angabe_wird_geprueft(self):
+        self.assertEqual(server.proxys_lesen(" 172.18.0.2, 10.0.0.0/24 "),
+                         (ipaddress.ip_network("172.18.0.2/32"), ipaddress.ip_network("10.0.0.0/24")))
+        for falsch in ("traefik", "10.0.0.0/8"):
+            with self.subTest(falsch=falsch), self.assertRaises(ValueError):
+                server.proxys_lesen(falsch)
+
+
+class Startschalter(unittest.TestCase):
+    BASIS = {"HOMEBASE_CODE_ELTERN": CODES[ELTERN], "HOMEBASE_CODE_FAMILIE": CODES[FAMILIE]}
+    ACCESS = {"HOMEBASE_ACCESS": "ein", "HOMEBASE_ACCESS_TEAM": TEAM, "HOMEBASE_ACCESS_AUD": AUD,
+              "HOMEBASE_ACCESS_PERSONEN": json.dumps(PERSONEN)}
+
+    def starten(self, umgebung):
+        ausgabe = io.StringIO()
+        with patch.dict(os.environ, {**self.BASIS, **umgebung}, clear=True), patch.object(server, "erzeugen") as erzeugen, \
+                patch.object(server.threading, "Thread"), redirect_stdout(ausgabe), redirect_stderr(ausgabe):
+            code = server.main()
+        return code, ausgabe.getvalue(), erzeugen
+
+    def test_standardmaessig_aus(self):
+        code, _, erzeugen = self.starten({})
+        self.assertEqual(code, 0)
+        self.assertEqual(erzeugen.call_count, 1)
+
+    def test_eingeschaltet_startet_zwei_eingaenge(self):
+        code, ausgabe, erzeugen = self.starten({**self.ACCESS, "HOMEBASE_ACCESS_PORT": "8090"})
+        self.assertEqual(code, 0, ausgabe)
+        self.assertEqual(erzeugen.call_count, 2)
+        self.assertEqual(erzeugen.call_args_list[1].args[2], 8090)
+        self.assertTrue(erzeugen.call_args_list[1].kwargs["extern"])
+        self.assertIn("Fernzugang", ausgabe)
+        self.assertNotIn("example.org", ausgabe)
+
+    def test_fehlerhafte_einstellungen_verhindern_den_start(self):
+        faelle = {
+            "Schalter": {"HOMEBASE_ACCESS": "ja"},
+            "Team fehlt": {**self.ACCESS, "HOMEBASE_ACCESS_TEAM": ""},
+            "AUD fehlt": {**self.ACCESS, "HOMEBASE_ACCESS_AUD": ""},
+            "Personen kein JSON": {**self.ACCESS, "HOMEBASE_ACCESS_PERSONEN": "mama"},
+            "Personen fehlen": {**self.ACCESS, "HOMEBASE_ACCESS_PERSONEN": ""},
+            "gleicher Port": {**self.ACCESS, "HOMEBASE_ACCESS_PORT": "8080"},
+            "Port keine Zahl": {**self.ACCESS, "HOMEBASE_ACCESS_PORT": "abc"},
+            "keine Eltern": {**self.ACCESS, "HOMEBASE_ACCESS_PERSONEN": json.dumps({"omi@example.org": "omi-opa"})},
+            "Proxy": {"HOMEBASE_PROXY": "traefik"},
+        }
+        for name, umgebung in faelle.items():
+            with self.subTest(fall=name):
+                code, ausgabe, erzeugen = self.starten(umgebung)
+                self.assertEqual(code, 2, ausgabe)
+                self.assertIn("homebase startet nicht", ausgabe)
+                erzeugen.assert_not_called()
+
+    def test_nicht_mit_echten_daten(self):
+        code, ausgabe, _ = self.starten({**self.ACCESS, "HOMEBASE_QUELLEN": "echt", "HOMEBASE_DATEN": "/tmp/familie.json"})
+        self.assertEqual(code, 2)
+
+
+class CloudflareSimulator:
+    """Steht im Browsertest vor dem externen Eingang wie Cloudflare Access: Ist die Anmeldung gültig, hängt er den Nachweis an und
+    leitet weiter. Ist sie abgelaufen, antwortet er auf Anfragen mit X-Requested-With mit 401, sonst mit einer Umleitung zur
+    (hier nicht erreichbaren) Anmeldeseite. /cdn-cgi/access/logout beendet die Anmeldung. stoerung: Tunnel weg (502)."""
+
+    def __init__(self, ziel_port):
+        self.angemeldet = True
+        self.stoerung = False
+        simulator = self
+
+        class Weiterleitung(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def _antworten(self, status, kopf, roh=b""):
+                self.send_response(status)
+                for name, wert in kopf:
+                    self.send_header(name, wert)
+                self.send_header("Content-Length", str(len(roh)))
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(roh)
+
+            def _weiter(self):
+                laenge = int(self.headers.get("Content-Length") or 0)
+                koerper = self.rfile.read(laenge) if laenge else None
+                if self.path.startswith(access.ABMELDEN):
+                    simulator.angemeldet = False
+                    return self._antworten(200, [("Content-Type", "text/html; charset=utf-8")], "<p>Abgemeldet</p>".encode())
+                if self.path == "/__leer":  # nur für den Test: leere Seite derselben Herkunft, ohne App (Browserspeicher lesen)
+                    return self._antworten(200, [("Content-Type", "text/html; charset=utf-8")], b"<p>leer</p>")
+                if simulator.stoerung:
+                    return self._antworten(502, [("Content-Type", "text/html")], b"Bad gateway")
+                if not simulator.angemeldet:
+                    if self.headers.get("X-Requested-With") == "XMLHttpRequest":
+                        return self._antworten(401, [("Content-Type", "text/html")], b"Unauthorized")
+                    return self._antworten(302, [("Location", "http://127.0.0.1:9/cdn-cgi/access/login")])
+                kopf = {k: v for k, v in self.headers.items() if k.lower() not in ("connection", "content-length")}
+                kopf[access.KOPF] = nachweis()
+                verbindung = http.client.HTTPConnection("127.0.0.1", ziel_port, timeout=10)
+                verbindung.request(self.command, self.path, body=koerper, headers=kopf)
+                antwort = verbindung.getresponse()
+                roh = antwort.read()
+                verbindung.close()
+                self._antworten(antwort.status, [(k, v) for k, v in antwort.getheaders()
+                                                 if k.lower() not in ("content-length", "connection", "transfer-encoding")], roh)
+
+            do_GET = do_POST = do_PUT = do_DELETE = do_HEAD = _weiter
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Weiterleitung)
+        self.server.daemon_threads = True
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.adresse = f"http://127.0.0.1:{self.server.server_address[1]}/"
+
+    def beenden(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@unittest.skipIf(sync_playwright is None and not PFLICHT, "Playwright nicht installiert")
+class FernzugangBrowser(unittest.TestCase):
+    """Oberfläche am Fernzugang: keine Code-Anmeldung, Offline-Stand nur nach Einschalten, Löschen bei Ablehnung und Abmelden."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.pw = sync_playwright().start()
+        eigener = os.environ.get("HOMEBASE_TEST_BROWSER")
+        try:
+            optionen = {"executable_path": eigener} if eigener and not PFLICHT else {"channel": "msedge"}
+            cls.browser = cls.pw.chromium.launch(**optionen)
+        except Exception as fehler:  # noqa: BLE001
+            cls.pw.stop()
+            if PFLICHT:
+                raise
+            raise unittest.SkipTest(f"Microsoft Edge nicht startbar: {fehler}") from None
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.pw.stop()
+
+    def setUp(self):
+        d = daten.laden()
+        pruefer = access.Pruefer(TEAM, AUD, PERSONEN, holen=Schluesselserver("k1"))
+        zustand = self.zustand = server.Zustand(d, dict(CODES), d["demo_jetzt"], access=pruefer)
+        sv = server.erzeugen(zustand, "127.0.0.1", 0, protokoll=False, extern=True)
+        threading.Thread(target=sv.serve_forever, daemon=True).start()
+        self.addCleanup(sv.server_close)
+        self.addCleanup(sv.shutdown)
+        self.cf = CloudflareSimulator(sv.server_address[1])
+        self.addCleanup(self.cf.beenden)
+        self.kontext = self.browser.new_context(viewport={"width": 375, "height": 812}, locale="de-DE")
+        self.addCleanup(self.kontext.close)
+        self.seite = self.kontext.new_page()
+        self.fehler = []
+        self.seite.on("pageerror", lambda e: self.fehler.append(str(e)))
+
+    def oeffnen(self):
+        self.seite.goto(self.cf.adresse)
+        self.seite.get_by_role("heading", name="Mein Tag").or_(self.seite.get_by_role("heading", name="Heute")).first.wait_for()
+        self.seite.evaluate("navigator.serviceWorker.ready.then(() => true)")
+
+    def stand(self):
+        return self.seite.evaluate("localStorage.getItem('homebase-letzter-stand')")
+
+    def offline_einschalten(self):
+        self.seite.goto(self.cf.adresse + "#/profil")
+        self.seite.get_by_role("heading", name="Dieses Gerät").wait_for()
+        self.seite.get_by_label("Das ist mein Gerät: letzten Stand offline speichern").check()
+        self.seite.goto(self.cf.adresse + "#/heute")
+        self.seite.wait_for_function("localStorage.getItem('homebase-letzter-stand') !== null")
+
+    def test_ohne_einschalten_wird_nichts_gespeichert_und_es_gibt_keine_code_anmeldung(self):
+        self.oeffnen()
+        self.assertEqual(self.seite.get_by_label("Zugangscode").count(), 0)
+        self.seite.goto(self.cf.adresse + "#/profil")
+        self.seite.get_by_role("heading", name="Dieses Gerät").wait_for()
+        self.assertFalse(self.seite.get_by_label("Das ist mein Gerät: letzten Stand offline speichern").is_checked())
+        self.assertEqual(self.seite.get_by_role("heading", name="Zugangscode").count(), 0)
+        self.assertIsNone(self.stand())
+        self.kontext.set_offline(True)
+        self.seite.reload()
+        self.seite.get_by_text("Keine Verbindung zum homebase-Server. Stand unbekannt.").wait_for()
+        self.assertEqual(self.fehler, [])
+
+    def test_eingeschaltet_bleibt_der_stand_offline_und_bei_stoerung_erhalten(self):
+        self.oeffnen()
+        self.offline_einschalten()
+        self.kontext.set_offline(True)
+        self.seite.reload()
+        self.seite.get_by_text("angezeigt wird der Stand von").wait_for()
+        self.kontext.set_offline(False)
+        self.cf.stoerung = True  # Tunnel weg: 502 ist keine Ablehnung, der Stand bleibt
+        self.seite.reload()
+        self.seite.get_by_text("angezeigt wird der Stand von").or_(self.seite.get_by_text("Stand unbekannt")).first.wait_for()
+        self.assertIsNotNone(self.stand())
+        self.assertEqual(self.fehler, [])
+
+    def test_abgelaufene_anmeldung_loescht_den_stand_statt_offline_zu_zeigen(self):
+        self.oeffnen()
+        self.offline_einschalten()
+        self.cf.angemeldet = False
+        self.seite.goto(self.cf.adresse + "#/woche")  # Abruf in der offenen App: Cloudflare antwortet 401
+        self.seite.get_by_text("Anmeldung abgelaufen oder beendet. Bitte neu anmelden.").wait_for()
+        self.assertIsNone(self.stand())
+        self.assertEqual(self.seite.get_by_label("Zugangscode").count(), 0)
+        self.assertEqual(self.fehler, [])
+
+    def test_ablehnung_beim_laden_der_seite_verhindert_den_offline_start(self):
+        self.oeffnen()
+        self.offline_einschalten()
+        self.cf.angemeldet = False
+        try:  # Cloudflare leitet zur (hier nicht erreichbaren) Anmeldeseite um; der Service Worker merkt sich die Ablehnung
+            self.seite.goto(self.cf.adresse)
+        except Exception:  # noqa: BLE001 - Fehlerseite des Browsers
+            pass
+        self.kontext.set_offline(True)
+        self.seite.goto(self.cf.adresse)
+        self.seite.get_by_text("Keine Verbindung zum homebase-Server. Stand unbekannt.").wait_for()
+        self.assertIsNone(self.stand())
+
+    def test_ablehnung_beim_laden_der_seite_loescht_den_stand_sofort(self):
+        # Codex-Review PR #15: Der Stand verschwindet schon bei der Ablehnung, nicht erst beim nächsten Start der App (die Löschseite
+        # des Service Workers läuft vor der Umleitung zur Anmeldung).
+        self.oeffnen()
+        self.offline_einschalten()
+        self.cf.angemeldet = False
+        with self.seite.expect_event("requestfailed", lambda r: r.url.startswith("http://127.0.0.1:9/")):
+            try:
+                self.seite.reload()
+            except Exception:  # noqa: BLE001 - die Umleitung endet auf der Fehlerseite des Browsers
+                pass
+        self.seite.goto(self.cf.adresse + "__leer")  # dieselbe Herkunft, ohne app.js
+        self.assertIsNone(self.stand())
+        self.assertEqual(self.seite.evaluate("localStorage.getItem('homebase-offline-erlaubt')"), "1")  # Gerät bleibt freigegeben
+
+    def test_wiederverbinden_prueft_die_anmeldung_auch_im_profil(self):
+        # Codex-Review PR #15: Der Aktualisierungstakt überspringt das Profil; die Sitzung wird beim Wiederverbinden trotzdem geprüft.
+        self.oeffnen()
+        self.offline_einschalten()
+        self.seite.goto(self.cf.adresse + "#/profil")
+        self.seite.get_by_role("heading", name="Dieses Gerät").wait_for()
+        self.kontext.set_offline(True)
+        self.cf.angemeldet = False  # inzwischen in Cloudflare widerrufen
+        self.kontext.set_offline(False)
+        self.seite.get_by_text("Anmeldung abgelaufen oder beendet. Bitte neu anmelden.").wait_for()
+        self.assertIsNone(self.stand())
+        self.assertEqual(self.fehler, [])
+
+    def test_ohne_einschalten_zeigt_auch_ein_offener_tab_offline_keine_daten(self):
+        # Codex-Review PR #15: Die Gerätefreigabe gilt auch für den Stand im Arbeitsspeicher eines schon geöffneten Tabs, auch für
+        # einen offenen Dialog (hier die Essensdetails).
+        self.oeffnen()
+        self.seite.get_by_role("region", name="Tagesablauf").locator(".kuerzel").first.click()
+        dialog = self.seite.locator("#essen-dialog")
+        dialog.wait_for()
+        self.kontext.set_offline(True)
+        self.seite.get_by_text("Keine Verbindung. Stand unbekannt.").wait_for()
+        dialog.wait_for(state="hidden")
+        self.assertEqual(self.seite.get_by_text("angezeigt wird der Stand von").count(), 0)
+        self.seite.goto(self.cf.adresse + "#/woche")
+        self.seite.get_by_text("Keine Verbindung. Stand unbekannt.").wait_for()
+        self.assertEqual(self.seite.get_by_text("angezeigt wird der Stand von").count(), 0)
+        self.assertIsNone(self.stand())
+        self.assertEqual(self.fehler, [])
+
+    def test_abmelden_erreicht_cloudflare_auch_wenn_homebase_nicht_antwortet(self):
+        # Codex-Review PR #15: Ein 502 von homebase hält die Cloudflare-Sitzung nicht offen.
+        self.oeffnen()
+        self.offline_einschalten()
+        self.seite.goto(self.cf.adresse + "#/profil")
+        self.seite.get_by_role("heading", name="Dieses Gerät").wait_for()
+        self.cf.stoerung = True
+        self.seite.get_by_role("button", name="Abmelden").first.click()
+        self.seite.wait_for_url("**/cdn-cgi/access/logout")
+        self.assertFalse(self.cf.angemeldet)
+        self.assertIsNone(self.stand())
+
+    def test_einschalten_datiert_einen_alten_stand_nicht_neu(self):
+        # Codex-Review PR #15: Beim Einschalten gilt die ursprüngliche Abrufzeit; älter als 7 Tage wird nichts gespeichert.
+        self.oeffnen()
+        self.seite.goto(self.cf.adresse + "#/profil")
+        self.seite.get_by_role("heading", name="Dieses Gerät").wait_for()
+        self.seite.evaluate("zustand.letzterAbruf = new Date(Date.now() - 8 * 24 * 3600 * 1000)")
+        self.seite.get_by_label("Das ist mein Gerät: letzten Stand offline speichern").check()
+        self.assertIsNone(self.stand())
+        vor_einer_stunde = self.seite.evaluate("zustand.letzterAbruf = new Date(Date.now() - 3600 * 1000); zustand.letzterAbruf.getTime()")
+        feld = self.seite.get_by_label("Das ist mein Gerät: letzten Stand offline speichern")
+        feld.uncheck()
+        feld.check()
+        gespeichert = json.loads(self.stand())
+        self.assertEqual({e["abgerufen"] for e in gespeichert["eintraege"].values()}, {vor_einer_stunde})
+
+    def test_ohne_einschalten_blendet_offline_auch_den_wochenrhythmus_aus(self):
+        # Codex-Review PR #15: auch datenführende Ansichten außerhalb von Heute/Tag/Woche/Essen (hier der Wochenrhythmus)
+        self.planen_einrichten()
+        self.oeffnen()
+        self.seite.goto(self.cf.adresse + "#/profil/einstellungen/wochenrhythmus")
+        speichern = self.seite.get_by_role("button", name="Woche speichern")
+        speichern.wait_for()
+        self.kontext.set_offline(True)
+        self.seite.get_by_text("Keine Verbindung. Stand unbekannt.").wait_for()
+        self.assertEqual(speichern.count(), 0)
+        self.kontext.set_offline(False)
+        speichern.wait_for()
+        self.assertEqual(self.fehler, [])
+
+    def test_ablehnung_in_einem_tab_gilt_fuer_alle_offenen_tabs(self):
+        # Codex-Review PR #15: Ein zweiter Tab zeigt nach der Ablehnung auch offline keine Familiendaten mehr.
+        self.oeffnen()
+        self.offline_einschalten()
+        zweiter = self.kontext.new_page()
+        zweiter.goto(self.cf.adresse + "#/heute")
+        zweiter.get_by_role("heading", name="Mein Tag").or_(zweiter.get_by_role("heading", name="Heute")).first.wait_for()
+        self.cf.angemeldet = False
+        self.seite.goto(self.cf.adresse + "#/woche")  # Abruf im ersten Tab: Cloudflare lehnt ab
+        self.seite.get_by_text("Anmeldung abgelaufen oder beendet. Bitte neu anmelden.").wait_for()
+        zweiter.get_by_text("Anmeldung abgelaufen oder beendet. Bitte neu anmelden.").wait_for()
+        self.kontext.set_offline(True)
+        zweiter.evaluate("() => window.dispatchEvent(new Event('offline'))")
+        self.assertEqual(zweiter.get_by_text("angezeigt wird der Stand von").count(), 0)
+        self.assertIsNone(zweiter.evaluate("zustand.letzteDaten"))
+        self.assertIsNone(self.stand())
+        self.assertEqual(self.fehler, [])
+
+    def planen_einrichten(self):
+        ordner = tempfile.TemporaryDirectory()
+        self.addCleanup(ordner.cleanup)
+        self.zustand.speicher = speicher.Speicher(ordner.name, daten.roh_laden())  # Planen braucht einen Datenordner
+        self.zustand.daten = self.zustand.speicher.daten()
+
+    def rhythmus_mit_entwurf(self):
+        self.planen_einrichten()
+        self.oeffnen()
+        self.offline_einschalten()
+        self.seite.goto(self.cf.adresse + "#/profil/einstellungen/wochenrhythmus")
+        speichern = self.seite.get_by_role("button", name="Woche speichern")
+        speichern.wait_for()
+        zeit = self.seite.locator("main input[type=time]").first
+        zeit.fill("06:45")  # ungespeicherter Entwurf
+        return speichern, zeit
+
+    def gesperrt(self):
+        return self.seite.evaluate("document.querySelector('main').inert")
+
+    def test_mit_einschalten_ist_der_wochenrhythmus_offline_gesperrt(self):
+        # Codex-Review PR #15: Auch mit Gerätefreigabe ist die Planung ohne Verbindung nicht bedienbar und sagt das. Nach dem
+        # Wiederverbinden ist sie wieder frei, ohne Neuladen: Der Entwurf bleibt erhalten.
+        speichern, zeit = self.rhythmus_mit_entwurf()
+        self.kontext.set_offline(True)
+        self.seite.get_by_text("Änderungen sind erst wieder möglich, wenn homebase erreichbar ist").wait_for()
+        self.assertTrue(self.gesperrt())
+        self.kontext.set_offline(False)
+        self.seite.wait_for_function("() => !document.querySelector('main').inert")
+        self.assertTrue(speichern.is_enabled())
+        self.assertEqual(zeit.input_value(), "06:45")
+        self.assertTrue(self.seite.locator("#banner").is_hidden())
+        self.assertEqual(self.fehler, [])
+
+    def test_mit_einschalten_bleibt_die_planung_bei_serverfehler_bis_zum_erfolgreichen_abruf_gesperrt(self):
+        # Codex-Review PR #15: Ein 502 beim Speichern (Tunnel weg) sperrt die Planung wie offline. Das Ende dieses Speicherns gibt
+        # nichts frei, erst ein danach begonnener erfolgreicher Abruf. Der Entwurf bleibt erhalten.
+        speichern, zeit = self.rhythmus_mit_entwurf()
+        self.cf.stoerung = True
+        with self.seite.expect_response(lambda r: "/api/wochenrhythmus" in r.url and r.status == 502):
+            speichern.click()
+        self.seite.get_by_text("Änderungen sind erst wieder möglich, wenn homebase erreichbar ist").wait_for()
+        self.seite.wait_for_function("() => !document.querySelector('main button[type=submit]').disabled")  # Speichern beendet
+        self.assertTrue(self.gesperrt())
+        with self.seite.expect_response(lambda r: "/api/sitzung" in r.url and r.status == 502):
+            self.seite.evaluate("aktualisieren()")  # Prüfabruf während der Störung: bleibt gesperrt
+        self.assertTrue(self.gesperrt())
+        self.cf.stoerung = False
+        with self.seite.expect_response(lambda r: "/api/sitzung" in r.url and r.status == 200):
+            self.seite.evaluate("aktualisieren()")
+        self.seite.wait_for_function("() => !document.querySelector('main').inert")
+        self.assertEqual(zeit.input_value(), "06:45")
+        self.assertEqual(self.fehler, [])
+
+    def test_verspaetete_planungsantwort_zeichnet_offline_nichts_mehr(self):
+        # Codex-Review PR #15: Eine vor dem Abbruch begonnene Antwort bringt die ausgeblendete Planung nicht zurück.
+        self.planen_einrichten()
+        self.oeffnen()
+        gehalten = []
+        self.seite.route("**/api/planung*", lambda r: gehalten.append(r))
+        with self.seite.expect_request("**/api/planung*"):
+            self.seite.goto(self.cf.adresse + "#/profil/einstellungen/wochenrhythmus")
+        self.seite.wait_for_function("() => document.querySelector('main')?.innerText.includes('Lädt')")
+        self.kontext.set_offline(True)
+        self.seite.get_by_text("Keine Verbindung. Stand unbekannt.").wait_for()
+        antwort = gehalten[0].fetch()
+        with self.seite.expect_event("requestfinished", lambda r: "/api/planung" in r.url):
+            gehalten[0].fulfill(response=antwort)
+        # Eine verworfene Antwort hat kein eigenes Ereignis: kurz warten, bis die Seite sie verarbeitet hätte.
+        self.seite.evaluate("() => new Promise((fertig) => setTimeout(fertig, 100))")
+        self.assertEqual(self.seite.get_by_role("button", name="Woche speichern").count(), 0)
+        self.seite.unroute("**/api/planung*")
+        self.kontext.set_offline(False)
+
+    def test_abmelden_beendet_auch_die_cloudflare_sitzung(self):
+        self.oeffnen()
+        self.offline_einschalten()
+        self.seite.goto(self.cf.adresse + "#/profil")
+        self.seite.get_by_role("button", name="Abmelden").first.click()
+        self.seite.wait_for_url("**/cdn-cgi/access/logout")
+        self.assertFalse(self.cf.angemeldet)
+        self.assertIsNone(self.stand())
+        self.assertIsNone(self.seite.evaluate("localStorage.getItem('homebase-offline-erlaubt')"))
+        self.assertEqual(self.fehler, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
