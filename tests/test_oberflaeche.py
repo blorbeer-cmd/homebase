@@ -2351,6 +2351,20 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.get_by_text("Geändert", exact=True).count(), 0)
         self.assertIn("Mila 7:45–16:15", seite.get_by_role("button", name="Dienstag bearbeiten").inner_text())
 
+    def test_wochenrhythmus_tageswechsel_per_tastatur_behaelt_den_fokus(self):
+        # Codex-Review PR #30: Enter auf dem Pfeil blättert weiter; am Wochenrand landet der Fokus auf dem Titel.
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
+        seite.get_by_role("button", name="Freitag bearbeiten").click()
+        seite.get_by_role("button", name="Nächster Wochentag").focus()
+        seite.keyboard.press("Enter")
+        seite.get_by_role("heading", name="Samstag", exact=True).wait_for()
+        self.assertEqual(seite.evaluate("document.activeElement.getAttribute('aria-label')"), "Nächster Wochentag")
+        seite.keyboard.press("Enter")
+        seite.get_by_role("heading", name="Sonntag", exact=True).wait_for()
+        self.assertEqual(seite.evaluate("document.activeElement.id"), "rhythmus-tagtitel")
+
     def test_wochenrhythmus_waehrend_des_speicherns_kein_tageswechsel(self):
         # Codex-Review PR #30: Während des Speicherns zeichnet weder Wischen noch ein Pfeil neue, freie Felder.
         seite = self.persoenliche_handyseite(breite=360, hoehe=740)

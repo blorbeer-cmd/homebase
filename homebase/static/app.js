@@ -5326,7 +5326,10 @@ function rhythmusKarte(planung) {
     const i = tagIndex() + richtung;
     if (speichert || i < 0 || i >= WOCHENTAGE.length) return;
     tag = WOCHENTAGE[i][0];
+    const pfeilFokus = vorTag === document.activeElement || nachTag === document.activeElement;
     zeichneAnsicht();
+    // Der Kopf bleibt stehen, der Pfeil behält den Fokus; ist er am Wochenrand gesperrt, geht der Fokus auf den Titel.
+    if (pfeilFokus && document.activeElement?.disabled !== false) tagTitel.focus({ preventScroll: true });
   };
   const vorTag = el("button", { type: "button", class: "handy-pfeil", "aria-label": "Vorheriger Wochentag", onclick: () => tagWechseln(-1) }, icon("links"));
   const nachTag = el("button", { type: "button", class: "handy-pfeil", "aria-label": "Nächster Wochentag", onclick: () => tagWechseln(1) }, icon("rechts"));
@@ -5358,7 +5361,8 @@ function rhythmusKarte(planung) {
     vorTag.disabled = i === 0;
     nachTag.disabled = i === WOCHENTAGE.length - 1;
     zeichneTagFelder();
-    ansicht.replaceChildren(tagKopf, tagBereich);
+    // Nur beim Öffnen einhängen: Beim Tageswechsel bleiben Kopf und Pfeile verbunden (Tastaturfokus, Codex-Review PR #30).
+    if (tagKopf.parentNode !== ansicht || tagBereich.parentNode !== ansicht) ansicht.replaceChildren(tagKopf, tagBereich);
   }
 
   function zeitFeld(wert, beschriftung, setzen) {
