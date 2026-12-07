@@ -12,7 +12,7 @@ Schalter, standardmäßig aus: Abschnitt „Bestellen und Abbestellen bei MensaM
 |---|---|
 | Wo läuft homebase? | Zuerst **lokal auf dem Windows-PC**. Echte Daten bleiben auf diesem PC. Abweichend von E3 vorerst ohne Home-Lab-Server; festgehalten als ADR im Home-Lab-Repo. |
 | Google-Zugang | **Google Calendar API** mit OAuth und zwei reinen Leserechten: Termine lesen und Kalenderliste lesen (für die Auswahl in den Einstellungen). |
-| Einstellungen | Kinder, Personen, Kalender und MensaMax-Konten pflegt ihr unter **Profil → Familie**, die Google-Verbindung unter **Profil → Quellen**. Kennwörter und die Google-Verbindung lassen sich **nur direkt am PC** einrichten (`http://localhost`). |
+| Einstellungen | Kinder, Personen, Kalender und MensaMax-Konten pflegt ihr unter **Profil → Familie**, die Google-Verbindung unter **Profil → Quellen**. Kennwörter und die Google-Verbindung lassen sich auf dem Windows-PC **nur direkt am PC** einrichten (`http://localhost`), auf dem Home-Lab-Server auch in der App ([`server-betrieb.md`](server-betrieb.md)). |
 | MensaMax-Zugang | Lesecode aus dem Prototyp, gehärtet (L15), mit **Playwright** und Microsoft Edge. Playwright braucht nur der Lesedienst. |
 | Zugangsdaten | Nur im Windows-Anmeldespeicher, unter eigenen Namen `homebase/ordner-…/…`. Der Teil `ordner-…` ist eine zufällige Kennung des Datenordners: Jeder Datenordner hat eigene Zugänge, Trennen und Widerruf betreffen nur ihn. Ein neuer oder zweiter Datenordner wird deshalb neu eingerichtet. Nie im Repo, nie in der Familiendatei. Eine Dateiablage (`HOMEBASE_GEHEIMORDNER`) lehnt homebase unter Windows ab. |
 

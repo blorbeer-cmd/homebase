@@ -24,8 +24,9 @@ Welche Anmeldung gilt, entscheidet allein der Eingang, nie die angefragte Adress
   und ohne Oberfläche. Das gilt auch, wenn Access in Cloudflare versehentlich abgeschaltet ist (fail-closed);
 - kennt keine Code-Anmeldung (`/api/anmelden` → 403), keinen Familienbildschirm, kein Ändern von Codes und wertet kein Cookie
   von homebase aus;
-- gilt nie als „am PC selbst“: Zugänge (Google, MensaMax) lassen sich darüber nicht einrichten, Familie und Quellen nicht ändern
-  (auch solange intern noch der gemeinsame Eltern-Code gilt);
+- gilt nie als „am PC selbst“. Familie und Zugänge (Google, MensaMax) lassen sich darüber nur auf dem Home-Lab-Server
+  (`HOMEBASE_SERVER=ein`) einrichten, mit dem persönlichen Elternzugang aus dem Nachweis (Entscheidung des Nutzers vom
+  07.12.2026, [`server-betrieb.md`](server-betrieb.md)); sonst nie, auch solange intern noch der gemeinsame Eltern-Code gilt;
 - meldet 503, solange die Schlüssel von Cloudflare nicht verfügbar sind. Die App behält dann ihren Stand als veraltet.
 
 ## Prüfung des Nachweises

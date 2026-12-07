@@ -43,7 +43,22 @@ So landen Kennwörter nie im normalen Backup oder im Update-Archiv (ADR 0006). D
 
 ## Zugänge auf dem Server einrichten
 
-Über SSH auf der VM, im laufenden Container (Befehle mit Pfaden: Home-Lab-Anleitung):
+**In der App** (Entscheidung des Nutzers vom 07.12.2026): Ein Elternteil richtet Familie, MensaMax-Kennwörter und die
+Google-Verbindung unter **Profil → Familie** und **Profil → Quellen** ein, im Heimnetz und über den Fernzugang. Bedingungen,
+geprüft vom Server:
+
+- nur mit **persönlichem Elternzugang** (eigener Code oder Cloudflare-Anmeldung), nie mit dem gemeinsamen Eltern-Code und nie
+  am Küchentablet;
+- nur **verschlüsselt**: über den Fernzugang oder über Traefik mit HTTPS. Eine unverschlüsselte Anfrage (`http://`) wird
+  abgelehnt, die Seite nennt den Grund;
+- Kennwörter werden nur geschrieben und nie zurückgegeben; die App zeigt nur „Kennwort gespeichert“ bzw. „fehlt“.
+- **Google:** Client-Datei auswählen oder ihren Inhalt einfügen, „Mit Google verbinden“, dann „Google-Anmeldung öffnen“ und
+  nur die beiden Leserechte erlauben. Danach zeigt der Browser „Seite nicht erreichbar“ für `http://127.0.0.1:8799/…`. Das ist
+  richtig. Die ganze Adresse aus der Adresszeile kopieren, in der App unter „Adresse der Seite ‚nicht erreichbar‘“ einfügen
+  und „Anmeldung abschließen“. Eine falsche Adresse speichert nichts, die Anmeldung wartet dann weiter. Nach 15 Minuten
+  verfällt eine wartende Anmeldung; „Trennen“ bricht sie sofort ab.
+
+**Per SSH** auf der VM geht es weiter, im laufenden Container (Befehle mit Pfaden: Home-Lab-Anleitung):
 
 ```bash
 docker compose exec homebase python -m homebase.einrichten mensamax
@@ -59,7 +74,7 @@ docker compose exec homebase python -m homebase.einrichten status
   (auch unsichtbar: Sie enthält den einmaligen Code). homebase prüft Adresse, `state` und löst den Code mit PKCE ein. Eine falsche oder fremde Adresse speichert nichts.
 - Alle drei Eingaben brauchen ein interaktives Terminal (`docker compose exec` bzw. `run` ohne `-T`, nicht über eine Pipe).
   Kann das Terminal die Anzeige nicht abschalten, bricht homebase ab, bevor etwas gelesen ist, statt sichtbar weiterzulesen.
-- In der Web-App bleibt das Einrichten auf „am PC selbst“ (`localhost`) beschränkt; auf dem Server geht es nur per SSH.
+- Ohne `HOMEBASE_SERVER=ein` (Windows-PC) bleibt das Einrichten in der Web-App auf „am PC selbst“ (`localhost`) beschränkt.
 
 ## Geplante Abrufe
 

@@ -85,10 +85,14 @@ class Zustand:
         if access is not None and echt and not server_betrieb:
             raise ValueError("Der Fernzugang (HOMEBASE_ACCESS=ein) mit echten Daten gibt es nur auf dem Home-Lab-Server (HOMEBASE_SERVER=ein)")
         self.access = access
+        # Home-Lab-Server (HOMEBASE_SERVER=ein): Familie und Zugänge lassen sich dort mit persönlichem Elternzugang über HTTPS
+        # in der App einrichten, auch über den Fernzugang (Entscheidung des Nutzers vom 07.12.2026, siehe _einrichten_sperre).
+        self.server_betrieb = server_betrieb
         # Vertrauenswürdige Proxys (Traefik) am internen Eingang: nur deren X-Forwarded-For/-Proto zählen.
         self.proxys = tuple(proxys)
         self.buchen_fn = buchen_fn  # Ersatz für mensamax.buchen (Tests)
-        # Zugänge (Kennwörter, Google) richtet die Einstellungsseite nur am PC selbst ein (siehe _lokal).
+        # Zugänge (Kennwörter, Google) richtet die Einstellungsseite am PC selbst ein, auf dem Home-Lab-Server auch mit
+        # persönlichem Elternzugang über HTTPS (siehe _einrichten_sperre).
         self.geheim_fabrik = geheim_fabrik
         self.google_urls = {"auth": google_kalender.AUTH_URL, "token": google_kalender.TOKEN_URL,
                             "api": google_kalender.API_URL, **(google_urls or {})}
@@ -492,6 +496,13 @@ class Zustand:
                 return None
             return konto
 
+    def google_ablauf_pruefen(self, konto: str) -> None:
+        """Eine Anmeldung, die auf die eingefügte Rückleitung wartet, verfällt nach GOOGLE_EINFUEGEN_FRIST: sonst sperrte sie
+        das erneute Verbinden, bis jemand „Trennen“ drückt. Nur unter google_sperre aufrufen."""
+        eintrag = self.google_status.get(konto, {})
+        if eintrag.get("status") == "wartet" and eintrag.get("einfuegen") and zeit.monotonic() > eintrag.get("bis", 0):
+            self.google_status[konto] = {"status": "fehler", "meldung": "Anmeldung abgelaufen. Bitte erneut verbinden."}
+
     @staticmethod
     def _rolle(konto: str | None) -> str | None:
         if konto is None:
@@ -654,6 +665,7 @@ def einstellungen_pruefen(alt: Einstellungen, eingabe) -> Einstellungen:
 
 
 ABRUF_PAUSE = 60  # Sekunden zwischen zwei Abrufen per Knopf
+GOOGLE_EINFUEGEN_FRIST = 900  # Sekunden für Zustimmung und Einfügen der Rückleitung in der App (Server ohne Browser)
 LOKALE_ADRESSEN = ("127.0.0.1", "localhost")  # der Webserver bindet nur IPv4; "::1" ginge nicht
 NUR_LESEN = ("Lesebetrieb mit echten Daten: Bestellen, Abbestellen und Umplanen sind hier gesperrt. "
              "Bitte direkt in MensaMax bzw. im Kalender ändern.")
@@ -1031,6 +1043,10 @@ class Anfrage(BaseHTTPRequestHandler):
             if self._eltern_pruefen() is None:
                 return None
             return self._google_verbinden()
+        if pfad == "/api/quellen/google/rueckleitung":
+            if self._eltern_pruefen() is None:
+                return None
+            return self._google_rueckleitung()
         if pfad == "/api/quellen/google/abrufen":
             if self._alltag_pruefen() is None:
                 return None
@@ -1565,16 +1581,38 @@ class Anfrage(BaseHTTPRequestHandler):
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").casefold()
         return absender in ("127.0.0.1", "::1", "::ffff:127.0.0.1") and host in ("127.0.0.1", "localhost", "::1")
 
+    def _sicher_uebertragen(self) -> bool:
+        """Anfrage kam verschlüsselt an: über den Fernzugang (Cloudflare) oder von Traefik über HTTPS."""
+        return self.extern or self._keks_zusatz() == "; Secure"
+
+    def _einrichten_sperre(self) -> str | None:
+        """Warum Familie und Zugänge (Kennwörter, Google) hier nicht eingerichtet werden dürfen, oder None, wenn doch.
+
+        Am PC selbst (http://localhost) wie bisher. Auf dem Home-Lab-Server zusätzlich im Heimnetz und über den Fernzugang
+        (Entscheidung des Nutzers vom 07.12.2026), aber nur mit persönlichem Elternzugang (nie gemeinsamer Eltern-Code,
+        nie Küchentablet: das prüft schon die Rolle) und nur verschlüsselt, damit Kennwörter nie im Klartext durchs Netz
+        gehen. Kennwörter werden nur geschrieben, nie zurückgegeben."""
+        if self._lokal():
+            return None
+        if not self.zustand.server_betrieb:
+            return "Zugänge lassen sich nur direkt am PC einrichten, auf dem homebase läuft (Adresse http://localhost)."
+        if self.zustand.person(self._konto()) is None:
+            return "Zugänge lassen sich nur mit einem persönlichen Elternzugang einrichten, nicht mit dem gemeinsamen Eltern-Code."
+        if not self._sicher_uebertragen():
+            return "Zugänge lassen sich nur über eine verschlüsselte Verbindung (https://) einrichten."
+        return None
+
     def _ablage(self):
-        """Ablage für Zugänge – nur im Lesebetrieb, am PC selbst und wenn eingerichtet. Sonst Fehlerantwort und None."""
+        """Ablage für Zugänge – nur im Lesebetrieb, wo Einrichten erlaubt ist und wenn eingerichtet. Sonst Fehlerantwort
+        und None."""
         if not self.zustand.echt:
             # Der Beispielbetrieb darf ins Heimnetz und hat einen eigenen Datenordner: echte Zugänge gehören nicht dorthin.
             self._fehler(HTTPStatus.CONFLICT, "Zugänge lassen sich nur im Lesebetrieb mit echten Daten einrichten "
                          "(HOMEBASE_QUELLEN=echt), nicht im Beispielbetrieb.")
             return None
-        if not self._lokal():
-            self._fehler(HTTPStatus.FORBIDDEN, "Zugänge lassen sich nur direkt am PC einrichten, auf dem homebase läuft "
-                         "(Adresse http://localhost).")
+        sperre = self._einrichten_sperre()
+        if sperre is not None:
+            self._fehler(HTTPStatus.FORBIDDEN, sperre)
             return None
         try:
             return self.zustand.geheim()
@@ -1624,28 +1662,45 @@ class Anfrage(BaseHTTPRequestHandler):
             return "gespeichert" if verbindung and verbindung == verbindungen.get(konto) else "neu_verbinden"
 
         verbindungen = z.speicher.google_verbindungen()
+        sperre = self._einrichten_sperre()
         google = []
         for konto in sorted(set(quellen.google_konten) | set(z.google_status) | {"standard"}):
-            laufend = z.google_status.get(konto, {})
+            with z.google_sperre:
+                z.google_ablauf_pruefen(konto)
+                laufend = dict(z.google_status.get(konto, {}))
             status = google_zustand(konto)
             eintrag = {"konto": konto, "status": "verbunden" if status == "gespeichert" else status,
                        "verbindung": laufend.get("status"), "meldung": laufend.get("meldung"),
                        # Kennung der aktuellen Verbindung: Eine Kalenderliste gilt nur für sie (Codex-Review PR #1).
                        "kennung": verbindungs_kennung(verbindungen.get(konto)) if status == "gespeichert" else None}
-            if laufend.get("status") == "wartet" and laufend.get("adresse") and self._lokal():
-                eintrag["adresse"] = laufend["adresse"]  # Anmeldelink nur direkt am PC, wie das Verbinden selbst
+            if laufend.get("status") == "wartet" and laufend.get("adresse") and sperre is None:
+                eintrag["adresse"] = laufend["adresse"]  # Anmeldelink nur, wo auch verbunden werden darf
+                # Server ohne Browser: Google leitet auf 127.0.0.1 um; die Adresse der Fehlerseite wird in der App eingefügt.
+                eintrag["einfuegen"] = bool(laufend.get("einfuegen"))
             google.append(eintrag)
         return self._json(HTTPStatus.OK, {
             "personen": familie["personen"], "kinder": kinder, "kalender": familie["kalender"], "stand": familie["stand"],
-            "google": google, "lokal": self._lokal(), "ablage_fehler": ablage_fehler, "lesebetrieb": z.echt})
+            "google": google, "lokal": self._lokal(), "einrichten": sperre is None, "einrichten_hinweis": sperre,
+            "familie_aendern": self._familie_sperre() is None, "ablage_fehler": ablage_fehler, "lesebetrieb": z.echt})
+
+    def _familie_sperre(self) -> str | None:
+        """Familie ändern: wo Zugänge eingerichtet werden dürfen und, solange es ihn gibt, mit dem gemeinsamen Eltern-Code
+        im Heimnetz. Am Fernzugang nur auf dem Home-Lab-Server mit persönlichem Zugang (Codex-Review PR #15, Entscheidung
+        des Nutzers vom 07.12.2026)."""
+        if ELTERN in self.zustand.pruefer and not self.extern:
+            return None
+        sperre = self._einrichten_sperre()
+        if sperre is None:
+            return None
+        return "Familie und Quellen bitte direkt am homebase-PC ändern." if not self.zustand.server_betrieb else sperre
 
     def _familie_speichern(self):
         z = self.zustand
         if z.speicher is None:
             return self._fehler(HTTPStatus.CONFLICT, PLANEN_AUS)
-        # Am Fernzugang nie, unabhängig davon, ob intern noch der gemeinsame Eltern-Code gilt (Codex-Review PR #15).
-        if (ELTERN not in z.pruefer or self.extern) and not self._lokal():
-            return self._fehler(HTTPStatus.FORBIDDEN, "Familie und Quellen bitte direkt am homebase-PC ändern.")
+        sperre = self._familie_sperre()
+        if sperre is not None:
+            return self._fehler(HTTPStatus.FORBIDDEN, sperre)
         try:
             eingabe = self._koerper()
             if not isinstance(eingabe, dict):
@@ -1776,12 +1831,22 @@ class Anfrage(BaseHTTPRequestHandler):
         urls = z.google_urls
         state = secrets.token_urlsafe(24)
         kennung = secrets.token_hex(8)
+        # Am PC selbst empfängt homebase die Rückleitung von Google auf 127.0.0.1. Sonst (Server, Handy, Fernzugang) endet sie
+        # im Browser auf einer Fehlerseite, deren Adresse in der App eingefügt wird (wie "einrichten google --einfuegen").
+        einfuegen = not self._lokal()
         with z.google_sperre:
+            z.google_ablauf_pruefen(konto)
             if z.google_status.get(konto, {}).get("status") == "wartet":
                 return self._fehler(HTTPStatus.CONFLICT, "Für diesen Zugang wartet bereits eine Anmeldung bei Google.")
             pruefwert, herausforderung = google_kalender.pkce()
-            rueckleitung, abwarten = einrichten.rueckleitung_abwarten(state)
-            z.google_status[konto] = {"status": "wartet", "meldung": "Warte auf die Anmeldung bei Google …", "kennung": kennung}
+            if einfuegen:
+                rueckleitung, abwarten = f"http://127.0.0.1:{einrichten.EINFUEGEN_PORT}/", None
+            else:
+                rueckleitung, abwarten = einrichten.rueckleitung_abwarten(state)
+            z.google_status[konto] = {"status": "wartet", "meldung": (
+                "Bei Google anmelden, dann die Adresse der Fehlerseite hier einfügen." if einfuegen
+                else "Warte auf die Anmeldung bei Google …"), "kennung": kennung, "einfuegen": einfuegen,
+                "bis": zeit.monotonic() + GOOGLE_EINFUEGEN_FRIST}
         adresse = google_kalender.anmeldeadresse(client_id, rueckleitung, state, herausforderung, urls["auth"])
         with z.google_sperre:  # Link bleibt abrufbar, solange die Anmeldung wartet (Seite neu gezeichnet oder geladen)
             if z.google_status.get(konto, {}).get("kennung") == kennung:
@@ -1806,9 +1871,9 @@ class Anfrage(BaseHTTPRequestHandler):
                     status, meldung = "fehler", "Inzwischen wurden alle Zugänge gelöscht. Anmeldung verworfen."
                 z.google_status[konto] = {"status": status, "meldung": meldung}
 
-        def fertigstellen():
+        def fertigstellen(holen):
             try:
-                code = abwarten()
+                code = holen()
                 zugang = google_kalender.code_einloesen(client_id, client_secret, code, rueckleitung, pruefwert, urls["token"])
                 google_kalender.zugriffstoken(zugang, urls["token"])
                 melden("verbunden", "Verbunden (nur Leserechte).", zugang)
@@ -1820,8 +1885,57 @@ class Anfrage(BaseHTTPRequestHandler):
                         z.google_status[konto] = {"status": "fehler",
                                                   "meldung": "Zugang konnte nicht gespeichert werden. Bitte erneut verbinden."}
 
-        threading.Thread(target=fertigstellen, daemon=True).start()
-        return self._json(HTTPStatus.OK, {"adresse": adresse})
+        if einfuegen:
+            with z.google_sperre:  # der Abschluss wartet auf die eingefügte Adresse (_google_rueckleitung)
+                if z.google_status.get(konto, {}).get("kennung") == kennung:
+                    z.google_status[konto]["abschluss"] = (state, fertigstellen)
+        else:
+            threading.Thread(target=fertigstellen, args=(abwarten,), daemon=True).start()
+        return self._json(HTTPStatus.OK, {"adresse": adresse, "einfuegen": einfuegen})
+
+    def _google_rueckleitung(self):
+        """Abschluss der Google-Anmeldung ohne Browser am Server: Adresse der Fehlerseite (http://127.0.0.1:8799/?code=…)
+        prüfen und den Code einlösen. Eine falsche Adresse lässt die Anmeldung weiter warten; jeder Code wird höchstens
+        einmal eingelöst."""
+        ablage = self._ablage()
+        if ablage is None:
+            return None
+        z = self.zustand
+        try:
+            eingabe = self._koerper()
+            konto = eingabe.get("konto", "standard") if isinstance(eingabe, dict) else None
+            text = eingabe.get("adresse") if isinstance(eingabe, dict) else None
+            if not isinstance(konto, str) or not konfiguration._KONTO.match(konto):
+                raise ValueError("Ungültiger Google-Zugang.")
+            if not isinstance(text, str) or not text.strip():
+                raise ValueError("Bitte die ganze Adresse aus der Adresszeile einfügen.")
+        except ValueError as f:
+            return self._fehler(HTTPStatus.BAD_REQUEST, str(f))
+        with z.google_sperre:
+            z.google_ablauf_pruefen(konto)
+            eintrag = z.google_status.get(konto, {})
+            if eintrag.get("status") != "wartet" or "abschluss" not in eintrag:
+                return self._fehler(HTTPStatus.CONFLICT, eintrag.get("meldung") if eintrag.get("status") == "fehler"
+                                    else "Für diesen Zugang wartet keine Anmeldung. Bitte erneut verbinden.")
+            state, fertigstellen = eintrag["abschluss"]
+            try:
+                code = einrichten.code_aus_adresse(text, state)
+            except einrichten.AdresseFalsch as f:
+                # weiter warten: die richtige Adresse einfügen
+                return self._json(HTTPStatus.BAD_REQUEST, {"fehler": str(f), "weiter_warten": True})
+            except google_kalender.KalenderFehler as f:  # bei Google abgelehnt: diese Anmeldung ist beendet
+                z.google_status[konto] = {"status": "fehler", "meldung": str(f)}
+                return self._fehler(HTTPStatus.BAD_REQUEST, str(f))
+            del eintrag["abschluss"]  # gleichzeitiges zweites Einfügen löst nichts mehr ein
+            eintrag["meldung"] = "Anmeldung wird abgeschlossen …"
+        fertigstellen(lambda: code)
+        with z.google_sperre:
+            ergebnis = z.google_status.get(konto, {})
+            antwort = {"status": ergebnis.get("status") or "fehler",
+                       "meldung": ergebnis.get("meldung") or "Anmeldung wurde inzwischen abgebrochen. Bitte erneut verbinden."}
+        if antwort["status"] != "verbunden":  # 409 statt 5xx: die Oberfläche hielte homebase sonst für gestört
+            return self._fehler(HTTPStatus.CONFLICT, antwort["meldung"])
+        return self._json(HTTPStatus.OK, antwort)
 
     def _google_kalenderliste(self, abfrage: dict):
         ablage = self._ablage()
