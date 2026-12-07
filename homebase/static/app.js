@@ -647,7 +647,8 @@ async function route(optionen = {}) {
   const ziel = location.hash;
   const merker = kalenderFokusMerken();
   const fertig = await routeZeichnen(optionen);
-  if (wischEinflug?.ziel === ziel && location.hash === ziel) wischEinflug = null;  // Übergang nach dem Wischen ist gezeigt (oder entfällt)
+  // Übergang nach dem Wischen ist gezeigt (oder entfällt beim Fehlerzustand); ein verworfener, überholter Abruf verbraucht ihn nicht.
+  if (fertig === true && wischEinflug?.ziel === ziel && location.hash === ziel) wischEinflug = null;
   if (fertig === true && location.hash === ziel) inhalt.dataset.route = ziel;
   kalenderFokusZurueck(merker);
 }
@@ -1703,6 +1704,9 @@ function handyWischen(flaeche, weiter, { nurHandy = false, moeglich = () => true
     if (!gezogen && Math.abs(dx) > 14 && Math.abs(dx) > 1.4 * dy) {
       flaeche.setPointerCapture(e.pointerId);
       gezogen = true;
+      // Eine noch laufende Wischanimation (Zurückfedern, Hinausgleiten) ablösen: ab jetzt folgt die Fläche nur dem Finger.
+      wischNummer++;
+      for (const animation of flaeche.getAnimations()) animation.cancel();
     }
     if (gezogen) setzen(gebremst(dx, dx < 0 ? 1 : -1));
   });

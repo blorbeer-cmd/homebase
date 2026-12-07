@@ -429,6 +429,33 @@ class OberflaecheA6(unittest.TestCase):
         self.warte_bis(seite, lambda: datum.inner_text() != anfang, "nächster Tag nach langsamem Abruf")
         self.pruefe_wischuebergang(seite, uebergaenge, verschoben=True)
 
+    def test_wischen_uebersteht_verworfenen_abruf_und_neue_geste_loest_zurueckfedern_ab(self):
+        # Codex-Review PR #26 (Runde 2): Ein überholter Abruf desselben Tages verbraucht den Übergang nicht, und eine neue Geste
+        # während des Zurückfederns folgt sofort dem Finger.
+        seite = self.persoenliche_handyseite(breite=360)
+        datum = seite.locator(".handy-datumwahl")
+        flaeche = seite.locator(".handy-wischflaeche")
+        cdp = self.wischgeste(seite, flaeche, -28)
+        cdp = self.wischgeste(seite, flaeche, 60, loslassen=False)
+        self.warte_bis(seite, lambda: flaeche.evaluate("e => parseFloat(getComputedStyle(e).translate) || 0") == 60,
+                       "neue Geste folgt dem Finger trotz Zurückfedern")
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchCancel", "touchPoints": []})
+        self.warte_bis(seite, lambda: flaeche.evaluate("e => e.style.translate") == "", "zurück nach Abbruch")
+        anfang = datum.inner_text()
+        abrufe = []
+        def verzoegert(route):
+            abrufe.append(route.request.url)
+            seite.wait_for_timeout(700)
+            route.continue_()
+        seite.route("**/api/tag?*", verzoegert)
+        uebergaenge = self.uebergaenge_aufzeichnen(seite)
+        self.wischgeste(seite, flaeche, -150)
+        self.warte_bis(seite, lambda: len(abrufe) == 1, "erster Tagesabruf")
+        seite.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")  # zweiter Abruf, der erste wird verworfen
+        self.warte_bis(seite, lambda: datum.inner_text() != anfang, "nächster Tag")
+        self.assertGreaterEqual(len(abrufe), 2, "kein zweiter Abruf ausgelöst")
+        self.pruefe_wischuebergang(seite, uebergaenge, verschoben=True)
+
     def test_kalendertage_in_den_formularen_sind_bei_320_px_mindestens_44_px_breit(self):
         seite = self.persoenliche_handyseite(breite=320)
         for pfad, wurzel in (("#/organisieren/ausnahmen/neu", "form .zeitraum-monat"), ("#/organisieren/essen/zeitraum", ".zeitraum-monat")):
