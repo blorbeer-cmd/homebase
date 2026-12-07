@@ -1,7 +1,8 @@
 """Antworten der API für "Heute" und "Woche", getrennt nach Zugang.
 
-Der Familienbildschirm erhält nie Guthaben, Preise, Titel vertraulicher Termine, Gründe von Ausnahmen
-oder Gesundheitsangaben. Diese Felder werden für ihn gar nicht erst erzeugt.
+Das Küchentablet (Zugang "familie") kann im Alltag alles, was Eltern können (Entscheidung vom 07.12.2026), und sieht
+deshalb auch Guthaben, Preise, Notizen zu Ausnahmen der Kinder und die Folgen-Aktionen. Persönliches bleibt am eigenen
+Handy: Titel vertraulicher Termine und Notizen zu Ausnahmen der Erwachsenen werden für das Tablet gar nicht erst erzeugt.
 """
 
 from __future__ import annotations
@@ -73,7 +74,7 @@ def termin_sichtbar(daten: dict, termin: dict, rolle: str, person: str | None = 
 
 
 def _grund_text(daten: dict, grund: dict, rolle: str, viewer: str | None) -> str:
-    """Warum eine Bring- oder Abholaufgabe offen ist. Der Familienbildschirm erhält nie den Anlass."""
+    """Warum eine Bring- oder Abholaufgabe offen ist. Das Küchentablet erhält nie den persönlichen Anlass."""
     person = _name(daten, grund["person"])
     ganztags = grund["von"] == time.min and grund["bis"] == time.max
     zeit = "" if ganztags else f" {uhr(grund['von'])}–{uhr(grund['bis'])}"
@@ -108,7 +109,7 @@ def _kind_tag(daten, kind, tag, jetzt, einst, rolle, person) -> tuple[dict, list
         "hinweis": HINWEIS_TEXT.get(essen.hinweis),
         "hinweis_art": essen.hinweis,
     }
-    if rolle == ELTERN and eintrag and "preis_cent" in eintrag and not essen.abruf_fehler:
+    if eintrag and "preis_cent" in eintrag and not essen.abruf_fehler:
         essen_info["preis_cent"] = eintrag["preis_cent"]
     if essen.hinweis:
         grund = {
@@ -141,9 +142,10 @@ def _kind_tag(daten, kind, tag, jetzt, einst, rolle, person) -> tuple[dict, list
     if plan.schliesstag:
         info["abwesend"] = plan.schliesstag
     elif plan.krank:
-        info["abwesend"] = "Krank · bleibt zu Hause" if rolle == ELTERN else "Bleibt zu Hause"
-        notiz = _ausnahme(daten, plan.krank_ausnahme).get("notiz")
-        if rolle == ELTERN and notiz:
+        info["abwesend"] = "Krank · bleibt zu Hause"
+        # Ein Krankheitsgrund ist privat und bleibt in der Elternansicht, nie auf dem Küchentablet (FAMILIENALLTAG-REGELN).
+        notiz = _ausnahme(daten, plan.krank_ausnahme).get("notiz") if rolle == ELTERN else None
+        if notiz:
             info["abwesend_notiz"] = notiz
     elif not plan.plan_bekannt:
         info["abwesend"] = "Kein Wochenrhythmus hinterlegt"
@@ -152,9 +154,8 @@ def _kind_tag(daten, kind, tag, jetzt, einst, rolle, person) -> tuple[dict, list
         abweichend = any(_ausnahme(daten, a).get("bringen") or "bringt" in _ausnahme(daten, a) for a in plan.abweichungen)
         info["bringen"] = {"zeit": uhr(plan.bringen), "person": _name(daten, plan.bringt), "offen": plan.bringen_offen, "abweichung": abweichend}
         info["abholen"] = {"zeit": uhr(plan.abholen), "person": _name(daten, plan.holt), "offen": plan.abholung_offen}
-        if rolle == ELTERN:
-            notizen = [_ausnahme(daten, a).get("notiz") for a in plan.abweichungen]
-            info["abweichung_notiz"] = " · ".join(n for n in notizen if n) or None
+        notizen = [_ausnahme(daten, a).get("notiz") for a in plan.abweichungen]
+        info["abweichung_notiz"] = " · ".join(n for n in notizen if n) or None
         for art, offen, zeit, wegen in (
             (regeln.BRINGEN_OFFEN, plan.bringen_offen, plan.bringen, plan.bringen_offen_wegen),
             (regeln.ABHOLUNG_OFFEN, plan.abholung_offen, plan.abholen, plan.abholung_offen_wegen),
@@ -165,10 +166,9 @@ def _kind_tag(daten, kind, tag, jetzt, einst, rolle, person) -> tuple[dict, list
                 if vorlaeufig:
                     detail += f" – {vorlaeufig}"
                 hinweis = {"art": art, "kind": kind["id"], "text": f"{uhr(zeit)} · {HINWEIS_TEXT[art]}", "detail": detail}
-                if rolle == ELTERN:
-                    # Übernahme festlegen: vorausgefüllte Ausnahme "Wer bringt oder holt, ändert sich".
-                    hinweis["aktion"] = {"art": "zustaendigkeit", "kind": kind["id"], "datum": tag.isoformat(),
-                                         "feld": "holt" if art == regeln.ABHOLUNG_OFFEN else "bringt"}
+                # Übernahme festlegen: vorausgefüllte Ausnahme "Wer bringt oder holt, ändert sich".
+                hinweis["aktion"] = {"art": "zustaendigkeit", "kind": kind["id"], "datum": tag.isoformat(),
+                                     "feld": "holt" if art == regeln.ABHOLUNG_OFFEN else "bringt"}
                 _als_vorlaeufig_markieren(hinweis, vorlaeufig)
                 hinweise.append(hinweis)
         # Kindertermine in der Kita-Zeit: nur ein Hinweis, der Plan ändert sich erst durch eine Ausnahme.
@@ -180,10 +180,9 @@ def _kind_tag(daten, kind, tag, jetzt, einst, rolle, person) -> tuple[dict, list
             vorlaeufig = _vorlaeufig_text(daten, termin.get("kalender"), tag, jetzt, einst)
             if vorlaeufig:
                 hinweis["detail"] = f"{titel}: Bringen oder Abholen anpassen? – {vorlaeufig}"
-            if rolle == ELTERN:
-                spaeter = von <= plan.bringen
-                hinweis["aktion"] = {"art": "spaeter_bringen" if spaeter else "frueher_abholen", "kind": kind["id"],
-                                     "datum": tag.isoformat(), "uhrzeit": uhr(bis if spaeter else von)}
+            spaeter = von <= plan.bringen
+            hinweis["aktion"] = {"art": "spaeter_bringen" if spaeter else "frueher_abholen", "kind": kind["id"],
+                                 "datum": tag.isoformat(), "uhrzeit": uhr(bis if spaeter else von)}
             _als_vorlaeufig_markieren(hinweis, vorlaeufig)
             hinweise.append(hinweis)
     aufgaben = _meine_aufgaben(daten, kind, plan, person) if person else []
@@ -299,8 +298,8 @@ def _termine(daten, tag, jetzt, einst, rolle, person) -> tuple[list[dict], list[
             eintrag["kalender_id"] = kal["id"]
             if termin.get("ende_nicht_festgelegt"):
                 eintrag["ende_nicht_festgelegt"] = True
-        if rolle == ELTERN and sichtbar:
-            # Die Kennung braucht nur die Elternansicht (Umplanen); sie kann den Anlass verraten (z. B. "termin-kinderarzt").
+        if sichtbar:
+            # Die Kennung braucht nur das Umplanen (Umplanen); sie kann den Anlass verraten (z. B. "termin-kinderarzt").
             eintrag["id"] = termin["id"]
             einzeltag = "start" in termin and regeln.lokal(termin["start"]).date() == regeln.lokal(termin["ende"]).date()
             eintrag["link"] = termin.get("link")
@@ -374,8 +373,7 @@ def rahmen(daten: dict, jetzt: datetime, rolle: str) -> dict:
         "heute": regeln.lokal(jetzt).date().isoformat(),
         "beispieldaten": True,
     }
-    if rolle == ELTERN:
-        antwort["guthaben"] = guthaben(daten)
+    antwort["guthaben"] = guthaben(daten)
     return antwort
 
 
@@ -473,12 +471,13 @@ def frist_regel(aktion: str, einst: Einstellungen) -> str | None:
     return f"{'Abbestellfrist' if aktion == 'abbestellen' else 'Bestellfrist'} der Kita: {vorlauf} bis {uhr(bis)} Uhr."
 
 
-def vorschau(vorher: dict, nachher: dict, tage: list[date], jetzt: datetime, einst: Einstellungen, betrachter: str | None = None) -> dict:
+def vorschau(vorher: dict, nachher: dict, tage: list[date], jetzt: datetime, einst: Einstellungen, betrachter: str | None = None,
+             rolle: str = ELTERN) -> dict:
     """Was sich je Tag durch eine Ausnahme ändert. Es wird nichts gebucht, abgesagt oder versendet."""
     ergebnis = []
     for tag_ in tage:
-        a = tag(vorher, tag_, jetzt, einst, ELTERN, betrachter)
-        b = tag(nachher, tag_, jetzt, einst, ELTERN, betrachter)
+        a = tag(vorher, tag_, jetzt, einst, rolle, betrachter)
+        b = tag(nachher, tag_, jetzt, einst, rolle, betrachter)
         zeilen = []
         for ka, kb in zip(a["kinder"], b["kinder"]):
             name = kb["name"]

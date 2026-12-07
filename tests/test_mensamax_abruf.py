@@ -149,14 +149,16 @@ class Rechte(MensaMaxBasis):
         self.assertEqual(self.lesen.aufrufe, [[ERSTE_WOCHE]])
         self.assertEqual(self.lesen.konten, [["anna", "ben"]])
 
-    def test_ohne_anmeldung_und_familienbildschirm_nie(self):
-        familie = self.anmelden(test_api.FAMILIE)
-        for keks, erwartet in ((None, 401), (familie, 403)):
-            with self.subTest(erwartet=erwartet):
-                self.assertEqual(self.starten("2026-12-04", keks=keks)[0], erwartet)
-                self.assertEqual(self.status(keks=keks)[0], erwartet)
+    def test_ohne_anmeldung_nie(self):
+        self.assertEqual(self.starten("2026-12-04", keks=None)[0], 401)
+        self.assertEqual(self.status(keks=None)[0], 401)
         self.assertEqual(self.lesen.aufrufe, [])
         self.assertEqual(self.zustand._mensamax_abruf, {"zustand": "leer"})
+
+    def test_kuechentablet_darf_abrufen(self):
+        familie = self.anmelden(test_api.FAMILIE)  # Entscheidung vom 07.12.2026: Alltag wie Eltern
+        self.assertEqual(self.status(keks=familie)[0], 200)
+        self.assertNotIn(self.starten("2026-12-04", keks=familie)[0], (401, 403))
 
     def test_fremde_herkunft_wird_abgelehnt(self):
         antwort, _ = self.anfrage("POST", "/api/quellen/mensamax/abrufen", {"woche": "2026-12-04"}, keks=self.eltern,
@@ -590,7 +592,7 @@ class FortschrittUndAbbruch(MensaMaxBasis):
         status, antwort = self.anfrage_abbrechen(nr=1)
         self.assertEqual(status, 409)
         self.assertIn("kein MensaMax-Abruf", antwort["fehler"])
-        for keks, erwartet in ((None, 401), (self.anmelden(test_api.FAMILIE), 403)):
+        for keks, erwartet in ((None, 401), (self.anmelden(test_api.FAMILIE), 409)):
             antwort_, _ = self.anfrage("POST", "/api/quellen/mensamax/abbrechen", {"nr": 1}, keks=keks)
             self.assertEqual(antwort_.status, erwartet)
 
@@ -1032,10 +1034,10 @@ class MensaMaxImBrowser(MensaMaxBasis):
         weiter.set()
         seite.locator("#mensa-abruf-status").get_by_text("abgerufen für die Woche ab 30.11.2026").wait_for()
 
-    def test_familienbildschirm_hat_keinen_knopf(self):
-        seite = self.seite(test_api.FAMILIE, "pc")
+    def test_kuechentablet_hat_den_knopf_wie_eltern(self):
+        seite = self.seite(test_api.FAMILIE, "pc")  # Alltag wie Eltern (Entscheidung vom 07.12.2026)
         seite.locator(".essen-liste").wait_for()
-        self.assertEqual(seite.locator("#mensa-abrufen").count(), 0)
+        self.assertEqual(seite.locator("#mensa-abrufen").count(), 1)
 
     # ---- beide Abrufe beim Datenstand, Zeitraum, Fortschritt, Abbruch
     def datenstand_oeffnen(self, seite):
@@ -1059,12 +1061,11 @@ class MensaMaxImBrowser(MensaMaxBasis):
                 self.assertEqual(optionen, ["1 Woche", "2 Wochen", "4 Wochen", "9 Wochen (alles Abrufbare)"])
                 self.assertEqual(self.fehler, [])
 
-    def test_familienbildschirm_sieht_beim_datenstand_keinen_abruf(self):
+    def test_kuechentablet_sieht_beim_datenstand_beide_abrufe(self):
         seite = self.seite(test_api.FAMILIE, "pc", adresse="#/heute")
-        seite.locator("#stand-knopf").click()
-        seite.locator("#stand-liste").wait_for()
-        self.assertEqual(seite.locator("#stand-mensa-abrufen").count() + seite.locator("#stand-abrufen").count(), 2)  # im Aufbau da,
-        self.assertFalse(seite.locator("#stand-aktion").is_visible())  # aber verborgen; der Server verweigert ihn ohnehin (403)
+        self.datenstand_oeffnen(seite)
+        self.assertTrue(seite.locator("#stand-aktion").is_visible())
+        self.assertTrue(seite.locator("#stand-mensa-abrufen").is_visible())
 
     def test_zeitraum_fortschritt_als_text_und_abbruch(self):
         seite = self.seite(test_api.ELTERN, "handy", adresse="#/heute")
@@ -1292,10 +1293,10 @@ class MensaMaxImBrowser(MensaMaxBasis):
         self.assertNotEqual(seite.evaluate("document.activeElement.tagName"), "BODY")
         self.assertEqual(seite.evaluate("document.activeElement.id"), "inhalt")
 
-    def test_familienbildschirm_hat_keinen_einzelabruf(self):
+    def test_kuechentablet_hat_den_einzelabruf_wie_eltern(self):
         seite = self.seite(test_api.FAMILIE, "pc", adresse="#/woche/2026-12-09")
         seite.locator(".woche").wait_for()
-        self.assertEqual(seite.get_by_role("button", name=re.compile("neu abrufen")).count(), 0)
+        self.assertGreater(seite.get_by_role("button", name=re.compile("neu abrufen")).count(), 0)
 
     def test_vergangene_woche_hat_keinen_einzelabruf(self):
         seite = self.seite(test_api.ELTERN, "pc", adresse="#/woche/2026-11-25")

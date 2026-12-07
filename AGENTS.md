@@ -81,8 +81,10 @@ Antworten auf Deutsch. Priorität P0 (kritisch) bis P3 (gering).
   - Buchungen oder Abmeldungen, die doppelt ausgeführt werden, ein nicht gewähltes Kind oder
     einen nicht gewählten Tag betreffen oder einen Erfolg melden, der beim Anbieter nicht
     bestätigt ist.
-  - Fehlende Rechteprüfung auf dem Server; vertrauliche Daten (Guthaben, private Termine,
-    Gesundheitsgründe) in Antworten für gemeinsam genutzte Geräte.
+  - Fehlende Rechteprüfung auf dem Server; Titel privater Termine, private Gründe der
+    Erwachsenen oder der Grund einer Krankheit in Antworten für das Küchentablet (Guthaben, Preise
+    und die übrigen Notizen zu Ausnahmen der Kinder darf es seit 07.12.2026 sehen,
+    `DEVELOPMENT_GUIDELINES.md` Abschnitt 1).
   - Ein Abruffehler oder veralteter Stand wird als „nicht bestellt“, „abgesagt“ oder „geklärt“
     angezeigt statt als „Stand unbekannt“.
 - **P2 – melden:** fehlende Tests für geänderte Regeln (Kita-Tage, Essensstatus, Ausnahmen,

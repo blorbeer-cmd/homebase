@@ -755,15 +755,29 @@ class Neustart(BuchenBasis):
 
 
 class RechteUndSchalter(BuchenBasis):
-    def test_rechte_familienbildschirm_403_ohne_anmeldung_401(self):
-        familie = self.anmelden(test_api.FAMILIE)
+    def test_ohne_anmeldung_401(self):
         for pfad in ("/api/essen/vorschau", "/api/essen/bestellen", "/api/essen/nachlesen"):
             with self.subTest(pfad=pfad):
                 koerper = {**self.tage(("anna", FREITAG)), "anfrage_id": "auftrag-0001"}
-                self.assertEqual(self.api("POST", pfad, koerper, keks=familie)[0], 403)
                 self.assertEqual(self.api("POST", pfad, koerper, keks="")[0], 401)
-        self.assertEqual(self.api("GET", "/api/essen/auftrag?id=auftrag-0001", keks=familie)[0], 403)
+        self.assertEqual(self.api("GET", "/api/essen/auftrag?id=auftrag-0001", keks="")[0], 401)
         self.assertEqual((self.anbieter.aufrufe, self.zeilen()), ([], []))
+
+    def test_kuechentablet_bestellt_wie_eltern_und_nie_doppelt(self):
+        # Entscheidung vom 07.12.2026: Das Küchentablet bestellt mit derselben Vorschau und Bestätigung wie die Eltern.
+        self.eltern = self.anmelden(test_api.FAMILIE)
+        ohne_bestaetigung = {**self.tage(("anna", FREITAG)), "anfrage_id": "tablet-0001"}
+        self.assertEqual(self.api("POST", "/api/essen/bestellen", ohne_bestaetigung)[0], 400)
+        self.assertEqual(self.anbieter.aufrufe, [])
+        status, e = self.senden(("anna", FREITAG), anfrage_id="tablet-0002")
+        self.assertEqual(status, 201, e)
+        self.assertEqual(self.zustaende(), {("anna", "2026-12-04"): "bestaetigt"})
+        aufrufe = len(self.anbieter.aufrufe)
+        status, e = self.senden(("anna", FREITAG), anfrage_id="tablet-0002")  # doppelt gedrückt
+        self.assertEqual((status, e["wiederholt"]), (200, True))
+        self.assertEqual(len(self.anbieter.aufrufe), aufrufe)
+        status, auftrag = self.api("GET", "/api/essen/auftrag?id=tablet-0002")
+        self.assertEqual((status, auftrag["status"]), (200, "fertig"))
 
     def test_sitzung_meldet_buchen(self):
         self.assertTrue(self.api("GET", "/api/sitzung")[1]["buchen"])
@@ -808,11 +822,12 @@ class Ausgeschaltet(BuchenBasis):
             status, e = self.api("POST", pfad, {**self.tage(("anna", FREITAG)), "anfrage_id": "auftrag-0001"})
             self.assertEqual(status, 409, pfad)
             self.assertIn("Lesebetrieb", e["fehler"])
-            self.assertEqual(self.api("POST", pfad, {}, keks=self.anmelden(test_api.FAMILIE))[0], 403)
-        # Nachlesen sendet nie und bleibt erlaubt; ohne offene Aufträge gibt es nichts zu tun.
+            self.assertEqual(self.api("POST", pfad, {}, keks=self.anmelden(test_api.FAMILIE))[0], 409)
+        # Nachlesen sendet nie und bleibt erlaubt, auch fürs Küchentablet; ohne offene Aufträge gibt es nichts zu tun.
         status, e = self.api("POST", "/api/essen/nachlesen", {})
         self.assertEqual((status, e["offen"]), (200, False), e)
-        self.assertEqual(self.api("POST", "/api/essen/nachlesen", {}, keks=self.anmelden(test_api.FAMILIE))[0], 403)
+        status, e = self.api("POST", "/api/essen/nachlesen", {}, keks=self.anmelden(test_api.FAMILIE))
+        self.assertEqual((status, e["offen"]), (200, False), e)
         self.assertEqual((self.zeilen(), self.anbieter.aufrufe), ([], []))
 
     def test_offener_auftrag_wird_ohne_schalter_nur_lesend_geklaert(self):
