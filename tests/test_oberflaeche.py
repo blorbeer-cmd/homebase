@@ -3777,5 +3777,125 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("heading", name="Heute").wait_for()
         self.assertNotIn("Guthaben", seite.locator("main").inner_text())
 
+    def test_offene_abmeldung_wird_beim_start_und_zurueckkehren_fortgesetzt(self):
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        seite.route("**/api/abmelden", lambda route: route.abort("internetdisconnected"))
+        seite.get_by_role("link", name="Profil").click()
+        seite.get_by_role("button", name="Abmelden").click()
+        seite.get_by_text("Die Abmeldung ist noch offen.", exact=False).wait_for()
+        # Server wieder erreichbar: Der Start schließt die offene Abmeldung ohne Knopfdruck ab.
+        seite.unroute("**/api/abmelden")
+        seite.reload()
+        seite.get_by_label("Zugangscode").wait_for()
+        self.assertEqual(seite.evaluate("localStorage.getItem('homebase-abmeldung-ausstehend')"), None)
+        # Zurückkehren in die App (z. B. nach der Anmeldung beim Fernzugang im Browser) setzt sie ebenfalls fort.
+        seite.get_by_label("Zugangscode").fill(CODES[ELTERN])
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.get_by_role("heading", name="Heute").wait_for()
+        seite.route("**/api/abmelden", lambda route: route.abort("internetdisconnected"))
+        seite.get_by_role("link", name="Profil").click()
+        seite.get_by_role("button", name="Abmelden").click()
+        seite.get_by_text("Die Abmeldung ist noch offen.", exact=False).wait_for()
+        seite.unroute("**/api/abmelden")
+        seite.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        seite.get_by_label("Zugangscode").wait_for()
+
+    def test_abmeldung_vom_fernzugang_abgelehnt_nennt_den_ausweg(self):
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        # Cloudflare Access mit abgelaufener Anmeldung: Umleitung zur Anmeldeseite bzw. 401 ohne Meldung von homebase.
+        ablehnungen = [
+            {"status": 302, "headers": {"Location": "https://anmeldung.example.org/login"}},
+            {"status": 401, "content_type": "text/html", "body": "<html>Forbidden</html>"},
+        ]
+        for nummer, antwort in enumerate(ablehnungen):
+            with self.subTest(status=antwort["status"]):
+                seite.route("**/api/abmelden", lambda route, _anfrage=None, a=antwort: route.fulfill(**a))
+                if nummer == 0:
+                    seite.get_by_role("link", name="Profil").click()
+                    seite.get_by_role("button", name="Abmelden").click()
+                else:
+                    seite.reload()  # der Start versucht die offene Abmeldung erneut
+                seite.get_by_text("Der Fernzugang verlangt zuerst eine neue Anmeldung.", exact=False).wait_for()
+                self.assertIn("bei Cloudflare an", seite.locator("main").inner_text())
+                self.assertFalse(seite.get_by_label("Zugangscode").is_visible())
+                self.assertNotIn("Guthaben", seite.locator("main").inner_text())
+                seite.unroute("**/api/abmelden")
+        seite.get_by_role("button", name="Erneut versuchen").click()
+        seite.get_by_label("Zugangscode").wait_for()
+
+    def test_anstoss_waehrend_laufender_abmeldung_wird_nachgeholt(self):
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        gehalten = []
+
+        def erste_halten(route):  # nur der erste Versuch hängt, alle weiteren erreichen den Server
+            if gehalten:
+                route.continue_()
+            else:
+                gehalten.append(route)
+
+        seite.route("**/api/abmelden", erste_halten)
+        seite.get_by_role("link", name="Profil").click()
+        with seite.expect_request("**/api/abmelden"):
+            seite.get_by_role("button", name="Abmelden").click()
+        for _ in range(200):  # der Route-Handler läuft erst bei der nächsten Rückfrage an den Browser
+            if gehalten:
+                break
+            seite.evaluate("1")
+        # Verbindung zurück, während der erste Versuch noch hängt; danach scheitert dieser.
+        seite.evaluate("window.dispatchEvent(new Event('online'))")
+        gehalten[0].abort("internetdisconnected")
+        seite.get_by_label("Zugangscode").wait_for()
+        self.assertEqual(seite.evaluate("localStorage.getItem('homebase-abmeldung-ausstehend')"), None)
+
+    def test_offene_abmeldung_laeuft_browserweit_nur_einmal(self):
+        erster = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        erster.route("**/api/abmelden", lambda route: route.abort("internetdisconnected"))
+        erster.get_by_role("link", name="Profil").click()
+        erster.get_by_role("button", name="Abmelden").click()
+        erster.get_by_text("Die Abmeldung ist noch offen.", exact=False).wait_for()
+        erster.unroute("**/api/abmelden")
+        # Ein zweiter Tab startet mit der offenen Abmeldung; seine Anfrage hängt.
+        zweiter = erster.context.new_page()
+        gehalten = []
+        zweiter.route("**/api/abmelden", lambda route: gehalten.append(route))
+        with zweiter.expect_request("**/api/abmelden"):
+            zweiter.goto(self.basis + "/")
+        for _ in range(200):
+            if gehalten:
+                break
+            zweiter.evaluate("1")
+        # Der erste Tab versucht es erneut: Er wartet, bis der zweite fertig ist, statt parallel abzumelden.
+        erster.get_by_role("button", name="Erneut versuchen").click()
+        erster.get_by_text("Abmeldung läuft", exact=False).wait_for()
+        wartet = "async () => (await navigator.locks.query()).pending.some((l) => l.name === 'homebase-abmeldung')"
+        self.assertTrue(any(erster.evaluate(wartet) for _ in range(200)), "erster Tab wartet nicht auf den laufenden Versuch")
+        self.assertEqual(erster.get_by_label("Zugangscode").count(), 0)
+        gehalten[0].continue_()
+        erster.get_by_label("Zugangscode").wait_for()
+        zweiter.get_by_label("Zugangscode").wait_for()
+        # Neue Sitzung im ersten Tab bleibt bestehen: Keine verspätete Abmeldeantwort löscht ihr Cookie.
+        erster.get_by_label("Zugangscode").fill(CODES[ELTERN])
+        erster.get_by_role("button", name="Anmelden").click()
+        erster.get_by_role("heading", name="Heute").wait_for()
+        erster.reload()
+        erster.get_by_role("heading", name="Heute").wait_for()
+
+    def test_abmeldung_ohne_schreibbaren_speicher_meldet_trotzdem_ab(self):
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        # Volle Speicherquote: Die Marke der offenen Abmeldung lässt sich nicht schreiben, Lesen geht weiter.
+        seite.evaluate("""() => {
+          const original = Storage.prototype.setItem;
+          Storage.prototype.setItem = function (schluessel, wert) {
+            if (schluessel === "homebase-abmeldung-ausstehend") throw new DOMException("voll", "QuotaExceededError");
+            return original.call(this, schluessel, wert);
+          };
+        }""")
+        seite.get_by_role("link", name="Profil").click()
+        with seite.expect_response("**/api/abmelden"):
+            seite.get_by_role("button", name="Abmelden").click()
+        seite.get_by_label("Zugangscode").wait_for()
+        seite.reload()
+        seite.get_by_label("Zugangscode").wait_for()
+
 if __name__ == "__main__":
     unittest.main()
