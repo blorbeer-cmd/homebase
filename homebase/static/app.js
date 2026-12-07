@@ -3639,6 +3639,10 @@ function automatikKarte() {
       meldung.textContent = "Preisgrenze bitte als Betrag angeben, z. B. 4,00.";
       return preis.focus();
     }
+    // Während des Speicherns gesperrt: Ein zweiter Wunsch mit demselben alten Ausgangsstand ginge sonst verloren.
+    const felder = [ein, wochen, preis, speichern];
+    felder.forEach((f) => { f.disabled = true; });
+    form.setAttribute("aria-busy", "true");
     try {
       const a = await api("/api/essen/automatik", { method: "PUT",
         body: JSON.stringify({ ein: ein.checked, wochen_voraus: Number(wochen.value), preis_max_cent: cent, basis: geladen }) });
@@ -3649,6 +3653,9 @@ function automatikKarte() {
       if (sitzung !== zustand.sitzung) return;
       if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
       meldung.textContent = fehler.message;
+    } finally {
+      felder.forEach((f) => { f.disabled = false; });
+      form.removeAttribute("aria-busy");
     }
   });
   return el("section", { class: "panel einstellungen-panel", id: "automatik" }, form);

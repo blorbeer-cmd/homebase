@@ -409,13 +409,21 @@ class Zustand:
         """Kennung für den nächsten Versuch der Zielwoche, oder None, wenn sie erledigt ist. Jeder Versuch mit Buchungsauftrag hat
         eine eigene Kennung; ein Versuch, bei dem MensaMax nichts annehmen konnte (nichts gesendet, Stand unbekannt), ist mit
         „wiederholen“ markiert und gibt die Woche für den nächsten frei. Alles andere schließt die Woche ab."""
+        marke = self.speicher.automatik_woche() or {}
         for versuch in range(1, automatik_modul.VERSUCHE + 1):
             kennung = automatik_modul.anfrage_id(ziel, versuch)
             ergebnis = self.speicher.bestellanfrage_laden(kennung)
-            if ergebnis is None and not self.speicher.buchungen(kennung):
+            zeilen = self.speicher.buchungen(kennung)
+            if ergebnis is None and not zeilen:
                 return kennung
-            if ergebnis is None or not ergebnis.get("wiederholen"):
-                return None
+            if ergebnis is not None and ergebnis.get("wiederholen"):
+                continue
+            # Abgebrochener Lauf (z. B. Neustart vor dem ersten Klick): nichts gesendet, nichts offen und nicht abgeschlossen.
+            # Ein neuer Versuch ist sicher, er liest und prüft alles neu; gesendete oder unklare Aufträge sperren weiter.
+            if (zeilen and not any(b["gesendet"] for b in zeilen) and not any(b["zustand"] in speicher_modul.BUCHUNG_OFFEN for b in zeilen)
+                    and marke.get("kennung") == kennung and not marke.get("abgeschlossen")):
+                continue
+            return None
         return None
 
     def automatik_woche_gelaufen(self, jetzt: datetime) -> bool:
@@ -595,7 +603,7 @@ class Zustand:
                                      + (" – neuer Versuch folgt" if wiederholen else ""), self.jetzt())
         if wiederholen:
             return "wiederholen"
-        if zeilen and gesendet == 0 and all(b["grund"] == automatik_modul.VORLAUF_GEAENDERT for b in zeilen):
+        if zeilen and gesendet == 0 and any(b["grund"] == automatik_modul.VORLAUF_GEAENDERT for b in zeilen):
             return "vorlauf"
         return "fertig"
 
@@ -637,6 +645,16 @@ class Zustand:
             gesehen.add(woche)
             unbekannt = ergebnis.get("unklar", []) + ergebnis.get("stand_unbekannt", [])
             ueber = ergebnis.get("uebersprungen", [])
+            # Gesendet, als nicht bestellt geschlossen, aber MensaMax zeigt „bestellt“ (Auftrag ohne sichere Zuordnung): nie als
+            # „nicht bestellt“ anzeigen, sondern als unklar mit dem gelesenen Stand.
+            gesendet = {(b["kind"], b["datum"]) for b in self.speicher.buchungen(kennung) if b["gesendet"]}
+            for z in ergebnis.get("nicht_gebucht", []):
+                if (z["kind"], z["datum"]) not in gesendet:  # nie gesendet: sicher nicht von der Automatik bestellt
+                    continue
+                eintrag = regeln.essen_eintrag(self.daten, z["kind"], date.fromisoformat(z["datum"]))
+                if eintrag is not None and not eintrag.get("abruf_fehler") and eintrag.get("status") == regeln.BESTELLT:
+                    unbekannt = unbekannt + [{**z, "grund": "MensaMax zeigt das Essen als bestellt; ob die Automatik es bestellt hat, ist "
+                                                            f"unklar ({z['grund']}) – bitte in MensaMax prüfen."}]
             anders = {(z["kind"], z["datum"]) for z in unbekannt + ueber}
             antwort["ergebnisse"].append({
                 "woche": woche, "stand": erstellt, "fehler": ergebnis.get("fehler"), "gebucht": ergebnis.get("gebucht", []),

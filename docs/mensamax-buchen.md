@@ -118,8 +118,10 @@ Voraus“ (1 bis 8 Wochen, Standard 4) und die Preisgrenze je Essen (Pflicht zum
    nachgeholt. Der Lauf gehört zur Web-App (Hintergrundlauf, jede Minute geprüft); der Zeitplan-Dienst bucht weiter nie.
 2. Zielwoche: Montag der laufenden Woche plus „Wie weit im Voraus“. Je Kalenderwoche gibt es höchstens einen Lauf, der etwas
    sendet: Die Woche wird vor dem ersten möglichen Senden mit dem Auftrag gespeichert und gilt auch nach einem Abbruch, Neustart
-   oder geänderten Vorlauf als gelaufen. Hat ein Lauf nichts gesendet, weil der Vorlauf vor dem ersten Klick geändert wurde,
-   darf die neue Zielwoche in derselben Woche noch laufen. Jede Zielwoche wird nur einmal bestellt.
+   oder geänderten Vorlauf als gelaufen, sobald ein Tag gesendet wurde. Hat ein Lauf nichts gesendet, weil der Vorlauf vor dem
+   ersten Klick geändert wurde (auch wenn einzelne Tage aus anderen Gründen ausgelassen wurden), darf die neue Zielwoche in
+   derselben Woche noch laufen. Bricht ein Lauf nach der Planung und vor dem ersten Klick ab (Neustart), wird die Zielwoche mit
+   einem neuen Versuch erneut gelesen und bestellt; gesendete oder noch offene Aufträge sperren sie weiter. Jede Zielwoche wird nur einmal bestellt.
    Kennung `auto-JJJJ-MM-TT`, weitere Versuche `…-v2` bis `…-v4`. Aufträge von Hand dürfen keine Kennung mit `auto-` verwenden.
 3. Unter der Sperre `abruf.allein` wird zuerst die Zielwoche bei MensaMax gelesen (der geplante Abruf liest nur die
    laufende und nächste Woche).
@@ -137,10 +139,12 @@ Voraus“ (1 bis 8 Wochen, Standard 4) und die Preisgrenze je Essen (Pflicht zum
 lesbar oder fehlen Programme oder Zugangsdaten, gibt es bis zu vier Versuche im Abstand von 30 Minuten; beim letzten
 Versuch wird mit dem gelesenen Stand entschieden; Tage ohne belastbaren Stand stehen als „Stand unbekannt“ im Ergebnis, nie
 als „nicht bestellt“. Dasselbe gilt, wenn MensaMax beim Bestellen selbst nicht erreichbar ist: Wurde dabei nichts gesendet,
-bleibt die Woche offen und wird erneut versucht. Ein Tag, den MensaMax beim Bestellen schon als bestellt zeigt, steht als
+bleibt die Woche offen und wird erneut versucht. Wurde ein Tag gesendet und später ohne sichere Zuordnung als
+„nicht bestellt“ geschlossen, MensaMax zeigt ihn aber als bestellt, steht er als „Stand unbekannt“ da. Ein Tag, den MensaMax beim Bestellen schon als bestellt zeigt, steht als
 „schon bestellt“ da. Das Protokoll nennt geplante, tatsächlich gesendete und bestätigte Tage.
 
 **Ergebnis:** Profil → Einstellungen zeigt den nächsten Lauf und die vier zuletzt gelaufenen Wochen je Kind und Tag als
 bestellt, nicht bestellt (mit Grund), Stand unbekannt oder ausgelassen (schon bestellt, keine Kita, Ausnahme). Ein älteres,
-noch offenes Profilformular übernimmt nur die darin geänderten Felder; Speichern geht erst, wenn die Einstellung geladen ist. Gebuchte Tage stehen wie jeder Abruf in Heute, Tag und Woche. Push-Nachrichten gibt es noch
+noch offenes Profilformular übernimmt nur die darin geänderten Felder; Speichern geht erst, wenn die Einstellung geladen ist,
+und während des Speicherns ist das Formular gesperrt. Gebuchte Tage stehen wie jeder Abruf in Heute, Tag und Woche. Push-Nachrichten gibt es noch
 nicht (Erinnerungen, Etappe D).

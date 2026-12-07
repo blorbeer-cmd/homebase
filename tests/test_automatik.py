@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 from datetime import date, datetime, timedelta
 
-from homebase import automatik, regeln, server
+from homebase import automatik, buchen, regeln, server
 from homebase.quellen import mensamax
 
 from . import test_api
@@ -313,6 +313,62 @@ class Lauf(AutomatikBasis):
         self.assertIsNone(self.zustand.automatik_pruefen())  # dieselbe Kalenderwoche: kein zweiter kostenpflichtiger Lauf
         self.assertEqual(len(self.anbieter.gesendet), 10)
 
+    def test_neustart_nach_der_planung_vor_dem_ersten_senden_versucht_die_zielwoche_erneut(self):
+        self.einschalten()
+
+        def abbruch_vor_dem_klick(kind, tag):
+            raise SystemExit("Prozess beendet")  # Neustart: geplant, nichts gesendet, Lauf nicht abgeschlossen
+
+        self.anbieter.vor_hook = abbruch_vor_dem_klick
+        with self.assertRaises(SystemExit):
+            self.zustand.automatik_pruefen()
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.anbieter.vor_hook = None
+        # Neuer Prozess: die Klärung schließt die ungesendeten Zeilen als nicht gebucht
+        sp = self.zustand.speicher
+        for b in self.zeilen(automatik.anfrage_id(ZIEL)):
+            sp.buchung_setzen(b["anfrage_id"], b["kind"], b["datum"], "nicht_gebucht", "Nicht gesendet (Neustart).", JETZT)
+        self.zustand._auto["laeuft"] = False
+        self.assertFalse(self.zustand.automatik_woche_gelaufen(self.zustand.jetzt()))
+        self.assertEqual(self.zustand.automatik_ziel(ZIEL), automatik.anfrage_id(ZIEL, 2))
+        self.assertEqual(self.zustand.automatik_pruefen(), "fertig")
+        self.assertEqual(len(self.anbieter.gesendet), 10)
+        # Gesendete Aufträge sperren die Zielwoche weiter
+        self.assertIsNone(self.zustand.automatik_ziel(ZIEL))
+
+    def test_vorlauf_geaendert_und_ein_tag_schon_bestellt_laesst_die_neue_woche_zu(self):
+        self.einschalten()
+        geaendert = []
+
+        def vor_klick(kind, tag):
+            if not geaendert:
+                geaendert.append(self.api("PUT", "/api/essen/automatik", {"wochen_voraus": 5})[0])
+
+        self.lesen_mit(lambda: self.anbieter.bestellt.add(("anna", ZIEL)))  # MensaMax lehnt diesen Tag schon vorher ab
+        self.anbieter.vor_hook = vor_klick
+        self.zustand.automatik_pruefen()
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.anbieter.vor_hook = None
+        self.assertEqual(self.api("GET", "/api/essen/automatik")[1]["zielwoche"], "2027-01-04")
+        self.assertEqual(self.zustand.automatik_pruefen(), "fertig")
+        self.assertEqual({t for _, t in self.gesendet()}, {date(2027, 1, 4) + timedelta(days=i) for i in range(5)})
+
+    def test_gesendet_und_ohne_zuordnung_geschlossen_aber_bestellt_heisst_stand_unbekannt(self):
+        self.einschalten()
+        self.anbieter.nebenwirkung = {("anna", ZIEL)}  # weitere Tage geändert: manuell zu prüfen
+        self.zustand.automatik_pruefen()
+        kennung = automatik.anfrage_id(ZIEL)
+        # Gemeinsame Klärung: Erfolg lässt sich dem Auftrag nicht sicher zuordnen, Zeile wird als nicht gebucht geschlossen
+        sp = self.zustand.speicher
+        sp.buchung_setzen(kennung, "anna", ZIEL.isoformat(), "nicht_gebucht", "Nicht sicher zuzuordnen.", JETZT, nur_aus=("unklar",))
+        buchen.ergebnis_erneuern(sp, self.zustand.daten, kennung, sp.bestellanfrage_laden(kennung), JETZT)
+        self.assertIn(("anna", ZIEL), self.anbieter.bestellt)
+        self.zustand.daten = sp.daten()
+        ergebnis = self.api("GET", "/api/essen/automatik")[1]["ergebnisse"][0]
+        self.assertNotIn(("anna", "2026-12-28"), {(n["kind"], n["datum"]) for n in ergebnis["nicht_gebucht"]})
+        grund = next(u["grund"] for u in ergebnis["unklar"] if (u["kind"], u["datum"]) == ("anna", "2026-12-28"))
+        self.assertIn("MensaMax zeigt das Essen als bestellt", grund)
+
     def test_offener_anderer_auftrag_heisst_stand_unbekannt(self):
         sp = self.zustand.speicher
         sp.buchung_planen("hand-00001", "bestellen", [("anna", ZIEL.isoformat(), 380)], JETZT, sp.mensamax_kennzeichen())
@@ -449,6 +505,32 @@ class OberflaecheAutomatik(AutomatikBasis):
         karte = seite.locator("#automatik")
         karte.get_by_text("Automatik nicht geladen", exact=False).wait_for()
         self.assertTrue(karte.get_by_role("button", name="Automatik speichern").is_disabled())
+
+    def test_waehrend_des_speicherns_ist_das_formular_gesperrt(self):
+        seite = self.seite(HANDY)
+        gehalten = []
+        seite.route("**/api/essen/automatik", lambda route: gehalten.append(route) if route.request.method == "PUT" else route.continue_())
+        ansicht_oeffnen(seite, "#/profil/einstellungen")
+        karte = seite.locator("#automatik")
+        karte.get_by_text("Ausgeschaltet", exact=False).wait_for()
+        seite.get_by_role("checkbox", name="Automatisch bestellen").check()
+        seite.get_by_label("Preisgrenze je Essen (€)").fill("4,00")
+        karte.get_by_role("button", name="Automatik speichern").click()
+        seite.wait_for_function("() => document.querySelector('#a-ein').disabled")
+        for feld in (seite.get_by_role("checkbox", name="Automatisch bestellen"), seite.get_by_label("Wie weit im Voraus"),
+                     seite.get_by_label("Preisgrenze je Essen (€)"), karte.get_by_role("button", name="Automatik speichern")):
+            self.assertTrue(feld.is_disabled())
+        self.assertEqual(len(gehalten), 1)
+        gehalten[0].continue_()
+        karte.get_by_text("Gespeichert.").wait_for()
+        self.assertTrue(seite.get_by_role("checkbox", name="Automatisch bestellen").is_enabled())
+        seite.get_by_role("checkbox", name="Automatisch bestellen").uncheck()  # zweiter Wunsch mit dem neuen Ausgangsstand
+        with seite.expect_request(lambda r: r.method == "PUT" and r.url.endswith("/api/essen/automatik")):
+            karte.get_by_role("button", name="Automatik speichern").click()
+        self.assertEqual(len(gehalten), 2)
+        gehalten[1].continue_()
+        karte.get_by_text("Ausgeschaltet", exact=False).wait_for()
+        self.assertFalse(self.zustand.automatik.ein)
 
     def test_einschalten_im_profil_und_ergebnis_sehen(self):
         for groesse in (HANDY, PC):
