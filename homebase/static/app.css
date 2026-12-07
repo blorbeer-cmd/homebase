@@ -99,6 +99,9 @@ a { color: var(--plum); }
 .profil-link:hover, .profil-link[aria-current="page"] { background: var(--lilac); color: var(--plum); }
 .appbar-rechts { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-1); }
 .profil-link { padding: 0 var(--space-3); }
+/* Umschalter „Dashboard“ (große Übersicht für die Küche); gedrückt wie ein aktiver Reiter */
+.dashboard-knopf { min-height: var(--touch); padding: 0 var(--space-3); font-weight: 600; }
+.dashboard-knopf[aria-pressed="true"] { background: var(--lilac); color: var(--plum); }
 .profil-symbol { display: inline-flex; }
 .ghost, .primary, .nav-btn {
   min-height: var(--touch); border-radius: var(--radius-s); padding: 0 var(--space-3);
@@ -304,7 +307,7 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   html:has(.handy-nav:not([hidden])) { scroll-padding-bottom: calc(112px + var(--handy-markier-platz, 0px)); }
   .persoenlicher-zugang .appbar { display: block; padding-block: 0; }
   .persoenlicher-zugang .appbar:not(:has(.stand-wrap:not([hidden]))) { display: none; }
-  .persoenlicher-zugang .appbar :is(.brand, nav, .profil-link) { display: none; }
+  .persoenlicher-zugang .appbar :is(.brand, nav, .profil-link, .dashboard-knopf) { display: none; }
   .persoenlicher-zugang main { padding-bottom: calc(var(--handy-nav-hoehe) + var(--space-3)); }
   .persoenlicher-zugang main:has(> .handy-kopf) { padding: 0 var(--space-3) calc(var(--handy-nav-hoehe) + var(--space-3)); }
   .persoenlicher-zugang main:has(> .handy-datumsleiste:not([hidden])) {

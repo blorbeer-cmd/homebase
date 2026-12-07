@@ -9,7 +9,12 @@ Abweichung melden.
 ## 1. Ziele – in dieser Reihenfolge
 
 1. **Datenschutz und Rechte:** Kinderdaten, Gesundheitsgründe, Guthaben und private Termine
-   sehen nur berechtigte Personen. Gemeinsam genutzte Geräte erhalten diese Daten gar nicht.
+   sehen nur berechtigte Personen. Ausnahme Küchentablet (Entscheidung des Nutzers vom 07.12.2026,
+   Ergänzung zu `GEMEINSAME_REGELN.md` Abschnitt 7): Es steht im Haushalt und darf im Alltag alles,
+   was Eltern dürfen (Ausnahmen, Essen bestellen, Termine umplanen, Abrufen), und sieht dafür
+   Guthaben, Preise und Notizen zu Ausnahmen der Kinder. Titel privater Termine und private Gründe
+   der Erwachsenen erhält es nie; Familie, Quellen, Einstellungen, Wochenrhythmus und Codes bleiben
+   den Eltern vorbehalten.
 2. **Verlässliche Aussagen:** Ein falscher Erfolg ist schlimmer als „Stand unbekannt“. Jede
    Anzeige nennt Quelle und Stand; Aktionen werden beim Anbieter erneut gelesen und pro Kind und
    Tag bestätigt.
@@ -28,7 +33,7 @@ Bei Zielkonflikten gewinnt die weiter oben stehende Priorität.
 | Datenhaltung | seit Etappe B SQLite (`homebase.sqlite3` im Datenordner) für Wochenrhythmus und Ausnahmen; jede Änderung wird vor dem Schreiben vollständig geprüft | ein Dienst mit SQLite auf dem Home-Lab-Server; je Eintrag Quelle, Abrufzeit, Gültigkeit | Rollen und Geräte |
 | Web-App (seit Etappe A) | Python 3.12 nur mit Standardbibliothek (`http.server`, `zoneinfo`), Zusatzpaket nur `tzdata`; Ordner `homebase/` | – | Framework erst bei belegtem Bedarf |
 | Oberfläche | eigene responsive Webansicht nach `DESIGN.md`: HTML, CSS und JavaScript ohne Framework, ohne fremde CDN, Systemschriften (keine Schriftdateien) | – | Basis eigene App oder Yuvomi-Modul (Prüfung laut Marktvergleich) |
-| Zugänge | Persönliche Elternzugänge und Lesekonto fürs Küchentablet per Code, Sitzung als `HttpOnly`-Cookie. Die API prüft Rolle und Identität. Persönliche Codes sind in der App änderbar und werden nur als Hash (PBKDF2-SHA256, 600 000 Durchläufe) im Datenordner gespeichert. Der gemeinsame Eltern-Code ist nur vor der Umstellung verfügbar | – | Anbindung an Home-Lab-Anmeldung |
+| Zugänge | Persönliche Elternzugänge und Gerätezugang fürs Küchentablet (Alltag wie Eltern, ohne Profil-Einstellungen) per Code, Sitzung als `HttpOnly`-Cookie. Die API prüft Rolle und Identität. Persönliche Codes sind in der App änderbar und werden nur als Hash (PBKDF2-SHA256, 600 000 Durchläufe) im Datenordner gespeichert. Der gemeinsame Eltern-Code ist nur vor der Umstellung verfügbar | – | Anbindung an Home-Lab-Anmeldung |
 | Auslieferung | Container-Image mit fester Version, Betrieb über das Home-Lab-Repo (ADR 0005); Basis `python:3.12.16-slim-trixie` mit Prüfsumme (Stand 11/2026). Seit 12/2026 automatisch: Nach jedem Merge auf `main` mit grüner QA veröffentlicht die CI das Image privat in der GitHub Container Registry (`:main` und feste Version `:main-JJJJMMTT-<commit>` mit dem Datum des Commits, Ablauf `image.yml`); der Home-Lab-Server folgt `:main` von selbst (Home-Lab-Repo, ADR 0006) | – | – |
 
 Neue Plattformen, Frameworks oder größere Abhängigkeiten nur mit Nutzen, Folgenabschätzung und

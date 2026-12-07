@@ -206,10 +206,10 @@ class PlanenApi(ServerTest):
         planung = self.json("GET", "/api/planung")
         self.assertEqual([a["id"] for a in planung["ausnahmen"]].count(antwort["id"]), 1)
 
-        # Familienbildschirm sieht die Wirkung, aber nicht den Anlass.
+        # Das Küchentablet sieht Wirkung und Notiz der Ausnahme eines Kindes wie die Eltern (Entscheidung vom 07.12.2026).
         familie = self.anmelden(FAMILIE)
         _, inhalt = self.anfrage("GET", "/api/tag?datum=2026-12-02", keks=familie)
-        self.assertNotIn("Arzttermin", inhalt)
+        self.assertIn("Arzttermin", inhalt)
 
         self.json("DELETE", f"/api/ausnahmen/{antwort['id']}")
         self.json("DELETE", f"/api/ausnahmen/{antwort['id']}", status=404)
@@ -265,7 +265,7 @@ class PlanenApi(ServerTest):
                 self.assertNotIn("Traceback", antwort["fehler"])
         self.assertEqual(self.json("GET", "/api/planung")["versionen"], ["2026-09-01"])
 
-    def test_zeitraum_vorschau_nur_eltern_und_ohne_buchung(self):
+    def test_zeitraum_vorschau_ohne_buchung(self):
         anfrage = {"kinder": ["mila", "jonas"], "von": "2026-11-30", "bis": "2026-12-06", "wochentage": ["mo", "di", "mi", "do", "fr"]}
         vorher = json.dumps(self.zustand.daten["essen"], default=str)
         v = self.json("POST", "/api/essen/vorschau", anfrage)
@@ -273,8 +273,10 @@ class PlanenApi(ServerTest):
         jonas = v["kinder"][1]
         self.assertEqual({t["datum"]: t["text"] for t in jonas["tage"]}["2026-12-03"], "wird bestellt")
         self.assertEqual(json.dumps(self.zustand.daten["essen"], default=str), vorher)
-        familie = self.anmelden(FAMILIE)
-        self.assertEqual(self.anfrage("POST", "/api/essen/vorschau", anfrage, keks=familie)[0].status, 403)
+        familie = self.anmelden(FAMILIE)  # Küchentablet: gleiche Vorschau, ebenfalls ohne Buchung
+        antwort, inhalt = self.anfrage("POST", "/api/essen/vorschau", anfrage, keks=familie)
+        self.assertEqual((antwort.status, json.loads(inhalt)["kinder"]), (200, v["kinder"]))
+        self.assertEqual(json.dumps(self.zustand.daten["essen"], default=str), vorher)
         for fehler in ({**anfrage, "kinder": []}, {**anfrage, "kinder": ["fremd"]}, {**anfrage, "wochentage": ["xx"]},
                        {**anfrage, "bis": "2026-11-01"}, {**anfrage, "bis": "2027-12-31"}, {**anfrage, "extra": 1}):
             with self.subTest(fehler=fehler):
@@ -305,8 +307,9 @@ class PlanenApi(ServerTest):
         self.assertEqual(neu["gebucht"], [])
         self.assertEqual(neu["schon_bestellt"], 8)
         # Rechte und Eingaben.
-        familie = self.anmelden(FAMILIE)
-        self.assertEqual(self.anfrage("POST", "/api/essen/bestellen", anfrage, keks=familie)[0].status, 403)
+        familie = self.anmelden(FAMILIE)  # Küchentablet bestellt wie die Eltern; dieselbe Anfrage bucht auch dort nicht doppelt
+        antwort, inhalt = self.anfrage("POST", "/api/essen/bestellen", anfrage, keks=familie)
+        self.assertEqual((antwort.status, json.loads(inhalt)["wiederholt"]), (200, True))
         self.assertEqual(self.anfrage("POST", "/api/essen/bestellen", anfrage)[0].status, 401)
         ohne_id = {k: v for k, v in anfrage.items() if k != "anfrage_id"}
         self.json("POST", "/api/essen/bestellen", ohne_id, status=400)
@@ -795,9 +798,9 @@ class PlanenApi(ServerTest):
                 faden.join(5)
         self.assertEqual(sonntag()["essen"], vorher["essen"])
 
-    def test_auftragsstatus_nur_fuer_eltern(self):
-        familie = self.anmelden(FAMILIE)
-        self.assertEqual(self.anfrage("GET", "/api/essen/auftrag?id=irgendeine-01", keks=familie)[0].status, 403)
+    def test_auftragsstatus_nur_angemeldet(self):
+        familie = self.anmelden(FAMILIE)  # Küchentablet bestellt wie die Eltern, also darf es auch nachsehen
+        self.assertNotIn(self.anfrage("GET", "/api/essen/auftrag?id=irgendeine-01", keks=familie)[0].status, (401, 403))
         self.assertEqual(self.anfrage("GET", "/api/essen/auftrag?id=irgendeine-01")[0].status, 401)
 
     # ---------- Fachregeln (Review: Nachprüfung der Fachregeln und Speicherung) ----------
@@ -912,7 +915,8 @@ class PlanenApi(ServerTest):
                 self.assertNotIn("termin-zahnarzt", inhalt)
                 daten_ = json.loads(inhalt)
                 tage = daten_["tage"] if "tage" in daten_ else [daten_["tag"]]
-                self.assertTrue(all("id" not in t for tag in tage for t in tag["termine"]))
+                # Kennungen nur für sichtbare Termine (Umplanen geht auch am Küchentablet), nie für private.
+                self.assertTrue(all("id" not in t for tag in tage for t in tag["termine"] if t["titel"] == "Privater Termin"))
         # Die Elternansicht braucht die Kennung weiterhin zum Umplanen.
         termine = self.json("GET", "/api/tag?datum=2026-12-03")["tag"]["termine"]
         self.assertIn("termin-zahnarzt", [t.get("id") for t in termine])
@@ -974,10 +978,13 @@ class PlanenApi(ServerTest):
     def test_termin_umplanen_rechte_und_eingaben(self):
         familie = self.anmelden(FAMILIE)
         tag_familie = json.loads(self.anfrage("GET", "/api/tag?datum=2026-12-03", keks=familie)[1])["tag"]
-        self.assertFalse({"link", "umplanbar"} & set(tag_familie["termine"][0]))
+        privat = [t for t in tag_familie["termine"] if t["titel"] == "Privater Termin"]
+        self.assertTrue(privat)
+        self.assertFalse([t for t in privat if {"id", "link", "umplanbar"} & set(t)])
         neu = {"datum": "2026-12-03", "von": "15:00", "bis": "16:00"}
-        self.assertEqual(self.anfrage("PUT", "/api/termine/t5", neu, keks=familie)[0].status, 403)
-        self.assertEqual(self.anfrage("POST", "/api/termine/t5/vorschau", neu, keks=familie)[0].status, 403)
+        # Private Termine kann das Küchentablet nicht umplanen (wie nicht vorhanden), andere wie die Eltern.
+        self.assertEqual(self.anfrage("PUT", "/api/termine/termin-zahnarzt", neu, keks=familie)[0].status, 404)
+        self.assertEqual(self.anfrage("POST", "/api/termine/termin-zahnarzt/vorschau", neu, keks=familie)[0].status, 404)
         self.assertEqual(self.anfrage("PUT", "/api/termine/t5", neu)[0].status, 401)
         self.json("PUT", "/api/termine/gibtsnicht", neu, status=404)
         ganztaegig = next(t["id"] for t in self.zustand.daten["termine"] if t.get("ganztaegig"))
@@ -1027,13 +1034,20 @@ class PlanenApi(ServerTest):
                                        ("POST", "/api/ausnahmen/vorschau", ausnahme), ("DELETE", "/api/ausnahmen/a1", None),
                                        ("PUT", "/api/wochenrhythmus", {"gueltig_ab": "2026-12-07"})):
             with self.subTest(methode=methode, pfad=pfad):
-                self.assertEqual(self.anfrage(methode, pfad, koerper, keks=familie)[0].status, 403)
                 self.assertEqual(self.anfrage(methode, pfad, koerper)[0].status, 401)
+        # Das Küchentablet plant im Alltag wie die Eltern (Entscheidung vom 07.12.2026).
+        self.assertEqual(self.anfrage("GET", "/api/planung", keks=familie)[0].status, 200)
+        vorschau = self.anfrage("POST", "/api/ausnahmen/vorschau", ausnahme, keks=familie)
+        self.assertEqual(vorschau[0].status, 200, vorschau[1])
+        # Der Wochenrhythmus ist eine Einstellung und bleibt den Eltern vorbehalten.
+        self.assertEqual(self.anfrage("PUT", "/api/wochenrhythmus", {"gueltig_ab": "2026-12-07"}, keks=familie)[0].status, 403)
         fremd = self.anfrage("POST", "/api/ausnahmen", ausnahme, keks=self.keks, kopf={"Origin": "https://fremde-seite.example"})
         self.assertEqual(fremd[0].status, 403)
         self.assertEqual(self.anfrage("DELETE", "/api/ausnahmen/a1", keks=self.keks,
                                       kopf={"Origin": "https://fremde-seite.example"})[0].status, 403)
         self.assertIn("a1", [a["id"] for a in self.zustand.daten["ausnahmen"]])
+        self.assertEqual(self.anfrage("DELETE", "/api/ausnahmen/a1", keks=familie)[0].status, 200)
+        self.assertNotIn("a1", [a["id"] for a in self.zustand.daten["ausnahmen"]])
 
 
 class ZeitraumBestellen(unittest.TestCase):
@@ -1167,14 +1181,14 @@ class KinderterminInKitazeit(unittest.TestCase):
         return testdaten(kalender=KALENDER, ausnahmen=list(ausnahmen), termine=[
             termin("Kinderarzt (erfunden)", "2026-12-07T13:00:00", "2026-12-07T14:00:00", ["anna", "mama"])])
 
-    def test_hinweis_mit_vorausgefuellter_ausnahme_nur_fuer_eltern(self):
+    def test_hinweis_mit_vorausgefuellter_ausnahme_fuer_alle_zugaenge(self):
         eltern = ansicht.tag(self.daten(), MO, JETZT, Einstellungen(), ELTERN)
         hinweis = next(h for h in eltern["hinweise"] if h["art"] == regeln.TERMIN_KITAZEIT)
         self.assertEqual((hinweis["kind"], hinweis["text"]), ("anna", "13:00–14:00 · Termin während der Kita-Zeit"))
         self.assertEqual(hinweis["aktion"], {"art": "frueher_abholen", "kind": "anna", "datum": "2026-12-07", "uhrzeit": "13:00"})
         self.assertFalse([h for h in eltern["hinweise"] if h["kind"] == "ben" and h["art"] == regeln.TERMIN_KITAZEIT])
-        familie = ansicht.tag(self.daten(), MO, JETZT, Einstellungen(), FAMILIE)
-        self.assertNotIn("aktion", next(h for h in familie["hinweise"] if h["art"] == regeln.TERMIN_KITAZEIT))
+        familie = ansicht.tag(self.daten(), MO, JETZT, Einstellungen(), FAMILIE)  # Küchentablet passt ebenfalls an
+        self.assertEqual(next(h for h in familie["hinweise"] if h["art"] == regeln.TERMIN_KITAZEIT)["aktion"], hinweis["aktion"])
         # Der Plan selbst ändert sich durch den Termin nicht.
         self.assertEqual(regeln.gueltiger_plan(self.daten(), "anna", MO).abholen, time(15, 0))
 
@@ -1214,13 +1228,13 @@ class Uebernahme(unittest.TestCase):
         return testdaten(kalender=KALENDER, ausnahmen=list(ausnahmen), termine=[
             termin("Zahnarzt", "2026-12-07T14:30:00", "2026-12-07T15:30:00", ["mama"])])
 
-    def test_offene_abholung_bietet_uebernahme_nur_eltern(self):
+    def test_offene_abholung_bietet_uebernahme_allen_zugaengen(self):
         eltern = ansicht.tag(self.daten(), MO, JETZT, Einstellungen(), ELTERN)
         offen = [h for h in eltern["hinweise"] if h["art"] == regeln.ABHOLUNG_OFFEN]
         self.assertEqual(len(offen), 2)
         self.assertEqual(offen[0]["aktion"], {"art": "zustaendigkeit", "kind": "anna", "datum": "2026-12-07", "feld": "holt"})
         familie = ansicht.tag(self.daten(), MO, JETZT, Einstellungen(), FAMILIE)
-        self.assertFalse(any("aktion" in h for h in familie["hinweise"]))
+        self.assertEqual([h["aktion"] for h in familie["hinweise"] if h["art"] == regeln.ABHOLUNG_OFFEN], [h["aktion"] for h in offen])
 
     def test_vorschau_kuendigt_kalendereintrag_fuer_uebernehmende_person_an(self):
         papa = {"id": "z", "art": "zustaendigkeit", "kind": "anna", "datum": "2026-12-07", "holt": "papa"}

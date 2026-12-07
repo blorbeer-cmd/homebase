@@ -805,14 +805,14 @@ class LesebetriebServer(test_api.ServerTest):
                 antwort, inhalt = self.anfrage(methode, pfad, tage, keks=eltern)
                 self.assertEqual(antwort.status, 409)
                 self.assertIn("Lesebetrieb", json.loads(inhalt)["fehler"])
-                antwort, _ = self.anfrage(methode, pfad, tage, keks=familie)
-                self.assertEqual(antwort.status, 403)
+                antwort, _ = self.anfrage(methode, pfad, tage, keks=familie)  # Küchentablet: ebenso gesperrt
+                self.assertEqual(antwort.status, 409)
                 antwort, _ = self.anfrage(methode, pfad, tage)
                 self.assertEqual(antwort.status, 401)
         with closing(speicher_modul.sqlite3.connect(self.abruf.pfad)) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM sim_bestellungen").fetchone()[0], 0)
 
-    def test_neuer_abruf_wird_ohne_neustart_angezeigt_familienbildschirm_ohne_private_titel(self):
+    def test_neuer_abruf_wird_ohne_neustart_angezeigt_kuechentablet_ohne_private_titel(self):
         familie = self.anmelden(test_api.FAMILIE)
         termine, _ = google_kalender.umwandeln([
             ereignis(id="a", summary="Zahnarzt Mama", visibility="private"),
@@ -825,8 +825,7 @@ class LesebetriebServer(test_api.ServerTest):
         self.assertIn("Elternabend", roh)
         self.assertIn("Privater Termin", roh)
         self.assertNotIn("Zahnarzt", roh)
-        self.assertNotIn("2350", roh)  # Guthaben nie für den Familienbildschirm
-        self.assertFalse(set(test_api.alle_schluessel(json.loads(roh))) & test_api.VERBOTENE_FELDER)
+        self.assertIn("2350", roh)  # Guthaben sieht das Küchentablet seit 07.12.2026 wie die Eltern
         eltern = self.json("/api/tag?datum=2026-12-03", self.anmelden(test_api.ELTERN))
         self.assertEqual({k["id"]: k["essen"]["status"] for k in eltern["tag"]["kinder"]},
                          {"anna": regeln.BESTELLT, "ben": regeln.UNBEKANNT})

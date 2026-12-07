@@ -704,8 +704,9 @@ def termin_stand(termin: dict) -> str:
     return f"{termin['start'].isoformat()}/{termin['ende'].isoformat()}"
 
 
-def planung_als_json(z: "Zustand", person: str | None) -> dict:
-    """Alles, was die Planungsansicht der Eltern braucht (Rohwerte zum Bearbeiten)."""
+def planung_als_json(z: "Zustand", person: str | None, rolle: str = ELTERN) -> dict:
+    """Alles, was die Planungsansicht braucht (Rohwerte zum Bearbeiten). Das Küchentablet sieht Ausnahmen der Erwachsenen
+    nur neutral, wie ein anderer Elternteil."""
     if z.speicher is None:
         return {"aenderbar": False}
     roh = z.speicher.roh()
@@ -721,7 +722,7 @@ def planung_als_json(z: "Zustand", person: str | None) -> dict:
     anstehend = (a for a in roh["ausnahmen"] if ende(a) >= heute)
     ausnahmen = []
     for a in sorted(anstehend, key=lambda a: (a.get("datum") or a.get("von") or "", a["id"])):
-        if a["art"] in daten_modul.AUSNAHME_ARTEN_PERSON and person not in (None, a["person"]):
+        if a["art"] in daten_modul.AUSNAHME_ARTEN_PERSON and (rolle != ELTERN or person not in (None, a["person"])):
             # Nur die für die gemeinsame Planung nötige Abwesenheit ausgeben.
             a = {**{k: a[k] for k in ("id", "person", "datum", "von", "bis") if k in a}, "art": "nicht_verfuegbar"}
         ausnahmen.append(a)
@@ -936,41 +937,42 @@ class Anfrage(BaseHTTPRequestHandler):
             return self._json(HTTPStatus.OK, {"ok": True}, {"Set-Cookie": f"{COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"})
         self.zustand.auffrischen()
         if self.zustand.echt and (pfad.startswith("/api/termine/") or (pfad.startswith("/api/essen/") and not self.zustand.buchen)):
-            if self._eltern_pruefen() is None:
+            if self._alltag_pruefen() is None:
                 return None
             return self._fehler(HTTPStatus.CONFLICT, NUR_LESEN)
         if pfad == "/api/essen/nachlesen":
-            if self._eltern_pruefen() is None:
+            if self._alltag_pruefen() is None:
                 return None
             return self._json(*self.zustand.buchungen_nachlesen())
         if pfad == "/api/essen/vorschau":
-            if self._eltern_pruefen() is None:
+            if self._alltag_pruefen() is None:
                 return None
             return self._bestell_vorschau()
         if pfad.startswith("/api/termine/") and pfad.endswith("/vorschau"):
-            if self._eltern_pruefen() is None:
+            if self._alltag_pruefen() is None:
                 return None
             return self._termin_umplanen(pfad.removeprefix("/api/termine/").removesuffix("/vorschau"), speichern=False)
         if pfad == "/api/essen/bestellen":
-            if self._eltern_pruefen() is None:
+            if self._alltag_pruefen() is None:
                 return None
             return self._bestellen()
         if pfad in ("/api/ausnahmen", "/api/ausnahmen/vorschau"):
-            konto = self._eltern_pruefen()
+            konto = self._alltag_pruefen()
             if konto is None:
                 return None
-            return self._ausnahme(speichern=pfad == "/api/ausnahmen", person=self.zustand.person(konto))
+            return self._ausnahme(speichern=pfad == "/api/ausnahmen", person=self.zustand.person(konto),
+                                  rolle=self.zustand._rolle(konto))
         if pfad == "/api/quellen/google/verbinden":
             if self._eltern_pruefen() is None:
                 return None
             return self._google_verbinden()
         if pfad == "/api/quellen/google/abrufen":
-            if self._eltern_pruefen() is None:
+            if self._alltag_pruefen() is None:
                 return None
             status, antwort = self.zustand.google_jetzt_abrufen()
             return self._json(status, antwort)
         if pfad == "/api/quellen/mensamax/abrufen":
-            if self._eltern_pruefen() is None:
+            if self._alltag_pruefen() is None:
                 return None
             try:
                 eingabe = self._koerper()
@@ -983,7 +985,7 @@ class Anfrage(BaseHTTPRequestHandler):
             status, antwort = self.zustand.mensamax_abruf_starten(eingabe["woche"], eingabe.get("anzahl", 1), eingabe.get("kind"))
             return self._json(status, antwort)
         if pfad == "/api/quellen/mensamax/abbrechen":
-            if self._eltern_pruefen() is None:
+            if self._alltag_pruefen() is None:
                 return None
             try:
                 eingabe = self._koerper()
@@ -1005,7 +1007,7 @@ class Anfrage(BaseHTTPRequestHandler):
             return self._zugang_entfernen(pfad.removeprefix("/api/quellen/"))
         if not pfad.startswith("/api/ausnahmen/"):
             return self._fehler(HTTPStatus.NOT_FOUND, "Nicht gefunden.")
-        if self._eltern_pruefen() is None:
+        if self._alltag_pruefen() is None:
             return None
         if not self._gleiche_herkunft():
             return self._fehler(HTTPStatus.FORBIDDEN, "Anfrage von fremder Seite abgelehnt.")
@@ -1030,19 +1032,28 @@ class Anfrage(BaseHTTPRequestHandler):
             z.daten = z.speicher.daten()
         return self._json(HTTPStatus.OK, {"ok": True})
 
-    # --- Planen (Etappe B): nur Eltern -----------------------------------------
+    # --- Planen (Etappe B) --------------------------------------------------------
     def _eltern_pruefen(self) -> str | None:
-        """Liefert das berechtigte Konto oder sendet eine Fehlerantwort."""
+        """Liefert das berechtigte Konto oder sendet eine Fehlerantwort (Zugänge, Quellen, Einstellungen: nur Eltern)."""
         konto = self.zustand.konto(self._token())
         if konto is None:
             self._fehler(HTTPStatus.UNAUTHORIZED, "Bitte anmelden.")
             return None
         if self.zustand._rolle(konto) != ELTERN:
-            self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen planen.")
+            self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen das ändern.")
             return None
         return konto
 
-    def _ausnahme(self, speichern: bool, person: str | None):
+    def _alltag_pruefen(self) -> str | None:
+        """Liefert das angemeldete Konto oder sendet eine Fehlerantwort. Im Alltag (Ausnahmen, Planen, Essen, Termine,
+        Abrufen) darf das Küchentablet alles, was Eltern dürfen (Entscheidung vom 07.12.2026)."""
+        konto = self.zustand.konto(self._token())
+        if konto is None:
+            self._fehler(HTTPStatus.UNAUTHORIZED, "Bitte anmelden.")
+            return None
+        return konto
+
+    def _ausnahme(self, speichern: bool, person: str | None, rolle: str = ELTERN):
         z = self.zustand
         if z.speicher is None:
             return self._fehler(HTTPStatus.CONFLICT, PLANEN_AUS)
@@ -1083,7 +1094,7 @@ class Anfrage(BaseHTTPRequestHandler):
             widerspruch = ansicht.zeiten_widerspruch(nachher, tage)
             if widerspruch:
                 return self._fehler(HTTPStatus.BAD_REQUEST, widerspruch)
-            vorschau = ansicht.vorschau(vorher, nachher, tage, z.jetzt(), z.einstellungen, person)
+            vorschau = ansicht.vorschau(vorher, nachher, tage, z.jetzt(), z.einstellungen, person, rolle)
             stand = vorschau_stand(vorschau)
             if not speichern:
                 return self._json(HTTPStatus.OK, {"vorschau": vorschau, "vorschau_stand": stand})
@@ -1303,11 +1314,12 @@ class Anfrage(BaseHTTPRequestHandler):
         if konto is None:
             return self._fehler(HTTPStatus.UNAUTHORIZED, "Bitte anmelden.")
         person = z.person(konto)
+        rolle = z._rolle(konto)
         if z.speicher is None:
             return self._fehler(HTTPStatus.CONFLICT, "Umplanen (Simulation) ist erst möglich, wenn ein Datenordner eingerichtet ist (HOMEBASE_DATENORDNER).")
         daten = z.daten
         termin = next((t for t in daten["termine"] if t["id"] == termin_id), None)
-        if termin is None or not ansicht.termin_sichtbar(daten, termin, ELTERN, person):
+        if termin is None or not ansicht.termin_sichtbar(daten, termin, rolle, person):
             return self._fehler(HTTPStatus.NOT_FOUND, "Diesen Termin gibt es nicht (mehr).")
         if not termin.get("dauerhaft"):
             return self._fehler(HTTPStatus.BAD_REQUEST, "Dieser Termin hat keine dauerhafte Kennung aus dem Kalender. "
@@ -1357,7 +1369,7 @@ class Anfrage(BaseHTTPRequestHandler):
         with z.schreib_sperre:
             vorher = z.daten
             termin = next((t for t in vorher["termine"] if t["id"] == termin_id), None)
-            if termin is None or not ansicht.termin_sichtbar(vorher, termin, ELTERN, person):
+            if termin is None or not ansicht.termin_sichtbar(vorher, termin, rolle, person):
                 return self._fehler(HTTPStatus.NOT_FOUND, "Diesen Termin gibt es nicht (mehr).")
             if not termin.get("dauerhaft"):  # erneut unter der Sperre prüfen (Daten können sich geändert haben)
                 return self._fehler(HTTPStatus.BAD_REQUEST, "Dieser Termin hat keine dauerhafte Kennung aus dem Kalender. "
@@ -1373,7 +1385,7 @@ class Anfrage(BaseHTTPRequestHandler):
             eintrag["start"], eintrag["ende"] = start, ende
             nachher = daten_modul.pruefen(roh)
             tage = sorted({regeln.lokal(termin["start"]).date(), tag})
-            vorschau = ansicht.vorschau(vorher, nachher, tage, z.jetzt(), z.einstellungen, person)
+            vorschau = ansicht.vorschau(vorher, nachher, tage, z.jetzt(), z.einstellungen, person, rolle)
             neu_t = next(t for t in nachher["termine"] if t["id"] == termin_id)
             vorschau["termin"] = {"titel": termin["titel"], "stand": stand,
                                   "bisher": ansicht.termin_zeitpunkt(regeln.lokal(termin["start"]), regeln.lokal(termin["ende"])),
@@ -1435,17 +1447,14 @@ class Anfrage(BaseHTTPRequestHandler):
         if pfad == "/api/zugangscode":
             return self._code_aendern(rolle, token)
         self.zustand.auffrischen()
+        # Termine umplanen gehört zum Alltag (auch Küchentablet); der Wochenrhythmus ist eine Einstellung (nur Eltern).
         if pfad.startswith("/api/termine/") and self.zustand.echt:
-            if rolle != ELTERN:
-                return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen Termine umplanen.")
             return self._fehler(HTTPStatus.CONFLICT, NUR_LESEN)
         if pfad.startswith("/api/termine/"):
-            if rolle != ELTERN:
-                return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen Termine umplanen.")
             return self._termin_umplanen(pfad.removeprefix("/api/termine/"), speichern=True)
         if pfad == "/api/wochenrhythmus":
             if rolle != ELTERN:
-                return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen planen.")
+                return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen den Wochenrhythmus ändern.")
             return self._rhythmus_speichern(self.zustand.person(konto))
         if pfad == "/api/familie" or pfad.startswith("/api/quellen/mensamax/"):
             if rolle != ELTERN:
@@ -1814,9 +1823,7 @@ class Anfrage(BaseHTTPRequestHandler):
                     return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen Einstellungen sehen.")
                 return self._json(HTTPStatus.OK, einstellungen_als_json(z.einstellungen))
             if pfad == "/api/planung":
-                if rolle != ELTERN:
-                    return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen planen.")
-                return self._json(HTTPStatus.OK, planung_als_json(z, z.person(konto)))
+                return self._json(HTTPStatus.OK, planung_als_json(z, z.person(konto), rolle))
             if pfad == "/api/zugangscode":
                 if rolle != ELTERN:
                     return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen den Eltern-Code ändern.")
@@ -1826,16 +1833,12 @@ class Anfrage(BaseHTTPRequestHandler):
                     return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen Familie und Quellen sehen.")
                 return self._familie_lesen()
             if pfad == "/api/quellen/mensamax/abruf":
-                if rolle != ELTERN:
-                    return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen abrufen.")
                 return self._json(*self.zustand.mensamax_abruf_status())
             if pfad == "/api/quellen/google/kalender":
                 if rolle != ELTERN:
                     return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen Quellen einrichten.")
                 return self._google_kalenderliste(abfrage)
             if pfad == "/api/essen/auftrag":
-                if rolle != ELTERN:
-                    return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen bestellen.")
                 return self._auftrag_status(abfrage)
             if pfad == "/api/persoenliche-aenderungen":
                 person = z.person(konto)

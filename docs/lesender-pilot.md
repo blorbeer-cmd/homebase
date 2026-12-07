@@ -110,8 +110,8 @@ Aufgabenplanung ──► python -m homebase.abruf google|mensamax ──► hom
     unbekanntem Stand (Tag, Woche, „Tag bearbeiten → Termine“) steht dort „Kalender abrufen“. Für
     vergangene oder zu weit entfernte Wochen und solange ein Essensauftrag noch geklärt wird, gibt es
     den Knopf nicht. Läuft schon ein Abruf, ist der Knopf inaktiv und nennt den Grund als Text.
-  - Der Familienbildschirm sieht keinen dieser Knöpfe; der Server lehnt die Abrufe mit 403 ab (ohne
-    Anmeldung 401, im Beispielbetrieb 409).
+  - Das Küchentablet hat dieselben Knöpfe wie die Eltern (seit 07.12.2026); ohne Anmeldung lehnt der
+    Server mit 401 ab, im Beispielbetrieb mit 409.
 - **MensaMax-Abruf, Regeln des Servers** (`POST /api/quellen/mensamax/abrufen` mit `woche`, optional
   `anzahl` und `kind`; `POST /api/quellen/mensamax/abbrechen` mit der `nr` des angezeigten Laufs (ein Tab mit veralteter Anzeige beendet so nie einen neueren Lauf, sonst 409); Status `GET /api/quellen/mensamax/abruf`):
   - **Erlaubte Wochen:** die laufende Woche (Berliner Zeit) und die folgenden **8 Wochen**
@@ -125,8 +125,8 @@ Aufgabenplanung ──► python -m homebase.abruf google|mensamax ──► hom
     streng geprüft; der Server liest die Woche des Datums (Montag bis Sonntag).
   - **Sperre und Drosselung:** dieselbe Sperre wie bei der Kommandozeile und beim Kalenderknopf; läuft
     schon ein Abruf, erscheint sofort eine Meldung (409) statt einer Wartezeit. Höchstens ein
-    MensaMax-Abruf je Minute (429). Der Familienbildschirm hat den Knopf nicht, der Server lehnt ihn mit
-    403 ab (ohne Anmeldung 401, im Beispielbetrieb 409).
+    MensaMax-Abruf je Minute (429). Das Küchentablet hat den Knopf wie die Eltern; ohne Anmeldung 401,
+    im Beispielbetrieb 409.
   - **Unklare Woche:** Zeigt MensaMax für die Woche keine lesbaren Menüzellen (z. B. weil der
     Speiseplan noch nicht veröffentlicht ist **oder** weil sich die Seite geändert hat), ist die ganze
     Woche „Stand unbekannt“ – nie „nicht bestellt“ oder „kein Angebot“. Homebase kann beide Fälle von außen nicht
@@ -162,7 +162,7 @@ den Zustand in MensaMax (nichts doppelt), stimmen sich aber nicht untereinander 
 
 **Wo?** Organisieren → Essen (einzelne Tage und Zeiträume, mehrere Kinder), „Tag bearbeiten“ und per
 Tipp auf das Essens-Symbol eines Kindes („Bestellen …“ bzw. „Abbestellen …“, öffnet „Tag bearbeiten“
-mit der Vorschau). Nur Eltern; der Server lehnt Familienbildschirm (403) und fehlende Anmeldung (401) ab.
+mit der Vorschau). Eltern und Küchentablet (seit 07.12.2026, gleiche Vorschau und Bestätigung); ohne Anmeldung 401.
 
 **Ablauf und Zustände** stehen in `docs/mensamax-buchen.md`. Kurz: Vorschau mit Kind, Tagen, Preis und
 Frist, Bestätigen, dann sendet homebase nur diese Tage, liest jeden Tag bei MensaMax erneut und meldet
@@ -361,7 +361,7 @@ gleichzeitig verhindert homebase. Ein Abruf mit Fehler endet mit Rückgabewert 1
 |---|---|
 | Zweck | Termine der Familie und der Erwachsenen für „Heute“ und „Woche“, Konflikte mit Abholung und Kita-Zeit |
 | Felder | Je Termin (bis zu 12 Monate im Voraus, siehe Löschfrist): Titel, Beginn und Ende bzw. Datum (ganztägig), Kennzeichen für eine nicht festgelegte Endzeit, Kalender, zugeordnete Personen und Kinder (aus Gast-E-Mails), privat ja/nein, beschäftigt ja/nein, Link zu Google. Je abgesagtem Serienvorkommen („Entfällt“): Titel (der Serie, sonst „Termin“), Datum und Uhrzeit des ausgefallenen Vorkommens, Kalender, privat ja/nein; gleiche Löschfrist wie Termine. Gespeicherte Kennung ist ein Hash, nicht die Google-Kennung. Nicht gespeichert: Beschreibung, Ort, Gästeliste, E-Mail-Adressen fremder Gäste. Je Kalender: Abrufzeit, Zeitraum, Montage der Wochen mit unlesbaren Terminen, letzter Fehler |
-| Empfänger | Eltern: alles. Familienbildschirm: private Termine nur als „Privater Termin“ mit Person, private abgesagte Serienvorkommen nur als „Privater Termin entfällt“, keine Links und Kennungen. Niemand außerhalb des PCs |
+| Empfänger | Eltern: alles. Familienbildschirm: private Termine nur als „Privater Termin“ mit Person, private abgesagte Serienvorkommen nur als „Privater Termin entfällt“, keine Links und Kennungen privater Termine (andere Termine mit Link und Kennung zum Umplanen, seit 07.12.2026). Niemand außerhalb des PCs |
 | Ablage | `homebase.sqlite3` im Datenordner auf dem Windows-PC. Zugang (Client und Refresh-Token) nur im Windows-Anmeldespeicher |
 | Löschfrist | Nur der letzte Stand des eingestellten Abrufzeitraums (ab laufender Woche, bis zu 12 Monate, auch Titel persönlicher Kalender, nur lokal auf dem PC); jeder erfolgreiche Abruf ersetzt ihn, auch Wochen mit unlesbaren Terminen werden neu bewertet. Entfernt oder ändert ihr die Zuordnung eines Kalenders, werden seine gespeicherten Termine sofort gelöscht; liefert ein Kalender nur noch Fehler oder ruht der Abruf, spätestens ein Jahr nach dem letzten erfolgreichen Abruf (auch ohne weitere Abrufe, solange homebase läuft). Abrufprotokoll (Zeit, Kalender, Anzahl, Fehlerart) 1 Jahr (E7) |
 | Widerruf | `python -m homebase.einrichten loeschen` und Zugriff im Google-Konto entfernen (siehe oben) |
@@ -383,7 +383,7 @@ gleichzeitig verhindert homebase. Ein Abruf mit Fehler endet mit Rückgabewert 1
 |---|---|
 | Zweck | Bestellstand des Mittagessens je Kind und Tag für „Essen fehlt“ und „Mittagessen prüfen“, Guthaben für die Eltern |
 | Felder | Je Kind und Tag: Status (bestellt, nicht bestellt, kein Angebot oder unbekannt), Gericht, Preis, Abrufzeit, Hinweis bei unbekanntem Stand. Je Kind: Guthaben mit Abrufzeit. Zeitraum der gespeicherten Stände: die Wochen, die ein Abruf gelesen hat – geplant die laufende und die nächste Woche, per „MensaMax abrufen“ ein gewählter Zeitraum (1 bis 9 Wochen, bis 8 Wochen nach der laufenden Woche) für alle Kinder oder per „Neu abrufen“ für ein Kind und eine Woche; ein abgebrochener Abruf speichert nur die gelesenen Wochen; ein neuer Abruf ersetzt den Stand der gelesenen Woche, ältere Abrufe bleiben im Verlauf (siehe Löschfrist). Nicht gespeichert: Kennwort, Seiteninhalte, Bildschirmfotos |
-| Empfänger | Eltern: alles. Familienbildschirm: Status und Gericht, kein Guthaben, keine Preise |
+| Empfänger | Eltern und Küchentablet (seit 07.12.2026): alles |
 | Ablage | `homebase.sqlite3` im Datenordner auf dem Windows-PC. Kennwort nur im Windows-Anmeldespeicher, Benutzername in der lokalen Familiendatei |
 | Löschfrist | Verlauf aller Abrufe (Status, Gericht, Preis, Guthaben) und Abrufprotokoll 1 Jahr, danach automatisch gelöscht (E7): bei jedem Abruf und, solange homebase läuft, stündlich auch ohne Abrufe |
 | Widerruf | `python -m homebase.einrichten loeschen`; das Kennwort kann zusätzlich in MensaMax geändert werden |
@@ -394,7 +394,7 @@ gleichzeitig verhindert homebase. Ein Abruf mit Fehler endet mit Rückgabewert 1
 |---|---|
 | Zweck | Jede Bestellung oder Abbestellung bei MensaMax nachvollziehbar und nie doppelt ausführen (L5, E5) |
 | Felder | Je Aktion, Kind und Tag: Aktionskennung, Aktion (bestellen, abbestellen), bestätigter Preis, Zustand (geplant, gesendet, bestätigt, nicht gebucht, unklar), Grund als Text, Zeitpunkte (geplant, gesendet, beendet); dazu das Ergebnis des Auftrags (Tage mit Preis, Gründe). Sagt MensaMax nach dem Senden etwas, das homebase nicht bestätigt (unbekannter Dialog), steht der Wortlaut der Frage (bis 120 Zeichen) im Grund, im Ergebnis und im Abrufprotokoll; er kann Namen oder Beträge enthalten und wird wie das übrige Aktionsprotokoll lokal gespeichert und gelöscht. Nicht gespeichert: Kennwort, Seiteninhalte, Bildschirmfotos |
-| Empfänger | nur Eltern (Ergebnis und Status des Auftrags); der Familienbildschirm erhält nichts davon |
+| Empfänger | Eltern und Küchentablet (Ergebnis und Status des Auftrags, seit 07.12.2026) |
 | Ablage | `homebase.sqlite3` im Datenordner (Tabellen `buchungen`, `bestellanfragen`) |
 | Löschfrist | abgeschlossene Aktionen 1 Jahr, danach automatisch gelöscht; offene (geplant, gesendet, unklar) bleiben, bis sie geklärt sind |
 | Widerruf | `python -m homebase.einrichten loeschen` löscht das Aktionsprotokoll mit den Abrufen |

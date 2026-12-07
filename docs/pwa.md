@@ -24,7 +24,7 @@ sind für jeden abrufbar und enthalten keine Familiendaten. Antworten der API (`
 
 **Letzter Stand** (`app.js`, Browserspeicher `localStorage`, Schlüssel `homebase-letzter-stand`): Nach jedem erfolgreichen
 Laden von Heute, Tag, Woche und Essen merkt sich die App genau die Antwort, die der Server diesem Zugang geliefert hat
-(höchstens 8 Ansichten). Der Server liefert dem Küchentablet ohnehin keine vertraulichen Details, also liegen dort auch keine.
+(höchstens 8 Ansichten). Der Server liefert dem Küchentablet keine Titel privater Termine und keine privaten Gründe der Erwachsenen, also liegen dort auch keine.
 Entscheidung des Nutzers vom 06.12.2026: Wer Zugriff auf ein Gerät hat, sieht Kalender und Co. sowieso; deshalb gilt das für
 alle Geräte. Gelöscht wird beim Abmelden, bei einer abgelaufenen Sitzung (401) und nach 7 Tagen. Zugangscodes und Sitzungen
 liegen nicht darin.

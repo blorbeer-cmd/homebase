@@ -134,7 +134,9 @@ class OberflaecheA6(unittest.TestCase):
                     self.assertLess(seite.get_by_role("heading", name="Meine Aufgaben").bounding_box()["y"], hoehe)
                 else:
                     self.assertIn("Stand unbekannt", bereich.inner_text())
-                    self.assertEqual(seite.get_by_role("button", name="Tag bearbeiten").count(), 0)
+                    # Das Küchentablet (Dashboard) bearbeitet den Tag wie die Eltern (Entscheidung vom 07.12.2026).
+                    self.assertEqual(seite.get_by_role("button", name="Tag bearbeiten").count(), 1)
+                    self.assertEqual(seite.get_by_role("button", name="Dashboard").get_attribute("aria-pressed"), "true")
 
     def persoenliche_handyseite(self, breite=320, hoehe=640, schema="light", uhr=False):
         """Eigener Server mit persönlichen Zugängen (Beispieldaten, Datenordner); angemeldet als Mama am Handy."""
@@ -1784,14 +1786,12 @@ class OberflaecheA6(unittest.TestCase):
         self.assertTrue(seite.get_by_label("Dunkel", exact=True).is_checked())
         self.pruefe_ohne_ueberlauf(seite, "Profil")
 
-    def test_familienbildschirm_ohne_einstellungen_und_guthaben(self):
+    def test_kuechentablet_bestellt_essen_aber_ohne_einstellungen(self):
         seite = self.seite(FAMILIE, *GROESSEN["pc"], "light")
-        self.assertNotIn("Guthaben", seite.locator("main").inner_text())
         seite.get_by_role("link", name="Organisieren").click()
-        seite.get_by_role("heading", name="Mittagessen der Woche").wait_for()
-        text = seite.locator("main").inner_text()
-        for verboten in ("Guthaben", "€", "Bestellen"):
-            self.assertNotIn(verboten, text)
+        seite.get_by_role("heading", name="Guthaben").wait_for()  # Essen wie bei den Eltern (Entscheidung vom 07.12.2026)
+        self.assertIn("Vorschau: 1 Essen · 3,80", seite.locator("main").inner_text())
+        self.assertFalse(seite.get_by_role("button", name="Bestellen", exact=True).is_disabled())
         seite.get_by_role("link", name="Profil").click()
         seite.get_by_role("heading", name="Darstellung").wait_for()
         self.assertEqual(seite.get_by_role("heading", name="Einstellungen").count(), 0)
@@ -1860,7 +1860,8 @@ class OberflaecheA6(unittest.TestCase):
     def test_morgen_ohne_tag_oeffnen_und_kinder_zusammengefasst(self):
         seite = self.seite(FAMILIE, *GROESSEN["handy"], "light")
         morgen = seite.locator("section[aria-labelledby=morgen-titel]")
-        self.assertEqual(morgen.get_by_role("link").count(), 0)
+        # Kein Link zum Tag; vorausgefüllte Ausnahmen (Küchentablet plant wie Eltern) sind erlaubt.
+        self.assertEqual(morgen.locator("a[href^='#/tag']").count(), 0)
         self.assertIn("Omi + Opa holt ab", morgen.inner_text())
         self.assertIn("Mila & Jonas", morgen.inner_text())
 
@@ -3663,15 +3664,43 @@ class OberflaecheA6(unittest.TestCase):
         self.assertIn("Ergebnis der Abbestellung", karte.inner_text())
         self.pruefe_ohne_ueberlauf(seite, "Abbestellen Handy")
 
-    def test_familienbildschirm_hat_kein_planen(self):
+    def test_kuechentablet_traegt_ausnahme_ein_aber_keinen_wochenrhythmus(self):
+        # Entscheidung vom 07.12.2026: Am Küchentablet geht im Alltag alles, was Eltern können; nur die Ansicht ist anders.
         self.planen_einrichten()
-        seite = self.seite(FAMILIE, *GROESSEN["handy"], "light")
+        seite = self.seite(FAMILIE, 1024, 768, "light")
+        self.assertEqual(seite.get_by_role("button", name="Dashboard").get_attribute("aria-pressed"), "true")
+        self.assertEqual(seite.get_by_role("button", name="Tag bearbeiten").count(), 1)
         seite.get_by_role("link", name="Organisieren").click()
-        seite.get_by_role("heading", name="Mittagessen der Woche").wait_for()
-        self.assertEqual(seite.get_by_role("link", name="Ausnahmen", exact=True).count(), 0)
-        self.assertEqual(seite.get_by_role("button", name="Tag bearbeiten").count(), 0)
-        ansicht_oeffnen(seite, "#/planen")
-        seite.get_by_text("Nur Eltern dürfen planen.", exact=False).wait_for()
+        seite.get_by_role("link", name="Ausnahmen", exact=True).click()
+        seite.get_by_role("heading", name="Ausnahme eintragen").wait_for()
+        seite.get_by_label("Art").select_option("krank")
+        seite.get_by_label("Wer?").select_option("jonas")
+        seite.locator("#a-datum").fill("2026-12-03")
+        seite.get_by_label("Bis einschließlich").fill("2026-12-03")
+        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.locator(".vorschau-box").get_by_text("Jonas: Krank · bleibt zu Hause").wait_for()
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("Gespeichert.", exact=False).first.wait_for()
+        self.assertIn("3.12. · Jonas · Krank / bleibt zu Hause", seite.locator(".ausnahmen").inner_text())
+        ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
+        seite.get_by_text("Den Wochenrhythmus ändern die Eltern", exact=False).wait_for()
+        self.assertEqual(seite.get_by_role("button", name="Woche speichern").count(), 0)
+
+    def test_dashboard_knopf_schaltet_die_ansicht_je_geraet(self):
+        seite = self.seite(FAMILIE, 1024, 768, "light")
+        knopf = seite.get_by_role("button", name="Dashboard")
+        seite.locator(".abhol-uebersicht").wait_for()
+        knopf.click()
+        self.assertEqual(knopf.get_attribute("aria-pressed"), "false")
+        seite.locator(".layout").first.wait_for()
+        self.assertEqual(seite.locator(".abhol-uebersicht").count(), 0)
+        seite.reload()  # gilt für dieses Gerät, auch nach dem Neuladen
+        seite.locator(".layout").first.wait_for()
+        self.assertEqual(seite.get_by_role("button", name="Dashboard").get_attribute("aria-pressed"), "false")
+        seite.get_by_role("link", name="Profil").click()
+        seite.get_by_label("Dashboard", exact=True).check()
+        ansicht_oeffnen(seite, "#/heute")
+        seite.locator(".abhol-uebersicht").wait_for()
 
     def test_unterbrochene_abmeldung_sperrt_ansicht_bis_zur_bestaetigung(self):
         seite = self.seite(ELTERN, *GROESSEN["handy"], "light")

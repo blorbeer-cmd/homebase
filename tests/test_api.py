@@ -17,9 +17,6 @@ from homebase import daten, server, zugang
 from homebase.ansicht import ELTERN, FAMILIE
 
 CODES = {ELTERN: "test-eltern-0001", FAMILIE: "test-familie-0001"}
-VERBOTENE_FELDER = {"guthaben", "betrag_cent", "preis_cent", "notiz", "abwesend_notiz", "abweichung_notiz"}
-
-
 def alle_schluessel(wert):
     if isinstance(wert, dict):
         for schluessel, inhalt in wert.items():
@@ -166,13 +163,14 @@ class PersoenlicheZugaenge(ServerTest):
                     self.assertIn("Abholung offen", inhalt)
                     self.assertEqual("Zahnarzt Praxis Beispiel" in inhalt, person == "mama")
                     if person == FAMILIE:
-                        self.assertFalse(VERBOTENE_FELDER & set(alle_schluessel(json.loads(inhalt))))
                         self.assertNotIn("meine_aufgaben", inhalt)
             if person == "papa":
                 termin = next(t for t in self.zustand.daten["termine"] if t["titel"] == "Zahnarzt Praxis Beispiel")
                 self.assertEqual(self.anfrage("POST", f"/api/termine/{termin['id']}/vorschau", {}, keks=keks)[0].status, 404)
-            if person == FAMILIE:
-                self.assertEqual(self.anfrage("POST", "/api/ausnahmen", {}, keks=keks)[0].status, 403)
+            if person == FAMILIE:  # Küchentablet legt Ausnahmen an wie Eltern; hier scheitert nur die leere Eingabe
+                self.assertEqual(self.anfrage("POST", "/api/ausnahmen", {}, keks=keks)[0].status, 400)
+                termin = next(t for t in self.zustand.daten["termine"] if t["titel"] == "Zahnarzt Praxis Beispiel")
+                self.assertEqual(self.anfrage("POST", f"/api/termine/{termin['id']}/vorschau", {}, keks=keks)[0].status, 404)
 
     def test_privater_abwesenheitsgrund_ist_nur_im_eigenen_konto_sichtbar(self):
         z = self.zustand
@@ -212,20 +210,25 @@ class PersoenlicheZugaenge(ServerTest):
         eigene = next(a for a in json.loads(inhalt)["ausnahmen"] if a["id"] == kennung)
         self.assertEqual(eigene, {"id": kennung, **ausnahme})
 
-        antwort, inhalt = self.anfrage("GET", "/api/planung", keks=papa)
-        self.assertEqual(antwort.status, 200)
-        planung = json.loads(inhalt)
-        version = {**planung["rhythmus"], "stand": planung["rhythmus_stand"], "gueltig_ab": "2026-12-07"}
-        gespeichert, aktualisiert = self.anfrage("PUT", "/api/wochenrhythmus", version, keks=papa)
-        self.assertEqual(gespeichert.status, 200, aktualisiert)
-        for datenstand in (inhalt, aktualisiert):
-            with self.subTest(versionen=json.loads(datenstand)["versionen"]):
-                fremde = next(a for a in json.loads(datenstand)["ausnahmen"] if a["id"] == kennung)
-                self.assertEqual(fremde, {
-                    "id": kennung, "person": "mama", "art": "nicht_verfuegbar", "von": "2026-12-09", "bis": "2026-12-10",
-                })
-                self.assertNotIn(notiz, datenstand)
-                self.assertIn("Frühstück zu Hause", datenstand)  # Gemeinsame Notiz zur Kita-Planung.
+        # Papa und das Küchentablet (plant Ausnahmen wie Eltern, den Wochenrhythmus nicht) sehen Mamas Abwesenheit nur neutral.
+        for wer, keks in (("papa", papa), ("tablet", self.anmelden(FAMILIE))):
+            antwort, inhalt = self.anfrage("GET", "/api/planung", keks=keks)
+            self.assertEqual(antwort.status, 200)
+            datenstaende = [inhalt]
+            if wer == "papa":
+                planung = json.loads(inhalt)
+                version = {**planung["rhythmus"], "stand": planung["rhythmus_stand"], "gueltig_ab": "2026-12-07"}
+                gespeichert, aktualisiert = self.anfrage("PUT", "/api/wochenrhythmus", version, keks=keks)
+                self.assertEqual(gespeichert.status, 200, aktualisiert)
+                datenstaende.append(aktualisiert)
+            for datenstand in datenstaende:
+                with self.subTest(wer=wer, versionen=json.loads(datenstand)["versionen"]):
+                    fremde = next(a for a in json.loads(datenstand)["ausnahmen"] if a["id"] == kennung)
+                    self.assertEqual(fremde, {
+                        "id": kennung, "person": "mama", "art": "nicht_verfuegbar", "von": "2026-12-09", "bis": "2026-12-10",
+                    })
+                    self.assertNotIn(notiz, datenstand)
+                    self.assertIn("Frühstück zu Hause", datenstand)  # Gemeinsame Notiz zur Kita-Planung.
 
     def test_vorschau_zeigt_den_fremden_abwesenheitsgrund_neutral(self):
         z = self.zustand
@@ -235,14 +238,14 @@ class PersoenlicheZugaenge(ServerTest):
             "test-abwesend", z.jetzt(),
         )
         a = {"art": "zustaendigkeit", "kind": "jonas", "datum": "2026-12-09", "holt": "mama"}
-        for person, code in self.PERSONEN_CODES.items():
+        for person, code in (*self.PERSONEN_CODES.items(), (FAMILIE, None)):
             with self.subTest(person=person):
-                keks = self.persoenlich_anmelden(code, person)
+                keks = self.anmelden(FAMILIE) if person == FAMILIE else self.persoenlich_anmelden(code, person)
                 antwort, inhalt = self.anfrage("POST", "/api/ausnahmen/vorschau", {"ausnahme": a}, keks=keks)
                 self.assertEqual(antwort.status, 200, inhalt)
                 self.assertIn("Abholung offen", inhalt)
                 self.assertEqual(notiz in inhalt, person == "mama")
-                if person == "papa":
+                if person in ("papa", FAMILIE):
                     self.assertIn("Mama nicht verfügbar", inhalt)
 
     def test_essensvorschau_zeigt_keinen_fremden_abwesenheitsgrund(self):
@@ -290,7 +293,7 @@ class UngelesenerKoerper(ServerTest):
             original(handler)
 
         familie = self.anmelden(FAMILIE)
-        faelle = (("PUT", "/api/wochenrhythmus", None, 401), ("PUT", "/api/wochenrhythmus", familie, 403),
+        faelle = (("PUT", "/api/wochenrhythmus", None, 401), ("PUT", "/api/einstellungen", familie, 403),
                   ("POST", "/api/essen/vorschau", None, 401), ("POST", "/api/anmelden", None, 400))
         with patch.object(server.Anfrage, "finish", finish):
             for nr, (methode, pfad, keks, status) in enumerate(faelle, 1):
@@ -360,9 +363,10 @@ class OhneAnmeldungA5(ServerTest):
         import socket
         familie = self.anmelden(FAMILIE)
         roh = json.dumps({"gueltig_ab": "2026-12-07", "fuellung": "x" * 2000}).encode()
-        for keks, status in ((None, b" 401 "), (familie, b" 403 ")):
+        # Das Küchentablet darf planen; abgelehnt wird es nur noch bei Einstellungen.
+        for keks, status, pfad in ((None, b" 401 ", "/api/wochenrhythmus"), (familie, b" 403 ", "/api/einstellungen")):
             for _ in range(3):
-                zeilen = ["PUT /api/wochenrhythmus HTTP/1.1", "Host: 127.0.0.1", "Content-Type: application/json",
+                zeilen = [f"PUT {pfad} HTTP/1.1", "Host: 127.0.0.1", "Content-Type: application/json",
                           f"Content-Length: {len(roh)}"] + ([f"Cookie: {server.COOKIE}={keks}"] if keks else [])
                 kopf = "\r\n".join(zeilen) + "\r\n\r\n"
                 with socket.create_connection(("127.0.0.1", self.port), timeout=10) as s:
@@ -412,18 +416,23 @@ class FamilienbildschirmA4(ServerTest):
         self.assertTrue(texte)
         return texte
 
-    def test_familienbildschirm_erhaelt_keine_vertraulichen_felder(self):
+    def test_kuechentablet_sieht_alltag_aber_keine_privaten_termine(self):
+        # Entscheidung vom 07.12.2026: Das Küchentablet kann im Alltag alles, was Eltern können, und sieht deshalb
+        # Guthaben, Preise und Notizen zu Ausnahmen der Kinder. Private Termine und Notizen der Erwachsenen nie.
         keks = self.anmelden(FAMILIE)
+        kinder = {k["id"] for k in self.daten["kinder"]}
+        privat = [t["titel"] for t in self.daten["termine"] if t["vertraulich"]]
+        privat += [a["notiz"] for a in self.daten["ausnahmen"] if a.get("notiz") and a.get("kind") not in kinder]
+        felder = set()
         for pfad in ("/api/woche?datum=2026-11-30", *(f"/api/tag?datum=2026-12-0{t}" for t in range(1, 7)), "/api/tag"):
             with self.subTest(pfad=pfad):
                 antwort, inhalt = self.anfrage("GET", pfad, keks=keks)
                 self.assertEqual(antwort.status, 200)
                 self.assertEqual(antwort.getheader("Cache-Control"), "no-store")
-                daten_json = json.loads(inhalt)
-                self.assertFalse(VERBOTENE_FELDER & set(alle_schluessel(daten_json)))
-                for text in self.private_texte():
+                felder |= set(alle_schluessel(json.loads(inhalt)))
+                for text in privat:
                     self.assertNotIn(text, inhalt)
-                self.assertNotIn("Krank", inhalt)
+        self.assertTrue({"guthaben", "preis_cent", "abwesend_notiz"} <= felder)
 
     def test_eltern_sehen_dieselben_angaben_vollstaendig(self):
         keks = self.anmelden(ELTERN)
