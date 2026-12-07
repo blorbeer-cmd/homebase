@@ -196,6 +196,11 @@ a { color: var(--plum); }
 
 main { max-width: 1400px; margin: 0 auto; padding: var(--space-5) clamp(var(--space-3), 3vw, var(--space-5)) 48px; }
 main:focus { outline: none; }
+/* Nach einem Wischen leuchtet das neue Datum bzw. der neue Monat kurz auf (nur Farbe, auch bei „Bewegung reduzieren“). */
+.wisch-hinweis { animation: wisch-hinweis 0.7s ease-out; }
+@keyframes wisch-hinweis { from { background-color: var(--lilac); color: var(--plum); } }
+/* Beim Wischen gleitet Inhalt seitlich hinaus: nichts davon darf die Seite waagerecht verbreitern (kein Scrollcontainer, sticky bleibt). */
+main { overflow-x: clip; }
 .state { padding: var(--space-5); text-align: center; color: var(--muted-ink); }
 .state.fehler { color: var(--alert); background: var(--apricot); border-radius: var(--radius-m); }
 .state .primary { margin-top: var(--space-3); }
@@ -328,11 +333,10 @@ input.datum-wahl { width: auto; background: var(--sheet); }
     position: relative; display: flex; align-items: center; justify-content: space-between;
     gap: var(--space-1); min-height: 52px;
   }
-  .handy-datumkopf { justify-content: flex-start; margin-bottom: var(--space-2); border-bottom: 1px solid var(--edge); touch-action: manipulation; }
-  /* Ohne Tag/Woche (Essen) rückt nur das Datenstand-Symbol nach rechts; Pfeile, Datum und „Heute“ bleiben beisammen wie in der Übersicht */
-  .handy-datumkopf:not(:has(.handy-umschalter)) > .stand-wrap { margin-inline-start: auto; }
+  .handy-datumkopf { margin-bottom: var(--space-2); border-bottom: 1px solid var(--edge); touch-action: manipulation; }
+  /* „Heute“ steht rechts neben Tag/Woche (bzw. neben dem Datenstand): Ein längeres oder kürzeres Datum verschiebt es nicht */
   .handy-heute {
-    flex: none; min-width: var(--touch); padding-inline: var(--space-1);
+    flex: none; min-width: var(--touch); padding-inline: var(--space-1); margin-inline-start: auto;
     color: var(--plum); font-size: var(--text-s); font-weight: 650;
   }
   .handy-heute[aria-current="date"] { border-color: var(--plum); background: var(--lilac); }
@@ -350,7 +354,7 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   .handy-datumwahl[aria-expanded="true"] .icon { transform: rotate(180deg); }
   :is(.appbar, .handy-kopf) .stand-knopf { width: var(--touch); padding: 0; }
   .handy-kopf .stand-info { inset-inline: 0; }
-  .handy-umschalter { display: flex; min-width: 0; flex: none; border: 0; padding: 0; margin: 0 0 0 auto; }
+  .handy-umschalter { display: flex; min-width: 0; flex: none; border: 0; padding: 0; margin: 0; }
   .handy-umschalter label { display: grid; place-items: center; min-height: var(--touch); min-width: var(--touch); cursor: pointer; }
   .handy-umschalter label > span {
     padding: var(--space-1); border-radius: 6px; font-size: var(--text-s); text-align: center; line-height: 1.25;
@@ -362,6 +366,7 @@ input.datum-wahl { width: auto; background: var(--sheet); }
     background: var(--paper); border-block: 1px solid var(--edge);
   }
   :is(.handy-monatstage, .handy-streifentage, .handy-wischflaeche) { touch-action: pan-y pinch-zoom; }
+  .handy-datumsleiste { overflow-x: clip; }  /* Wischen: die Tage gleiten seitlich hinaus, ohne die Seite zu verbreitern */
   :is(.handy-monatstage, .handy-streifentage) { user-select: none; }
   .handy-streifentage .handy-datum[data-aenderung]::after { inset: 8px 7px auto auto; }
   .handy-datum[data-stand-unklar]::before {
@@ -402,6 +407,37 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   .handy-wochenstatus { margin: 0 0 var(--space-1); color: var(--alert); font-size: 0.75rem; }
   .handy-wochen-aenderung { color: var(--alert); }
   .handy-wochen-ruhig { font-weight: 600; }  /* eine bekannte Änderung ist keine offene Frage: neutral, nur kräftiger */
+  /* Alle Ausnahmen des Tages untereinander: Was (kräftig) und darunter klein für wen, mit Notiz */
+  .handy-wochen-ausnahmen { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  .handy-wochen-ausnahmen > li { display: grid; line-height: 1.3; }
+  .handy-ausnahme-meta { color: var(--muted-ink); font-size: 0.75rem; font-weight: 400; }
+  .handy-wochen-inhalt { display: grid; gap: 6px; min-width: 0; }
+  .handy-wochen-termine { color: var(--muted-ink); font-size: 0.75rem; }
+  .handy-wochentag { align-items: start; }
+  .handy-wochendatum { padding-top: 1px; }
+  /* Übersicht → Woche: links Datum und darunter das Essen je Kind als kleiner Knopf, rechts der Link mit allen Ausnahmen in
+     voller Breite. Die ganze Zeile reagiert beim Darüberfahren; das Datum öffnet wie der Link den Tag. */
+  .uebersicht-zeile { position: relative; display: grid; grid-template-columns: 88px minmax(0, 1fr); align-items: stretch; }
+  .uebersicht-zeile:hover { background: var(--lilac); }
+  .uebersicht-zeile > .handy-wochentag { display: block; padding-left: 0; }
+  .uebersicht-zeile > .handy-wochentag:hover { background: transparent; }
+  .handy-wochenlinks { display: flex; flex-direction: column; align-items: flex-start; padding: var(--space-1) 0 var(--space-1) 14px; }
+  .handy-wochenlinks > .handy-wochendatum { color: var(--ink); text-decoration: none; font-weight: 600; white-space: nowrap; }
+  .handy-wochenlinks > .handy-wochendatum small { display: block; color: var(--muted-ink); font-weight: 400; }
+  .handy-wochenlinks > .handy-wochendatum[data-heute] { color: var(--plum); font-weight: 700; }
+  .uebersicht-zeile[data-stand-unklar]::before {
+    content: "?"; position: absolute; inset: var(--space-1) auto auto 2px; font-size: 0.6875rem; font-weight: 650;
+  }
+  .uebersicht-zeile[data-stand-unklar] .handy-wochentag::before { content: none; }
+  /* Kleine Kürzel, aber 44 px hohe Berührungsfläche; sie beginnt unter dem Datum (keine Überlappung) und ragt nur nach unten in den Zeilenabstand */
+  .kuerzel-mini {
+    display: flex; flex-wrap: wrap; align-content: center; gap: 3px; min-width: var(--touch); min-height: var(--touch);
+    margin: 2px 0 -8px -4px; padding: 0 4px; border: 0; border-radius: var(--radius-s); background: transparent; cursor: pointer;
+  }
+  .kuerzel-mini:hover .marke { box-shadow: 0 0 0 2px var(--plum); }
+  .kuerzel-mini:focus-visible { outline: 3px solid var(--plum); outline-offset: -2px; }
+  .kuerzel-mini .marke { min-width: 0; height: 20px; padding: 0 4px; border-width: 1.5px; font-size: 0.6875rem; }
+  .kuerzel-mini .marke .zeichen { font-size: 0.625rem; }
   .handy-wochenhinweis { margin-top: var(--space-2); }
   .handy-tag { display: grid; gap: var(--space-3); font-size: 0.9375rem; }
   .handy-tag > .panel { padding: var(--space-3); }
@@ -785,6 +821,10 @@ input[type="text"] {
 .termin-verschiebung { margin: 0 0 var(--space-2); }
 .dialog-head > button { flex: none; }
 .dialog-head > h2 { min-width: 0; }
+/* Kleines Kreuz zum Schließen (Essensfenster): 44 px Berührungsfläche, ohne Rahmen */
+.dialog-kreuz { display: inline-grid; place-items: center; width: var(--touch); height: var(--touch); margin: calc(-1 * var(--space-2)); padding: 0; border: 0; background: transparent; color: var(--muted-ink); }
+.dialog-kreuz:hover { background: var(--lilac); color: var(--plum); }
+.dialog-kreuz .icon { width: 20px; height: 20px; }
 
 /* Datumsleiste: "Heute" bzw. "Diese Woche" steht immer links und springt nicht */
 .datum-nav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
@@ -1026,3 +1066,8 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
 }
 /* Am Handy steht die Liste allein; die Aufforderung „Wähle …“ ergibt nur neben der Liste einen Sinn */
 @media (max-width: 759px) { .nur-pc { display: none; } }
+
+/* Essen eines Tages für alle Kinder (Dialog aus der Handy-Woche) */
+.essen-tag-liste { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.essen-tag-liste > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); }
+.essen-tag-liste > li > span:nth-child(2) { display: grid; }

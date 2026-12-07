@@ -179,16 +179,15 @@ class OberflaecheA6(unittest.TestCase):
                 self.assertEqual(seite.get_by_role("link", name="Essen", exact=True).get_attribute("aria-current"), "page")
                 self.assertEqual(liste.locator(".kuerzel").count(), 14)
                 self.assertEqual(seite.get_by_role("heading", name="Essen", level=1).count(), 1)
-                # Wie in der Übersicht: Pfeile, Datum und „Heute“ stehen beisammen, nur das Datenstand-Symbol rechts;
+                # Wie in der Übersicht: „Heute“ steht rechts direkt neben dem Datenstand-Symbol am rechten Rand;
                 # die helle Reiterleiste ist niedriger als der Datumskopf.
                 kopf = seite.locator(".handy-datumkopf")
                 for breite in (430, 320):
                     seite.set_viewport_size({"width": breite, "height": 640})
-                    datum = datumswahl.bounding_box()
                     heute = kopf.get_by_role("button", name="Heute", exact=True).bounding_box()
-                    self.assertLessEqual(heute["x"] - (datum["x"] + datum["width"]), 60)  # höchstens der Wochenpfeil dazwischen
                     stand, rand = kopf.locator(".stand-knopf").bounding_box(), kopf.bounding_box()
                     self.assertAlmostEqual(stand["x"] + stand["width"], rand["x"] + rand["width"], delta=1)
+                    self.assertLessEqual(stand["x"] - (heute["x"] + heute["width"]), 8)
                     self.assertLess(seite.locator("main > .unter-reiter").bounding_box()["height"], rand["height"])
                 aufruf = seite.locator(".handy-essen-aufruf")
                 self.assertIn("1 Essen fehlt", aufruf.inner_text())
@@ -330,6 +329,143 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("list", name="Mittagessen der Woche").wait_for()
         self.assertIn("14.12.", seite.locator(".handy-datumwahl").inner_text())
 
+    def wischgeste(self, seite, flaeche, dx, schritte=8, loslassen=True):
+        """Echte Touch-Geste über die DevTools (Pointer-Ereignisse mit pointerType "touch") quer über eine Fläche."""
+        cdp = seite.context.new_cdp_session(seite)
+        box = flaeche.bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + min(box["height"] / 2, 60)
+        punkt = lambda dx_: [{"x": x + dx_, "y": y}]  # noqa: E731
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": punkt(0)})
+        for i in range(1, schritte + 1):
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": punkt(dx * i / schritte)})
+        if loslassen:
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        return cdp
+
+    def uebergaenge_aufzeichnen(self, seite):
+        """Zeichnet ab jetzt jede Animation im Browser auf (Element, Schlüsselbilder bzw. CSS-Name): auch eine bereits beendete bleibt
+        prüfbar (Codex-Review PR #26)."""
+        seite.evaluate("""() => {
+            window.__uebergaenge = [];
+            const animate = Element.prototype.animate;
+            Element.prototype.animate = function (bilder, optionen) {
+                window.__uebergaenge.push({ klasse: String(this.className), bilder: JSON.stringify(bilder) });
+                return animate.call(this, bilder, optionen);
+            };
+            document.addEventListener("animationstart", (e) =>
+                window.__uebergaenge.push({ klasse: String(e.target.className), name: e.animationName }));
+        }""")
+        return lambda: seite.evaluate("() => window.__uebergaenge.splice(0)")
+
+    def test_wischen_folgt_dem_finger_rastet_ein_oder_federt_zurueck(self):
+        # Wunsch des Nutzers vom 07.12.2026: Beim Wischen soll spürbar sein, dass etwas passiert.
+        seite = self.persoenliche_handyseite(breite=360)
+        flaeche = seite.locator(".handy-wischflaeche")
+        datum = seite.locator(".handy-datumwahl")
+        anfang = datum.inner_text()
+        # Während der Geste folgt der Inhalt dem Finger.
+        cdp = self.wischgeste(seite, flaeche, -60, loslassen=False)
+        self.warte_bis(seite, lambda: flaeche.evaluate("e => parseFloat(e.style.translate) || 0") == -60, "Inhalt folgt dem Finger")
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchCancel", "touchPoints": []})
+        self.warte_bis(seite, lambda: flaeche.evaluate("e => e.style.translate") == "", "Zurückfedern nach Abbruch")
+        # Zu kurz: federt zurück, der Tag bleibt.
+        self.wischgeste(seite, flaeche, -28)
+        self.assertEqual(flaeche.evaluate("e => e.style.translate"), "")
+        seite.wait_for_timeout(300)
+        self.assertEqual(datum.inner_text(), anfang)
+        # Weit genug: der nächste Tag gleitet herein und das Datum oben leuchtet kurz auf.
+        uebergaenge = self.uebergaenge_aufzeichnen(seite)
+        self.wischgeste(seite, flaeche, -150)
+        self.warte_bis(seite, lambda: datum.inner_text() != anfang, "nächster Tag nach Wischen")
+        self.assertIn("/tag/", seite.evaluate("location.hash"))
+        self.pruefe_wischuebergang(seite, uebergaenge, verschoben=True)
+        # Zurück nach rechts: wieder der Ausgangstag.
+        self.wischgeste(seite, seite.locator(".handy-wischflaeche"), 150)
+        self.warte_bis(seite, lambda: datum.inner_text() == anfang, "voriger Tag nach Wischen")
+        # Am Ende des erlaubten Zeitraums folgt der Inhalt nur gebremst und federt immer zurück.
+        seite.evaluate("location.hash = '#/tag/2035-12-31'")
+        self.warte_bis(seite, lambda: "31. Dez" in datum.inner_text(), "letzter erlaubter Tag")
+        flaeche = seite.locator(".handy-wischflaeche")
+        cdp = self.wischgeste(seite, flaeche, -200, loslassen=False)
+        self.warte_bis(seite, lambda: flaeche.evaluate("e => parseFloat(e.style.translate) || 0") == -40, "gebremst am Ende des Zeitraums")
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        seite.wait_for_timeout(300)
+        self.assertEqual(seite.evaluate("location.hash"), "#/tag/2035-12-31")
+        self.assertEqual(flaeche.evaluate("e => e.style.translate"), "")
+        self.pruefe_ohne_ueberlauf(seite, "nach dem Wischen")
+
+    def test_wischen_mit_bewegung_reduzieren_verschiebt_nichts(self):
+        seite = self.persoenliche_handyseite(breite=360)
+        seite.emulate_media(reduced_motion="reduce")
+        flaeche = seite.locator(".handy-wischflaeche")
+        datum = seite.locator(".handy-datumwahl")
+        anfang = datum.inner_text()
+        uebergaenge = self.uebergaenge_aufzeichnen(seite)
+        cdp = self.wischgeste(seite, flaeche, -150, loslassen=False)
+        seite.wait_for_timeout(100)
+        self.assertEqual(flaeche.evaluate("e => e.style.translate"), "")
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        self.warte_bis(seite, lambda: datum.inner_text() != anfang, "nächster Tag nach Wischen")
+        # Nur eine kurze Überblendung, keine Verschiebung.
+        self.pruefe_wischuebergang(seite, uebergaenge, verschoben=False)
+
+    def pruefe_wischuebergang(self, seite, uebergaenge, verschoben):
+        """Nach einem Wischen: Die neue Fläche kam herein (seitlich oder nur überblendet) und das Datum oben leuchtete auf."""
+        self.warte_bis(seite, lambda: seite.evaluate(
+            "() => window.__uebergaenge.some(u => u.name === 'wisch-hinweis' && u.klasse.includes('handy-datumwahl'))"),
+            "Datum leuchtet auf")
+        alle = uebergaenge()
+        herein = [u["bilder"] for u in alle if "handy-wischflaeche" in u["klasse"] and "bilder" in u and '"opacity":0' in u["bilder"].replace(" ", "")
+                  and '"opacity":1' in u["bilder"].replace(" ", "") and "100%" not in u["bilder"]]
+        self.assertTrue(herein, f"kein Hereingleiten bzw. keine Überblendung: {alle}")
+        self.assertEqual(any("translate" in b and "36%" in b for b in herein), verschoben, herein)
+        if not verschoben:
+            self.assertFalse([u for u in alle if "bilder" in u and "translate" in u["bilder"]], alle)
+
+    def test_wischen_bleibt_bei_neuerer_navigation_und_zeigt_uebergang_auch_nach_langsamem_abruf(self):
+        # Codex-Review PR #26: Ein Tipp auf „Profil“ während des Hinausgleitens gewinnt; ein langsamer Abruf verliert den Übergang nicht.
+        seite = self.persoenliche_handyseite(breite=360)
+        datum = seite.locator(".handy-datumwahl")
+        self.wischgeste(seite, seite.locator(".handy-wischflaeche"), -150)
+        seite.evaluate("() => { location.hash = '#/profil'; }")
+        seite.wait_for_timeout(600)
+        self.assertEqual(seite.evaluate("location.hash"), "#/profil")
+        seite.evaluate("() => { location.hash = '#/heute'; }")
+        seite.locator(".handy-wischflaeche").wait_for()
+        anfang = datum.inner_text()
+        seite.route("**/api/tag?*", lambda route: (seite.wait_for_timeout(1800), route.continue_()))
+        uebergaenge = self.uebergaenge_aufzeichnen(seite)
+        self.wischgeste(seite, seite.locator(".handy-wischflaeche"), -150)
+        self.warte_bis(seite, lambda: datum.inner_text() != anfang, "nächster Tag nach langsamem Abruf")
+        self.pruefe_wischuebergang(seite, uebergaenge, verschoben=True)
+
+    def test_wischen_uebersteht_verworfenen_abruf_und_neue_geste_loest_zurueckfedern_ab(self):
+        # Codex-Review PR #26 (Runde 2): Ein überholter Abruf desselben Tages verbraucht den Übergang nicht, und eine neue Geste
+        # während des Zurückfederns folgt sofort dem Finger.
+        seite = self.persoenliche_handyseite(breite=360)
+        datum = seite.locator(".handy-datumwahl")
+        flaeche = seite.locator(".handy-wischflaeche")
+        cdp = self.wischgeste(seite, flaeche, -28)
+        cdp = self.wischgeste(seite, flaeche, 60, loslassen=False)
+        self.warte_bis(seite, lambda: flaeche.evaluate("e => parseFloat(getComputedStyle(e).translate) || 0") == 60,
+                       "neue Geste folgt dem Finger trotz Zurückfedern")
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchCancel", "touchPoints": []})
+        self.warte_bis(seite, lambda: flaeche.evaluate("e => e.style.translate") == "", "zurück nach Abbruch")
+        anfang = datum.inner_text()
+        abrufe = []
+        def verzoegert(route):
+            abrufe.append(route.request.url)
+            seite.wait_for_timeout(700)
+            route.continue_()
+        seite.route("**/api/tag?*", verzoegert)
+        uebergaenge = self.uebergaenge_aufzeichnen(seite)
+        self.wischgeste(seite, flaeche, -150)
+        self.warte_bis(seite, lambda: len(abrufe) == 1, "erster Tagesabruf")
+        seite.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")  # zweiter Abruf, der erste wird verworfen
+        self.warte_bis(seite, lambda: datum.inner_text() != anfang, "nächster Tag")
+        self.assertGreaterEqual(len(abrufe), 2, "kein zweiter Abruf ausgelöst")
+        self.pruefe_wischuebergang(seite, uebergaenge, verschoben=True)
+
     def test_kalendertage_in_den_formularen_sind_bei_320_px_mindestens_44_px_breit(self):
         seite = self.persoenliche_handyseite(breite=320)
         for pfad, wurzel in (("#/organisieren/ausnahmen/neu", "form .zeitraum-monat"), ("#/organisieren/essen/zeitraum", ".zeitraum-monat")):
@@ -419,6 +555,138 @@ class OberflaecheA6(unittest.TestCase):
             self.assertFalse(ueberlappt, f"Zeile {i}: Kürzel verdecken den Tageslink")
             self.assertGreaterEqual(link["width"], 150)
         self.pruefe_ohne_ueberlauf(seite, "Essen mit sechs Kindern")
+
+    def test_heute_steht_rechts_und_springt_beim_blaettern_nicht(self):
+        # Wunsch des Nutzers vom 07.12.2026: Das Datum behält seine natürliche Breite; „Heute“ steht rechts neben Tag/Woche
+        # und bleibt beim Blättern und beim Wechsel Tag/Woche an seinem Platz.
+        for breite in (320, 375, 412):
+            with self.subTest(breite=breite):
+                seite = self.persoenliche_handyseite(breite=breite, hoehe=800)
+                datum = seite.locator(".handy-datumwahl")
+                lagen, breiten = set(), set()
+                for ziel, text in (("#/tag/2026-12-01", "Di., 1. Dez."), ("#/tag/2026-09-30", "Mi., 30. Sept."),
+                                   ("#/woche/2026-11-30", "30.11. – 6.12."), ("#/woche/2026-12-28", "28.12. – 3.1.")):
+                    seite.evaluate("(z) => { location.hash = z; }", ziel)
+                    self.warte_bis(seite, lambda t=text: datum.inner_text().strip() == t, f"{ziel} im Kopf")
+                    heute = seite.locator(".handy-datumkopf").get_by_role("button", name="Heute", exact=True).bounding_box()
+                    umschalter = seite.locator(".handy-umschalter").bounding_box()
+                    lagen.add(round(heute["x"]))
+                    breiten.add(round(datum.bounding_box()["width"]))
+                    self.assertLessEqual(heute["x"] + heute["width"], umschalter["x"] + 1, ziel)  # direkt links neben Tag/Woche
+                    self.assertLessEqual(umschalter["x"] - (heute["x"] + heute["width"]), 12, ziel)
+                    self.assertTrue(datum.evaluate("b => b.scrollWidth <= b.clientWidth + 1"), ziel)
+                self.assertEqual(len(lagen), 1, lagen)
+                if breite >= 375:
+                    self.assertGreater(len(breiten), 1, "Das Datum behält seine natürliche Breite")
+
+    def test_handy_woche_zeigt_alle_ausnahmen_und_termine_je_tag(self):
+        # Wunsch des Nutzers vom 07.12.2026: mehr Angaben zu den Ausnahmen in der Wochenübersicht.
+        seite = self.persoenliche_handyseite(breite=375, hoehe=812)
+        seite.evaluate("location.hash = '#/woche/2026-11-30'")
+        liste = seite.get_by_role("list", name="Tage der Woche")
+        liste.wait_for()
+        zeilen = liste.locator(":scope > li")
+        zeile = lambda i: " | ".join(zeilen.nth(i).locator(".handy-wochen-ausnahmen > li").all_inner_texts()).replace("\n", " ")
+        # Montag: Krankheit mit Notiz (Elternansicht) statt nur „Abholen entfällt“; Termine als leise Zeile.
+        self.assertEqual(zeile(0), "Krank · bleibt zu Hause Mila · Erkältung (erfunden)")
+        # Ein Termin aus veraltetem Kalender sagt das am Eintrag (Review PR #27).
+        self.assertEqual(zeilen.nth(0).locator(".handy-wochen-termine").inner_text(), "16:30 Bibliothek · 19:00 Chorprobe (Stand veraltet)")
+        # Dienstag: offene Punkte einzeln; gleiche Punkte beider Kinder in einer Zeile.
+        self.assertIn("Mittagessen prüfen Mila & Jonas", zeile(1))
+        self.assertIn("Termin während der Kita-Zeit Jonas", zeile(1))
+        # Mittwoch: Abweichung mit Uhrzeit und Notiz; Donnerstag: beide offenen Punkte, auffällig gefärbt.
+        self.assertEqual(zeile(2), "Papa bringt · 09:00 Jonas · Frühstück zu Hause")
+        self.assertEqual(zeilen.nth(3).locator(".handy-wochen-aenderung").count(), 2)
+        self.assertIn("14:30 · Abholung offen Jonas", zeile(3))
+        self.assertIn("Essen fehlt Jonas", zeile(3))
+        # Freitag: der Schließtag gilt für beide Kinder (vorher stand nur „Abholen entfällt · Mila“).
+        self.assertEqual(zeile(4), "Kita geschlossen (Teamtag) Mila & Jonas")
+        # Der Link nennt alles auch für Screenreader.
+        name = zeilen.nth(4).get_by_role("link").get_attribute("aria-label")
+        self.assertIn("Kita geschlossen (Teamtag) · Mila & Jonas", name)
+        self.assertIn("Termine: 19:30 Elternabend Schule", name)
+        self.pruefe_ohne_ueberlauf(seite, "Handy-Woche mit Ausnahmen")
+        # Essen je Kind klein unter dem Datum (mit Zeichen, nicht nur Farbe) als ein Knopf mit 44 px Berührungsfläche;
+        # der Text der Ausnahmen nutzt die ganze restliche Breite.
+        for i in range(7):
+            link = zeilen.nth(i).locator(".handy-wochentag").bounding_box()
+            zeile_box = zeilen.nth(i).bounding_box()
+            self.assertGreaterEqual(link["x"] + link["width"], zeile_box["x"] + zeile_box["width"] - 2, i)
+            essen = zeilen.nth(i).locator(".kuerzel-mini").bounding_box()
+            self.assertLessEqual(essen["x"] + essen["width"], link["x"] + 1, i)
+            self.assertGreaterEqual(min(essen["width"], essen["height"]), 44, i)
+        donnerstag = zeilen.nth(3).get_by_role("button", name="Essen am Donnerstag, 3. Dezember: Mila Bestellt, Jonas Nicht bestellt. Details öffnen")
+        self.assertEqual(donnerstag.locator(".marke").all_text_contents(), ["M✓", "J✕"])
+        # Der Knopf zeigt den ausgeschriebenen Status je Kind (auch neutrale Zustände unterscheidbar) und führt zu den Details.
+        montag = zeilen.nth(0).locator(".kuerzel-mini")
+        montag.tap()
+        dialog = seite.get_by_role("dialog", name="Essen · Montag, 30. November")
+        dialog.wait_for()
+        self.assertIn("Mila: Abbestellt", dialog.inner_text())
+        self.assertIn("Jonas: Bestellt", dialog.inner_text())
+        # Statt „Schließen“ ein kleines Kreuz (44 px Fläche); ein Tipp neben das Fenster schließt es, einer hinein nicht.
+        kreuz = dialog.get_by_role("button", name="Schließen")
+        self.assertEqual(kreuz.inner_text().strip(), "")
+        self.assertGreaterEqual(min(kreuz.bounding_box()["width"], kreuz.bounding_box()["height"]), 44)
+        box = dialog.bounding_box()
+        seite.mouse.click(box["x"] + 20, box["y"] + box["height"] - 6)
+        self.assertTrue(dialog.is_visible())
+        seite.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] + 30)
+        dialog.wait_for(state="hidden")
+        montag.tap()
+        dialog.wait_for()
+        dialog.get_by_role("button", name="Details zu Jonas").tap()
+        seite.get_by_role("dialog", name="Jonas · Montag, 30. November").wait_for()
+        seite.keyboard.press("Escape")
+        self.warte_bis(seite, lambda: montag.evaluate("e => e === document.activeElement"), "Fokus zurück am Essen-Knopf")
+        # Notizen stehen an ihrer Ausnahme; „Isst nicht mit“ erscheint mit Notiz; ein vorläufiger Punkt sagt das (Review PR #27).
+        zeilen_text = seite.evaluate("""() => wochenAusnahmen({
+            hinweise: [{ art: "abholung_offen", text: "14:30 · Abholung offen", kind: "mila", vorlaeufig: true }], entfaellt: [],
+            kinder: [
+              { id: "jonas", name: "Jonas", kita: true,
+                bringen: { zeit: "09:00", person: "Papa", offen: false, abweichung: true, notiz: "Frühstück zu Hause" },
+                abholen: { zeit: "13:15", person: "Papa", offen: false, abweichung: true, notiz: "Bus um 13:30" } },
+              { id: "mila", name: "Mila", kita: true, essen_verzicht: { notiz: "Proviant dabei" },
+                bringen: { zeit: "07:45", person: "Mama", offen: false, abweichung: false },
+                abholen: { zeit: "14:30", person: null, offen: true, abweichung: true, notiz: "Kita schließt früher" } },
+            ] }).map((a) => `${a.text} | ${a.meta}`)""")
+        self.assertEqual(zeilen_text, ["14:30 · Abholung offen | Mila · Kita schließt früher · Vorläufig: Kalender veraltet", "Papa bringt · 09:00 | Jonas · Frühstück zu Hause",
+                                       "Papa holt ab · 13:15 | Jonas · Bus um 13:30", "Isst nicht mit | Mila · Proviant dabei"])
+        # Datum und Essen haben getrennte Tippflächen (Review PR #27): Die Essensfläche beginnt unter dem Datum.
+        for i in range(7):
+            datum_box = zeilen.nth(i).locator(".handy-wochendatum").bounding_box()
+            self.assertGreaterEqual(zeilen.nth(i).locator(".kuerzel-mini").bounding_box()["y"], datum_box["y"] + datum_box["height"] - 0.5, i)
+        # Per Tastatur geöffnet: Beim Neuzeichnen (Verbindung weg) bleibt der Fokus am Detailknopf, beim Schließen am Essensknopf.
+        montag.focus()
+        alter_knopf = montag.element_handle()
+        seite.keyboard.press("Enter")
+        dialog.wait_for()
+        dialog.get_by_role("button", name="Details zu Jonas").focus()
+        seite.context.set_offline(True)
+        self.addCleanup(lambda: seite.context.set_offline(False))
+        self.warte_bis(seite, lambda: "Stand unbekannt" in dialog.inner_text(), "Dialog zeigt den Offline-Stand")
+        self.assertEqual(seite.evaluate("document.activeElement?.dataset.fokus"), "essen-kind-jonas")
+        self.assertFalse(alter_knopf.evaluate("e => e.isConnected"), "Die Woche wurde neu gezeichnet")
+        seite.keyboard.press("Escape")
+        self.warte_bis(seite, lambda: seite.evaluate(
+            "document.activeElement?.matches('.kuerzel-mini[data-datum=\"2026-11-30\"]') && document.activeElement.isConnected"),
+            "Fokus zurück am aktuellen Essensknopf")
+        seite.context.set_offline(False)
+        # Gedreht in die breite Woche (ohne Essensknopf je Tag): Der Fokus geht beim Schließen an den Tageslink (Review PR #27).
+        seite.locator(".kuerzel-mini[data-datum='2026-11-30']").focus()
+        seite.keyboard.press("Enter")
+        dialog.wait_for()
+        seite.set_viewport_size({"width": 900, "height": 700})
+        self.warte_bis(seite, lambda: seite.locator(".kuerzel-mini").count() == 0, "breite Woche")
+        seite.keyboard.press("Escape")
+        self.warte_bis(seite, lambda: seite.evaluate("document.activeElement?.getAttribute('href')") == "#/tag/2026-11-30",
+                       "Fokus am Tageslink der breiten Woche")
+        seite.set_viewport_size({"width": 375, "height": 812})
+        self.warte_bis(seite, lambda: seite.locator(".kuerzel-mini").count() == 7, "wieder Handy-Woche")
+        zeilen = seite.get_by_role("list", name="Tage der Woche").locator(":scope > li")
+        # Tipp auf das Datum öffnet den Tag wie der Link.
+        zeilen.nth(2).locator(".handy-wochendatum").tap()
+        self.warte_bis(seite, lambda: seite.evaluate("location.hash") == "#/tag/2026-12-02", "Tag nach Tipp aufs Datum")
 
     def test_wochenpfeile_bleiben_bei_320_px_fuer_tastatur_erreichbar(self):
         seite = self.persoenliche_handyseite()
@@ -1522,7 +1790,7 @@ class OberflaecheA6(unittest.TestCase):
         seite.keyboard.press("ArrowRight")
         seite.get_by_role("list", name="Tage der Woche").wait_for()
         # Jede Tageszeile zeigt die Essenskürzel; der unklare Stand steht einmal über der Liste, nicht in jeder Zeile.
-        self.assertEqual(seite.get_by_role("list", name="Tage der Woche").locator(".kuerzel").count(), 14)
+        self.assertEqual(seite.get_by_role("list", name="Tage der Woche").locator(".kuerzel-mini .marke").count(), 14)
         self.assertEqual(seite.locator(".handy-wochenstatus").count(), 1)
         self.assertEqual(seite.get_by_text("Stand teilweise unklar").count(), 0)
         self.assertEqual(seite.get_by_role("navigation", name="Wochen wechseln").count(), 0)
@@ -1671,6 +1939,9 @@ class OberflaecheA6(unittest.TestCase):
         self.fail(f"Zeitüberschreitung: {beschreibung}")
 
     def pruefe_ohne_ueberlauf(self, seite, name):
+        # Laufende Übergänge (z. B. nach dem Wischen gleitet der Inhalt herein) erst zu Ende laufen lassen; Endlosanimationen zählen nicht.
+        seite.evaluate("() => Promise.all(document.getAnimations()"
+                       ".filter(a => a.effect?.getComputedTiming().endTime !== Infinity).map(a => a.finished.catch(() => null)))")
         breite = seite.evaluate("() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]")
         self.assertLessEqual(breite[0], breite[1], f"{name}: waagerechtes Scrollen")
         # Nichts ragt über den rechten Rand hinaus (abgeschnittene Inhalte).

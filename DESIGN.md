@@ -11,7 +11,8 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
 ## Persönliche Handyansicht
 
 - Bis 759 px stehen **Übersicht**, **Organisieren** und **Profil** als Symbole mit Kurzlabel
-  unten. Die Übersicht beginnt mit Datum, **Heute** und Umschalter **Tag / Woche**. Das
+  unten. Die Übersicht beginnt links mit dem Datum, rechts stehen **Heute** und der Umschalter
+  **Tag / Woche** (so verschiebt ein längeres oder kürzeres Datum „Heute“ nicht). Das
   Datenstand-Symbol oben rechts (Uhr, bei Problemen amber Warnzeichen) öffnet den Datenstand,
   mit „Kalender abrufen“ und „MensaMax abrufen“. Eigene Aufgaben und Tagesablauf stehen in getrennten Flächen.
 - Ein Tipp auf das Datum klappt darunter den Monatskalender auf. Pfeile und horizontales
@@ -30,16 +31,24 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
 - Bei geschlossenem Kalender steht unten im Tag eine Leiste mit fünf Tagen. Wischen und
   Pfeile blättern die Leiste. Ein Tipp wählt den Tag. Bei einem Abruffehler oder offline
   steht der Status im Monatskalender und in der Datumsleiste als Text.
-- Die Woche zeigt sieben Tageszeilen: Datum und Änderungen oder offene Punkte öffnen den Tag,
-  rechts stehen die Essenskürzel der Kinder. Waagerechtes Wischen über die Liste wechselt die
+- Die Woche zeigt sieben Tageszeilen: Die Zeile nennt alle Ausnahmen des Tages untereinander
+  (offene Punkte zuerst und auffällig, vorläufige mit „Vorläufig: Kalender veraltet“, dann
+  Abwesenheiten wie krank oder Schließtag, abweichendes Bringen und Abholen mit Uhrzeit, „Isst nicht
+  mit“, entfallene Termine), jeweils klein darunter die Kinder und die Notiz genau dieser Ausnahme;
+  gleiche Angaben mehrerer Kinder stehen in einer Zeile. Darunter stehen leise die Termine des Tages
+  mit Uhrzeit, ein Termin aus veraltetem Kalender mit „(Stand veraltet)“. Ohne Ausnahme steht „Kita wie geplant“ bzw. „Keine Kita“. Ein Tipp auf die
+  Zeile oder das Datum öffnet den Tag. Das Essen je Kind steht als kleine Kürzel (mit ✓, ✕, – oder ?)
+  unter dem Datum; zusammen sind sie ein Knopf (44 px Berührungsfläche), der das Essen des Tages mit
+  ausgeschriebenem Status je Kind öffnet und von dort die Details eines Kindes. Das Essensfenster
+  schließt ein kleines Kreuz oben rechts oder ein Tipp neben das Fenster. Waagerechtes Wischen über die Liste wechselt die
   Woche; passt der Wochentitel daneben ganz in die Zeile, stehen dafür zusätzlich Pfeile mit
   voller Berührungsfläche neben dem Datum (sonst bleiben Wischen und Monatskalender). Ein unklarer Stand steht einmal als Text über der Liste
   und als „?“ am Datum des Tages; eine Zeile ohne bekannte Änderung nennt dann „Stand unklar“
   statt „Kita wie geplant“.
 - **Organisieren → Essen** folgt am Handy derselben Vorlage: Unter-Reiter hell wie „Tag / Woche“
   (kleine Schrift, Auswahl als helle Fläche, Leiste niedriger als der Datumskopf), darunter der
-  Datumsknopf (Woche, Monatskalender) mit Pfeilen und **Heute** beisammen wie in der Übersicht und
-  dem Datenstand rechts, ohne großen Titel. Fehlt ein
+  Datumsknopf (Woche, Monatskalender) mit Pfeilen links, rechts **Heute** und der Datenstand wie in
+  der Übersicht, ohne großen Titel. Fehlt ein
   bestätigtes Essen, steht oben „N Essen fehlt/fehlen“ mit „Bestellen …“, das zur Auswahl mit
   Vorschau springt. Je Tag eine Zeile mit Gericht, Status je Kind (Hinweise in Amber) und den
   Kürzeln; Wischen über die Liste wechselt die Woche. Die Liste, das Guthaben und der

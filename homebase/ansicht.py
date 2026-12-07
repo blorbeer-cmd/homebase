@@ -151,11 +151,31 @@ def _kind_tag(daten, kind, tag, jetzt, einst, rolle, person) -> tuple[dict, list
         info["abwesend"] = "Kein Wochenrhythmus hinterlegt"
 
     if plan.kita:
-        abweichend = any(_ausnahme(daten, a).get("bringen") or "bringt" in _ausnahme(daten, a) for a in plan.abweichungen)
-        info["bringen"] = {"zeit": uhr(plan.bringen), "person": _name(daten, plan.bringt), "offen": plan.bringen_offen, "abweichung": abweichend}
-        info["abholen"] = {"zeit": uhr(plan.abholen), "person": _name(daten, plan.holt), "offen": plan.abholung_offen}
-        notizen = [_ausnahme(daten, a).get("notiz") for a in plan.abweichungen]
-        info["abweichung_notiz"] = " · ".join(n for n in notizen if n) or None
+        ausnahmen = [_ausnahme(daten, a) for a in plan.abweichungen]
+
+        def betrifft(zeit_feld: str, person_feld: str) -> list[dict]:
+            # Nur die wirksamen Ausnahmen: je Feld (Uhrzeit, Person) gilt die zuletzt angewandte, wie in regeln.gueltiger_plan.
+            # Notizen überschriebener Uhrzeiten oder Personen erscheinen so nicht an der aktuellen Angabe.
+            wirksam = []
+            for feld in (zeit_feld, person_feld):
+                letzte = next((a for a in reversed(ausnahmen) if feld in a), None)
+                if letzte is not None and letzte not in wirksam:
+                    wirksam.append(letzte)
+            return [a for a in ausnahmen if any(a is w for w in wirksam)]
+
+        def notiz(liste: list[dict]) -> str | None:
+            return " · ".join(a["notiz"] for a in liste if a.get("notiz")) or None
+
+        # Je Bringen und Abholen nur die Notizen der Ausnahmen, die genau das ändern (Wochenzeile am Handy).
+        bringen_aus, abholen_aus = betrifft("bringen", "bringt"), betrifft("abholen", "holt")
+        info["bringen"] = {"zeit": uhr(plan.bringen), "person": _name(daten, plan.bringt), "offen": plan.bringen_offen,
+                           "abweichung": bool(bringen_aus), "notiz": notiz(bringen_aus)}
+        info["abholen"] = {"zeit": uhr(plan.abholen), "person": _name(daten, plan.holt), "offen": plan.abholung_offen,
+                           "abweichung": bool(abholen_aus), "notiz": notiz(abholen_aus)}
+        verzicht = [a for a in ausnahmen if a.get("art") == "essen_verzicht"]
+        if verzicht:
+            info["essen_verzicht"] = {"notiz": notiz(verzicht)}
+        info["abweichung_notiz"] = notiz(ausnahmen)
         for art, offen, zeit, wegen in (
             (regeln.BRINGEN_OFFEN, plan.bringen_offen, plan.bringen, plan.bringen_offen_wegen),
             (regeln.ABHOLUNG_OFFEN, plan.abholung_offen, plan.abholen, plan.abholung_offen_wegen),
