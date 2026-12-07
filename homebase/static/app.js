@@ -2922,6 +2922,31 @@ function dialogHolen(id) {
 
 // Jede Öffnung des Tagesdialogs hat eine Nummer; Antworten für eine frühere Öffnung werden verworfen.
 let tagDialogNummer = 0;
+// Welche Essensaktion für ein Kind an einem Tag angeboten wird (Tag bearbeiten, Essensdetails, Tipp aufs Essenssymbol), und
+// sonst ein kurzer Grund. Der Server prüft beim Vorschauen und Senden erneut; dies vermeidet nur Knöpfe, die sicher scheitern.
+// Bestellen nur an Tagen mit geplantem Essen ohne Bestellung (Hinweis „Essen fehlt“); „kein Angebot“ nur in der Simulation
+// (echtes MensaMax bietet dann kein Menü zum Anklicken an). Abbestellen jedes bestellte Essen, auch ohne geplantes Essen.
+function essenAktion(kind) {
+  const e = kind.essen;
+  if (!alltagErlaubt() || (zustand.lesebetrieb && !zustand.buchen)) return { aktion: null, grund: null };
+  if (e.in_bearbeitung) return { aktion: null, grund: "Ein Auftrag für dieses Essen wird gerade geklärt." };
+  if (e.status === "bestellt") return { aktion: "abbestellen", grund: null };
+  if (e.hinweis_art === "essen_fehlt") return { aktion: "bestellen", grund: null };
+  if (e.status === "kein_angebot" && kind.kita) {
+    return zustand.buchen ? { aktion: null, grund: "MensaMax bietet für diesen Tag noch kein Menü an – Bestellen nicht möglich." }
+      : { aktion: "bestellen", grund: null };
+  }
+  if (e.status === "unbekannt") return { aktion: null, grund: "Stand unbekannt – erst bei MensaMax neu abrufen, dann bestellen oder abbestellen." };
+  if (e.hinweis_art === "mittagessen_pruefen") return { aktion: null, grund: e.hinweis ? `${e.hinweis}: erst klären, dann bestellen.` : null };
+  if (!kind.plan_bekannt) return { aktion: null, grund: "Kein Wochenrhythmus hinterlegt – zum Bestellen erst unter Planen eintragen." };
+  // Kita, aber laut Wochenrhythmus oder Ausnahme kein Essen („isst nicht mit“): Bestellen erst nach Änderung des Plans.
+  // Ohne Kita (Wochenende, krank, Schließtag) ist der Grund schon sichtbar; dann kein zusätzlicher Text.
+  if (kind.kita && e.status !== "kein_angebot") {
+    return { aktion: null, grund: "Für diesen Tag ist kein Essen geplant. Zum Bestellen erst Wochenrhythmus oder Ausnahme ändern." };
+  }
+  return { aktion: null, grund: null };
+}
+
 let tagDialogAnsicht = null;  // {datum, tag (Server-Stand), ausloeser, nachricht, veraltet} der gezeichneten Fassung
 let tagDialogLaufend = null;  // {datum, kind} der Essensaktion, die gerade gesendet wird
 // Eine Anfrage-Kennung gehört zu genau einer bestätigten Vorschau. Doppelbuchungen verhindert der Server: Er führt nur
@@ -2969,10 +2994,7 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
     const titel = el("span", { class: "t-titel" }, `${k.name}: ${laeuft ? "Wird gesendet …" : k.essen.text}`);
     const rueckmeldung = el("span", { class: "small", role: "status", tabindex: "-1", "data-fokus": `rueckmeldung-${k.id}` });
     if (nachricht?.kind === k.id) { rueckmeldung.textContent = nachricht.text; fokusNachher = rueckmeldung; }
-    // Bestellbar auch, wenn noch kein Gericht angezeigt wird; die Vorschau des Servers entscheidet.
-    const fehlt = k.essen.hinweis_art === "essen_fehlt" || (k.essen.status === "kein_angebot" && k.kita);
-    const bestellt = k.essen.status === "bestellt";
-    const aktion = zustand.lesebetrieb && !zustand.buchen ? null : fehlt ? "bestellen" : bestellt ? "abbestellen" : null;
+    const { aktion, grund: ohneAktion } = essenAktion(k);
     const knopf = aktion ? el("button", { type: "button", class: `${aktion === "bestellen" ? "primary" : "ghost"} klein essen-aktion`,
       "data-fokus": `essen-${k.id}`, disabled: essenGesperrt }, aktion === "bestellen" ? "Bestellen" : "Abbestellen") : null;
     if (knopf) essenEinstieg[k.id] = { knopf, wort: aktion === "bestellen" ? "bestellen" : "abbestellen" };
@@ -3095,7 +3117,9 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
     }
     return el("li", {}, el("span", { class: "t-text" },
       titel,
-      k.essen.gericht ? el("span", { class: "t-meta" }, k.essen.gericht) : null, rueckmeldung, bestaetigung,
+      k.essen.gericht ? el("span", { class: "t-meta" }, k.essen.gericht) : null,
+      !knopf && ohneAktion && !standVeraltet && !laeuft ? el("span", { class: "small muted essen-ohne-aktion" }, ohneAktion) : null,
+      rueckmeldung, bestaetigung,
       standVeraltet ? null : essenNeuAbrufen(tag, k)), knopf);
   });
   // Am Hinweis "Essen fehlt" direkt die passende Essensaktion des Kindes anbieten (öffnet dort die Vorschau).
@@ -4949,12 +4973,31 @@ function essenTagInhalt(tag) {
         el("span", { class: "zeichen" }, ESSEN_ZEICHEN[kind.essen.status] || "?")),
       el("span", {}, el("strong", {}, `${kind.name}: ${kind.essen.text}`),
         [kind.essen.gericht, kind.essen.hinweis].filter(Boolean).map((t) => el("span", { class: "small muted" }, t))),
-      el("button", { type: "button", class: "ghost", "data-fokus": `essen-kind-${kind.id}`, onclick: () => {
-        essenDetailsAnsicht = { kind: kind.id, datum: tag.datum };
-        essenDetailsInhalt(kind, tag);
-        document.querySelector("#essen-dialog [data-schliessen]")?.focus();
-      }, "aria-label": `Details zu ${kind.name}` }, "Details")))));
+      el("span", { class: "essen-tag-knoepfe" },
+        essenAktionsKnopf(kind, tag, `essen-aktion-${kind.id}`, { klein: true, name: true }),
+        el("button", { type: "button", class: "ghost", "data-fokus": `essen-kind-${kind.id}`, onclick: () => {
+          essenDetailsAnsicht = { kind: kind.id, datum: tag.datum };
+          essenDetailsInhalt(kind, tag);
+          document.querySelector("#essen-dialog [data-schliessen]")?.focus();
+        }, "aria-label": `Details zu ${kind.name}` }, "Details"))))));
   if (fokus) [...huelle.querySelectorAll("[data-fokus]")].find((x) => x.dataset.fokus === fokus)?.focus({ preventScroll: true });
+}
+
+// Bestellen oder Abbestellen aus einem Essensfenster (Tipp aufs Essenssymbol): schließt das Fenster, öffnet „Tag bearbeiten“
+// und startet dort die Vorschau dieses Kindes. Dort stehen Preis, Frist und „Jetzt bestellen/abbestellen“; derselbe geprüfte Weg.
+function essenAktionsKnopf(kind, tag, fokus, { klein = false, name = false } = {}) {
+  const { aktion } = essenAktion(kind);
+  if (!aktion || !erlaubtesDatum(tag.datum)) return null;
+  const wort = aktion === "bestellen" ? "Bestellen" : "Abbestellen";
+  return el("button", { type: "button", class: `${aktion === "bestellen" ? "primary" : "ghost"}${klein ? " klein" : ""} essen-aktion`,
+    "data-fokus": fokus, disabled: Boolean(zustand.essenAuftragLaeuft),
+    "aria-label": name ? `Essen für ${kind.name} ${aktion} …` : null,
+    onclick: () => {
+      document.getElementById("essen-dialog").close();
+      tagBearbeiten(tag);
+      const knopf = document.querySelector(`#tag-dialog [data-fokus="essen-${kind.id}"]`);
+      if (knopf && !knopf.disabled) knopf.click(); else knopf?.focus();
+    } }, `${wort} …`);
 }
 
 function essenDetails(kind, tag, ausloeser) {
@@ -4980,20 +5023,11 @@ function essenDetailsInhalt(kind, tag) {
   // Fokus merken (Kennzeichen des Bedienelements): Das Nachladen ersetzt den Inhalt, der Fokus geht an den Nachfolger.
   const huelle = document.getElementById("essen-dialog");
   const fokus = huelle.contains(document.activeElement) ? document.activeElement.dataset.fokus || null : null;
-  // Bestellen oder Abbestellen: öffnet "Tag bearbeiten" und startet dort die Vorschau dieses Kindes (mit Preis und Bestätigung).
-  const fehlt = e.hinweis_art === "essen_fehlt" || (e.status === "kein_angebot" && kind.kita);
-  const aktion = !alltagErlaubt() || (zustand.lesebetrieb && !zustand.buchen) || e.in_bearbeitung ? null
-    : fehlt ? "bestellen" : e.status === "bestellt" ? "abbestellen" : null;
-  const bestellKnopf = aktion ? el("button", { type: "button", class: aktion === "bestellen" ? "primary" : "ghost", "data-fokus": "essen-aktion",
-    disabled: Boolean(zustand.essenAuftragLaeuft),
-    onclick: () => {
-      huelle.close();
-      tagBearbeiten(tag);
-      document.querySelector(`#tag-dialog [data-fokus="essen-${kind.id}"]`)?.click();
-    } }, `${aktion === "bestellen" ? "Bestellen" : "Abbestellen"} …`) : null;
+  const { grund } = essenAktion(kind);
+  const bestellKnopf = essenAktionsKnopf(kind, tag, "essen-aktion");
   document.getElementById("essen-inhalt").replaceChildren(...[
     el("dl", {}, zeilen.flatMap(([n, w]) => [el("dt", {}, n), el("dd", {}, w)])),
-    bestellKnopf,
+    bestellKnopf || (grund && erlaubtesDatum(tag.datum) ? el("p", { class: "small muted" }, grund) : null),
     essenNeuAbrufen(tag, kind)].filter(Boolean));
   if (fokus) [...huelle.querySelectorAll("[data-fokus]")].find((x) => x.dataset.fokus === fokus)?.focus({ preventScroll: true });
 }
