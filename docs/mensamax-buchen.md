@@ -137,7 +137,8 @@ Voraus“ (1 bis 8 Wochen, Standard 4) und die Preisgrenze je Essen (Pflicht zum
    Voraus“ geändert, während MensaMax gelesen oder gebucht wird, wird nichts bzw. dieser Tag nicht gesendet. Die letzte
    Prüfung vor dem Klick, das Vormerken als „gesendet“ und der Klick selbst geschehen unter derselben Sperre wie das Speichern
    der Einstellung: Hat das Profil „Ausgeschaltet“ bestätigt, folgt kein Klick mehr. Während eines Klicks wartet das Speichern
-   (höchstens wenige Sekunden); ein wartendes Ausschalten geht jedem weiteren Klick vor. Ebenso prüft homebase vor jedem Klick Wochenrhythmus und
+   (höchstens wenige Sekunden); ein wartendes Ausschalten geht jedem weiteren Klick vor. Nur ein tatsächliches Ausschalten zählt:
+   Schickt ein älteres Profil den unveränderten Schalter mit (z. B. bei einer reinen Preisänderung), läuft der Auftrag weiter. Ebenso prüft homebase vor jedem Klick Wochenrhythmus und
    Ausnahmen neu (z. B. eine gerade eingetragene Krankmeldung).
 6. **Nur bestellen, nie abbestellen.** Abbestellen bleibt bei den Eltern (Hinweis „abbestellen?“ in Tag und Woche).
 
@@ -158,5 +159,7 @@ noch offenes Profilformular übernimmt nur die darin geänderten Felder; Eingebe
 geladen ist,
 und während des Speicherns ist das Formular gesperrt. Geht die Antwort verloren (Ausgang unbekannt), lädt das Profil den
 gespeicherten Stand neu, bevor erneut gespeichert werden kann. Während eines Laufs nennt das Profil die gerade bestellte Woche.
+Die offene Karte frischt Termin, Lauf und Ergebnisse alle 30 Sekunden auf (während eines Laufs alle 5 Sekunden), ohne
+ungespeicherte Eingaben zu ändern; scheitert das, steht der letzte Stand mit Uhrzeit und „nicht aktualisiert“ da.
 Im Beispielbetrieb gibt es die Karte nicht. Gebuchte Tage stehen wie jeder Abruf in Heute, Tag und Woche. Push-Nachrichten gibt es noch
 nicht (Erinnerungen, Etappe D).

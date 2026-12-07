@@ -3552,6 +3552,9 @@ const ZEITRAEUME = [["2w", "2 Wochen"], ["1m", "1 Monat"], ["3m", "3 Monate"], [
 
 // Automatisch bestellen (nur Eltern): einmal je Woche die Essen einer Woche im Voraus bei MensaMax bestellen.
 // Der Server prüft Rechte und Werte und bestellt selbst; hier nur Einstellung und Ergebnis.
+// Auffrischen der offenen Automatik-Karte (Profil → Einstellungen); während eines Laufs öfter. Tests können es verkürzen.
+const AUTOMATIK_TAKT_MS = Number(window.HOMEBASE_AUTOMATIK_TAKT_MS) || 30000;
+const AUTOMATIK_TAKT_LAUF_MS = Math.min(5000, AUTOMATIK_TAKT_MS);
 function automatikKarte() {
   const meldung = el("p", { class: "form-meldung", role: "alert" });
   const status = el("p", { class: "small ok-text", role: "status" });
@@ -3592,6 +3595,12 @@ function automatikKarte() {
     ein.checked = a.ein;
     wochen.value = String(a.wochen_voraus);
     preis.value = a.preis_max_cent == null ? "" : (a.preis_max_cent / 100).toFixed(2).replace(".", ",");
+    statusZeigen(a);
+  };
+  // Status und Ergebnisse ohne die Formularfelder: wird auch beim Auffrischen der offenen Karte genutzt (Eingaben bleiben).
+  let statusStand = null;
+  const statusZeigen = (a) => {
+    statusStand = new Date();
     const teile = [];
     if (!a.verfuegbar) teile.push("Wirkt erst, wenn Buchen bei echtem MensaMax eingeschaltet ist (HOMEBASE_BUCHEN=ein). Bis dahin wird nichts bestellt.");
     else if (!a.ein) teile.push("Ausgeschaltet: homebase bestellt nichts von selbst.");
@@ -3601,6 +3610,7 @@ function automatikKarte() {
     }
     if (a.meldung) teile.push(`Letzter Versuch: ${a.meldung} homebase versucht es erneut.`);
     lage.textContent = teile.join(" ");
+    delete lage.dataset.veraltet;
     ergebnisse.replaceChildren(...(a.ergebnisse.length ? [el("h3", {}, "Letzte automatische Bestellungen")] : []),
       ...a.ergebnisse.map((e) => {
         const zeilen = [
@@ -3620,12 +3630,35 @@ function automatikKarte() {
   // Bis zum Laden gesperrt: Sonst überschriebe die verspätete Antwort eine schon gemachte Eingabe lautlos.
   [ein, wochen, preis].forEach((f) => { f.disabled = true; });
   form.setAttribute("aria-busy", "true");
+  // Die offene Karte frischt Termin, Lauf und Ergebnisse selbst auf (während eines Laufs öfter); ungespeicherte Eingaben bleiben.
+  // Scheitert das Auffrischen, steht der Stand des letzten erfolgreichen Abrufs mit Uhrzeit da.
+  let speichertGerade = false;
+  const auffrischenPlanen = (laeuft) => setTimeout(async () => {
+    if (!form.isConnected || sitzung !== zustand.sitzung) return;
+    let naechstes = laeuft;
+    if (!speichertGerade && !document.hidden) {
+      try {
+        const a = await api("/api/essen/automatik");
+        if (!form.isConnected || sitzung !== zustand.sitzung) return;
+        statusZeigen(a);
+        naechstes = a.laeuft;
+      } catch (fehler) {
+        if (!form.isConnected || sitzung !== zustand.sitzung) return;
+        if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
+        const uhr = statusStand ? `${String(statusStand.getHours()).padStart(2, "0")}:${String(statusStand.getMinutes()).padStart(2, "0")}` : "?";
+        if (!lage.dataset.veraltet) lage.append(` (Stand von ${uhr} Uhr – nicht aktualisiert: ${fehler.message})`);
+        lage.dataset.veraltet = "1";
+      }
+    }
+    auffrischenPlanen(naechstes);
+  }, laeuft ? AUTOMATIK_TAKT_LAUF_MS : AUTOMATIK_TAKT_MS);
   api("/api/essen/automatik").then((a) => {
     if (sitzung !== zustand.sitzung) return;
     zeigen(a);
     [ein, wochen, preis].forEach((f) => { f.disabled = false; });
     speichern.disabled = false;
     form.removeAttribute("aria-busy");
+    auffrischenPlanen(a.laeuft);
   }).catch((fehler) => {
     if (sitzung !== zustand.sitzung) return;
     if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
@@ -3645,6 +3678,7 @@ function automatikKarte() {
     // Während des Speicherns gesperrt: Ein zweiter Wunsch mit demselben alten Ausgangsstand ginge sonst verloren.
     const felder = [ein, wochen, preis, speichern];
     felder.forEach((f) => { f.disabled = true; });
+    speichertGerade = true;
     form.setAttribute("aria-busy", "true");
     try {
       const a = await api("/api/essen/automatik", { method: "PUT",
@@ -3678,6 +3712,7 @@ function automatikKarte() {
     } finally {
       [ein, wochen, preis].forEach((f) => { f.disabled = !geladen; });
       speichern.disabled = !geladen;  // ohne geladenen Ausgangsstand weder ändern noch speichern
+      speichertGerade = false;
       form.removeAttribute("aria-busy");
     }
   });

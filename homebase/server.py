@@ -1895,7 +1895,10 @@ class Anfrage(BaseHTTPRequestHandler):
                 raise ValueError("Ungültiger Ausgangsstand der Einstellung.")
             # Ausschalten geht vor: Wartet es auf die Sperre, während die Automatik bucht, wird kein weiterer Tag mehr gesendet
             # (die Sperre ist nicht fair, ein laufender Auftrag könnte sie sonst Klick für Klick wieder zuerst bekommen).
-            ausschalten = isinstance(eingabe, dict) and eingabe.get("ein") is False
+            # Nur eine tatsächliche Abschaltung: Ein älteres Formular schickt „aus“ auch unverändert mit (z. B. bei einer reinen
+            # Preisänderung); das darf einen laufenden Auftrag nicht stoppen.
+            ausschalten = (isinstance(eingabe, dict) and eingabe.get("ein") is False and z.automatik.ein
+                           and (basis is None or basis.get("ein") is not False))
             if ausschalten:
                 with z._auto_sperre:
                     z._aus_wartet += 1

@@ -417,6 +417,25 @@ class Lauf(AutomatikBasis):
         self.assertEqual(ablauf, ["geklickt", "aus bestätigt"])
         self.assertEqual(len(self.anbieter.gesendet), 1)
 
+    def test_preisaenderung_aus_altem_profil_stoppt_den_lauf_nicht(self):
+        alt = {"ein": False, "wochen_voraus": 4, "preis_max_cent": None}  # Profil, geöffnet als die Automatik noch aus war
+        self.einschalten()  # inzwischen vom anderen Elternteil eingeschaltet
+        geaendert = []
+
+        def klick(kind, tag):
+            if not geaendert:  # während des Laufs: reine Preisänderung aus dem alten Profil (Schalter unverändert „aus“)
+                faden = threading.Thread(target=lambda: geaendert.append(self.api(
+                    "PUT", "/api/essen/automatik", {"ein": False, "wochen_voraus": 4, "preis_max_cent": 450, "basis": alt})[0]))
+                faden.start()
+                geaendert.append(faden)
+
+        self.anbieter.beim_klick = klick
+        self.zustand.automatik_pruefen()
+        geaendert[0].join(timeout=10)
+        self.assertEqual(geaendert[1:], [200])
+        self.assertEqual(self.zustand.automatik, automatik.Einstellung(ein=True, wochen_voraus=4, preis_max_cent=450))
+        self.assertEqual(len(self.anbieter.gesendet), 10)
+
     def test_kontowechsel_nach_dem_senden_heisst_stand_unbekannt(self):
         self.einschalten()
         self.anbieter.nach_senden_defekt = {("anna", ZIEL)}  # Folgeabruf nach dem Senden scheitert
@@ -751,6 +770,23 @@ class OberflaecheAutomatik(AutomatikBasis):
         karte.get_by_role("button", name="Automatik speichern").click()
         karte.get_by_text("Gespeichert.").wait_for()
         self.assertFalse(self.zustand.automatik.ein)
+
+    def test_offene_karte_frischt_termin_und_ergebnis_auf_ohne_eingaben_zu_ueberschreiben(self):
+        self.einschalten()
+        seite = self.seite(HANDY)
+        seite.add_init_script("window.HOMEBASE_AUTOMATIK_TAKT_MS = 200")
+        seite.reload()
+        seite.get_by_role("heading", name="Heute").wait_for()
+        ansicht_oeffnen(seite, "#/profil/einstellungen")
+        karte = seite.locator("#automatik")
+        karte.get_by_text("für die Woche ab 28.12.2026", exact=False).wait_for()
+        seite.get_by_label("Preisgrenze je Essen (€)").fill("5,00")  # ungespeicherte Eingabe
+        self.zustand.automatik_pruefen()  # Lauf im Hintergrund fertig
+        karte.get_by_text("Woche ab 28.12.2026:", exact=False).wait_for()  # Ergebnis erscheint ohne Neuladen
+        karte.get_by_text("für die Woche ab 04.01.2027", exact=False).wait_for()  # neuer Termin
+        self.assertEqual(seite.get_by_label("Preisgrenze je Essen (€)").input_value(), "5,00")
+        seite.route("**/api/essen/automatik", lambda route: route.fulfill(status=503, body="{}"))
+        karte.get_by_text("nicht aktualisiert", exact=False).wait_for()  # veralteter Stand gekennzeichnet
 
     def test_einschalten_im_profil_und_ergebnis_sehen(self):
         for groesse in (HANDY, PC):
