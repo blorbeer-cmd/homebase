@@ -1629,7 +1629,8 @@ class Anfrage(BaseHTTPRequestHandler):
         z = self.zustand
         if z.speicher is None:
             return self._fehler(HTTPStatus.CONFLICT, PLANEN_AUS)
-        if ELTERN not in z.pruefer and not self._lokal():
+        # Am Fernzugang nie, unabhängig davon, ob intern noch der gemeinsame Eltern-Code gilt (Codex-Review PR #15).
+        if (ELTERN not in z.pruefer or self.extern) and not self._lokal():
             return self._fehler(HTTPStatus.FORBIDDEN, "Familie und Quellen bitte direkt am homebase-PC ändern.")
         try:
             eingabe = self._koerper()

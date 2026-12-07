@@ -77,13 +77,14 @@ function standLoeschen() {
 
 function standSchluessel(r) { return `${r.ansicht}|${r.datum || ""}|${r.zeitraum ? 1 : 0}`; }
 
-function standSpeichern(r, daten) {
+function standSpeichern(r, daten, abgerufen = Date.now()) {
   if (!DATENANSICHTEN.has(r.ansicht) || !zustand.rolle || !offlineErlaubt()) return;
+  if (!Number.isFinite(abgerufen) || Date.now() - abgerufen > STAND_MAX_ALTER_MS) return;  // nie einen alten Stand neu datieren
   try {
     const alt = standLesen();
     const eintraege = alt && alt.sitzung.rolle === zustand.rolle && (alt.sitzung.person?.id ?? null) === (zustand.person?.id ?? null)
       ? alt.eintraege : {};
-    eintraege[standSchluessel(r)] = { route: { ansicht: r.ansicht, datum: r.datum || null, zeitraum: Boolean(r.zeitraum), herkunft: r.herkunft || null }, daten, abgerufen: Date.now() };
+    eintraege[standSchluessel(r)] = { route: { ansicht: r.ansicht, datum: r.datum || null, zeitraum: Boolean(r.zeitraum), herkunft: r.herkunft || null }, daten, abgerufen };
     const juengste = Object.entries(eintraege).sort((a, b) => b[1].abgerufen - a[1].abgerufen).slice(0, STAND_MAX_EINTRAEGE);
     localStorage.setItem(STAND_SCHLUESSEL, JSON.stringify({
       v: 1,
@@ -150,7 +151,7 @@ const LETZTES_DATUM = "2035-12-31";
 const DATENANSICHTEN = new Set(["heute", "tag", "woche", "essen"]);
 
 const zustand = {
-  rolle: null, person: null, lesebetrieb: false, buchen: false, sitzung: 0, letzteDaten: null, letzterAbruf: null, ansicht: null, abmeldungLaeuft: false,
+  rolle: null, person: null, ohneFreigabeAusgeblendet: false, lesebetrieb: false, buchen: false, sitzung: 0, letzteDaten: null, letzterAbruf: null, ansicht: null, abmeldungLaeuft: false,
   // Anfrage-Kennung -> {paare: [{kind, datum}], geklaertUm}: gesendete Essensaufträge. Ihre Tage gelten als
   // "Stand unbekannt", bis (1) der Auftrag geklärt ist – lesbare Rückmeldung oder Server meldet ihn per Kennung als
   // fertig bzw. nie angekommen – und (2) danach ein Abruf mit genau diesen Tagen erfolgreich war.
@@ -452,8 +453,9 @@ async function abmelden() {
     if (antwort?.ok !== true) throw new Error("Abmeldung nicht bestätigt.");
     weiter = antwort.weiter || null;
   } catch (fehler) {
-    // Am Fernzugang heißt „nicht angemeldet“: homebase-seitig schon abgemeldet; die Cloudflare-Sitzung wird trotzdem beendet.
-    if (!(FERNZUGANG && fehler instanceof NichtAngemeldet)) {
+    // Am Fernzugang hält homebase selbst keine Sitzung, abgemeldet wird bei Cloudflare: Auch bei „nicht angemeldet“ oder wenn homebase
+    // gerade nicht antwortet (z. B. 502, Codex-Review PR #15) wird Cloudflares Abmeldepfad aufgerufen. Nur ohne Verbindung bleibt es offen.
+    if (!(FERNZUGANG && !(fehler instanceof Verbindungsfehler))) {
       zeigeAbmeldung(false);
       return;
     }
@@ -816,6 +818,20 @@ function zeichnenMitVorschau(letzteRoute, daten, offline) {
 
 function zeigeLetztenStand({ serverfehler = false } = {}) {
   zustand.stoerNummer++;  // Abrufe, die vorher begannen, geben später nichts mehr frei (auch ein noch laufender Erstabruf)
+  if (!offlineErlaubt() && zustand.rolle) {
+    // Fernzugang ohne „Das ist mein Gerät“: Auch ein schon offener Tab zeigt ohne Verbindung keine Familiendaten aus dem
+    // Arbeitsspeicher, nur „Stand unbekannt“, in jeder Ansicht (auch Planen und Profil mit Wochenrhythmus, deren Aktionen damit
+    // verschwinden; Codex-Review PR #15). Offene Dialoge (Tag, Essen …) mit ihren Angaben schließen sich. Beim Wiederverbinden
+    // wird die Ansicht neu geladen.
+    for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+    zustand.ohneFreigabeAusgeblendet = true;
+    zustand.letzterAbruf = null;
+    zustand.standUngeprueft = true;
+    zustand.offlineGrund = serverfehler ? "server" : "offline";
+    verbindungsfehlerZeigen(!serverfehler, "Stand unbekannt.");
+    bestaetigungenSperren();
+    return;
+  }
   if (!zustand.letzteDaten || !DATENANSICHTEN.has(aktuelleRoute().ansicht)) return;
   if (zustand.letzterAbruf && Date.now() - zustand.letzterAbruf.getTime() > STAND_MAX_ALTER_MS) {
     // Auch ein im offenen Fenster angezeigter Stand verfällt nach sieben Tagen: aus dem Speicher entfernen, danach „Stand unbekannt“.
@@ -864,7 +880,32 @@ document.querySelector(".skip").addEventListener("click", (ereignis) => {
   ereignis.preventDefault();
   inhalt.focus();
 });
-window.addEventListener("online", aktualisieren);  // das Browserereignis meldet nur eine Verbindung; freigegeben wird nach einem erfolgreichen Abruf
+// Beim Wiederverbinden wird die Sitzung immer geprüft, unabhängig von Ansicht und Aktualisierungstakt (der z. B. im Profil oder bei
+// offenen Eingaben pausiert): Wurde die Anmeldung inzwischen widerrufen, verschwindet der Stand sofort (ADR 0007, Codex-Review PR #15).
+async function sitzungNachpruefen() {
+  if (!zustand.rolle) return;
+  const sitzungsstand = zustand.sitzung;
+  try {
+    const sitzung = await api("/api/sitzung");
+    if (sitzungsstand !== zustand.sitzung) return;
+    if (sitzung.rolle !== zustand.rolle || (sitzung.person?.id ?? null) !== (zustand.person?.id ?? null)) {
+      standLoeschen();  // inzwischen ein anderer Zugang (z. B. in einem anderen Tab): neu einlesen
+      location.reload();
+      return;
+    }
+    abgelehntVergessen();
+  } catch (e) {
+    if (sitzungsstand === zustand.sitzung && e instanceof NichtAngemeldet) zeigeAnmeldung("Bitte erneut anmelden.");
+  }
+}
+// Das Browserereignis meldet nur eine Verbindung; freigegeben wird nach einem erfolgreichen Abruf.
+window.addEventListener("online", () => {
+  sitzungNachpruefen();
+  if (zustand.ohneFreigabeAusgeblendet && zustand.rolle) {  // ausgeblendete Ansicht (auch Planen, Profil) neu laden
+    zustand.ohneFreigabeAusgeblendet = false;
+    route();
+  } else aktualisieren();
+});
 window.addEventListener("offline", () => { zeigeLetztenStand(); tagDialogAuffrischen({ offeneBestaetigungBehalten: true, sofortVeraltet: true }); });
 document.addEventListener("visibilitychange", aktualisieren);
 setInterval(aktualisieren, AKTUALISIEREN_MS);
@@ -3129,7 +3170,11 @@ function geraetKarte() {
   status.textContent = text();
   feld.addEventListener("change", () => {
     offlineErlauben(feld.checked);
-    if (feld.checked && zustand.letzteDaten && !zustand.offlineAnzeige) standSpeichern(zustand.letzteDaten.route, zustand.letzteDaten.daten);
+    // Der zuletzt gezeigte Stand behält seine ursprüngliche Abrufzeit (Codex-Review PR #15); älter als 7 Tage wird er nicht gespeichert.
+    const abgerufen = zustand.letzterAbruf?.getTime();
+    if (feld.checked && zustand.letzteDaten && !zustand.offlineAnzeige && abgerufen) {
+      standSpeichern(zustand.letzteDaten.route, zustand.letzteDaten.daten, abgerufen);
+    }
     status.textContent = text();
   });
   return el("section", { class: "panel", "aria-labelledby": "geraet-titel" },
@@ -4961,6 +5006,8 @@ for (const link of handyNav.querySelectorAll("[data-icon]")) {
   link.replaceChildren(icon(link.dataset.icon), el("span", {}, link.textContent));
 }
 (async () => {
+  // Nach der Löschseite des Service Workers (Ablehnung durch Cloudflare) steht „?anmelden“ in der Adresse: entfernen.
+  if (FERNZUGANG && new URLSearchParams(location.search).has("anmelden")) history.replaceState(null, "", location.pathname + location.hash);
   try {
     if (localStorage.getItem(ABMELDUNG_SCHLUESSEL)) return zeigeAbmeldung(false);
   } catch { /* Browserspeicher kann deaktiviert sein. */ }

@@ -20,7 +20,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from homebase import access, daten, server, zugang
+from homebase import access, daten, server, speicher, zugang
 from homebase.ansicht import ELTERN, FAMILIE
 from tests.test_api import CODES
 from tests.test_quellen import JETZT, familie_roh
@@ -372,6 +372,20 @@ class FamilieMitFernzugang(unittest.TestCase):
         papa = {access.KOPF: nachweis(email="papa@example.org")}
         self.assertEqual(self.anfrage("GET", "/api/sitzung", kopf=papa, extern=True)[0].status, 200)
 
+    def test_familie_aendern_nie_am_fernzugang(self):
+        # Codex-Review PR #15: mit und ohne intern noch eingerichteten gemeinsamen Eltern-Code
+        papa = {access.KOPF: nachweis(email="papa@example.org")}
+        f = json.loads(self.anfrage("GET", "/api/familie", kopf=papa, extern=True)[1])
+        koerper = {k: f[k] for k in ("stand", "personen", "kinder", "kalender")}
+        koerper["kinder"][0]["name"] = "Anders"
+        for mit_gemeinsamem_code in (True, False):
+            with self.subTest(gemeinsamer_code=mit_gemeinsamem_code):
+                if not mit_gemeinsamem_code:
+                    self.zustand.pruefer.pop(ELTERN)
+                antwort, inhalt = self.anfrage("PUT", "/api/familie", koerper, kopf=papa, extern=True)
+                self.assertEqual(antwort.status, 403, inhalt)
+        self.assertNotEqual(json.loads(self.anfrage("GET", "/api/familie", kopf=papa, extern=True)[1])["kinder"][0]["name"], "Anders")
+
     def test_fernzugang_prueft_die_rolle_bei_jeder_anfrage(self):
         # Fällt die Rolle auf anderem Weg weg (z. B. Datenstand eines älteren Programms), lehnt der Eingang ab statt Elternrechte zu geben.
         self.zustand.daten["personen"]["papa"]["art"] = "grosseltern"
@@ -513,6 +527,8 @@ class CloudflareSimulator:
                 if self.path.startswith(access.ABMELDEN):
                     simulator.angemeldet = False
                     return self._antworten(200, [("Content-Type", "text/html; charset=utf-8")], "<p>Abgemeldet</p>".encode())
+                if self.path == "/__leer":  # nur für den Test: leere Seite derselben Herkunft, ohne App (Browserspeicher lesen)
+                    return self._antworten(200, [("Content-Type", "text/html; charset=utf-8")], b"<p>leer</p>")
                 if simulator.stoerung:
                     return self._antworten(502, [("Content-Type", "text/html")], b"Bad gateway")
                 if not simulator.angemeldet:
@@ -566,7 +582,7 @@ class FernzugangBrowser(unittest.TestCase):
     def setUp(self):
         d = daten.laden()
         pruefer = access.Pruefer(TEAM, AUD, PERSONEN, holen=Schluesselserver("k1"))
-        zustand = server.Zustand(d, dict(CODES), d["demo_jetzt"], access=pruefer)
+        zustand = self.zustand = server.Zustand(d, dict(CODES), d["demo_jetzt"], access=pruefer)
         sv = server.erzeugen(zustand, "127.0.0.1", 0, protokoll=False, extern=True)
         threading.Thread(target=sv.serve_forever, daemon=True).start()
         self.addCleanup(sv.server_close)
@@ -642,6 +658,95 @@ class FernzugangBrowser(unittest.TestCase):
         self.seite.goto(self.cf.adresse)
         self.seite.get_by_text("Keine Verbindung zum homebase-Server. Stand unbekannt.").wait_for()
         self.assertIsNone(self.stand())
+
+    def test_ablehnung_beim_laden_der_seite_loescht_den_stand_sofort(self):
+        # Codex-Review PR #15: Der Stand verschwindet schon bei der Ablehnung, nicht erst beim nächsten Start der App (die Löschseite
+        # des Service Workers läuft vor der Umleitung zur Anmeldung).
+        self.oeffnen()
+        self.offline_einschalten()
+        self.cf.angemeldet = False
+        with self.seite.expect_event("requestfailed", lambda r: r.url.startswith("http://127.0.0.1:9/")):
+            try:
+                self.seite.reload()
+            except Exception:  # noqa: BLE001 - die Umleitung endet auf der Fehlerseite des Browsers
+                pass
+        self.seite.goto(self.cf.adresse + "__leer")  # dieselbe Herkunft, ohne app.js
+        self.assertIsNone(self.stand())
+        self.assertEqual(self.seite.evaluate("localStorage.getItem('homebase-offline-erlaubt')"), "1")  # Gerät bleibt freigegeben
+
+    def test_wiederverbinden_prueft_die_anmeldung_auch_im_profil(self):
+        # Codex-Review PR #15: Der Aktualisierungstakt überspringt das Profil; die Sitzung wird beim Wiederverbinden trotzdem geprüft.
+        self.oeffnen()
+        self.offline_einschalten()
+        self.seite.goto(self.cf.adresse + "#/profil")
+        self.seite.get_by_role("heading", name="Dieses Gerät").wait_for()
+        self.kontext.set_offline(True)
+        self.cf.angemeldet = False  # inzwischen in Cloudflare widerrufen
+        self.kontext.set_offline(False)
+        self.seite.get_by_text("Anmeldung abgelaufen oder beendet. Bitte neu anmelden.").wait_for()
+        self.assertIsNone(self.stand())
+        self.assertEqual(self.fehler, [])
+
+    def test_ohne_einschalten_zeigt_auch_ein_offener_tab_offline_keine_daten(self):
+        # Codex-Review PR #15: Die Gerätefreigabe gilt auch für den Stand im Arbeitsspeicher eines schon geöffneten Tabs, auch für
+        # einen offenen Dialog (hier die Essensdetails).
+        self.oeffnen()
+        self.seite.get_by_role("region", name="Tagesablauf").locator(".kuerzel").first.click()
+        dialog = self.seite.locator("#essen-dialog")
+        dialog.wait_for()
+        self.kontext.set_offline(True)
+        self.seite.get_by_text("Keine Verbindung. Stand unbekannt.").wait_for()
+        dialog.wait_for(state="hidden")
+        self.assertEqual(self.seite.get_by_text("angezeigt wird der Stand von").count(), 0)
+        self.seite.goto(self.cf.adresse + "#/woche")
+        self.seite.get_by_text("Keine Verbindung. Stand unbekannt.").wait_for()
+        self.assertEqual(self.seite.get_by_text("angezeigt wird der Stand von").count(), 0)
+        self.assertIsNone(self.stand())
+        self.assertEqual(self.fehler, [])
+
+    def test_abmelden_erreicht_cloudflare_auch_wenn_homebase_nicht_antwortet(self):
+        # Codex-Review PR #15: Ein 502 von homebase hält die Cloudflare-Sitzung nicht offen.
+        self.oeffnen()
+        self.offline_einschalten()
+        self.seite.goto(self.cf.adresse + "#/profil")
+        self.seite.get_by_role("heading", name="Dieses Gerät").wait_for()
+        self.cf.stoerung = True
+        self.seite.get_by_role("button", name="Abmelden").first.click()
+        self.seite.wait_for_url("**/cdn-cgi/access/logout")
+        self.assertFalse(self.cf.angemeldet)
+        self.assertIsNone(self.stand())
+
+    def test_einschalten_datiert_einen_alten_stand_nicht_neu(self):
+        # Codex-Review PR #15: Beim Einschalten gilt die ursprüngliche Abrufzeit; älter als 7 Tage wird nichts gespeichert.
+        self.oeffnen()
+        self.seite.goto(self.cf.adresse + "#/profil")
+        self.seite.get_by_role("heading", name="Dieses Gerät").wait_for()
+        self.seite.evaluate("zustand.letzterAbruf = new Date(Date.now() - 8 * 24 * 3600 * 1000)")
+        self.seite.get_by_label("Das ist mein Gerät: letzten Stand offline speichern").check()
+        self.assertIsNone(self.stand())
+        vor_einer_stunde = self.seite.evaluate("zustand.letzterAbruf = new Date(Date.now() - 3600 * 1000); zustand.letzterAbruf.getTime()")
+        feld = self.seite.get_by_label("Das ist mein Gerät: letzten Stand offline speichern")
+        feld.uncheck()
+        feld.check()
+        gespeichert = json.loads(self.stand())
+        self.assertEqual({e["abgerufen"] for e in gespeichert["eintraege"].values()}, {vor_einer_stunde})
+
+    def test_ohne_einschalten_blendet_offline_auch_den_wochenrhythmus_aus(self):
+        # Codex-Review PR #15: auch datenführende Ansichten außerhalb von Heute/Tag/Woche/Essen (hier der Wochenrhythmus)
+        ordner = tempfile.TemporaryDirectory()
+        self.addCleanup(ordner.cleanup)
+        self.zustand.speicher = speicher.Speicher(ordner.name, daten.roh_laden())  # Planen braucht einen Datenordner
+        self.zustand.daten = self.zustand.speicher.daten()
+        self.oeffnen()
+        self.seite.goto(self.cf.adresse + "#/profil/einstellungen/wochenrhythmus")
+        speichern = self.seite.get_by_role("button", name="Woche speichern")
+        speichern.wait_for()
+        self.kontext.set_offline(True)
+        self.seite.get_by_text("Keine Verbindung. Stand unbekannt.").wait_for()
+        self.assertEqual(speichern.count(), 0)
+        self.kontext.set_offline(False)
+        speichern.wait_for()
+        self.assertEqual(self.fehler, [])
 
     def test_abmelden_beendet_auch_die_cloudflare_sitzung(self):
         self.oeffnen()
