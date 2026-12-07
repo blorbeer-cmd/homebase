@@ -311,6 +311,10 @@ class Portal:
         erwartet = regeln.NICHT_BESTELLT if bestellen else regeln.BESTELLT
         ziel = regeln.BESTELLT if bestellen else regeln.NICHT_BESTELLT
         knopf_titel = "Bestellen" if bestellen else "Stornieren"
+        # Echtes MensaMax (Hinweis des Nutzers 12/2026): Auch ein bestelltes Gericht trägt die Aufschrift „Bestellen“; ein Klick
+        # darauf storniert. Zum Abbestellen gilt deshalb genau einer der beiden Knöpfe, und nur an einer als bestellt markierten
+        # Zelle. Ob storniert wurde, entscheidet wie immer allein das erneute Lesen.
+        erlaubt = ["Bestellen"] if bestellen else ["Stornieren", "Bestellen"]
         schnappschuss, vorher = self._schnappschuss(start)
         je_tag = {t["datum"]: t for t in vorher["tage"]}
         ergebnis: dict[date, dict] = {}
@@ -366,7 +370,7 @@ class Portal:
                 if heute["preis_cent"] != preis:
                     nein(tag, "Der Preis hat sich seit der Vorschau geändert – nichts gesendet. Bitte die Vorschau neu anzeigen.")
                     continue
-                if zelle.get("aktionen") != [knopf_titel]:
+                if len(zelle.get("aktionen") or []) != 1 or zelle["aktionen"][0] not in erlaubt:
                     gefunden = [re.sub(r"[^\w .,:+/()-]", "", str(t))[:30] for t in (zelle.get("titel") or [])[:5]]
                     nein(tag, f"MensaMax bietet „{knopf_titel}“ für diesen Tag nicht eindeutig an (gefunden: "
                               f"{', '.join(f'„{t}“' for t in gefunden) or 'keine Aufschrift'}) – nichts gesendet.")
@@ -374,7 +378,7 @@ class Portal:
                 auswahl = '[class~="tdSelected" i]' if not bestellen else ':not([class~="tdSelected" i])'
                 feld = self.frame.locator(f'td[id="{zelle["id"]}"].speiseplan-menue{auswahl}')
                 knopf = feld.locator('td[title="Bestellen"], td[title="Stornieren"]')
-                if knopf.count() != 1 or knopf.get_attribute("title") != knopf_titel:
+                if knopf.count() != 1 or knopf.get_attribute("title") not in erlaubt:
                     nein(tag, "Der Bestellstatus hat sich geändert – nichts gesendet. Bitte erneut prüfen.")
                     continue
                 with klick_sperre if klick_sperre is not None else contextlib.nullcontext():

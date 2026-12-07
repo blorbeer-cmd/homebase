@@ -1253,6 +1253,19 @@ class KlickablaufImBrowser(unittest.TestCase):
         self.assertEqual({e["ergebnis"] for e in ergebnis["tage"].values()}, {"nicht_gebucht"})
         self.assertEqual((gesendet, portal.klicks), ([], []))
 
+    def test_abbestellen_wie_im_echten_mensamax_ueber_bestellen_knopf(self):
+        # Echtes MensaMax (Hinweis des Nutzers 12/2026): Auch das bestellte Gericht trägt „Bestellen“, ein Klick storniert.
+        portal = self.portal(bestellt={MONTAG, DIENSTAG})
+        portal.titel_bestellt = "Bestellen"
+        portal.zeichnen()
+        ergebnis, gesendet = self.buchen(portal, {MONTAG: 380}, "abbestellen")
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "bestaetigt")
+        self.assertEqual((len(gesendet), len(portal.klicks), portal.bestellt), (1, 1, {DIENSTAG}))  # nur der gewählte Tag
+        # Wiederholt: Montag ist schon abbestellt, es wird nichts mehr gesendet (kein erneutes Bestellen durch den Umschalter).
+        ergebnis, gesendet = self.buchen(portal, {MONTAG: 380}, "abbestellen")
+        self.assertEqual((ergebnis["tage"][MONTAG]["ergebnis"], gesendet, len(portal.klicks)), ("nicht_gebucht", [], 1))
+        self.assertEqual(portal.bestellt, {DIENSTAG})
+
     def test_unbekannte_aufschrift_beim_abbestellen_wird_nicht_geklickt_und_genannt(self):
         # Bens Meldung 12/2026: Abbestellen scheiterte mit „bietet Stornieren nicht eindeutig an“. Die Meldung nennt jetzt die
         # Aufschrift, die MensaMax tatsächlich zeigt, damit sie geprüft und ergänzt werden kann. Geklickt wird sie nie.
