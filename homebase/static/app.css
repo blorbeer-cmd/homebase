@@ -752,7 +752,7 @@ input[type="text"] {
 .rhythmus-geaendert { color: var(--alert); font-size: 0.75rem; font-weight: 600; }
 .rhythmus-zusammenfassung { display: grid; gap: var(--space-1); min-width: 0; }
 .rhythmus-kindzeile { display: grid; }
-.rhythmus-kindzeile small, .rhythmus-arbeit { color: var(--muted-ink); font-size: 0.8125rem; }
+.rhythmus-kindzeile small { color: var(--muted-ink); font-size: 0.8125rem; }
 .rhythmus-zurwoche { border: 0; background: transparent; color: var(--plum); font: inherit; font-weight: 600; cursor: pointer; }
 .rhythmus-tagkopf { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
 .rhythmus-tagwahl { display: flex; align-items: center; gap: var(--space-1); margin-inline-start: auto; }

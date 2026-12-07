@@ -5290,11 +5290,20 @@ function rhythmusKarte(planung) {
         r.holt ? `${namen[r.holt] || "?"} holt ab` : "Abholen offen",
         r.essen ? "mit Essen" : "ohne Essen"].join(" · ")));
     });
-    const arbeit = eltern.map((p) => {
+    // Arbeitszeiten in derselben Form wie die Kita-Zeiten: Name fett, Eltern mit gleichen Zeiten zusammen, darunter „arbeitet“.
+    const arbeit = new Map();
+    for (const p of eltern) {
       const b = (woche.eltern[p.id][t] || []).filter((x) => x.von || x.bis);
-      return b.length ? `${p.name} ${b.map((x) => `${uhr(x.von)}–${uhr(x.bis)}`).join(", ")}` : null;
-    }).filter(Boolean);
-    if (arbeit.length) zeilen.push(el("small", { class: "rhythmus-arbeit" }, `Arbeit: ${arbeit.join(" · ")}`));
+      if (!b.length) continue;
+      const zeiten = b.map((x) => `${uhr(x.von)}–${uhr(x.bis)}`).join(", ");
+      if (!arbeit.has(zeiten)) arbeit.set(zeiten, []);
+      arbeit.get(zeiten).push(p.name);
+    }
+    for (const [zeiten, wer] of arbeit) {
+      zeilen.push(el("span", { class: "rhythmus-kindzeile rhythmus-arbeit" },
+        el("span", { class: "rhythmus-kinder" }, el("strong", {}, wer.join(" + ")), ` ${zeiten}`),
+        el("small", {}, wer.length > 1 ? "arbeiten" : "arbeitet")));
+    }
     return zeilen;
   }
 

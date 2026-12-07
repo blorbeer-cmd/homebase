@@ -2299,7 +2299,9 @@ class OberflaecheA6(unittest.TestCase):
         woche = seite.get_by_role("list", name="Tage der Woche")
         self.assertEqual(woche.get_by_role("listitem").count(), 7)
         self.assertIn("Mila + Jonas 7:45–14:30", woche.get_by_role("listitem").first.inner_text())
-        self.assertIn("Arbeit: Mama 8:00–14:00", woche.get_by_role("listitem").first.inner_text())
+        montag = woche.get_by_role("listitem").first.inner_text()
+        self.assertIn("Mama 8:00–14:00\narbeitet", montag)  # Arbeitszeiten in derselben Form wie die Kita-Zeiten
+        self.assertIn("Papa 8:00–15:00\narbeitet", montag)
         self.assertEqual(seite.locator("main input[type=time]").count(), 0)
         speichern = seite.get_by_role("button", name="Woche speichern")
         nav = seite.locator("#handy-nav").bounding_box()
