@@ -1121,7 +1121,9 @@ function datenstand(tage, daten, offline) {
   if (offline) zeilen.unshift(zustand.offlineGrund === "server"
     ? { name: "Abruf", text: "fehlgeschlagen (Server meldet einen Fehler) – angezeigt wird der letzte Stand", problem: true }
     : { name: "Verbindung", text: "offline – angezeigt wird der letzte Stand", problem: true });
-  zeilen.push(daten.lesebetrieb && daten.buchen ? "Echte Daten · Google nur lesen · MensaMax: Bestellen und Abbestellen nur nach Ihrer Bestätigung"
+  zeilen.push(daten.lesebetrieb && daten.buchen && daten.automatik
+    ? "Echte Daten · Google nur lesen · MensaMax: von Hand nur nach Ihrer Bestätigung; außerdem bestellt homebase einmal je Woche automatisch (Profil → Einstellungen)"
+    : daten.lesebetrieb && daten.buchen ? "Echte Daten · Google nur lesen · MensaMax: Bestellen und Abbestellen nur nach Ihrer Bestätigung"
     : daten.lesebetrieb ? "Echte Daten · nur lesen (MensaMax und Google werden nicht geändert)"
     : `Beispieldaten · Uhrzeit der Demo ${standText(daten.jetzt)}`);
   return { status: gesamt, zeilen };
@@ -3633,7 +3635,8 @@ function automatikKarte() {
     else if (a.ein && a.naechster_lauf) {
       teile.push(`Nächste Bestellung: ${datumLang(a.naechster_lauf)} ab ${uhrzeitAus(a.naechster_lauf)} Uhr für die Woche ab ${datumLang(a.zielwoche)}.`);
     }
-    if (a.meldung) teile.push(`Letzter Versuch: ${a.meldung} homebase versucht es erneut.`);
+    // „Versucht es erneut“ nur, wenn ein weiterer Versuch tatsächlich ansteht (eingeschaltet, Buchen an, Termin bekannt).
+    if (a.meldung) teile.push(`Letzter Versuch: ${a.meldung}${a.verfuegbar && a.ein && (a.naechster_lauf || a.laeuft) ? " homebase versucht es erneut." : ""}`);
     lage.textContent = teile.join(" ");
     delete lage.dataset.veraltet;
     // Unveränderte Ergebnisse bleiben stehen (geöffnete Details und Fokus bleiben); sonst Zustand und Fokus je Woche übernehmen.

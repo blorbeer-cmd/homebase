@@ -500,6 +500,46 @@ class Lauf(AutomatikBasis):
         self.assertIsNone(antwort["naechster_lauf"])  # Buchen aus: kein Termin angekündigt
         self.assertEqual(neu.automatik_ziel(ZIEL), automatik.anfrage_id(ZIEL, 2))  # nichts gesendet: neuer Versuch möglich
 
+    def test_gleichzeitige_bestaetigung_wird_von_der_nachbereitung_nicht_ueberschrieben(self):
+        self.einschalten()
+        self.anbieter.nach_senden_defekt = {("anna", ZIEL)}  # Annas Montag gesendet, Ausgang offen
+        with patch.object(server.Zustand, "_automatik_nachbereiten", side_effect=RuntimeError("Prozess beendet")):
+            with self.assertRaises(RuntimeError):
+                self.zustand.automatik_pruefen()
+        neu = self.neustart()
+        neu._nachlesen_zeit = time.monotonic()
+        sp, kennung = neu.speicher, automatik.anfrage_id(ZIEL)
+        laden = sp.bestellanfrage_laden
+        klaerung = []
+
+        def bestaetigen():  # wie buchen.klaeren nach einem lesbaren Abruf, in einem anderen Thread
+            with sp.eine_transaktion():
+                sp.buchung_setzen(kennung, "anna", ZIEL.isoformat(), "bestaetigt", None, JETZT, nur_aus=("gesendet", "unklar"))
+                frueher = laden(kennung)
+                buchen.ergebnis_erneuern(sp, neu.daten, kennung, {**frueher, "gebucht": [], "unklar": []}, JETZT)
+
+        def laden_und_klaeren(anfrage_id):
+            ergebnis = laden(anfrage_id)
+            if not klaerung:  # die Klärung kommt, nachdem die Nachbereitung das Ergebnis gelesen hat
+                klaerung.append(threading.Thread(target=bestaetigen))
+                klaerung[0].start()
+                klaerung[0].join(0.5)  # ohne gemeinsame Transaktion schreibt sie jetzt dazwischen
+            return ergebnis
+
+        with patch.object(sp, "bestellanfrage_laden", laden_und_klaeren):
+            self.assertIsNone(neu.automatik_pruefen())
+        klaerung[0].join(10)
+        self.assertFalse(klaerung[0].is_alive())
+        ergebnis = neu.automatik_als_json()["ergebnisse"][0]
+        self.assertEqual(len(ergebnis["gebucht"]), 10)
+        self.assertEqual(ergebnis["unklar"], [])
+
+    def test_datenstand_nennt_die_automatik_nur_wenn_sie_bestellt(self):
+        self.assertFalse(self.api("GET", "/api/tag")[1]["automatik"])
+        self.einschalten()
+        self.assertTrue(self.api("GET", "/api/tag")[1]["automatik"])
+        self.assertTrue(self.api("GET", "/api/woche")[1]["automatik"])
+
     def test_ohne_buchen_wird_kein_termin_angekuendigt(self):
         self.einschalten()
         antwort = self.neustart(buchen_ein=False).automatik_als_json()
@@ -960,6 +1000,34 @@ class OberflaecheAutomatik(AutomatikBasis):
         seite.get_by_role("heading", name="Heute").wait_for()
         ansicht_oeffnen(seite, "#/profil/einstellungen")
         return seite, seite.locator("#automatik")
+
+    def test_nach_dem_ausschalten_wird_kein_neuer_versuch_angekuendigt(self):
+        self.einschalten()
+        self.zustand._auto["meldung"] = "MensaMax war beim Lesen der Zielwoche nicht vollständig lesbar."
+        seite, karte = self.schnelle_seite()
+        karte.get_by_text("homebase versucht es erneut", exact=False).wait_for()  # eingeschaltet: der Versuch steht an
+        seite.get_by_role("checkbox", name="Automatisch bestellen").uncheck()
+        karte.get_by_role("button", name="Automatik speichern").click()
+        karte.get_by_text("Gespeichert.").wait_for()
+        text = karte.inner_text()
+        self.assertIn("Ausgeschaltet", text)
+        self.assertIn("nicht vollständig lesbar", text)  # der zurückliegende Fehler bleibt sichtbar
+        self.assertNotIn("versucht es erneut", text)
+
+    def test_datenstand_nennt_die_automatische_bestellung(self):
+        for ein in (False, True):
+            with self.subTest(ein=ein):
+                if ein:
+                    self.einschalten()
+                seite = self.seite(PC)
+                seite.get_by_role("button", name="Datenstand", exact=False).click()
+                info = seite.locator("#stand-info")
+                info.wait_for()
+                if ein:
+                    self.assertIn("bestellt homebase einmal je Woche automatisch", info.inner_text())
+                else:
+                    self.assertIn("Bestellen und Abbestellen nur nach Ihrer Bestätigung", info.inner_text())
+                    self.assertNotIn("automatisch", info.inner_text())
 
     def test_anderswo_eingeschaltet_folgt_das_offene_profil_und_ausschalten_wirkt(self):
         seite, karte = self.schnelle_seite()

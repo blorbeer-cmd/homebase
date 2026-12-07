@@ -644,33 +644,36 @@ class Zustand:
         Tag ohne lesbaren Stand heißt „Stand unbekannt“, ein inzwischen schon bestellter „schon bestellt“. Protokolliert, was
         tatsächlich gesendet und bestätigt wurde. Rückgabe: "wiederholen" (nichts gesendet, weil MensaMax nicht lesbar war, und
         noch ein Versuch bleibt), "vorlauf" (nichts gesendet, weil „Wie weit im Voraus“ geändert wurde) oder "fertig"."""
-        zeilen = self.speicher.buchungen(kennung)
-        daten = self.speicher.daten()
-        ergebnis = self.speicher.bestellanfrage_laden(kennung) or {}
-        unbekannt, ueber = list(ergebnis.get("stand_unbekannt", [])), list(ergebnis.get("uebersprungen", []))
-        neu_unbekannt = False
-        for b in zeilen:
-            if b["zustand"] != "nicht_gebucht" or b["gesendet"]:
-                continue
-            eintrag = regeln.essen_eintrag(daten, b["kind"], date.fromisoformat(b["datum"]))
-            zeile = buchen_modul._zeile(daten, b)
-            if eintrag is None or eintrag.get("abruf_fehler") or "status" not in eintrag:
-                unbekannt.append({**zeile, "grund": f"{automatik_modul.UNLESBAR} – {b['grund'] or 'nicht gesendet'}"})
-                neu_unbekannt = True
-            elif eintrag["status"] == regeln.BESTELLT:
-                ueber.append({**zeile, "grund": "schon bestellt"})
-        gesendet = sum(1 for b in zeilen if b["gesendet"])
-        bestaetigt = sum(1 for b in zeilen if b["zustand"] == "bestaetigt")
-        wiederholen = bool(zeilen) and gesendet == 0 and neu_unbekannt and not letzter
-        vorlauf = bool(zeilen) and gesendet == 0 and any(b["grund"] == automatik_modul.VORLAUF_GEAENDERT for b in zeilen)
-        # lauf_fertig: Der Versuch ist zu Ende gelaufen (ohne diese Angabe gilt er als abgebrochen). Nichts gesendet, weil der
-        # Vorlauf geändert wurde: Die Zielwoche bleibt für einen späteren Versuch offen (wiederholen), auch wenn danach eine andere
-        # Woche läuft.
-        ergebnis.update(stand_unbekannt=unbekannt, uebersprungen=ueber, wiederholen=wiederholen or vorlauf, lauf_fertig=True)
-        self.speicher.bestellanfrage_ersetzen(kennung, ergebnis, self.jetzt())
-        self.speicher.protokollieren("mensamax-automatik", kennung, bool(zeilen) and bestaetigt == len(zeilen),
-                                     f"{len(zeilen)} geplant, {gesendet} gesendet, {bestaetigt} bestätigt"
-                                     + (" – neuer Versuch folgt" if wiederholen else ""), self.jetzt())
+        # Lesen und Schreiben des Ergebnisses in einer Schreibtransaktion, wie bei buchen.klaeren: Eine gleichzeitige Klärung
+        # (z. B. Bestätigung nach einem Abruf) wartet und baut danach auf diesem Ergebnis auf, statt überschrieben zu werden.
+        with self.speicher.eine_transaktion():
+            zeilen = self.speicher.buchungen(kennung)
+            daten = self.speicher.daten()
+            ergebnis = self.speicher.bestellanfrage_laden(kennung) or {}
+            unbekannt, ueber = list(ergebnis.get("stand_unbekannt", [])), list(ergebnis.get("uebersprungen", []))
+            neu_unbekannt = False
+            for b in zeilen:
+                if b["zustand"] != "nicht_gebucht" or b["gesendet"]:
+                    continue
+                eintrag = regeln.essen_eintrag(daten, b["kind"], date.fromisoformat(b["datum"]))
+                zeile = buchen_modul._zeile(daten, b)
+                if eintrag is None or eintrag.get("abruf_fehler") or "status" not in eintrag:
+                    unbekannt.append({**zeile, "grund": f"{automatik_modul.UNLESBAR} – {b['grund'] or 'nicht gesendet'}"})
+                    neu_unbekannt = True
+                elif eintrag["status"] == regeln.BESTELLT:
+                    ueber.append({**zeile, "grund": "schon bestellt"})
+            gesendet = sum(1 for b in zeilen if b["gesendet"])
+            bestaetigt = sum(1 for b in zeilen if b["zustand"] == "bestaetigt")
+            wiederholen = bool(zeilen) and gesendet == 0 and neu_unbekannt and not letzter
+            vorlauf = bool(zeilen) and gesendet == 0 and any(b["grund"] == automatik_modul.VORLAUF_GEAENDERT for b in zeilen)
+            # lauf_fertig: Der Versuch ist zu Ende gelaufen (ohne diese Angabe gilt er als abgebrochen). Nichts gesendet, weil der
+            # Vorlauf geändert wurde: Die Zielwoche bleibt für einen späteren Versuch offen (wiederholen), auch wenn danach eine andere
+            # Woche läuft.
+            ergebnis.update(stand_unbekannt=unbekannt, uebersprungen=ueber, wiederholen=wiederholen or vorlauf, lauf_fertig=True)
+            self.speicher.bestellanfrage_ersetzen(kennung, ergebnis, self.jetzt())
+            self.speicher.protokollieren("mensamax-automatik", kennung, bool(zeilen) and bestaetigt == len(zeilen),
+                                         f"{len(zeilen)} geplant, {gesendet} gesendet, {bestaetigt} bestätigt"
+                                         + (" – neuer Versuch folgt" if wiederholen else ""), self.jetzt())
         if wiederholen:
             return "wiederholen"
         if vorlauf:
@@ -2359,6 +2362,8 @@ class Anfrage(BaseHTTPRequestHandler):
                 antwort["beispieldaten"] = not z.echt
                 antwort["lesebetrieb"] = z.echt
                 antwort["buchen"] = z.buchen
+                # Automatisch bestellen wirkt (Datenstand-Menü nennt es neben den Buchungen von Hand)
+                antwort["automatik"] = bool(z.echt and z.buchen and z.speicher is not None and z.automatik.ein)
                 return self._json(HTTPStatus.OK, ansicht.essen_in_bearbeitung(antwort, laufend, unklar))
         except ValueError as fehler:
             return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler) or "Ungültige Anfrage.")

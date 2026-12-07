@@ -161,7 +161,8 @@ krank an einem Werktag). Am Wochenende bietet MensaMax kein Essen an; dort bleib
 gewechselt, oder MensaMax zeigt ihn inzwischen als bestellt), steht er als „Stand unbekannt“ mit Grund da. Ein Tag, den MensaMax beim Bestellen schon als bestellt zeigt, steht als
 „schon bestellt“ da. Das Protokoll nennt geplante, tatsächlich gesendete und bestätigte Tage.
 
-**Ergebnis:** Profil → Einstellungen zeigt den nächsten Lauf (nur wenn Buchen auf dem Server eingeschaltet ist) und die vier zuletzt gelaufenen Wochen je Kind und Tag als
+**Ergebnis:** Profil → Einstellungen zeigt den nächsten Lauf (nur wenn Buchen auf dem Server eingeschaltet ist; „versucht es
+erneut“ nur, wenn ein Versuch tatsächlich ansteht) und die vier zuletzt gelaufenen Wochen je Kind und Tag als
 bestellt, nicht bestellt (mit Grund), Stand unbekannt oder ausgelassen (schon bestellt, keine Kita, Ausnahme). Ein älteres,
 noch offenes Profilformular übernimmt nur die darin geänderten Felder; Eingeben und Speichern gehen erst, wenn die Einstellung
 geladen ist,
@@ -172,5 +173,7 @@ ungespeicherte Eingaben zu ändern; scheitert das, steht der letzte Stand mit Uh
 dort niemand geändert hat, folgen dem gespeicherten Stand; wurde ein Feld hier geändert und anderswo anders gespeichert, bleibt
 die Eingabe stehen und der Unterschied wird genannt. Geöffnete Wochen und der Fokus bleiben beim Auffrischen erhalten. Eine Statusantwort, deren Abfrage vor einem Speichern
 begann, wird verworfen, damit sie den gerade gespeicherten Stand nicht überschreibt.
-Im Beispielbetrieb gibt es die Karte nicht. Gebuchte Tage stehen wie jeder Abruf in Heute, Tag und Woche. Push-Nachrichten gibt es noch
+Ist die Automatik wirksam, nennt das Menü „Abrufen und Datenstand“ neben den Buchungen von Hand auch die automatische
+Wochenbestellung. Die Nachbereitung eines Laufs liest und schreibt sein Ergebnis in einer Transaktion, damit eine gleichzeitige
+Klärung (Bestätigung nach einem Abruf) nicht überschrieben wird. Im Beispielbetrieb gibt es die Karte nicht. Gebuchte Tage stehen wie jeder Abruf in Heute, Tag und Woche. Push-Nachrichten gibt es noch
 nicht (Erinnerungen, Etappe D).
