@@ -160,7 +160,7 @@ const LETZTES_DATUM = "2035-12-31";
 const DATENANSICHTEN = new Set(["heute", "tag", "woche", "essen"]);
 
 const zustand = {
-  rolle: null, person: null, neuLadenBeiVerbindung: false, lesebetrieb: false, buchen: false, sitzung: 0, letzteDaten: null, letzterAbruf: null, ansicht: null, abmeldungLaeuft: false,
+  rolle: null, person: null, neuLadenBeiVerbindung: false, ansichtStoerung: 0, lesebetrieb: false, buchen: false, sitzung: 0, letzteDaten: null, letzterAbruf: null, ansicht: null, abmeldungLaeuft: false,
   // Anfrage-Kennung -> {paare: [{kind, datum}], geklaertUm}: gesendete Essensaufträge. Ihre Tage gelten als
   // "Stand unbekannt", bis (1) der Auftrag geklärt ist – lesbare Rückmeldung oder Server meldet ihn per Kennung als
   // fertig bzw. nie angekommen – und (2) danach ein Abruf mit genau diesen Tagen erfolgreich war.
@@ -279,6 +279,7 @@ async function api(pfad, optionen = {}) {
   const sitzung = zustand.sitzung;
   const verwerfen = () => !SITZUNGSUNABHAENGIG.has(pfad) && sitzung !== zustand.sitzung;
   let antwort;
+  const stoerungBeiStart = zustand.ansichtStoerung;
   const kopf = optionen.body ? { "Content-Type": "application/json" } : {};
   // Am Fernzugang antwortet Cloudflare bei abgelaufener Anmeldung mit 401 statt mit einer Umleitung, wenn diese Kopfzeile gesetzt
   // ist. Eine trotzdem gesendete Umleitung wird nicht verfolgt (sie sähe sonst wie „offline“ aus).
@@ -292,6 +293,7 @@ async function api(pfad, optionen = {}) {
     });
   } catch {
     if (verwerfen()) return new Promise(() => {});  // gehört zu einer beendeten Anmeldung
+    ansichtStoeren();
     throw new Verbindungsfehler("Keine Verbindung zum homebase-Server.");
   }
   if (verwerfen()) return new Promise(() => {});
@@ -308,6 +310,8 @@ async function api(pfad, optionen = {}) {
     ablehnungMelden();  // auch wenn die Ansicht inzwischen gewechselt ist und die Anmeldeseite nicht mehr gezeigt wird
     throw new NichtAngemeldet();
   }
+  if (antwort.status >= 500) ansichtStoeren();  // Tunnel weg oder Server gestört: wie offline, nicht wie eine einzelne Ablehnung
+  else if (antwort.ok) ansichtFreigeben(stoerungBeiStart);
   if (!antwort.ok) {
     const fehler = new Error((daten && daten.fehler) || `Fehler ${antwort.status}`);
     fehler.status = antwort.status;
@@ -544,6 +548,7 @@ const vorschauOffen = () => Boolean(inhalt.querySelector(".vorschau-box, .vorsch
 // Browsertest), erkennt, wann die neue Ansicht fertig ist, statt noch in die alte zu tippen. Markiert wird nur, wenn dieser
 // Aufruf die Ansicht (oder ihren Fehlerzustand) tatsächlich gezeichnet hat, nicht bei einer verworfenen, älteren Antwort.
 async function route(optionen = {}) {
+  if (!optionen.hintergrund) ansichtFreigeben(zustand.ansichtStoerung);  // eine neu geladene Ansicht bringt ihren Stand selbst mit
   if (aktuelleRoute().alteAdresse) history.replaceState(null, "", RHYTHMUS_PFAD);  // alte Adresse (#/organisieren/rhythmus) auf die neue umstellen
   const ziel = location.hash;
   const merker = kalenderFokusMerken();
@@ -720,6 +725,7 @@ function verbindungsfehlerZeigen(verbindung, text = "") {
 // Regelmäßiges Nachladen: Das Profil wird nicht neu gezeichnet, damit Eingaben erhalten bleiben.
 function aktualisieren() {
   if (document.hidden || !zustand.rolle) return;
+  if (inhalt.inert) { sitzungNachpruefen(); return; }  // gesperrte Planung: nur prüfen, ob homebase wieder erreichbar ist
   if (vorschauOffen() && !zustand.standUngeprueft) return;  // offene oder noch ladende Vorschau: erst bestätigen oder verwerfen (außer der Stand ist ungeprüft: dann prüfen)
   // Der aufgeklappte Handy-Kalender (nicht die feste PC-Spalte) hält den Takt an, außer der Stand ist ungeprüft: Dann wird geprüft,
   // Kalender, Monat und Fokus bleiben beim Neuzeichnen erhalten.
@@ -833,6 +839,8 @@ function zeigeLetztenStand({ serverfehler = false } = {}) {
     // verschwinden; Codex-Review PR #15). Offene Dialoge (Tag, Essen …) mit ihren Angaben schließen sich. Beim Wiederverbinden
     // wird die Ansicht neu geladen.
     for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+    planenAbruf++;  // ein vor dem Abbruch begonnener Planungsabruf zeichnet danach nichts mehr
+    ansichtFreigeben(zustand.ansichtStoerung);
     zustand.neuLadenBeiVerbindung = true;
     zustand.letzterAbruf = null;
     zustand.standUngeprueft = true;
@@ -915,18 +923,27 @@ window.addEventListener("online", () => {
     route();
   } else aktualisieren();
 });
-// Andere Ansichten (Planen, Wochenrhythmus, Profil) haben keinen gespeicherten Stand: Ohne Verbindung sind ihre Eingaben gesperrt und
-// ein Hinweis steht da, bis die Ansicht nach dem Wiederverbinden neu geladen ist (Codex-Review PR #15).
-function ansichtOfflineSperren() {
-  if (!zustand.rolle || DATENANSICHTEN.has(aktuelleRoute().ansicht) || zustand.neuLadenBeiVerbindung) return;
-  for (const feld of inhalt.querySelectorAll("button, input, select, textarea")) feld.disabled = true;
-  bannerSetzen("Offline – Stand unbekannt. Änderungen sind erst nach dem Wiederverbinden möglich.");
-  zustand.neuLadenBeiVerbindung = true;
+// Fernzugang mit „Das ist mein Gerät“: Andere Ansichten (Planen, Wochenrhythmus, Profil) haben keinen gespeicherten Stand. Bei
+// einer Störung (offline, Tunnel weg, 5xx) sind ihre Eingaben gesperrt und ein Hinweis steht da, bis ein Abruf erfolgreich war, der
+// nach der Störung begann; Eingaben bleiben dabei erhalten. Ein einzelner Speichervorgang gibt die Sperre nicht frei (Codex-Review
+// PR #15). Im Heimnetz bleibt es wie bisher: keine Sperre, kein Neuladen.
+function ansichtStoeren() {
+  zustand.ansichtStoerung++;
+  if (!FERNZUGANG || !zustand.rolle || inhalt.inert || zustand.neuLadenBeiVerbindung) return;
+  if (DATENANSICHTEN.has(aktuelleRoute().ansicht) || !inhalt.querySelector("form, input, select, textarea")) return;
+  inhalt.inert = true;
+  inhalt.classList.add("gestoert");
+  bannerSetzen("Keine Verbindung – Stand unbekannt. Änderungen sind erst wieder möglich, wenn homebase erreichbar ist.");
+}
+function ansichtFreigeben(stoerungBeiStart) {
+  if (!inhalt.inert || stoerungBeiStart !== zustand.ansichtStoerung) return;
+  inhalt.inert = false;
+  inhalt.classList.remove("gestoert");
+  bannerSetzen(null);
 }
 window.addEventListener("offline", () => {
-  planenAbruf++;  // ein vor dem Abbruch begonnener Planungsabruf zeichnet danach nichts mehr
   zeigeLetztenStand();
-  ansichtOfflineSperren();
+  ansichtStoeren();
   tagDialogAuffrischen({ offeneBestaetigungBehalten: true, sofortVeraltet: true });
 });
 window.addEventListener("storage", (ereignis) => {
