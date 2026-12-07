@@ -584,6 +584,8 @@ class OberflaecheA6(unittest.TestCase):
                                    ("#/woche/2026-11-30", "30.11. – 6.12."), ("#/woche/2026-12-28", "28.12. – 3.1.")):
                     seite.evaluate("(z) => { location.hash = z; }", ziel)
                     self.warte_bis(seite, lambda t=text: datum.inner_text().strip() == t, f"{ziel} im Kopf")
+                    # Die Wochenpfeile blendet ein ResizeObserver erst im nächsten Frame aus: Lage erst danach messen.
+                    seite.evaluate("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
                     heute = seite.locator(".handy-datumkopf").get_by_role("button", name="Heute", exact=True).bounding_box()
                     umschalter = seite.locator(".handy-umschalter").bounding_box()
                     lagen.add(round(heute["x"]))
@@ -687,10 +689,9 @@ class OberflaecheA6(unittest.TestCase):
         self.warte_bis(seite, lambda: seite.evaluate(
             "document.activeElement?.matches('.kuerzel-mini[data-datum=\"2026-11-30\"]') && document.activeElement.isConnected"),
             "Fokus zurück am aktuellen Essensknopf")
+        # Wieder online zeichnet homebase die Woche im Hintergrund neu: erst danach weiter, sonst trifft „Enter“ den alten Knopf.
         offline_knopf = seite.locator(".kuerzel-mini[data-datum='2026-11-30']").element_handle()
         seite.context.set_offline(False)
-        # Wieder online zeichnet homebase die Woche neu. Erst danach fokussieren: Ein Enter auf den alten, gerade ersetzten Knopf
-        # öffnete nichts (rote Browsertests in der CI, 07.12.2026).
         self.warte_bis(seite, lambda: not offline_knopf.evaluate("e => e.isConnected"), "Woche nach der Verbindung neu gezeichnet")
         # Gedreht in die breite Woche (ohne Essensknopf je Tag): Der Fokus geht beim Schließen an den Tageslink (Review PR #27).
         seite.locator(".kuerzel-mini[data-datum='2026-11-30']").focus()
@@ -1187,10 +1188,14 @@ class OberflaecheA6(unittest.TestCase):
         seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
         self.warte_bis(seite, lambda: senden.is_disabled(), "Bestätigung offline gesperrt")
         self.assertIn("Stand unbekannt", seite.locator(".vorschau-box").inner_text())
+        # Bannertexte mitschreiben: Wieder online kann ein zweites Neuladen (Browserereignis und das hier ausgelöste) den Hinweis
+        # gleich wieder durch den normalen Stand ersetzen. Geprüft wird, dass er beim Verwerfen erschien.
+        seite.evaluate("""() => { window.__banner = []; const b = document.getElementById('banner');
+            new MutationObserver(() => window.__banner.push(b.textContent)).observe(b, { childList: true, characterData: true, subtree: true }); }""")
         seite.context.set_offline(False)
         seite.evaluate("() => window.dispatchEvent(new Event('online'))")
         self.warte_bis(seite, lambda: seite.locator(".vorschau-box").count() == 0, "Vorschau verworfen")
-        self.assertIn("Wieder verbunden", seite.locator("#banner").inner_text())
+        self.warte_bis(seite, lambda: any("Wieder verbunden" in t for t in seite.evaluate("window.__banner")), "Hinweis „Wieder verbunden“")
         self.assertIn("Essen fehlt", seite.locator(".handy-essen-aufruf").inner_text())
         seite.get_by_role("button", name="Bestellen", exact=True).click()
         self.warte_bis(seite, lambda: senden.count() == 1 and senden.is_enabled(), "neue Vorschau bestätigbar")
@@ -2186,6 +2191,9 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("link", name="Profil").click()
         seite.get_by_role("navigation", name="Profil").get_by_role("link", name="Einstellungen").click()
         seite.get_by_role("group", name="Kita-Fristen fürs Mittagessen").wait_for()  # Einstellungen in Gruppen
+        # Beispielbetrieb: keine Automatik-Karte und kein Rest wie der Text „null“ (Review PR #29)
+        self.assertEqual(seite.locator("#automatik").count(), 0)
+        self.assertNotIn("null", seite.locator("main").inner_text())
         feld = seite.get_by_label("Kalender zu alt nach (Minuten)")
         seite.wait_for_function("() => document.getElementById('e-kalender').value === '15'")
         feld.fill("60")

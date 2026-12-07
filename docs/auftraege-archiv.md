@@ -2,6 +2,17 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Umstellung auf Echtbetrieb
+
+**Auftrag vom 07.12.2026** (Nutzer: „Auf dem Mini-Rechner ist alles eingerichtet und auf dem Handy läuft es auch. Ich möchte
+nun direkt mit Echtdaten weitermachen, und zwar direkt alles, was geplant ist, inklusive MensaMax-Buchungen“): homebase auf dem
+Home-Lab-Server ist Betriebsweg; der Windows-Prototyp wird Rückweg. Echtes Buchen schaltet der Nutzer selbst ein
+(Home-Lab-Repo, `docs/anleitungen/homebase-echte-daten.md` Abschnitt 9) und macht die erste Buchung selbst. Offene Etappen aus
+`docs/review-konzept.md` Abschnitt 7: Erinnerungen (Etappe D) kommen nach Entscheidung des Nutzers vom 07.12.2026 erst
+später; „Abholung übernehmen“ gibt es schon über „Wer übernimmt?“ am Hinweis; der neutrale Outlook-Block (Etappe E) braucht
+Schreibrechte am Google-Kalender und bleibt vorerst draußen. Kein Zugriff auf den Server,
+echte Konten oder Zugangsdaten durch Agents. Abschluss als Draft-PR.
+
 ## Volle Funktionen auf dem Küchentablet
 
 **Auftrag vom 06.12.2026** (Nutzer): In der Dashboard-Ansicht ließen sich keine Ausnahmen anlegen und kein Essen bestellen.

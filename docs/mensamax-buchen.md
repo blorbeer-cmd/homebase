@@ -101,3 +101,79 @@ es nie.
 
 Einschalten und Reihenfolge: [Home-Lab-Anleitung, Abschnitt 9](https://github.com/blorbeer-cmd/Home-Lab/blob/main/docs/anleitungen/homebase-echte-daten.md#9-buchen-einschalten-erst-wenn-du-es-willst). Was dabei in homebase zu prüfen ist (Bestellen, Abbestellen,
 erneutes Senden, abgelaufene Frist): `docs/lesender-pilot.md`, Prüfschritt 9; auf dem Server genauso.
+
+## 7. Automatisch bestellen (standardmäßig aus)
+
+Stand 07.12.2026. Einmal je Woche bestellt homebase die Essen einer Woche im Voraus selbst (`homebase/automatik.py`). Die
+Dauerbestellung von MensaMax wird bewusst nicht genutzt: So gelten Wochenrhythmus, Ausnahmen, Frist und Preisprüfung wie
+beim Bestellen von Hand.
+
+**Einschalten:** Profil → Einstellungen → „Essen automatisch bestellen“ (nur Eltern). Einstellbar sind „Wie weit im
+Voraus“ (1 bis 8 Wochen, Standard 4) und die Preisgrenze je Essen (Pflicht zum Einschalten). Die Einstellung wirkt nur mit
+`HOMEBASE_BUCHEN=ein`; ohne den Schalter bestellt die Automatik nie, auch wenn sie im Profil eingeschaltet ist.
+
+**Ablauf:**
+
+1. Fällig ab Montag 6:30 Uhr (nach dem geplanten Abruf um 6 Uhr). Lief homebase am Montag nicht, wird der Lauf bis Sonntag
+   nachgeholt. Der Lauf gehört zur Web-App (Hintergrundlauf, jede Minute geprüft); der Zeitplan-Dienst bucht weiter nie.
+2. Zielwoche: Montag der laufenden Woche plus „Wie weit im Voraus“. Je Kalenderwoche gibt es höchstens einen Lauf, der etwas
+   sendet: Die Woche wird vor dem ersten möglichen Senden mit dem Auftrag gespeichert und gilt auch nach einem Abbruch, Neustart
+   oder geänderten Vorlauf als gelaufen, sobald ein Tag gesendet wurde. Hat ein Lauf nichts gesendet, weil der Vorlauf vor dem
+   ersten Klick geändert wurde (auch wenn einzelne Tage aus anderen Gründen ausgelassen wurden), darf die neue Zielwoche in
+   derselben Woche noch laufen; die ungesendete Zielwoche bleibt offen und wird bestellt, sobald sie wieder an der Reihe ist.
+   Bricht ein Lauf nach der Planung und vor dem ersten Klick ab (Neustart), wird die Zielwoche mit einem neuen Versuch erneut
+   gelesen und bestellt; gesendete oder noch offene Aufträge sperren sie weiter. Ob ein Versuch zu Ende lief, steht am Versuch
+   selbst, nicht nur an der Kalenderwoche. Was schon vor dem ersten Klick feststeht (Stand unbekannt, übersprungene Tage mit
+   Grund), wird zusammen mit den geplanten Aufträgen gespeichert; während des Laufs stehen geplante Tage als „Stand unbekannt“
+   da. Bricht ein Lauf nach dem Senden und vor seinem Abschluss ab, holt der Hintergrundlauf nach dem Neustart den Abschluss
+   nach, sobald kein Auftrag mehr nur geplant ist: Nicht gesendete Tage ohne lesbaren Stand stehen dann als „Stand unbekannt“
+   da, auch wenn ein gesendeter Auftrag noch offen ist (er wird wie sonst nachgelesen); nichts wird erneut gesendet. Brach
+   ein Versuch ab, der nichts gesendet hat, zeigt das Profil seine Tage ohne lesbaren Stand ebenfalls als „Stand unbekannt“;
+   der Versuch bleibt wiederholbar. Jede Zielwoche wird nur einmal bestellt.
+   Kennung `auto-JJJJ-MM-TT`, weitere Versuche `…-v2` bis `…-v12` (höchstens vier Fehlversuche; Wiederholungen nach geändertem
+   Vorlauf oder Neustart zählen nicht dazu). Aufträge von Hand dürfen keine Kennung mit `auto-` verwenden.
+3. Unter der Sperre `abruf.allein` wird zuerst die Zielwoche bei MensaMax gelesen (der geplante Abruf liest nur die
+   laufende und nächste Woche).
+4. Bestellt wird nur, was die normale Vorschau als „bestellen“ zeigt: Kita mit Essen laut Wochenrhythmus, keine Ausnahme
+   (krank, Schließtag, isst nicht mit), frischer Stand, Frist offen, Menüzelle mit Preis. Zusätzlich nicht: Preis über der
+   Grenze, oder für den Tag ist noch ein anderer Auftrag offen (dann „Stand unbekannt“).
+5. Danach derselbe Weg wie von Hand (Abschnitte 2 und 3): Planen, einzeln je Kind und Tag senden, Preis und Zustand
+   unmittelbar vor dem Klick prüfen (ein seit dem Lesen geänderter Preis stoppt den Tag), danach nachlesen.
+   Die Einstellung gilt im Augenblick der Planung und jedes Klicks: Ausgeschaltet, Preisgrenze gesenkt oder „Wie weit im
+   Voraus“ geändert, während MensaMax gelesen oder gebucht wird, wird nichts bzw. dieser Tag nicht gesendet. Die letzte
+   Prüfung vor dem Klick, das Vormerken als „gesendet“ und der Klick selbst geschehen unter derselben Sperre wie das Speichern
+   der Einstellung: Hat das Profil „Ausgeschaltet“ bestätigt, folgt kein Klick mehr. Während eines Klicks wartet das Speichern
+   (höchstens wenige Sekunden); ein wartendes Ausschalten geht jedem weiteren Klick vor. Nur ein tatsächliches Ausschalten zählt:
+   Schickt ein älteres Profil den unveränderten Schalter mit (z. B. bei einer reinen Preisänderung), läuft der Auftrag weiter.
+   Eine Änderung, die der Server ablehnt (z. B. Preisgrenze 0), wird vorher erkannt und lässt keinen Tag aus. Ebenso prüft homebase vor jedem Klick Wochenrhythmus und
+   Ausnahmen neu (z. B. eine gerade eingetragene Krankmeldung).
+6. **Nur bestellen, nie abbestellen.** Abbestellen bleibt bei den Eltern (Hinweis „abbestellen?“ in Tag und Woche).
+
+**Fehler:** Läuft gerade ein anderer Abruf, versucht es homebase nach 2 Minuten erneut. Ist MensaMax nicht vollständig
+lesbar oder fehlen Programme oder Zugangsdaten, gibt es bis zu vier Versuche im Abstand von 30 Minuten (Zahl je Zielwoche und
+Wartefrist bleiben über einen Neustart und einen Wechsel des Vorlaufs erhalten); beim letzten
+Versuch wird mit dem gelesenen Stand entschieden; Tage ohne belastbaren Stand stehen als „Stand unbekannt“ im Ergebnis, nie
+als „nicht bestellt“. Dasselbe gilt, wenn MensaMax beim Bestellen selbst nicht erreichbar ist: Wurde dabei nichts gesendet,
+bleibt die Woche offen und wird erneut versucht. Ein ausgelassener Tag ohne lesbaren MensaMax-Stand heißt immer „Stand
+unbekannt“ (mit dem Grund des Auslassens), auch wenn er aus einem anderen Grund ausgelassen wurde (z. B. kein Wochenrhythmus oder
+krank an einem Werktag). Am Wochenende bietet MensaMax kein Essen an; dort bleibt es bei „keine Kita“. Wurde ein Tag gesendet und später ohne sichere Zuordnung als
+„nicht bestellt“ geschlossen, ohne dass MensaMax das Ergebnis belegt (weitere Tage geändert, MensaMax-Konto nach dem Senden
+gewechselt, oder MensaMax zeigt ihn inzwischen als bestellt), steht er als „Stand unbekannt“ mit Grund da. Ein Tag, den MensaMax beim Bestellen schon als bestellt zeigt, steht als
+„schon bestellt“ da. Das Protokoll nennt geplante, tatsächlich gesendete und bestätigte Tage.
+
+**Ergebnis:** Profil → Einstellungen zeigt den nächsten Lauf (nur wenn Buchen auf dem Server eingeschaltet ist; „versucht es
+erneut“ nur, wenn ein Versuch tatsächlich ansteht) und die vier zuletzt gelaufenen Wochen je Kind und Tag als
+bestellt, nicht bestellt (mit Grund), Stand unbekannt oder ausgelassen (schon bestellt, keine Kita, Ausnahme). Ein älteres,
+noch offenes Profilformular übernimmt nur die darin geänderten Felder; Eingeben und Speichern gehen erst, wenn die Einstellung
+geladen ist,
+und während des Speicherns ist das Formular gesperrt. Geht die Antwort verloren (Ausgang unbekannt), lädt das Profil den
+gespeicherten Stand neu, bevor erneut gespeichert werden kann. Während eines Laufs nennt das Profil die gerade bestellte Woche.
+Die offene Karte frischt Termin, Lauf und Ergebnisse alle 30 Sekunden auf (während eines Laufs alle 5 Sekunden), ohne
+ungespeicherte Eingaben zu ändern; scheitert das, steht der letzte Stand mit Uhrzeit und „nicht aktualisiert“ da. Felder, die
+dort niemand geändert hat, folgen dem gespeicherten Stand; wurde ein Feld hier geändert und anderswo anders gespeichert, bleibt
+die Eingabe stehen und der Unterschied wird genannt. Geöffnete Wochen und der Fokus bleiben beim Auffrischen erhalten. Eine Statusantwort, deren Abfrage vor einem Speichern
+begann, wird verworfen, damit sie den gerade gespeicherten Stand nicht überschreibt.
+Ist die Automatik wirksam, nennt das Menü „Abrufen und Datenstand“ neben den Buchungen von Hand auch die automatische
+Wochenbestellung. Die Nachbereitung eines Laufs liest und schreibt sein Ergebnis in einer Transaktion, damit eine gleichzeitige
+Klärung (Bestätigung nach einem Abruf) nicht überschrieben wird. Im Beispielbetrieb gibt es die Karte nicht. Gebuchte Tage stehen wie jeder Abruf in Heute, Tag und Woche. Push-Nachrichten gibt es noch
+nicht (Erinnerungen, Etappe D).
