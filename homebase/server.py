@@ -117,6 +117,7 @@ class Zustand:
         self.automatik = automatik_modul.laden(self.speicher.automatik_laden()) if self.speicher is not None else automatik_modul.Einstellung()
         self._auto_sperre = threading.Lock()
         self._auto: dict = {"laeuft": False, "versuche": {}, "naechster_versuch": None, "meldung": None, "ziel": None}
+        self._aus_wartet = 0  # Anfragen zum Ausschalten, die auf die Schreibsperre warten: Sie gehen jedem weiteren Klick vor
         self._automatik_wartet_laden()
         self.gespeichert, self.pruefer = self._zugaenge_laden(codes, personen_codes)
         if access is not None:
@@ -562,7 +563,9 @@ class Zustand:
                     if grund:
                         return grund
                     jetzt_einst = self.automatik
-                    if not jetzt_einst.ein:
+                    with self._auto_sperre:
+                        aus_wartet = self._aus_wartet > 0
+                    if not jetzt_einst.ein or aus_wartet:
                         return "Automatisch bestellen wurde inzwischen ausgeschaltet – nichts gesendet."
                     if automatik_modul.zielwoche(self.jetzt(), jetzt_einst.wochen_voraus) != ziel:
                         return automatik_modul.VORLAUF_GEAENDERT
@@ -1882,6 +1885,24 @@ class Anfrage(BaseHTTPRequestHandler):
             basis = eingabe.pop("basis", None) if isinstance(eingabe, dict) else None
             if basis is not None and not isinstance(basis, dict):
                 raise ValueError("Ungültiger Ausgangsstand der Einstellung.")
+            # Ausschalten geht vor: Wartet es auf die Sperre, während die Automatik bucht, wird kein weiterer Tag mehr gesendet
+            # (die Sperre ist nicht fair, ein laufender Auftrag könnte sie sonst Klick für Klick wieder zuerst bekommen).
+            ausschalten = isinstance(eingabe, dict) and eingabe.get("ein") is False
+            if ausschalten:
+                with z._auto_sperre:
+                    z._aus_wartet += 1
+            try:
+                return self._automatik_uebernehmen(eingabe, basis)
+            finally:
+                if ausschalten:
+                    with z._auto_sperre:
+                        z._aus_wartet -= 1
+        except ValueError as fehler:
+            return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+
+    def _automatik_uebernehmen(self, eingabe, basis):
+        z = self.zustand
+        try:
             with z.schreib_sperre:
                 if basis is not None:
                     # Nur im Formular geänderte Felder übernehmen: Ein älteres Formular schaltet nie wieder ein, was inzwischen

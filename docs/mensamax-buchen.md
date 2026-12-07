@@ -137,7 +137,7 @@ Voraus“ (1 bis 8 Wochen, Standard 4) und die Preisgrenze je Essen (Pflicht zum
    Voraus“ geändert, während MensaMax gelesen oder gebucht wird, wird nichts bzw. dieser Tag nicht gesendet. Die letzte
    Prüfung vor dem Klick, das Vormerken als „gesendet“ und der Klick selbst geschehen unter derselben Sperre wie das Speichern
    der Einstellung: Hat das Profil „Ausgeschaltet“ bestätigt, folgt kein Klick mehr. Während eines Klicks wartet das Speichern
-   (höchstens wenige Sekunden). Ebenso prüft homebase vor jedem Klick Wochenrhythmus und
+   (höchstens wenige Sekunden); ein wartendes Ausschalten geht jedem weiteren Klick vor. Ebenso prüft homebase vor jedem Klick Wochenrhythmus und
    Ausnahmen neu (z. B. eine gerade eingetragene Krankmeldung).
 6. **Nur bestellen, nie abbestellen.** Abbestellen bleibt bei den Eltern (Hinweis „abbestellen?“ in Tag und Woche).
 
