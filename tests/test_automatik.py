@@ -1,5 +1,6 @@
 """Automatisch bestellen (automatik.py): nur Anbieter-Simulator und erfundene Daten für zwei Kinder."""
 
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -369,6 +370,91 @@ class Lauf(AutomatikBasis):
         grund = next(u["grund"] for u in ergebnis["unklar"] if (u["kind"], u["datum"]) == ("anna", "2026-12-28"))
         self.assertIn("MensaMax zeigt das Essen als bestellt", grund)
 
+    def test_ausschalten_waehrend_der_pruefung_vor_dem_klick_stoppt_jede_spaetere_sendung(self):
+        self.einschalten()
+        gueltiger_plan = regeln.gueltiger_plan
+        ablauf, faeden = [], []
+
+        def ausschalten():
+            self.assertEqual(self.api("PUT", "/api/essen/automatik", {"ein": False})[0], 200)
+            ablauf.append("aus bestätigt")
+
+        scharf = []
+        self.anbieter.vor_hook = lambda kind, tag: scharf.append(1)  # ab hier läuft die Prüfung unmittelbar vor dem Klick
+
+        def plan_mit_ausschalten(*args, **kwargs):
+            if scharf and not faeden:  # Profil schaltet aus, während die letzte Prüfung vor dem ersten Klick läuft
+                faeden.append(threading.Thread(target=ausschalten))
+                faeden[0].start()
+                faeden[0].join(timeout=0.5)  # mit gemeinsamer Sperre wartet das Speichern bis nach dem Übergang zu „gesendet“
+            return gueltiger_plan(*args, **kwargs)
+
+        senden = self.zustand.speicher.buchung_senden
+
+        def senden_merken(*args, **kwargs):
+            ablauf.append("gesendet")
+            return senden(*args, **kwargs)
+
+        with patch.object(regeln, "gueltiger_plan", plan_mit_ausschalten), \
+                patch.object(self.zustand.speicher, "buchung_senden", senden_merken):
+            self.zustand.automatik_pruefen()
+            faeden[0].join(timeout=10)
+        # Ein bestätigtes Ausschalten kommt nie vor einer Sendung; danach wird nichts mehr gesendet.
+        self.assertEqual(ablauf, ["gesendet", "aus bestätigt"])
+        self.assertEqual(len(self.anbieter.gesendet), 1)
+
+    def test_kontowechsel_nach_dem_senden_heisst_stand_unbekannt(self):
+        self.einschalten()
+        self.anbieter.nach_senden_defekt = {("anna", ZIEL)}  # Folgeabruf nach dem Senden scheitert
+        self.zustand.automatik_pruefen()
+        kennung = automatik.anfrage_id(ZIEL)
+        sp = self.zustand.speicher
+        # Wie buchen.klaeren nach einem Kontowechsel im Familienprofil: Abschluss zur Klärung im alten Konto
+        self.assertTrue(sp.buchung_setzen(kennung, "anna", ZIEL.isoformat(), "nicht_gebucht",
+                                          "Das MensaMax-Konto des Kindes wurde nach dem Senden geändert – der Ausgang ist nur in "
+                                          "MensaMax (altes Konto) zu klären.", JETZT, nur_aus=("gesendet", "unklar"), manuell=True))
+        buchen.ergebnis_erneuern(sp, self.zustand.daten, kennung, sp.bestellanfrage_laden(kennung), JETZT)
+        self.zustand.daten = sp.daten()
+        ergebnis = self.api("GET", "/api/essen/automatik")[1]["ergebnisse"][0]
+        self.assertNotIn(("anna", "2026-12-28"), {(n["kind"], n["datum"]) for n in ergebnis["nicht_gebucht"]})
+        grund = next(u["grund"] for u in ergebnis["unklar"] if (u["kind"], u["datum"]) == ("anna", "2026-12-28"))
+        self.assertTrue(grund.startswith("Stand unbekannt"), grund)
+        self.assertIn("Konto", grund)
+
+    def test_verkuerzter_vorlauf_laesst_die_ungesendete_zielwoche_fuer_spaeter_offen(self):
+        self.einschalten()
+        geaendert = []
+
+        def vor_klick(kind, tag):
+            if not geaendert:
+                geaendert.append(self.api("PUT", "/api/essen/automatik", {"wochen_voraus": 3})[0])
+
+        self.anbieter.vor_hook = vor_klick
+        self.zustand.automatik_pruefen()  # Ziel 28.12.: vor dem ersten Klick auf 3 Wochen verkürzt, nichts gesendet
+        self.anbieter.vor_hook = None
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.assertEqual(self.zustand.automatik_pruefen(), "fertig")  # Ersatzlauf derselben Woche für den 21.12.
+        self.assertEqual({t for _, t in self.gesendet()}, {date(2026, 12, 21) + timedelta(days=i) for i in range(5)})
+        self.zustand.jetzt_fest = datetime(2026, 12, 7, 6, 30, tzinfo=regeln.ZEITZONE)  # nächster Montag: wieder der 28.12.
+        self.assertEqual(self.api("GET", "/api/essen/automatik")[1]["zielwoche"], "2026-12-28")
+        self.assertEqual(self.zustand.automatik_pruefen(), "fertig")
+        self.assertEqual({t for _, t in self.gesendet()} - {date(2026, 12, 21) + timedelta(days=i) for i in range(5)}, set(WOCHE))
+
+    def test_waehrend_des_laufs_steht_die_laufende_zielwoche_da(self):
+        self.einschalten()
+        gesehen = []
+
+        def vor_klick(kind, tag):
+            if self.anbieter.gesendet and not gesehen:  # zwischen zwei Klicks
+                gesehen.append(self.api("GET", "/api/essen/automatik")[1])
+
+        self.anbieter.vor_hook = vor_klick
+        self.zustand.automatik_pruefen()
+        self.assertTrue(gesehen[0]["laeuft"])
+        self.assertEqual(gesehen[0]["laufende_zielwoche"], "2026-12-28")
+        antwort = self.api("GET", "/api/essen/automatik")[1]
+        self.assertEqual((antwort["laeuft"], antwort["laufende_zielwoche"]), (False, None))
+
     def test_offener_anderer_auftrag_heisst_stand_unbekannt(self):
         sp = self.zustand.speicher
         sp.buchung_planen("hand-00001", "bestellen", [("anna", ZIEL.isoformat(), 380)], JETZT, sp.mensamax_kennzeichen())
@@ -530,6 +616,31 @@ class OberflaecheAutomatik(AutomatikBasis):
         self.assertEqual(len(gehalten), 2)
         gehalten[1].continue_()
         karte.get_by_text("Ausgeschaltet", exact=False).wait_for()
+        self.assertFalse(self.zustand.automatik.ein)
+
+    def test_verlorene_speicherantwort_laedt_den_stand_neu_und_ausschalten_wirkt(self):
+        seite = self.seite(HANDY)
+        verloren = []
+
+        def antwort_verlieren(route):
+            if route.request.method == "PUT" and not verloren:
+                verloren.append(route.fetch())  # der Server speichert, die Antwort erreicht den Browser nie
+                return route.abort()
+            return route.continue_()
+
+        seite.route("**/api/essen/automatik", antwort_verlieren)
+        ansicht_oeffnen(seite, "#/profil/einstellungen")
+        karte = seite.locator("#automatik")
+        karte.get_by_text("Ausgeschaltet", exact=False).wait_for()
+        seite.get_by_role("checkbox", name="Automatisch bestellen").check()
+        seite.get_by_label("Preisgrenze je Essen (€)").fill("4,00")
+        karte.get_by_role("button", name="Automatik speichern").click()
+        karte.get_by_text("Ob gespeichert wurde, war unklar", exact=False).wait_for()
+        self.assertTrue(self.zustand.automatik.ein)
+        self.assertTrue(seite.get_by_role("checkbox", name="Automatisch bestellen").is_checked())  # gespeicherter Stand
+        seite.get_by_role("checkbox", name="Automatisch bestellen").uncheck()
+        karte.get_by_role("button", name="Automatik speichern").click()
+        karte.get_by_text("Gespeichert.").wait_for()
         self.assertFalse(self.zustand.automatik.ein)
 
     def test_einschalten_im_profil_und_ergebnis_sehen(self):

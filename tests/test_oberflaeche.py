@@ -2159,6 +2159,9 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("link", name="Profil").click()
         seite.get_by_role("navigation", name="Profil").get_by_role("link", name="Einstellungen").click()
         seite.get_by_role("group", name="Kita-Fristen fürs Mittagessen").wait_for()  # Einstellungen in Gruppen
+        # Beispielbetrieb: keine Automatik-Karte und kein Rest wie der Text „null“ (Review PR #29)
+        self.assertEqual(seite.locator("#automatik").count(), 0)
+        self.assertNotIn("null", seite.locator("main").inner_text())
         feld = seite.get_by_label("Kalender zu alt nach (Minuten)")
         seite.wait_for_function("() => document.getElementById('e-kalender').value === '15'")
         feld.fill("60")

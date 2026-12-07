@@ -8,6 +8,7 @@ beim erneuten Lesen zeigt.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 from datetime import date, datetime, timedelta
@@ -87,7 +88,7 @@ def frist_grund(einst, aktion: str, tag: date, jetzt: datetime) -> str | None:
 
 
 def ausfuehren(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, senden: list[dict], jetzt_fn,
-               kanal: str | None, buchen_fn=mensamax.buchen, frist_fn=None) -> dict:
+               kanal: str | None, buchen_fn=mensamax.buchen, frist_fn=None, sperre=None) -> dict:
     """Sendet die geplanten Tage, liest nach und speichert Zustand, Ergebnis und gelesenen Stand. Es gibt immer ein
     Ergebnis, auch nach Fehlern: gesendet ohne Lesen heißt "unklar", nie "gebucht"."""
     from . import abruf as abruf_modul  # spät: abruf importiert den Lesedienst
@@ -111,13 +112,16 @@ def ausfuehren(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, s
         auftraege.setdefault(z["kind"], {}).setdefault(mensamax.montag(tag), {})[tag] = z["preis_cent"]
 
     def vor_senden(kind: str, tag: date) -> None:
-        # Die Zuordnung kann sich während des Browserlaufs ändern (z. B. in einem anderen Tab): Dann nie auf das neue Konto senden.
-        if speicher.mensamax_kennzeichen().get(kind) != geplant_konto.get((kind, tag.isoformat())):
-            raise mensamax.NichtSenden("Das MensaMax-Konto des Kindes wurde nach der Vorschau geändert – nichts gesendet.")
-        grund = frist_fn(kind, tag) if frist_fn else None  # Aufträge dauern: Die Frist gilt im Augenblick des Sendens
-        if grund:
-            raise mensamax.NichtSenden(grund)
-        speicher.buchung_senden(anfrage_id, kind, tag.isoformat(), jetzt_fn())
+        # sperre (optional): Prüfung und Übergang zu „gesendet“ gemeinsam, damit eine vorher bestätigte Änderung (z. B. Automatik
+        # ausgeschaltet) nie zwischen Prüfung und Senden durchrutscht.
+        with sperre if sperre is not None else contextlib.nullcontext():
+            # Die Zuordnung kann sich während des Browserlaufs ändern (z. B. in einem anderen Tab): Dann nie auf das neue Konto senden.
+            if speicher.mensamax_kennzeichen().get(kind) != geplant_konto.get((kind, tag.isoformat())):
+                raise mensamax.NichtSenden("Das MensaMax-Konto des Kindes wurde nach der Vorschau geändert – nichts gesendet.")
+            grund = frist_fn(kind, tag) if frist_fn else None  # Aufträge dauern: Die Frist gilt im Augenblick des Sendens
+            if grund:
+                raise mensamax.NichtSenden(grund)
+            speicher.buchung_senden(anfrage_id, kind, tag.isoformat(), jetzt_fn())
 
     ergebnisse: dict = {}
     fehler_text = None

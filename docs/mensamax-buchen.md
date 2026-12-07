@@ -120,8 +120,10 @@ Voraus“ (1 bis 8 Wochen, Standard 4) und die Preisgrenze je Essen (Pflicht zum
    sendet: Die Woche wird vor dem ersten möglichen Senden mit dem Auftrag gespeichert und gilt auch nach einem Abbruch, Neustart
    oder geänderten Vorlauf als gelaufen, sobald ein Tag gesendet wurde. Hat ein Lauf nichts gesendet, weil der Vorlauf vor dem
    ersten Klick geändert wurde (auch wenn einzelne Tage aus anderen Gründen ausgelassen wurden), darf die neue Zielwoche in
-   derselben Woche noch laufen. Bricht ein Lauf nach der Planung und vor dem ersten Klick ab (Neustart), wird die Zielwoche mit
-   einem neuen Versuch erneut gelesen und bestellt; gesendete oder noch offene Aufträge sperren sie weiter. Jede Zielwoche wird nur einmal bestellt.
+   derselben Woche noch laufen; die ungesendete Zielwoche bleibt offen und wird bestellt, sobald sie wieder an der Reihe ist.
+   Bricht ein Lauf nach der Planung und vor dem ersten Klick ab (Neustart), wird die Zielwoche mit einem neuen Versuch erneut
+   gelesen und bestellt; gesendete oder noch offene Aufträge sperren sie weiter. Ob ein Versuch zu Ende lief, steht am Versuch
+   selbst, nicht nur an der Kalenderwoche. Jede Zielwoche wird nur einmal bestellt.
    Kennung `auto-JJJJ-MM-TT`, weitere Versuche `…-v2` bis `…-v4`. Aufträge von Hand dürfen keine Kennung mit `auto-` verwenden.
 3. Unter der Sperre `abruf.allein` wird zuerst die Zielwoche bei MensaMax gelesen (der geplante Abruf liest nur die
    laufende und nächste Woche).
@@ -131,7 +133,9 @@ Voraus“ (1 bis 8 Wochen, Standard 4) und die Preisgrenze je Essen (Pflicht zum
 5. Danach derselbe Weg wie von Hand (Abschnitte 2 und 3): Planen, einzeln je Kind und Tag senden, Preis und Zustand
    unmittelbar vor dem Klick prüfen (ein seit dem Lesen geänderter Preis stoppt den Tag), danach nachlesen.
    Die Einstellung gilt im Augenblick der Planung und jedes Klicks: Ausgeschaltet, Preisgrenze gesenkt oder „Wie weit im
-   Voraus“ geändert, während MensaMax gelesen oder gebucht wird, wird nichts bzw. dieser Tag nicht gesendet. Ebenso prüft homebase vor jedem Klick Wochenrhythmus und
+   Voraus“ geändert, während MensaMax gelesen oder gebucht wird, wird nichts bzw. dieser Tag nicht gesendet. Die letzte
+   Prüfung vor dem Klick und das Vormerken als „gesendet“ geschehen unter derselben Sperre wie das Speichern der Einstellung:
+   Hat das Profil „Ausgeschaltet“ bestätigt, folgt keine Sendung mehr. Ebenso prüft homebase vor jedem Klick Wochenrhythmus und
    Ausnahmen neu (z. B. eine gerade eingetragene Krankmeldung).
 6. **Nur bestellen, nie abbestellen.** Abbestellen bleibt bei den Eltern (Hinweis „abbestellen?“ in Tag und Woche).
 
@@ -140,11 +144,14 @@ lesbar oder fehlen Programme oder Zugangsdaten, gibt es bis zu vier Versuche im 
 Versuch wird mit dem gelesenen Stand entschieden; Tage ohne belastbaren Stand stehen als „Stand unbekannt“ im Ergebnis, nie
 als „nicht bestellt“. Dasselbe gilt, wenn MensaMax beim Bestellen selbst nicht erreichbar ist: Wurde dabei nichts gesendet,
 bleibt die Woche offen und wird erneut versucht. Wurde ein Tag gesendet und später ohne sichere Zuordnung als
-„nicht bestellt“ geschlossen, MensaMax zeigt ihn aber als bestellt, steht er als „Stand unbekannt“ da. Ein Tag, den MensaMax beim Bestellen schon als bestellt zeigt, steht als
+„nicht bestellt“ geschlossen, ohne dass MensaMax das Ergebnis belegt (weitere Tage geändert, MensaMax-Konto nach dem Senden
+gewechselt, oder MensaMax zeigt ihn inzwischen als bestellt), steht er als „Stand unbekannt“ mit Grund da. Ein Tag, den MensaMax beim Bestellen schon als bestellt zeigt, steht als
 „schon bestellt“ da. Das Protokoll nennt geplante, tatsächlich gesendete und bestätigte Tage.
 
 **Ergebnis:** Profil → Einstellungen zeigt den nächsten Lauf und die vier zuletzt gelaufenen Wochen je Kind und Tag als
 bestellt, nicht bestellt (mit Grund), Stand unbekannt oder ausgelassen (schon bestellt, keine Kita, Ausnahme). Ein älteres,
 noch offenes Profilformular übernimmt nur die darin geänderten Felder; Speichern geht erst, wenn die Einstellung geladen ist,
-und während des Speicherns ist das Formular gesperrt. Gebuchte Tage stehen wie jeder Abruf in Heute, Tag und Woche. Push-Nachrichten gibt es noch
+und während des Speicherns ist das Formular gesperrt. Geht die Antwort verloren (Ausgang unbekannt), lädt das Profil den
+gespeicherten Stand neu, bevor erneut gespeichert werden kann. Während eines Laufs nennt das Profil die gerade bestellte Woche.
+Im Beispielbetrieb gibt es die Karte nicht. Gebuchte Tage stehen wie jeder Abruf in Heute, Tag und Woche. Push-Nachrichten gibt es noch
 nicht (Erinnerungen, Etappe D).

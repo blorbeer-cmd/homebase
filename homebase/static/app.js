@@ -3423,7 +3423,7 @@ function zeichneProfil(r) {
     return inhalt.replaceChildren(...profilKopf("einstellungen", "Einstellungen", "Gelten für beide Eltern und das Küchentablet",
       "einstellungen-titel"), el("a", { class: "zeilen-link", href: RHYTHMUS_PFAD },
       el("span", {}, el("strong", {}, "Wochenrhythmus"), el("small", {}, "Kita, Bringen, Abholen, Essen und Arbeitszeiten der üblichen Woche")),
-      icon("rechts")), einstellungenKarte(), zustand.lesebetrieb ? automatikKarte() : null);
+      icon("rechts")), einstellungenKarte(), ...(zustand.lesebetrieb ? [automatikKarte()] : []));
   }
   return zeichneZugang();
 }
@@ -3595,9 +3595,9 @@ function automatikKarte() {
     const teile = [];
     if (!a.verfuegbar) teile.push("Wirkt erst, wenn Buchen bei echtem MensaMax eingeschaltet ist (HOMEBASE_BUCHEN=ein). Bis dahin wird nichts bestellt.");
     else if (!a.ein) teile.push("Ausgeschaltet: homebase bestellt nichts von selbst.");
-    if (a.ein && a.naechster_lauf) {
-      teile.push(a.laeuft ? `Läuft gerade: Woche ab ${datumLang(a.zielwoche)}.`
-        : `Nächste Bestellung: ${datumLang(a.naechster_lauf)} ab ${uhrzeitAus(a.naechster_lauf)} Uhr für die Woche ab ${datumLang(a.zielwoche)}.`);
+    if (a.laeuft && a.laufende_zielwoche) teile.push(`Läuft gerade: Woche ab ${datumLang(a.laufende_zielwoche)}.`);
+    else if (a.ein && a.naechster_lauf) {
+      teile.push(`Nächste Bestellung: ${datumLang(a.naechster_lauf)} ab ${uhrzeitAus(a.naechster_lauf)} Uhr für die Woche ab ${datumLang(a.zielwoche)}.`);
     }
     if (a.meldung) teile.push(`Letzter Versuch: ${a.meldung} homebase versucht es erneut.`);
     lage.textContent = teile.join(" ");
@@ -3652,9 +3652,29 @@ function automatikKarte() {
     } catch (fehler) {
       if (sitzung !== zustand.sitzung) return;
       if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
-      meldung.textContent = fehler.message;
+      if (fehler.status === 400 || fehler.status === 403 || fehler.status === 409) {
+        meldung.textContent = fehler.message;  // vom Server abgelehnt: nichts gespeichert, der Ausgangsstand gilt weiter
+      } else {
+        // Ausgang unbekannt (Verbindung weg, Antwort verloren, Serverfehler): Der Server kann gespeichert haben. Mit dem alten
+        // Ausgangsstand ginge ein weiterer Wunsch (z. B. ausschalten) als „unverändert“ verloren – deshalb erst neu laden.
+        geladen = null;
+        meldung.textContent = `${fehler.message} Ob gespeichert wurde, ist unklar – der aktuelle Stand wird neu geladen.`;
+        try {
+          const a = await api("/api/essen/automatik");
+          if (sitzung !== zustand.sitzung) return;
+          zeigen(a);
+          meldung.textContent = `${fehler.message} Ob gespeichert wurde, war unklar – unten steht jetzt der gespeicherte Stand. `
+            + "Bitte prüfen und bei Bedarf erneut speichern.";
+        } catch (neu) {
+          if (sitzung !== zustand.sitzung) return;
+          if (neu instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
+          meldung.textContent = `${fehler.message} Ob gespeichert wurde, ist unklar und der Stand ließ sich nicht neu laden. `
+            + "Speichern ist erst nach dem Laden möglich – bitte die Seite neu laden.";
+        }
+      }
     } finally {
-      felder.forEach((f) => { f.disabled = false; });
+      [ein, wochen, preis].forEach((f) => { f.disabled = false; });
+      speichern.disabled = !geladen;  // ohne geladenen Ausgangsstand nie speichern
       form.removeAttribute("aria-busy");
     }
   });
