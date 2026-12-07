@@ -468,7 +468,10 @@ class Zustand:
     def automatik_pruefen(self) -> str | None:
         """Hintergrund: Bestellt die Zielwoche, wenn die Automatik eingeschaltet und fällig ist. Gibt zurück, was geschah
         ("fertig", "spaeter", "aus") oder None, wenn nichts zu tun war."""
-        if not (self.echt and self.buchen and self.speicher is not None):
+        if not (self.echt and self.speicher is not None):
+            return None
+        self.automatik_nachholen()
+        if not self.buchen:
             return None
         einst = self.automatik
         jetzt = self.jetzt()
@@ -488,6 +491,28 @@ class Zustand:
         finally:
             with self._auto_sperre:
                 self._auto.update(laeuft=False, ziel=None)
+
+    def automatik_nachholen(self) -> None:
+        """Holt die Nachbereitung eines Laufs nach, der nach dem Senden abbrach (z. B. Neustart zwischen Klick und Nachbereitung):
+        Alle Aufträge sind abgeschlossen, mindestens einer wurde gesendet, das Ergebnis ist aber nie fertig geschrieben worden.
+        Nicht gesendete Tage werden dann wie sonst nach dem gespeicherten MensaMax-Stand eingeordnet (nicht lesbar heißt „Stand
+        unbekannt“). Es wird nichts erneut gesendet. Offene Aufträge warten, bis sie geklärt sind."""
+        with self._auto_sperre:
+            if self._auto["laeuft"]:
+                return
+            self._auto["laeuft"] = True
+        try:
+            for kennung, ergebnis, _erstellt in self.speicher.bestellanfragen(automatik_modul.PRAEFIX, 4 * automatik_modul.KENNUNGEN):
+                if ergebnis.get("lauf_fertig"):
+                    continue
+                zeilen = self.speicher.buchungen(kennung)
+                if (not any(b["gesendet"] for b in zeilen)
+                        or any(b["zustand"] in speicher_modul.BUCHUNG_OFFEN for b in zeilen)):
+                    continue
+                self._automatik_nachbereiten(kennung, letzter=True)
+        finally:
+            with self._auto_sperre:
+                self._auto["laeuft"] = False
 
     def _automatik_lauf(self, ziel: date, kennung: str, jetzt: datetime) -> str:
         versuch = self._auto["versuche"].get(ziel, 0) + 1

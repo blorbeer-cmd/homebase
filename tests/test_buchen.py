@@ -56,6 +56,7 @@ class Anbieter:
         self.preise: dict[date, int] = {}
         self.ablehnen: set[tuple[str, date]] = set()  # MensaMax führt den Klick nicht aus (z. B. Frist, Guthaben)
         self.seitenfehler: str | None = None  # unbekannter Seitenaufbau vor dem Senden
+        self.seitenfehler_kinder: set[str] = set()  # dasselbe nur für diese Kinder
         self.nach_senden_defekt: set[tuple[str, date]] = set()  # Wochenseite danach nicht lesbar (Tag des Kindes)
         self.absturz_nach_senden: bool = False  # Prozess/Verbindung bricht nach "gesendet" ab
         self.aufrufe: list[dict] = []
@@ -73,8 +74,8 @@ class Anbieter:
             je_woche = {}
             ergebnis[konto.kind] = {"wochen": je_woche}
             for montag, tage in auftraege[konto.kind].items():
-                if self.seitenfehler:
-                    je_woche[montag] = f"{self.seitenfehler} Nichts gesendet."
+                if self.seitenfehler or konto.kind in self.seitenfehler_kinder:
+                    je_woche[montag] = f"{self.seitenfehler or 'Unbekannter Seitenaufbau.'} Nichts gesendet."
                     continue
                 ziel_bestellt = aktion == "bestellen"
                 ergebnis_tage, gesendet = {}, []

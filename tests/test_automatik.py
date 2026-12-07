@@ -459,6 +459,22 @@ class Lauf(AutomatikBasis):
         self.assertTrue(self.zustand.automatik.ein)
         self.assertEqual(len(self.anbieter.gesendet), 10)
 
+    def test_abbruch_vor_der_nachbereitung_zeigt_nach_dem_neustart_stand_unbekannt(self):
+        self.einschalten()
+        self.anbieter.seitenfehler_kinder = {"ben"}  # Bestellseite für Ben nicht lesbar, für Anna wird bestellt
+        with patch.object(server.Zustand, "_automatik_nachbereiten", side_effect=RuntimeError("Prozess beendet")):
+            with self.assertRaises(RuntimeError):
+                self.zustand.automatik_pruefen()
+        self.assertEqual({k for k, _ in self.gesendet()}, {"anna"})
+        neu = server.Zustand(None, dict(test_api.CODES), self.zustand.jetzt(), self.ordner.name, basis_roh=self.roh, echt=True,
+                             geheim_fabrik=lambda: self.ablage, buchen=True, buchen_fn=self.anbieter)
+        self.assertIsNone(neu.automatik_pruefen())  # Woche schon gelaufen (Anna gesendet): kein neuer Lauf, aber nachbereitet
+        ergebnis = neu.automatik_als_json()["ergebnisse"][0]
+        self.assertEqual(len(ergebnis["gebucht"]), 5)
+        self.assertNotIn("ben", {n["kind"] for n in ergebnis["nicht_gebucht"]})
+        self.assertEqual({(u["kind"], u["datum"]) for u in ergebnis["unklar"]}, {("ben", t.isoformat()) for t in WOCHE})
+        self.assertEqual(len(self.anbieter.gesendet), 5)  # nichts wiederholt
+
     def test_kontowechsel_nach_dem_senden_heisst_stand_unbekannt(self):
         self.einschalten()
         self.anbieter.nach_senden_defekt = {("anna", ZIEL)}  # Folgeabruf nach dem Senden scheitert
@@ -839,6 +855,32 @@ class OberflaecheAutomatik(AutomatikBasis):
         karte.get_by_text("Anderswo geändert", exact=False).wait_for()
         self.assertIn("4,20 €", karte.inner_text())
         self.assertEqual(seite.get_by_label("Preisgrenze je Essen (€)").input_value(), "3,50")
+
+    def test_verspaetete_statusantwort_von_vor_dem_speichern_wird_verworfen(self):
+        seite, karte = self.schnelle_seite()
+        karte.get_by_text("Ausgeschaltet", exact=False).wait_for()
+        gehalten = []  # (Route, Antwort von damals) – Abfragen beginnen, solange die Automatik noch aus ist
+
+        def halten(route):
+            if route.request.method == "GET" and gehalten is not None:
+                return gehalten.append((route, route.fetch()))
+            return route.continue_()
+
+        seite.route("**/api/essen/automatik", halten)
+        with seite.expect_request(lambda r: r.method == "GET" and r.url.endswith("/api/essen/automatik")):
+            pass  # eine Statusabfrage läuft und hängt
+        seite.get_by_role("checkbox", name="Automatisch bestellen").check()
+        seite.get_by_label("Preisgrenze je Essen (€)").fill("4,00")
+        karte.get_by_role("button", name="Automatik speichern").click()
+        karte.get_by_text("Gespeichert.").wait_for()
+        self.assertTrue(self.zustand.automatik.ein)
+        alt_route, alt_antwort = gehalten[0]
+        self.assertFalse(alt_antwort.json()["ein"])
+        with seite.expect_request(lambda r: r.method == "GET" and r.url.endswith("/api/essen/automatik")):
+            alt_route.fulfill(response=alt_antwort)  # die alte Antwort kommt nach „Gespeichert.“ an; danach folgt die nächste Abfrage
+        self.assertTrue(seite.get_by_role("checkbox", name="Automatisch bestellen").is_checked())
+        self.assertNotIn("Ausgeschaltet", karte.inner_text())
+        self.assertNotIn("Anderswo geändert", karte.inner_text())
 
     def test_auffrischen_laesst_geoeffnete_details_und_fokus_stehen(self):
         self.einschalten()
