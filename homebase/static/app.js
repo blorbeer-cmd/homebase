@@ -3617,10 +3617,13 @@ function automatikKarte() {
           zeilen.length ? el("ul", { class: "small" }, ...zeilen) : el("p", { class: "small muted" }, "Keine Tage zu bestellen."));
       }));
   };
+  // Bis zum Laden gesperrt: Sonst überschriebe die verspätete Antwort eine schon gemachte Eingabe lautlos.
+  [ein, wochen, preis].forEach((f) => { f.disabled = true; });
   form.setAttribute("aria-busy", "true");
   api("/api/essen/automatik").then((a) => {
     if (sitzung !== zustand.sitzung) return;
     zeigen(a);
+    [ein, wochen, preis].forEach((f) => { f.disabled = false; });
     speichern.disabled = false;
     form.removeAttribute("aria-busy");
   }).catch((fehler) => {
@@ -3673,8 +3676,8 @@ function automatikKarte() {
         }
       }
     } finally {
-      [ein, wochen, preis].forEach((f) => { f.disabled = false; });
-      speichern.disabled = !geladen;  // ohne geladenen Ausgangsstand nie speichern
+      [ein, wochen, preis].forEach((f) => { f.disabled = !geladen; });
+      speichern.disabled = !geladen;  // ohne geladenen Ausgangsstand weder ändern noch speichern
       form.removeAttribute("aria-busy");
     }
   });

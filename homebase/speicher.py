@@ -728,8 +728,8 @@ class Speicher:
             db.execute("INSERT OR REPLACE INTO meta VALUES ('automatik_woche', ?)", (json.dumps(wert),))
 
     def automatik_wartet(self) -> dict | None:
-        """Fehlversuche und Wartefrist der Automatik für die zuletzt versuchte Zielwoche (überdauert einen Neustart):
-        {"ziel", "versuche", "naechster", "meldung"} oder None."""
+        """Fehlversuche der Automatik je noch offener Zielwoche, Wartefrist und Meldung (überdauert einen Neustart):
+        {"versuche": {Zielwoche: Anzahl}, "naechster", "meldung"} oder None."""
         with self._verbindung() as db:
             zeile = db.execute("SELECT wert FROM meta WHERE schluessel = 'automatik_wartet'").fetchone()
         try:

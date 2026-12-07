@@ -142,18 +142,20 @@ Voraus“ (1 bis 8 Wochen, Standard 4) und die Preisgrenze je Essen (Pflicht zum
 6. **Nur bestellen, nie abbestellen.** Abbestellen bleibt bei den Eltern (Hinweis „abbestellen?“ in Tag und Woche).
 
 **Fehler:** Läuft gerade ein anderer Abruf, versucht es homebase nach 2 Minuten erneut. Ist MensaMax nicht vollständig
-lesbar oder fehlen Programme oder Zugangsdaten, gibt es bis zu vier Versuche im Abstand von 30 Minuten (Zahl und Wartefrist
-bleiben über einen Neustart erhalten); beim letzten
+lesbar oder fehlen Programme oder Zugangsdaten, gibt es bis zu vier Versuche im Abstand von 30 Minuten (Zahl je Zielwoche und
+Wartefrist bleiben über einen Neustart und einen Wechsel des Vorlaufs erhalten); beim letzten
 Versuch wird mit dem gelesenen Stand entschieden; Tage ohne belastbaren Stand stehen als „Stand unbekannt“ im Ergebnis, nie
 als „nicht bestellt“. Dasselbe gilt, wenn MensaMax beim Bestellen selbst nicht erreichbar ist: Wurde dabei nichts gesendet,
-bleibt die Woche offen und wird erneut versucht. Wurde ein Tag gesendet und später ohne sichere Zuordnung als
+bleibt die Woche offen und wird erneut versucht. Ein ausgelassener Tag ohne lesbaren MensaMax-Stand heißt immer „Stand
+unbekannt“, auch wenn er aus einem anderen Grund ausgelassen wurde (z. B. kein Wochenrhythmus). Wurde ein Tag gesendet und später ohne sichere Zuordnung als
 „nicht bestellt“ geschlossen, ohne dass MensaMax das Ergebnis belegt (weitere Tage geändert, MensaMax-Konto nach dem Senden
 gewechselt, oder MensaMax zeigt ihn inzwischen als bestellt), steht er als „Stand unbekannt“ mit Grund da. Ein Tag, den MensaMax beim Bestellen schon als bestellt zeigt, steht als
 „schon bestellt“ da. Das Protokoll nennt geplante, tatsächlich gesendete und bestätigte Tage.
 
 **Ergebnis:** Profil → Einstellungen zeigt den nächsten Lauf und die vier zuletzt gelaufenen Wochen je Kind und Tag als
 bestellt, nicht bestellt (mit Grund), Stand unbekannt oder ausgelassen (schon bestellt, keine Kita, Ausnahme). Ein älteres,
-noch offenes Profilformular übernimmt nur die darin geänderten Felder; Speichern geht erst, wenn die Einstellung geladen ist,
+noch offenes Profilformular übernimmt nur die darin geänderten Felder; Eingeben und Speichern gehen erst, wenn die Einstellung
+geladen ist,
 und während des Speicherns ist das Formular gesperrt. Geht die Antwort verloren (Ausgang unbekannt), lädt das Profil den
 gespeicherten Stand neu, bevor erneut gespeichert werden kann. Während eines Laufs nennt das Profil die gerade bestellte Woche.
 Im Beispielbetrieb gibt es die Karte nicht. Gebuchte Tage stehen wie jeder Abruf in Heute, Tag und Woche. Push-Nachrichten gibt es noch

@@ -117,12 +117,18 @@ def paare(daten: dict, kinder: list[str], ziel: date) -> list[tuple[str, date]]:
     return ansicht.zeitraum_paare(reihenfolge, ziel, ziel + timedelta(days=6), list(regeln.WOCHENTAGE))
 
 
-def vorschau_begrenzen(vorschau: dict, preis_max_cent: int, offen: set[tuple[str, str]]) -> dict:
+def vorschau_begrenzen(vorschau: dict, preis_max_cent: int, offen: set[tuple[str, str]], daten: dict | None = None) -> dict:
     """Setzt Tage, die die Automatik nicht bestellen darf, auf „prüfen“ (mit Grund) und rechnet Anzahl und Summe neu:
-    Preis über der Grenze, oder für den Tag läuft noch eine andere Bestellung oder Abbestellung."""
+    Preis über der Grenze, oder für den Tag läuft noch eine andere Bestellung oder Abbestellung. Mit daten: Ein ausgelassener
+    Tag ohne lesbaren MensaMax-Stand heißt „Stand unbekannt“, gleich aus welchem Grund er ausgelassen wird (z. B. kein
+    Wochenrhythmus) – ein Abruffehler wird nie zu „nicht bestellt“."""
     for kind in vorschau["kinder"]:
         summe = 0
         for t in kind["tage"]:
+            if t["art"] == "pruefen" and daten is not None and not t["text"].startswith(UNLESBAR):
+                eintrag = regeln.essen_eintrag(daten, kind["kind"], date.fromisoformat(t["datum"]))
+                if eintrag is None or eintrag.get("abruf_fehler") or "status" not in eintrag:
+                    t["text"] = f"{UNLESBAR} (MensaMax nicht lesbar) – {t['text']}"
             if t["art"] != "bestellen":
                 continue
             if (kind["kind"], t["datum"]) in offen:

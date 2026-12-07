@@ -388,7 +388,11 @@ class Lauf(AutomatikBasis):
             if not faeden:  # Profil schaltet aus, während Prüfung bzw. Klick laufen
                 faeden.append(threading.Thread(target=ausschalten))
                 faeden[0].start()
-                faeden[0].join(timeout=0.5)  # mit gemeinsamer Sperre wartet das Speichern bis nach dem Klick
+                # Gezielt warten, bis die Anfrage auf die Sperre wartet (oder schon fertig ist): Ab dann gilt sie als gestellt.
+                ende = time.monotonic() + 10
+                while self.zustand._aus_wartet == 0 and faeden[0].is_alive() and time.monotonic() < ende:
+                    time.sleep(0.005)
+                self.assertTrue(self.zustand._aus_wartet > 0 or ablauf[-1:] == ["aus bestätigt"])
 
         scharf = []
         self.anbieter.vor_hook = lambda kind, tag: scharf.append(1)  # ab hier: Prüfung unmittelbar vor dem Klick
@@ -408,7 +412,8 @@ class Lauf(AutomatikBasis):
         with patch.object(regeln, "gueltiger_plan", plan):
             self.zustand.automatik_pruefen()
             faeden[0].join(timeout=10)
-        # Ein bestätigtes Ausschalten kommt nie vor einem Klick, den es hätte verhindern sollen; danach wird nichts gesendet.
+        # Nach dem gestellten Ausschalten folgt kein weiterer Klick (das Ausschalten geht vor), und kein Klick kommt nach dessen
+        # Bestätigung. Der laufende Klick zählt: Prüfung und Klick waren bei der Anfrage schon unter der Sperre.
         self.assertEqual(ablauf, ["geklickt", "aus bestätigt"])
         self.assertEqual(len(self.anbieter.gesendet), 1)
 
@@ -522,6 +527,25 @@ class Lauf(AutomatikBasis):
         self.spaeter(31)
         self.assertIsNone(self.zustand.automatik_pruefen())  # die Woche ist abgeschlossen
 
+    def test_ohne_wochenrhythmus_und_unlesbar_heisst_stand_unbekannt(self):
+        self.anbieter.lesen_fehler = "MensaMax nicht eindeutig erreichbar."
+        self.anbieter.bestellt = {("anna", ZIEL)}  # tatsächlich bestellt, aber nicht lesbar
+        self.einschalten()
+        ohne_rhythmus = lambda daten, kind, tag: regeln.TagesPlan(kind=kind, datum=tag, plan_bekannt=False)  # noqa: E731
+        with patch.object(regeln, "gueltiger_plan", ohne_rhythmus):
+            for _ in range(automatik.VERSUCHE - 1):
+                self.assertEqual(self.zustand.automatik_pruefen(), "spaeter")
+                self.spaeter(31)
+            self.assertEqual(self.zustand.automatik_pruefen(), "fertig")
+            ergebnis = self.api("GET", "/api/essen/automatik")[1]["ergebnisse"][0]
+        self.assertEqual(self.anbieter.gesendet, [])
+        werktage = {(k, t.isoformat()) for k in ("anna", "ben") for t in WOCHE}
+        self.assertFalse(werktage & {(n["kind"], n["datum"]) for n in ergebnis["nicht_gebucht"]}, ergebnis["nicht_gebucht"])
+        unklar = {(u["kind"], u["datum"]): u["grund"] for u in ergebnis["unklar"]}
+        self.assertTrue(werktage <= set(unklar))
+        self.assertTrue(unklar[("anna", ZIEL.isoformat())].startswith("Stand unbekannt"))
+        self.assertIn("Wochenrhythmus", unklar[("anna", ZIEL.isoformat())])
+
     def test_fehlversuche_und_wartefrist_ueberdauern_einen_neustart(self):
         self.anbieter.lesen_fehler = "MensaMax nicht eindeutig erreichbar."
         self.einschalten()
@@ -538,6 +562,21 @@ class Lauf(AutomatikBasis):
         ergebnis = neu.automatik_als_json()["ergebnisse"][0]
         self.assertEqual((len(ergebnis["unklar"]), ergebnis["gebucht"]), (10, []))
         self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_fehlversuche_je_zielwoche_ueberdauern_neustart_und_vorlaufwechsel(self):
+        self.anbieter.lesen_fehler = "MensaMax nicht eindeutig erreichbar."
+        self.einschalten()
+        for _ in range(automatik.VERSUCHE - 1):  # drei Fehlversuche für den 28.12.
+            self.assertEqual(self.zustand.automatik_pruefen(), "spaeter")
+            self.spaeter(31)
+        self.api("PUT", "/api/essen/automatik", {"wochen_voraus": 5})
+        self.assertEqual(self.zustand.automatik_pruefen(), "spaeter")  # ein Fehlversuch für den 04.01.
+        self.api("PUT", "/api/essen/automatik", {"wochen_voraus": 4})
+        self.spaeter(31)
+        neu = server.Zustand(None, dict(test_api.CODES), self.zustand.jetzt(), self.ordner.name, basis_roh=self.roh, echt=True,
+                             geheim_fabrik=lambda: self.ablage, buchen=True, buchen_fn=self.anbieter)
+        self.assertEqual(neu.automatik_pruefen(), "fertig")  # vierter Fehlversuch für den 28.12.: Ergebnis statt Neubeginn
+        self.assertEqual(neu.automatik_als_json()["ergebnisse"][0]["woche"], "2026-12-28")
 
     def test_vorlauf_beim_letzten_versuch_geaendert_laesst_die_zielwoche_offen(self):
         self.einschalten()
@@ -642,6 +681,25 @@ class OberflaecheAutomatik(AutomatikBasis):
         karte = seite.locator("#automatik")
         karte.get_by_text("Automatik nicht geladen", exact=False).wait_for()
         self.assertTrue(karte.get_by_role("button", name="Automatik speichern").is_disabled())
+        self.assertTrue(seite.get_by_label("Preisgrenze je Essen (€)").is_disabled())
+
+    def test_felder_bis_zum_laden_gesperrt(self):
+        self.einschalten()  # gespeichert: 4,00 €
+        seite = self.seite(HANDY)
+        gehalten = []
+        seite.route("**/api/essen/automatik", lambda route: gehalten.append(route))
+        ansicht_oeffnen(seite, "#/profil/einstellungen")
+        karte = seite.locator("#automatik")
+        karte.get_by_text("Lädt", exact=False).wait_for()
+        preis = seite.get_by_label("Preisgrenze je Essen (€)")
+        for feld in (seite.get_by_role("checkbox", name="Automatisch bestellen"), seite.get_by_label("Wie weit im Voraus"), preis):
+            self.assertTrue(feld.is_disabled())
+        ende = time.monotonic() + 10
+        while not gehalten and time.monotonic() < ende:  # Leseaufruf angekommen und zurückgehalten
+            seite.wait_for_timeout(20)
+        gehalten[0].continue_()
+        seite.wait_for_function("() => !document.getElementById('a-preis').disabled")
+        self.assertEqual(preis.input_value(), "4,00")
 
     def test_waehrend_des_speicherns_ist_das_formular_gesperrt(self):
         seite = self.seite(HANDY)

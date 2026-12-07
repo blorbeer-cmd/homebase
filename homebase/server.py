@@ -429,22 +429,32 @@ class Zustand:
         return None
 
     def _automatik_wartet_laden(self) -> None:
-        """Fehlversuche und Wartefrist der zuletzt versuchten Zielwoche aus dem Datenordner: Ein Neustart beginnt nicht wieder beim
-        ersten Versuch. Unlesbare Angaben werden ignoriert (dann zählt es neu, höchstens VERSUCHE weitere Male)."""
+        """Fehlversuche je noch offener Zielwoche, Wartefrist und Meldung aus dem Datenordner: Ein Neustart beginnt nicht wieder
+        beim ersten Versuch. Unlesbare Angaben werden ignoriert (dann zählt es neu, höchstens VERSUCHE weitere Male)."""
         wert = self.speicher.automatik_wartet() if self.speicher is not None else None
         if not wert:
             return
+        versuche = {}
+        for ziel, anzahl in (wert.get("versuche") or {}).items() if isinstance(wert.get("versuche"), dict) else ():
+            try:
+                versuche[date.fromisoformat(ziel)] = max(0, int(anzahl))
+            except (TypeError, ValueError):
+                continue
         try:
-            ziel = date.fromisoformat(wert["ziel"])
-            versuche = int(wert["versuche"])
             naechster = datetime.fromisoformat(wert["naechster"]) if wert.get("naechster") else None
             if naechster is not None and naechster.tzinfo is None:
-                raise ValueError("ohne Zeitzone")
-        except (KeyError, TypeError, ValueError):
-            return
+                naechster = None
+        except (TypeError, ValueError):
+            naechster = None
         meldung = wert.get("meldung")
-        self._auto.update(versuche={ziel: max(0, versuche)}, naechster_versuch=naechster,
-                          meldung=meldung if isinstance(meldung, str) else None)
+        self._auto.update(versuche=versuche, naechster_versuch=naechster, meldung=meldung if isinstance(meldung, str) else None)
+
+    def _automatik_wartet_speichern(self) -> None:
+        """Speichert Fehlversuche je Zielwoche, Wartefrist und Meldung (Aufruf unter _auto_sperre)."""
+        naechster = self._auto["naechster_versuch"]
+        stand = {"versuche": {z.isoformat(): n for z, n in self._auto["versuche"].items()},
+                 "naechster": naechster.isoformat() if naechster else None, "meldung": self._auto["meldung"]}
+        self.speicher.automatik_wartet_setzen(stand if stand["versuche"] or naechster else None)
 
     def automatik_woche_gelaufen(self, jetzt: datetime) -> bool:
         """Höchstens ein Lauf je Kalenderwoche, auch wenn „Wie weit im Voraus“ danach geändert wird. Die Woche gilt als gelaufen,
@@ -491,9 +501,7 @@ class Zustand:
                     self._auto["versuche"][ziel] = versuch
                 self._auto["naechster_versuch"] = self.jetzt() + pause
                 self._auto["meldung"] = text
-                stand = {"ziel": ziel.isoformat(), "versuche": self._auto["versuche"].get(ziel, 0),
-                         "naechster": self._auto["naechster_versuch"].isoformat(), "meldung": text}
-            self.speicher.automatik_wartet_setzen(stand)  # überdauert einen Neustart
+                self._automatik_wartet_speichern()  # überdauert einen Neustart
             return "spaeter"
 
         woche = mensamax.montag(regeln.lokal(jetzt).date()).isoformat()
@@ -505,7 +513,7 @@ class Zustand:
                 self._auto["meldung"] = None
                 self._auto["naechster_versuch"] = None
                 self._auto["versuche"].pop(ziel, None)
-            self.speicher.automatik_wartet_setzen(None)
+                self._automatik_wartet_speichern()
             return "fertig"
 
         def aufgeben(text: str) -> str:
@@ -552,7 +560,7 @@ class Zustand:
                     vorschau = ansicht.bestell_vorschau(self.daten, automatik_modul.paare(self.daten, kinder, ziel), jetzt,
                                                         self.einstellungen, "bestellen", echt=True)
                     offen = {(b["kind"], b["datum"]) for b in self.speicher.buchungen(nur_offen=True)} | self.laufende_paare()
-                    automatik_modul.vorschau_begrenzen(vorschau, einst.preis_max_cent, offen)
+                    automatik_modul.vorschau_begrenzen(vorschau, einst.preis_max_cent, offen, self.daten)
                     auswahl = ansicht.bestell_auswahl(vorschau)[0]
                 betroffen = sorted((kind, date.fromisoformat(tag)) for kind, tag in auswahl)
                 preise = {(z["kind"], z["datum"]): z["preis_cent"] for z in ansicht.bestell_ergebnis_start(vorschau, "bestellen", auswahl)[1]}
