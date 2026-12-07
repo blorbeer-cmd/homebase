@@ -546,26 +546,28 @@ class OberflaecheA6(unittest.TestCase):
             self.assertGreaterEqual(link["width"], 150)
         self.pruefe_ohne_ueberlauf(seite, "Essen mit sechs Kindern")
 
-    def test_datum_im_handykopf_hat_feste_breite(self):
-        # Wunsch des Nutzers vom 07.12.2026: Beim Blättern und beim Wechsel Tag/Woche springen Datum und „Heute“ nicht.
+    def test_heute_steht_rechts_und_springt_beim_blaettern_nicht(self):
+        # Wunsch des Nutzers vom 07.12.2026: Das Datum behält seine natürliche Breite; „Heute“ steht rechts neben Tag/Woche
+        # und bleibt beim Blättern und beim Wechsel Tag/Woche an seinem Platz.
         for breite in (320, 375, 412):
             with self.subTest(breite=breite):
                 seite = self.persoenliche_handyseite(breite=breite, hoehe=800)
                 datum = seite.locator(".handy-datumwahl")
-                lagen = set()
+                lagen, breiten = set(), set()
                 for ziel, text in (("#/tag/2026-12-01", "Di., 1. Dez."), ("#/tag/2026-09-30", "Mi., 30. Sept."),
-                                   ("#/tag/2026-05-11", "Mo., 11. Mai"), ("#/woche/2026-11-30", "30.11. – 6.12."),
-                                   ("#/woche/2026-12-28", "28.12. – 3.1.")):
+                                   ("#/woche/2026-11-30", "30.11. – 6.12."), ("#/woche/2026-12-28", "28.12. – 3.1.")):
                     seite.evaluate("(z) => { location.hash = z; }", ziel)
                     self.warte_bis(seite, lambda t=text: datum.inner_text().strip() == t, f"{ziel} im Kopf")
-                    heute = seite.get_by_role("button", name="Heute", exact=True).bounding_box()
-                    lagen.add((round(datum.bounding_box()["width"]), round(heute["x"])))
-                    # Das sichtbare Datum passt immer in seine Fläche; die Platzhalter sind für Screenreader unsichtbar.
+                    heute = seite.locator(".handy-datumkopf").get_by_role("button", name="Heute", exact=True).bounding_box()
+                    umschalter = seite.locator(".handy-umschalter").bounding_box()
+                    lagen.add(round(heute["x"]))
+                    breiten.add(round(datum.bounding_box()["width"]))
+                    self.assertLessEqual(heute["x"] + heute["width"], umschalter["x"] + 1, ziel)  # direkt links neben Tag/Woche
+                    self.assertLessEqual(umschalter["x"] - (heute["x"] + heute["width"]), 12, ziel)
                     self.assertTrue(datum.evaluate("b => b.scrollWidth <= b.clientWidth + 1"), ziel)
-                    self.assertEqual(datum.evaluate(
-                        "b => [...b.querySelectorAll('.breite-platzhalter')].every(p => getComputedStyle(p).visibility === 'hidden'"
-                        " && p.getAttribute('aria-hidden') === 'true')"), True)
                 self.assertEqual(len(lagen), 1, lagen)
+                if breite >= 375:
+                    self.assertGreater(len(breiten), 1, "Das Datum behält seine natürliche Breite")
 
     def test_handy_woche_zeigt_alle_ausnahmen_und_termine_je_tag(self):
         # Wunsch des Nutzers vom 07.12.2026: mehr Angaben zu den Ausnahmen in der Wochenübersicht.
@@ -593,9 +595,13 @@ class OberflaecheA6(unittest.TestCase):
         self.assertIn("Kita geschlossen (Teamtag) · Mila & Jonas", name)
         self.assertIn("Termine: 19:30 Elternabend Schule", name)
         self.pruefe_ohne_ueberlauf(seite, "Handy-Woche mit Ausnahmen")
-        for i in range(7):  # Kürzel überdecken den Text nicht
-            link, reihe = zeilen.nth(i).locator(".handy-wochentag").bounding_box(), zeilen.nth(i).locator(".kuerzel-reihe").bounding_box()
-            self.assertLessEqual(link["x"] + link["width"], reihe["x"] + 1, i)
+        # Essen je Kind klein unter dem Datum (mit Zeichen, nicht nur Farbe); der Text nutzt die ganze restliche Breite.
+        self.assertEqual(zeilen.nth(3).locator(".handy-wochendatum .kuerzel-mini .marke").all_text_contents(), ["M✓", "J✕"])
+        self.assertIn("Essen: Mila Bestellt, Jonas Nicht bestellt", zeilen.nth(3).get_by_role("link").get_attribute("aria-label"))
+        self.assertEqual(liste.locator("button.kuerzel").count(), 0)
+        for i in range(7):
+            link = zeilen.nth(i).locator(".handy-wochentag").bounding_box()
+            self.assertGreaterEqual(link["x"] + link["width"], zeilen.nth(i).bounding_box()["x"] + zeilen.nth(i).bounding_box()["width"] - 2, i)
 
     def test_wochenpfeile_bleiben_bei_320_px_fuer_tastatur_erreichbar(self):
         seite = self.persoenliche_handyseite()
@@ -1699,7 +1705,7 @@ class OberflaecheA6(unittest.TestCase):
         seite.keyboard.press("ArrowRight")
         seite.get_by_role("list", name="Tage der Woche").wait_for()
         # Jede Tageszeile zeigt die Essenskürzel; der unklare Stand steht einmal über der Liste, nicht in jeder Zeile.
-        self.assertEqual(seite.get_by_role("list", name="Tage der Woche").locator(".kuerzel").count(), 14)
+        self.assertEqual(seite.get_by_role("list", name="Tage der Woche").locator(".kuerzel-mini .marke").count(), 14)
         self.assertEqual(seite.locator(".handy-wochenstatus").count(), 1)
         self.assertEqual(seite.get_by_text("Stand teilweise unklar").count(), 0)
         self.assertEqual(seite.get_by_role("navigation", name="Wochen wechseln").count(), 0)

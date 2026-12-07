@@ -1525,11 +1525,19 @@ document.addEventListener("keydown", (ereignis) => {
 });
 
 // ---------- Bausteine ----------
+function kuerzelKlasse(e) {
+  if (e.hinweis_art === "essen_fehlt") return "k-fehlt";
+  if (e.hinweis_art && e.status !== "unbekannt") return "k-klaeren";
+  return ESSEN_KLASSE[e.status] || "k-unbekannt";
+}
+// Kleine Essenskürzel ohne eigene Schaltfläche (Wochenzeile am Handy): Die Zeile öffnet den Tag, dort öffnen die Kürzel die Details.
+function kuerzelMini(tag) {
+  return el("span", { class: "kuerzel-mini", "aria-hidden": "true" }, tag.kinder.map((k) =>
+    el("span", { class: `marke ${kuerzelKlasse(k.essen)}` }, k.kuerzel, el("span", { class: "zeichen" }, ESSEN_ZEICHEN[k.essen.status] || "?"))));
+}
 function kuerzelKnopf(kind, tag) {
   const e = kind.essen;
-  let klasse = ESSEN_KLASSE[e.status] || "k-unbekannt";
-  if (e.hinweis_art === "essen_fehlt") klasse = "k-fehlt";
-  else if (e.hinweis_art && e.status !== "unbekannt") klasse = "k-klaeren";
+  const klasse = kuerzelKlasse(e);
   const name = `${kind.name}, ${tag.titel}: ${e.text}${e.hinweis ? `, ${e.hinweis}` : ""}. Details öffnen`;
   return el("button", {
     type: "button", class: "kuerzel", "aria-label": name, title: `${kind.name}: ${e.text}`,
@@ -1640,24 +1648,6 @@ const handyDatumFormat = new Intl.DateTimeFormat("de-DE", {
 });
 const handyMonatFormat = new Intl.DateTimeFormat("de-DE", { month: "long", year: "numeric", timeZone: "UTC" });
 const datumUTC = (iso) => new Date(`${iso}T00:00:00Z`);
-// Datum im Handykopf mit fester Breite: Unter dem sichtbaren Datum liegen unsichtbar in derselben Rasterzelle Platzhalter für
-// den breitesten möglichen Tag (jeder wechselnde Teil so breit wie sein breitester Wert) und die breiteste Woche. So springen
-// Datum und „Heute“ weder beim Blättern noch beim Wechsel zwischen Tag und Woche, egal welche Schrift das Gerät hat; das Datum
-// selbst bleibt linksbündig ohne Lücken. Unsichtbarer Text zählt weder für innerText noch für Screenreader.
-const breitester = (werte) => el("span", { class: "breite-fest" }, ...werte.map((w) => el("span", {}, w)));
-const HANDY_WOCHENTAGE = [...Array(7).keys()].map((i) => handyDatumFormat.formatToParts(datumUTC(plusTage("2026-11-30", i)))
-  .find((t) => t.type === "weekday").value);
-const HANDY_MONATE = [...Array(12).keys()].map((i) => handyDatumFormat.formatToParts(datumUTC(`2026-${String(i + 1).padStart(2, "0")}-15`))
-  .find((t) => t.type === "month").value);
-function datumFesterBreite(text) {
-  const ziffern = breitester(["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);  // breiteste Ziffer der Schrift
-  const zahl = () => [ziffern.cloneNode(true), ziffern.cloneNode(true)];
-  const tag = handyDatumFormat.formatToParts(datumUTC("2026-11-28")).map(({ type, value }) =>
-    type === "weekday" ? breitester(HANDY_WOCHENTAGE) : type === "month" ? breitester(HANDY_MONATE) : type === "day" ? zahl() : value);
-  const woche = [...zahl(), ".", ...zahl(), ". – ", ...zahl(), ".", ...zahl(), "."];
-  const platzhalter = (inhalt) => el("span", { class: "breite-platzhalter", "aria-hidden": "true" }, ...inhalt);
-  return el("span", { class: "breite-fest" }, el("span", {}, text), platzhalter(tag), platzhalter(woche));
-}
 const tagPfad = (datum, heute) => datum === heute ? "#/heute" : `#/tag/${datum}`;
 const erlaubtesDatum = (datum) => datum >= ERSTES_DATUM && datum <= LETZTES_DATUM;
 
@@ -1838,9 +1828,9 @@ function monatErlaubt(anfang) {
 function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mitUmschalter = true, fest = false } = {}) {
   const springen = pfad || ((d) => woche ? `#/woche/${d}` : tagPfad(d, heute));
   const wochenstart = montagVon(datum);
-  const titel = datumFesterBreite(woche
+  const titel = woche
     ? `${datumKurz(wochenstart)} – ${datumKurz(plusTage(wochenstart, 6))}`
-    : handyDatumFormat.format(datumUTC(datum)));
+    : handyDatumFormat.format(datumUTC(datum));
   const oeffnen = el("button", {
     class: "handy-datumwahl", type: "button", "aria-expanded": "false", "aria-controls": "handy-monat",
     "aria-describedby": "handy-datum-hilfe", "data-fokus": "handy-datumwahl",
@@ -2061,16 +2051,16 @@ function handyWochenTag(tag, offline) {
       "aria-current": tag.ist_heute ? "date" : null,
       "aria-label": [tag.titel, ...(ausnahmen.length ? ausnahmen.map((a) => [a.text, a.meta].filter(Boolean).join(" · ")) : [ruhig]),
         unklar && ausnahmen.length ? "Stand unklar" : null, termine ? `Termine: ${termine}` : null,
+        `Essen: ${tag.kinder.map((k) => `${k.name} ${k.essen.text}`).join(", ")}`,
         tag.ist_heute ? "Heute" : null].filter(Boolean).join(", ") },
     el("span", { class: "handy-wochendatum" }, wochentagKurz(tag.datum), " ", datumKurz(tag.datum),
-      tag.ist_heute ? el("small", {}, "Heute") : null),
+      tag.ist_heute ? el("small", {}, "Heute") : null, kuerzelMini(tag)),
     el("span", { class: "handy-wochen-inhalt" },
       ausnahmen.length
         ? el("ul", { class: "handy-wochen-ausnahmen" }, ausnahmen.map((a) => el("li", { class: a.offen ? "handy-wochen-aenderung" : "handy-wochen-ruhig" },
           el("span", { class: "handy-ausnahme-text" }, a.text), a.meta ? el("span", { class: "handy-ausnahme-meta" }, a.meta) : null)))
         : el("span", { class: unklar ? "muted" : null }, ruhig),
-      termine ? el("span", { class: "handy-wochen-termine" }, termine) : null)),
-    kuerzelReihe(tag));
+      termine ? el("span", { class: "handy-wochen-termine" }, termine) : null)));
 }
 
 // Ablauf eines Tages: Abwesenheit, Bringen und Abholen (Kinder mit gleichem Plan zusammengefasst)
