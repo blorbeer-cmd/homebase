@@ -2389,16 +2389,14 @@ class OberflaecheA6(unittest.TestCase):
         hoehe = seite.viewport_size["height"]
         nav = seite.locator("#handy-nav").bounding_box()
         unten = min(hoehe, seite.locator(".rhythmus-speichern").bounding_box()["y"], nav["y"] if nav else hoehe)
-        return box["y"] >= 0 and box["y"] + box["height"] <= unten
+        # Bruchteile eines Pixels zählen nicht: Edge unter Windows setzt einen oben ausgerichteten Kopf auf y = -0,5
+        # (Windows-Lauf vom 07.12.2026); sichtbar ist er trotzdem.
+        return box["y"] >= -1 and box["y"] + box["height"] <= unten + 1
 
-    def sichtbar_warten(self, seite, locator, name):
-        """Wartet begrenzt, bis das Element im sichtbaren Bereich steht (Scrollen nach dem Neuzeichnen). Unter Edge/Windows
-        schlug die sofortige Prüfung fehl (nächtlicher Lauf, 07.12.2026); steht es nach 2 Sekunden nicht dort, nennt die
-        Meldung die Lage für die Fehlersuche."""
-        for _ in range(40):
-            if self.im_fenster(seite, locator):
-                return
-            seite.wait_for_timeout(50)
+    def sichtbar_pruefen(self, seite, locator, name):
+        """Prüft, dass das Element im sichtbaren Bereich steht; sonst nennt die Meldung die Lage für die Fehlersuche."""
+        if self.im_fenster(seite, locator):
+            return
         lage = seite.evaluate("""() => ({scrollY: window.scrollY, innerHeight: window.innerHeight,
             vv: window.visualViewport && [visualViewport.offsetTop, visualViewport.height],
             hoehe: document.documentElement.scrollHeight})""")
@@ -2413,7 +2411,7 @@ class OberflaecheA6(unittest.TestCase):
         freitag.scroll_into_view_if_needed()
         freitag.click()
         seite.get_by_role("heading", name="Freitag", exact=True).wait_for()
-        self.sichtbar_warten(seite, seite.locator(".rhythmus-tagkopf"), "Tageskopf")
+        self.sichtbar_pruefen(seite, seite.locator(".rhythmus-tagkopf"), "Tageskopf")
         seite.get_by_role("button", name="Woche", exact=True).click()
         seite.get_by_role("button", name="Montag bearbeiten").click()
         seite.locator("#r-mila-bringen").fill("")
@@ -2426,7 +2424,7 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("heading", name="Montag", exact=True).wait_for()
         self.assertIn("Mila, Mo: Bitte Bring- und Abholzeit angeben.", seite.locator(".rhythmus .form-meldung").inner_text())
         self.assertEqual(seite.evaluate("document.activeElement.id"), "r-mila-bringen")
-        self.sichtbar_warten(seite, seite.locator("#r-mila-bringen"), "Bringzeit")
+        self.sichtbar_pruefen(seite, seite.locator("#r-mila-bringen"), "Bringzeit")
         # Zweiter Fehler am selben Tag (Tag schon offen): auch dieses Feld kommt in den sichtbaren Bereich.
         seite.locator("#r-mila-bringen").fill("07:45")
         seite.locator("#r-mila-bringen").dispatch_event("change")
@@ -2434,7 +2432,7 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("button", name="Woche speichern").click()
         self.warte_bis(seite, lambda: "Arbeitszeit Papa, Mo" in seite.locator(".rhythmus .form-meldung").inner_text(), "Fehler Arbeitszeit")
         self.assertEqual(seite.evaluate("document.activeElement.id"), "r-papa-bis")
-        self.sichtbar_warten(seite, seite.locator("#r-papa-bis"), "Arbeitsende")
+        self.sichtbar_pruefen(seite, seite.locator("#r-papa-bis"), "Arbeitsende")
 
     def test_alte_rhythmus_adresse_leitet_um(self):
         self.planen_einrichten()
