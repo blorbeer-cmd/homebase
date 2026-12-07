@@ -791,6 +791,14 @@ class RechteUndSchalter(BuchenBasis):
         self.assertEqual((self.zeilen(), self.anbieter.aufrufe), ([], []))
 
 
+class NachlesenImBeispielbetrieb(test_api.ServerTest):
+    def test_ohne_datenordner_verstaendlich_abgelehnt(self):
+        # Codex-Review PR #15: Nachlesen ist auch ohne Buchen erlaubt, aber der Beispielbetrieb hat keinen Speicher.
+        antwort, inhalt = self.anfrage("POST", "/api/essen/nachlesen", {}, keks=self.anmelden(test_api.ELTERN))
+        self.assertEqual(antwort.status, 409, inhalt)
+        self.assertIn("Lesebetrieb", json.loads(inhalt)["fehler"])
+
+
 class Ausgeschaltet(BuchenBasis):
     BUCHEN = False
 
