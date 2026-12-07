@@ -72,6 +72,18 @@ class DemoWocheA1(unittest.TestCase):
         self.assertEqual(jonas["bringen"], {"zeit": "09:00", "person": "Papa", "offen": False, "abweichung": True})
         self.assertFalse(mila["bringen"]["abweichung"])
 
+    def test_vertretung_beim_abholen_wird_als_abweichung_gezeigt(self):
+        roh = daten.roh_laden()
+        roh["ausnahmen"].append({"id": "vertretung-test", "art": "zustaendigkeit", "kind": "jonas", "datum": "2026-11-30", "holt": "papa"})
+        d = daten.pruefen(roh)
+        for _ in range(2):  # wiederholte Berechnung bleibt gleich
+            tag = ansicht.tag(d, date(2026, 11, 30), d["demo_jetzt"], EINST, ansicht.FAMILIE)
+            jonas = next(k for k in tag["kinder"] if k["id"] == "jonas")
+            self.assertEqual(jonas["abholen"], {"zeit": "14:30", "person": "Papa", "offen": False, "abweichung": True})
+            self.assertIsNone(next(k for k in tag["kinder"] if k["id"] == "mila").get("abholen"))  # krank
+        regulaer = ansicht.tag(d, date(2026, 12, 2), d["demo_jetzt"], EINST, ansicht.FAMILIE)
+        self.assertEqual([k["abholen"]["abweichung"] for k in regulaer["kinder"]], [False, False])
+
 
 class Plan(unittest.TestCase):
     def test_regulaerer_tag(self):

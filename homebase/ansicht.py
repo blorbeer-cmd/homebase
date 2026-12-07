@@ -153,7 +153,9 @@ def _kind_tag(daten, kind, tag, jetzt, einst, rolle, person) -> tuple[dict, list
     if plan.kita:
         abweichend = any(_ausnahme(daten, a).get("bringen") or "bringt" in _ausnahme(daten, a) for a in plan.abweichungen)
         info["bringen"] = {"zeit": uhr(plan.bringen), "person": _name(daten, plan.bringt), "offen": plan.bringen_offen, "abweichung": abweichend}
-        info["abholen"] = {"zeit": uhr(plan.abholen), "person": _name(daten, plan.holt), "offen": plan.abholung_offen}
+        abholen_abweichend = any(_ausnahme(daten, a).get("abholen") or "holt" in _ausnahme(daten, a) for a in plan.abweichungen)
+        info["abholen"] = {"zeit": uhr(plan.abholen), "person": _name(daten, plan.holt), "offen": plan.abholung_offen,
+                           "abweichung": abholen_abweichend}
         notizen = [_ausnahme(daten, a).get("notiz") for a in plan.abweichungen]
         info["abweichung_notiz"] = " · ".join(n for n in notizen if n) or None
         for art, offen, zeit, wegen in (
