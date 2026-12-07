@@ -145,6 +145,13 @@ class Startregel(unittest.TestCase):
         self.assertIn("kein eingehängter Datenträger", ausgabe)
         erzeugen.assert_not_called()
 
+    def test_auch_auf_lokaler_adresse_kein_start_ohne_eigenen_datentraeger(self):
+        # Codex-Review PR #18: Serverbetrieb prüft die Ablage unabhängig von der Adresse des Webservers (ADR 0007).
+        code, ausgabe, erzeugen = self.starten(HOMEBASE_HOST="127.0.0.1")
+        self.assertEqual(code, 2)
+        self.assertIn("kein eingehängter Datenträger", ausgabe)
+        erzeugen.assert_not_called()
+
     def test_gemeinsamer_eltern_code_reicht_nicht(self):
         self.eigener_datentraeger()
         code, ausgabe, erzeugen = self.starten(HOMEBASE_CODE_PERSONEN=None, HOMEBASE_CODE_ELTERN=CODES["eltern"])
@@ -406,14 +413,39 @@ class ZeitplanDienst(unittest.TestCase):
                 self.assertEqual(zeitplan.main([], ausfuehren=lambda was: self.fail("kein Abruf")), 2)
                 self.assertIn(erwartet, fehler.getvalue())
 
+    def mit_dauer(self, start, dauer, runden=3):
+        """Dienst mit einer Uhr, die nur während eines Abrufs vorrückt (dauer: Minuten je Quelle)."""
+        jetzt, aufrufe, ende = [start], [], threading.Event()
+        warten = []
+
+        def ausfuehren(was):
+            aufrufe.append((was, regeln.lokal(jetzt[0]).strftime("%H:%M")))
+            jetzt[0] += timedelta(minutes=dauer.get(was, 0))
+            return 0
+
+        def nicht_warten(_):
+            warten.append(1)
+            if len(warten) >= runden:
+                ende.set()
+
+        zeitplan.lauf_merken(self.ordner, berlin(6, 14))  # 6-Uhr-Lauf von heute verpasst
+        with patch.object(zeitplan.geheim_modul, "standard", lambda: None), patch.object(ende, "wait", nicht_warten), \
+                redirect_stdout(io.StringIO()):
+            self.assertEqual(zeitplan.main([], uhr=lambda: jetzt[0], ende=ende, ausfuehren=ausfuehren), 0)
+        return aufrufe
+
     def test_nachholabruf_ueber_den_naechsten_termin_laesst_ihn_faellig(self):
-        # Codex-Review PR #18: Der verpasste 6-Uhr-Lauf startet um 13:57 und endet nach 14 Uhr. Der 14-Uhr-Lauf bleibt fällig
-        # (wie bei einem Neustart: Vermerk 13:57 < 14:00), statt bis zum nächsten Morgen übersprungen zu werden.
-        zeiten = [berlin(7, 13, 57)] * 3 + [berlin(7, 14, 2)] * 6
-        aufrufe = self.starten(zeiten, letzter=berlin(6, 14))
-        self.assertEqual([a[0] for a in aufrufe if a[0] == "mensamax"], ["mensamax", "mensamax"], aufrufe)
-        self.assertEqual(aufrufe[-1], ("mensamax", "07. 14:02"))
+        # Codex-Review PR #18: Der verpasste 6-Uhr-Lauf läuft von 13:57 bis 14:02. Der 14-Uhr-Lauf bleibt fällig (wie bei
+        # einem Neustart: Vermerk 13:57 < 14:00), statt bis zum nächsten Morgen übersprungen zu werden.
+        aufrufe = self.mit_dauer(berlin(7, 13, 57), {"mensamax": 5})
+        self.assertEqual([a for a in aufrufe if a[0] == "mensamax"], [("mensamax", "13:57"), ("mensamax", "14:02")])
         self.assertTrue(zeitplan.mensamax_nachholen(berlin(7, 13, 57), berlin(7, 14, 2)))  # Neustart: dieselbe Regel
+
+    def test_langer_google_abruf_davor_fuehrt_nicht_zu_doppeltem_mensamax(self):
+        # Codex-Review PR #18: Google läuft von 13:57 bis 14:02, der Nachholabruf startet erst um 14:02 und deckt 14 Uhr ab.
+        aufrufe = self.mit_dauer(berlin(7, 13, 57), {"google": 5})
+        self.assertEqual([a for a in aufrufe if a[0] == "mensamax"], [("mensamax", "14:02")])
+        self.assertEqual(zeitplan.letzter_lauf(self.ordner), berlin(7, 14, 2))
 
     def test_belegter_mensamax_lauf_wird_nicht_vermerkt(self):
         t = berlin(7, 9)

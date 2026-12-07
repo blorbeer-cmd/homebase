@@ -164,7 +164,8 @@ def main(argv: list[str] | None = None, uhr=lambda: datetime.now(regeln.ZEITZONE
         puls_setzen()
         jetzt = uhr()
         for was in plan.faellig(jetzt):
-            print(f"{regeln.lokal(jetzt):%d.%m. %H:%M} Abruf {was} …", flush=True)
+            start = uhr()  # je Abruf: ein vorheriger Abruf derselben Runde kann lange gedauert haben (Codex-Review PR #18)
+            print(f"{regeln.lokal(start):%d.%m. %H:%M} Abruf {was} …", flush=True)
             ergebnis = ausfuehren(was)
             if ergebnis == BELEGT:
                 print("Ein anderer Abruf läuft gerade; neuer Versuch in einer Minute.", flush=True)
@@ -172,10 +173,10 @@ def main(argv: list[str] | None = None, uhr=lambda: datetime.now(regeln.ZEITZONE
                 # Gelesen (1: teils „Stand unbekannt“, mindestens eine Woche gelesen). Ein Lauf, der vor dem Lesen scheiterte
                 # (2) oder keine Woche lesen konnte (4, z. B. Browser startet nicht), wird nicht vermerkt: Nach einem Neustart
                 # holt der Dienst ihn nach.
-                lauf_merken(ordner, jetzt)
+                lauf_merken(ordner, start)
             # MensaMax: nächster Termin ab dem Start des Laufs, wie beim Neustart (Vermerk = Start). Ein Lauf von 13:57 bis
             # 14:02 lässt 14 Uhr so fällig, statt ihn bis zum nächsten Morgen zu überspringen (Codex-Review PR #18).
-            plan.erledigt(was, jetzt if was == "mensamax" and ergebnis != BELEGT else uhr(), ergebnis == BELEGT)
+            plan.erledigt(was, start if was == "mensamax" and ergebnis != BELEGT else uhr(), ergebnis == BELEGT)
         warten = (plan.warten_bis() - uhr()).total_seconds()
         ende.wait(min(max(warten, 1.0), 60.0))  # höchstens eine Minute am Stück: Uhrsprünge (Sommerzeit) fängt das ab
     return 0

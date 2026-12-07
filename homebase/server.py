@@ -2180,7 +2180,11 @@ def lesebetrieb_im_netz_pruefen(echt: bool, hosts: list[str], proxys, server_bet
     Persönliche Codes prüft main() nach dem Laden der Zugänge. Gibt True zurück, wenn echte Daten im Netz erreichbar sind;
     ValueError mit verständlicher Meldung, wenn etwas fehlt."""
     fremd = [h for h in hosts if h not in LOKALE_ADRESSEN]
-    if not echt or not fremd:
+    if not echt:
+        return False
+    if not fremd:
+        if server_betrieb:  # Serverbetrieb prüft den Datenträger unabhängig von der Adresse (ADR 0007, Codex-Review PR #18)
+            geheimablage_pruefen()
         return False
     if not server_betrieb:
         raise ValueError(f"Im Lesebetrieb mit echten Daten ist auf diesem Rechner nur eine lokale Adresse erlaubt "
@@ -2188,11 +2192,15 @@ def lesebetrieb_im_netz_pruefen(echt: bool, hosts: list[str], proxys, server_bet
                          "setzen (docs/server-betrieb.md).")
     if not proxys:
         raise ValueError("Echte Daten im Netz nur hinter dem Reverse Proxy: HOMEBASE_PROXY auf das Netz von Traefik setzen.")
+    geheimablage_pruefen()
+    return True
+
+
+def geheimablage_pruefen() -> None:
     try:
-        geheim_modul.standard()  # eigener Datenträger für Zugangsdaten (prüft Einhängepunkt und Gerät)
+        geheim_modul.standard()  # eigener Datenträger für Zugangsdaten (prüft Einhängepunkt, Gerät und Zugriff)
     except geheim_modul.GeheimFehler as fehler:
         raise ValueError(str(fehler)) from None
-    return True
 
 
 def access_einrichten(echt: bool, host: str, port: int, server_betrieb: bool = False):
