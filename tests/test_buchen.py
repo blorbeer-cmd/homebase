@@ -21,7 +21,7 @@ from homebase.quellen import konfiguration, mensamax
 from . import test_api
 from .hilfen import ansicht_oeffnen
 from .test_abrufzeitraum import roh_zwei_kinder
-from .test_quellen import JETZT, MO, woche, zelle
+from .test_quellen import JETZT, MO, woche, woche_geschlossen, zelle
 
 try:
     from playwright.sync_api import sync_playwright
@@ -281,6 +281,16 @@ class Vorschau(BuchenBasis):
         tag = v["kinder"][0]["tage"][0]
         self.assertEqual((tag["art"], v["anzahl"]), ("pruefen", 0))
         self.assertIn("kein Menü", tag["text"])
+
+    def test_woche_ohne_ausgabe_nicht_bestellbar(self):
+        # Betriebsferien ("Keine Ausgabe" bei MensaMax, Hinweis des Nutzers 12/2026): an keinem Tag bestellbar, für beide Kinder.
+        a = mensamax.woche_auswerten(woche_geschlossen(MO), MO)
+        for kind in ("anna", "ben"):
+            self.zustand.speicher.essen_speichern(kind, a["tage"], None, JETZT - timedelta(minutes=5), self.konten[kind])
+        self.zustand.auffrischen()
+        v = self.vorschau(("anna", FREITAG), ("ben", FREITAG))
+        self.assertEqual(v["anzahl"], 0)
+        self.assertEqual({t["art"] for k in v["kinder"] for t in k["tage"]}, {"pruefen"})
 
     def test_menuezelle_mit_preis_aber_noch_ohne_gericht_ist_bestellbar(self):
         # Weit in der Zukunft zeigt MensaMax nur "Tagesessen", bestellen geht trotzdem (Hinweis des Nutzers, 03.12.2026).
