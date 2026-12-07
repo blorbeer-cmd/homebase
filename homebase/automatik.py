@@ -1,0 +1,133 @@
+"""Automatisch bestellen: einmal je Woche die Essen einer Woche in einigen Wochen bei echtem MensaMax bestellen.
+
+Ablauf (docs/mensamax-buchen.md, Abschnitt 7):
+
+- Fällig ab Montag 6:30 Uhr (nach dem geplanten Abruf um 6 Uhr), nachgeholt bis Sonntag, wenn homebase am Montag nicht lief.
+- Zielwoche: Montag der laufenden Woche plus „Wochen im Voraus“ (Einstellung, 1 bis 8, Standard 4).
+- Die Zielwoche wird zuerst bei MensaMax gelesen. Bestellt wird nur, was die normale Vorschau als „bestellen“ zeigt
+  (Wochenrhythmus mit Kita und Essen, keine Ausnahme, Stand frisch, Frist offen, Preis bekannt) und höchstens die Preisgrenze
+  je Essen kostet. Danach derselbe Buchungsweg wie von Hand (buchen.planen und buchen.ausfuehren): einzeln je Tag, Preis und
+  Zustand unmittelbar vor dem Klick geprüft, danach nachgelesen.
+- Nur bestellen, nie abbestellen. Jede Zielwoche hat eine feste Anfrage-Kennung („auto-JJJJ-MM-TT“): Sie läuft nie zweimal.
+- Wirkt nur mit HOMEBASE_BUCHEN=ein und eingeschalteter Einstellung (standardmäßig aus).
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from datetime import date, datetime, time, timedelta
+
+from . import ansicht, regeln
+from .quellen import mensamax
+
+PRAEFIX = "auto-"
+START = time(6, 30)  # Montag: nach dem geplanten MensaMax-Abruf um 6 Uhr
+WOCHEN_MIN, WOCHEN_MAX = 1, 8  # MensaMax zeigt höchstens acht Wochen im Voraus (abruf.MENSAMAX_MAX_WOCHEN_VORAUS)
+PREIS_MAX_GRENZE = 2000  # Cent; Eingaben darüber sind sicher Tippfehler
+VERSUCHE = 4  # je Zielwoche, wenn MensaMax nicht lesbar ist
+PAUSE = timedelta(minutes=30)  # zwischen zwei Versuchen
+PAUSE_BELEGT = timedelta(minutes=2)  # wenn gerade ein anderer Abruf läuft (zählt nicht als Versuch)
+
+
+@dataclass(frozen=True)
+class Einstellung:
+    ein: bool = False
+    wochen_voraus: int = 4
+    preis_max_cent: int | None = None
+
+
+def als_json(e: Einstellung) -> dict:
+    return asdict(e)
+
+
+def pruefen(alt: Einstellung, eingabe) -> Einstellung:
+    """Prüft eine Änderung nach Typ und erlaubtem Bereich (ValueError mit verständlicher Meldung)."""
+    if not isinstance(eingabe, dict) or not eingabe:
+        raise ValueError("Bitte mindestens eine Einstellung angeben.")
+    neu = als_json(alt)
+    for feld, wert in eingabe.items():
+        if feld == "ein":
+            if not isinstance(wert, bool):
+                raise ValueError("'ein' muss wahr oder falsch sein.")
+        elif feld == "wochen_voraus":
+            if not isinstance(wert, int) or isinstance(wert, bool) or not WOCHEN_MIN <= wert <= WOCHEN_MAX:
+                raise ValueError(f"Wochen im Voraus: bitte eine ganze Zahl von {WOCHEN_MIN} bis {WOCHEN_MAX}.")
+        elif feld == "preis_max_cent":
+            if wert is not None and (not isinstance(wert, int) or isinstance(wert, bool) or not 1 <= wert <= PREIS_MAX_GRENZE):
+                raise ValueError(f"Preisgrenze: bitte einen Betrag zwischen 0,01 € und {PREIS_MAX_GRENZE // 100} € je Essen.")
+        else:
+            raise ValueError(f"Unbekannte Einstellung '{feld}'.")
+        neu[feld] = wert
+    ergebnis = Einstellung(**neu)
+    if ergebnis.ein and ergebnis.preis_max_cent is None:
+        raise ValueError("Zum Einschalten bitte eine Preisgrenze je Essen angeben.")
+    return ergebnis
+
+
+def laden(gespeichert: dict | None) -> Einstellung:
+    """Gespeicherte Einstellung; unbekannte oder ungültige Werte schalten die Automatik aus statt den Start zu verhindern."""
+    if not gespeichert:
+        return Einstellung()
+    try:
+        return pruefen(Einstellung(), {k: v for k, v in gespeichert.items() if k in Einstellung.__dataclass_fields__})
+    except ValueError:
+        return Einstellung()
+
+
+def zielwoche(jetzt: datetime, wochen_voraus: int) -> date:
+    return mensamax.montag(regeln.lokal(jetzt).date()) + timedelta(weeks=wochen_voraus)
+
+
+def anfrage_id(ziel: date) -> str:
+    return f"{PRAEFIX}{ziel.isoformat()}"
+
+
+def startzeit(jetzt: datetime) -> datetime:
+    """Montag 6:30 Uhr (Berliner Zeit) der Woche von jetzt."""
+    return datetime.combine(mensamax.montag(regeln.lokal(jetzt).date()), START, regeln.ZEITZONE)
+
+
+def naechster_lauf(jetzt: datetime, erledigt: bool) -> datetime:
+    """Wann die Automatik das nächste Mal bestellt: diese Woche ab Montag 6:30 (falls noch nicht erledigt), sonst nächste Woche."""
+    start = startzeit(jetzt)
+    if erledigt or regeln.lokal(jetzt) >= start + timedelta(days=7):
+        start += timedelta(days=7)
+    return start
+
+
+def faellig(jetzt: datetime) -> bool:
+    """Ab Montag 6:30 bis Sonntagabend: Ein am Montag verpasster Lauf (homebase war aus) wird in derselben Woche nachgeholt."""
+    return regeln.lokal(jetzt) >= startzeit(jetzt)
+
+
+def paare(daten: dict, kinder: list[str], ziel: date) -> list[tuple[str, date]]:
+    """Alle Tage der Zielwoche (Montag bis Sonntag) für die Kinder mit MensaMax-Konto, in der Reihenfolge der Familie."""
+    reihenfolge = [k["id"] for k in daten["kinder"] if k["id"] in kinder]
+    return ansicht.zeitraum_paare(reihenfolge, ziel, ziel + timedelta(days=6), list(regeln.WOCHENTAGE))
+
+
+def vorschau_begrenzen(vorschau: dict, preis_max_cent: int, offen: set[tuple[str, str]]) -> dict:
+    """Setzt Tage, die die Automatik nicht bestellen darf, auf „prüfen“ (mit Grund) und rechnet Anzahl und Summe neu:
+    Preis über der Grenze, oder für den Tag läuft noch eine andere Bestellung oder Abbestellung."""
+    for kind in vorschau["kinder"]:
+        summe = 0
+        for t in kind["tage"]:
+            if t["art"] != "bestellen":
+                continue
+            if (kind["kind"], t["datum"]) in offen:
+                t["art"], t["text"] = "pruefen", "Für diesen Tag ist noch eine andere Bestellung offen – nicht automatisch bestellt"
+            elif t["preis_cent"] is None or t["preis_cent"] > preis_max_cent:
+                preis = "unbekannt" if t["preis_cent"] is None else _euro(t["preis_cent"])
+                t["art"], t["text"] = "pruefen", f"Preis {preis} über der Grenze von {_euro(preis_max_cent)} – nicht automatisch bestellt"
+            else:
+                summe += t["preis_cent"]
+        kind["bestellen"] = sum(1 for t in kind["tage"] if t["art"] == "bestellen")
+        kind["pruefen"] = sum(1 for t in kind["tage"] if t["art"] == "pruefen")
+        kind["summe_cent"] = summe
+    vorschau["anzahl"] = sum(k["bestellen"] for k in vorschau["kinder"])
+    vorschau["summe_cent"] = sum(k["summe_cent"] for k in vorschau["kinder"])
+    return vorschau
+
+
+def _euro(cent: int) -> str:
+    return f"{cent // 100},{cent % 100:02d} €"

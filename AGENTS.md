@@ -31,6 +31,8 @@ nachts und auf Knopfdruck (`DEVELOPMENT_GUIDELINES.md`, Abschnitt 4).
   geplante Abrufe, Einrichtung per SSH)
 - `homebase/buchen.py`, `docs/mensamax-buchen.md`: Bestellen und Abbestellen bei echtem MensaMax (Schalter
   `HOMEBASE_BUCHEN`, standardmäßig aus)
+- `homebase/automatik.py`: automatisch bestellen einmal je Woche (Profil → Einstellungen, standardmäßig aus, wirkt nur mit
+  `HOMEBASE_BUCHEN`; `docs/mensamax-buchen.md` Abschnitt 7)
 - `homebase/`: Web-App (Etappen A und B) mit Regeln, API, Speicher (`speicher.py`, SQLite),
   Oberfläche (`static/`) und Beispieldaten
 - `tests/`: Tests der Web-App (Regeln, API und Rechte, Browser); `tests/live/`: Tests gegen das

@@ -28,7 +28,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from . import ansicht, daten as daten_modul, mensamax_sim, regeln, speicher as speicher_modul, zugang
-from . import abruf as abruf_modul, buchen as buchen_modul, einrichten, familie as familie_modul, geheim as geheim_modul
+from . import abruf as abruf_modul, automatik as automatik_modul, buchen as buchen_modul, einrichten, familie as familie_modul, geheim as geheim_modul
 from .quellen import google_kalender, konfiguration
 from .ansicht import ELTERN, FAMILIE
 from .regeln import Einstellungen
@@ -113,6 +113,10 @@ class Zustand:
                     self.einstellungen = einstellungen_pruefen(self.einstellungen, gespeichert)
                 except ValueError as fehler:
                     raise daten_modul.DatenFehler(f"Gespeicherte Einstellungen ungültig: {fehler}") from None
+        # Automatisch bestellen (eigene Einstellung, standardmäßig aus; wirkt nur mit HOMEBASE_BUCHEN=ein, automatik.py)
+        self.automatik = automatik_modul.laden(self.speicher.automatik_laden()) if self.speicher is not None else automatik_modul.Einstellung()
+        self._auto_sperre = threading.Lock()
+        self._auto: dict = {"laeuft": False, "versuche": {}, "naechster_versuch": None, "meldung": None}
         self.gespeichert, self.pruefer = self._zugaenge_laden(codes, personen_codes)
         if access is not None:
             eltern = {p["id"] for p in self.daten["personen"].values() if p["art"] == "elternteil"}
@@ -358,6 +362,10 @@ class Zustand:
                     self.auffrischen()
                 except Exception:  # noqa: BLE001 - die nächste Runde versucht es erneut
                     pass
+                try:
+                    self.automatik_pruefen()
+                except Exception:  # noqa: BLE001 - die nächste Runde versucht es erneut (nie doppelt: feste Kennung je Woche)
+                    pass
                 if self._ende.wait(intervall):
                     return
 
@@ -395,6 +403,135 @@ class Zustand:
             return HTTPStatus.OK, {"offen": False, "text": "Es gibt nichts nachzulesen."}
         self._nachlesen_zeit = zeit.monotonic()
         return self.mensamax_abruf_starten(wochen[0].isoformat(), (wochen[-1] - wochen[0]).days // 7 + 1)
+
+    # --- Automatisch bestellen (automatik.py, docs/mensamax-buchen.md Abschnitt 7) -------------------------------
+    def automatik_erledigt(self, kennung: str) -> bool:
+        return self.speicher.bestellanfrage_laden(kennung) is not None or bool(self.speicher.buchungen(kennung))
+
+    def automatik_pruefen(self) -> str | None:
+        """Hintergrund: Bestellt die Zielwoche, wenn die Automatik eingeschaltet und fällig ist. Gibt zurück, was geschah
+        ("fertig", "spaeter") oder None, wenn nichts zu tun war. Jede Zielwoche hat eine feste Kennung und läuft nie zweimal."""
+        if not (self.echt and self.buchen and self.speicher is not None):
+            return None
+        einst = self.automatik
+        jetzt = self.jetzt()
+        if not einst.ein or einst.preis_max_cent is None or not automatik_modul.faellig(jetzt):
+            return None
+        ziel = automatik_modul.zielwoche(jetzt, einst.wochen_voraus)
+        kennung = automatik_modul.anfrage_id(ziel)
+        if self.automatik_erledigt(kennung):
+            return None
+        with self._auto_sperre:
+            naechster = self._auto["naechster_versuch"]
+            if self._auto["laeuft"] or (naechster is not None and jetzt < naechster):
+                return None
+            self._auto["laeuft"] = True
+        try:
+            return self._automatik_lauf(ziel, kennung, einst, jetzt)
+        finally:
+            with self._auto_sperre:
+                self._auto["laeuft"] = False
+
+    def _automatik_lauf(self, ziel: date, kennung: str, einst, jetzt: datetime) -> str:
+        versuch = self._auto["versuche"].get(kennung, 0) + 1
+        letzter = versuch >= automatik_modul.VERSUCHE
+
+        def spaeter(text: str, pause: timedelta = automatik_modul.PAUSE, zaehlt: bool = True) -> str:
+            with self._auto_sperre:
+                if zaehlt:
+                    self._auto["versuche"][kennung] = versuch
+                self._auto["naechster_versuch"] = self.jetzt() + pause
+                self._auto["meldung"] = text
+            return "spaeter"
+
+        def aufgeben(text: str) -> str:
+            # Nach dem letzten Versuch: Ergebnis mit Grund speichern (sichtbar im Profil), damit die Woche nicht endlos versucht wird.
+            leer = {"simulation": False, "aktion": "bestellen", "gebucht": [], "nicht_gebucht": [], "unklar": [], "summe_cent": 0,
+                    "schon_bestellt": 0, "ohne_essen": 0, "ohne_preis": 0, "fehler": f"{text} Es wurde nichts bestellt."}
+            self.speicher.bestellanfrage_speichern(kennung, leer, self.jetzt())
+            self.speicher.protokollieren("mensamax-automatik", kennung, False, text, self.jetzt())
+            with self._auto_sperre:
+                self._auto["meldung"] = None
+                self._auto["naechster_versuch"] = None
+            return "fertig"
+
+        try:
+            abruf_modul.playwright_pruefen()
+            geheim = self.geheim()
+            quellen = konfiguration.lesen(self.speicher.familie())
+            if not quellen.mensamax:
+                raise abruf_modul.AbrufFehler("Es ist kein MensaMax-Konto zugeordnet (Profil → Familie).")
+        except (abruf_modul.AbrufFehler, geheim_modul.GeheimFehler) as fehler:
+            return aufgeben(str(fehler)) if letzter else spaeter(str(fehler))
+        kanal = os.environ.get("HOMEBASE_BROWSER_KANAL", "msedge") or None
+        try:
+            with abruf_modul.allein(self.datenordner):  # dieselbe Sperre wie jeder Abruf und jede Buchung
+                # Zuerst die Zielwoche lesen: Der geplante Abruf liest nur laufende und nächste Woche.
+                meldungen = abruf_modul.mensamax_abrufen(self.speicher, quellen, geheim, self.jetzt(), kanal, [ziel])
+                with self.schreib_sperre:
+                    self.daten = self.speicher.daten()
+                    self._abruf_version = self.speicher.abruf_version()
+                if any("Stand unbekannt" in m for m in meldungen) and not letzter:
+                    return spaeter("MensaMax war beim Lesen der Zielwoche nicht vollständig lesbar.")
+                # Beim letzten Versuch weiter: Tage ohne lesbaren Stand stehen dann mit Grund unter „nicht bestellt“.
+                with self.schreib_sperre:
+                    if self.automatik_erledigt(kennung):
+                        return "fertig"
+                    jetzt = self.jetzt()
+                    konten = self.speicher.mensamax_kennzeichen()
+                    kinder = [k.kind for k in quellen.mensamax]
+                    vorschau = ansicht.bestell_vorschau(self.daten, automatik_modul.paare(self.daten, kinder, ziel), jetzt,
+                                                        self.einstellungen, "bestellen", echt=True)
+                    offen = {(b["kind"], b["datum"]) for b in self.speicher.buchungen(nur_offen=True)} | self.laufende_paare()
+                    automatik_modul.vorschau_begrenzen(vorschau, einst.preis_max_cent, offen)
+                    auswahl = ansicht.bestell_auswahl(vorschau)[0]
+                betroffen = sorted((kind, date.fromisoformat(tag)) for kind, tag in auswahl)
+                with self.auftrag_laufend(kennung, betroffen):
+                    with self.schreib_sperre, self.speicher.eine_transaktion():
+                        ergebnis, senden = buchen_modul.planen(self.speicher, kennung, "bestellen", vorschau, auswahl, jetzt, konten)
+                    if senden:  # ohne Schreibsperre: der Browserlauf dauert
+                        buchen_modul.ausfuehren(self.speicher, geheim, kennung, "bestellen", ergebnis, senden, self.jetzt, kanal,
+                                                self.buchen_fn or buchen_modul.mensamax.buchen,
+                                                lambda kind, tag: buchen_modul.frist_grund(self.einstellungen, "bestellen", tag, self.jetzt()))
+        except abruf_modul.AbrufBelegt:
+            return spaeter("Ein anderer MensaMax-Abruf lief gerade.", automatik_modul.PAUSE_BELEGT, zaehlt=False)
+        except buchen_modul.BuchungAbgelehnt as fehler:
+            return aufgeben(str(fehler)) if letzter else spaeter(str(fehler))
+        self.speicher.protokollieren("mensamax-automatik", kennung, True, f"{len(auswahl)} Essen zum Bestellen gesendet", self.jetzt())
+        with self._auto_sperre:
+            self._auto["meldung"] = None
+            self._auto["naechster_versuch"] = None
+        self.auffrischen()
+        return "fertig"
+
+    def automatik_als_json(self) -> dict:
+        """Einstellung, nächster Lauf und die letzten Ergebnisse der Automatik (Profil → Einstellungen, nur Eltern)."""
+        einst = self.automatik
+        antwort = {**automatik_modul.als_json(einst), "verfuegbar": bool(self.echt and self.buchen and self.speicher is not None),
+                   "lesebetrieb": self.echt, "laeuft": False, "meldung": None, "naechster_lauf": None, "zielwoche": None, "ergebnisse": []}
+        if self.speicher is None:
+            return antwort
+        jetzt = self.jetzt()
+        ziel = automatik_modul.zielwoche(jetzt, einst.wochen_voraus)
+        erledigt = self.automatik_erledigt(automatik_modul.anfrage_id(ziel))
+        with self._auto_sperre:
+            antwort.update(laeuft=self._auto["laeuft"], meldung=self._auto["meldung"])
+            naechster = self._auto["naechster_versuch"]
+        if einst.ein:
+            if automatik_modul.faellig(jetzt) and not erledigt:
+                lauf = max(jetzt, naechster) if naechster is not None else jetzt
+                antwort.update(naechster_lauf=lauf.isoformat(timespec="minutes"), zielwoche=ziel.isoformat())
+            else:
+                lauf = automatik_modul.naechster_lauf(jetzt, erledigt=True)
+                antwort.update(naechster_lauf=lauf.isoformat(timespec="minutes"),
+                               zielwoche=automatik_modul.zielwoche(lauf, einst.wochen_voraus).isoformat())
+        for kennung, ergebnis, erstellt in self.speicher.bestellanfragen(automatik_modul.PRAEFIX, 4):
+            antwort["ergebnisse"].append({
+                "woche": kennung.removeprefix(automatik_modul.PRAEFIX), "stand": erstellt, "fehler": ergebnis.get("fehler"),
+                "gebucht": ergebnis.get("gebucht", []), "nicht_gebucht": ergebnis.get("nicht_gebucht", []),
+                "unklar": ergebnis.get("unklar", []), "summe_cent": ergebnis.get("summe_cent", 0),
+                "schon_bestellt": ergebnis.get("schon_bestellt", 0)})
+        return antwort
 
     def jetzt(self) -> datetime:
         if self.jetzt_fest is not None:
@@ -657,6 +794,7 @@ ABRUF_PAUSE = 60  # Sekunden zwischen zwei Abrufen per Knopf
 LOKALE_ADRESSEN = ("127.0.0.1", "localhost")  # der Webserver bindet nur IPv4; "::1" ginge nicht
 NUR_LESEN = ("Lesebetrieb mit echten Daten: Bestellen, Abbestellen und Umplanen sind hier gesperrt. "
              "Bitte direkt in MensaMax bzw. im Kalender ändern.")
+AUTO_KENNUNG = "Kennungen, die mit „auto-“ beginnen, sind dem automatischen Bestellen vorbehalten."
 PLANEN_AUS = "Planen ist erst möglich, wenn ein Datenordner eingerichtet ist (HOMEBASE_DATENORDNER)."
 AUSNAHME_FELDER = {"art", "kind", "person", "datum", "von", "bis", "bringen", "abholen", "bringt", "holt", "notiz"}
 
@@ -1237,6 +1375,8 @@ class Anfrage(BaseHTTPRequestHandler):
         anfrage_id = (abfrage.get("id") or [""])[0]
         if not 8 <= len(anfrage_id) <= 64:
             return self._fehler(HTTPStatus.BAD_REQUEST, "Anfrage-Kennung fehlt.")
+        if anfrage_id.startswith(automatik_modul.PRAEFIX):  # nie verwerfen: die Kennung gehört der Automatik (Profil zeigt das Ergebnis)
+            return self._fehler(HTTPStatus.BAD_REQUEST, AUTO_KENNUNG)
         status, ergebnis = z.auftrag_klaeren(anfrage_id)
         if status == "fertig":
             return self._json(HTTPStatus.OK, {"status": "fertig", "ergebnis": ergebnis})
@@ -1253,6 +1393,8 @@ class Anfrage(BaseHTTPRequestHandler):
             anfrage_id = eingabe.get("anfrage_id") if isinstance(eingabe, dict) else None
             if not isinstance(anfrage_id, str) or not 8 <= len(anfrage_id) <= 64:
                 raise ValueError("Anfrage-Kennung fehlt.")
+            if anfrage_id.startswith(automatik_modul.PRAEFIX):
+                raise ValueError(AUTO_KENNUNG)
             aktion = bestell_aktion(eingabe)
             bestaetigt = bestaetigung_eingabe(eingabe)
             preise = bestaetigte_preise(eingabe)
@@ -1529,6 +1671,10 @@ class Anfrage(BaseHTTPRequestHandler):
             if pfad == "/api/familie":
                 return self._familie_speichern()
             return self._mensamax_kennwort(pfad.removeprefix("/api/quellen/mensamax/"))
+        if pfad == "/api/essen/automatik":
+            if rolle != ELTERN:
+                return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen Einstellungen ändern.")
+            return self._automatik_speichern()
         if pfad != "/api/einstellungen":
             return self._fehler(HTTPStatus.NOT_FOUND, "Nicht gefunden.")
         if rolle != ELTERN:
@@ -1555,6 +1701,21 @@ class Anfrage(BaseHTTPRequestHandler):
                 self.zustand.speicher.einstellungen_speichern(einstellungen_als_json(neu))
             self.zustand.einstellungen = neu
         return self._json(HTTPStatus.OK, einstellungen_als_json(neu))
+
+    def _automatik_speichern(self):
+        """Automatisch bestellen ein- oder ausschalten, Wochen im Voraus und Preisgrenze (nur Eltern, nur im Lesebetrieb)."""
+        z = self.zustand
+        if not z.echt or z.speicher is None:
+            return self._fehler(HTTPStatus.CONFLICT, "Automatisch bestellen gibt es nur im Lesebetrieb mit echtem MensaMax.")
+        try:
+            eingabe = self._koerper()
+            with z.schreib_sperre:
+                neu = automatik_modul.pruefen(z.automatik, eingabe)
+                z.speicher.automatik_speichern(automatik_modul.als_json(neu))
+                z.automatik = neu
+        except ValueError as fehler:
+            return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+        return self._json(HTTPStatus.OK, z.automatik_als_json())
 
     # --- Familie und Quellen (Einstellungsseite): nur Eltern ---------------------
     def _lokal(self) -> bool:
@@ -1895,6 +2056,10 @@ class Anfrage(BaseHTTPRequestHandler):
                 if rolle != ELTERN:
                     return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen Einstellungen sehen.")
                 return self._json(HTTPStatus.OK, einstellungen_als_json(z.einstellungen))
+            if pfad == "/api/essen/automatik":
+                if rolle != ELTERN:
+                    return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen Einstellungen sehen.")
+                return self._json(HTTPStatus.OK, z.automatik_als_json())
             if pfad == "/api/planung":
                 return self._json(HTTPStatus.OK, planung_als_json(z, z.person(konto), rolle))
             if pfad == "/api/zugangscode":

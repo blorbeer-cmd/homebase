@@ -98,3 +98,36 @@ es nie.
 ## 6. Prüfschritte für die erste echte Buchung (macht der Nutzer)
 
 Siehe `docs/lesender-pilot.md`, Abschnitt „Bestellen und Abbestellen“.
+
+## 7. Automatisch bestellen (standardmäßig aus)
+
+Stand 07.12.2026. Einmal je Woche bestellt homebase die Essen einer Woche im Voraus selbst (`homebase/automatik.py`). Die
+Dauerbestellung von MensaMax wird bewusst nicht genutzt: So gelten Wochenrhythmus, Ausnahmen, Frist und Preisprüfung wie
+beim Bestellen von Hand.
+
+**Einschalten:** Profil → Einstellungen → „Essen automatisch bestellen“ (nur Eltern). Einstellbar sind „Wie weit im
+Voraus“ (1 bis 8 Wochen, Standard 4) und die Preisgrenze je Essen (Pflicht zum Einschalten). Die Einstellung wirkt nur mit
+`HOMEBASE_BUCHEN=ein`; ohne den Schalter bestellt die Automatik nie, auch wenn sie im Profil eingeschaltet ist.
+
+**Ablauf:**
+
+1. Fällig ab Montag 6:30 Uhr (nach dem geplanten Abruf um 6 Uhr). Lief homebase am Montag nicht, wird der Lauf bis Sonntag
+   nachgeholt. Der Lauf gehört zur Web-App (Hintergrundlauf, jede Minute geprüft); der Zeitplan-Dienst bucht weiter nie.
+2. Zielwoche: Montag der laufenden Woche plus „Wie weit im Voraus“. Sie hat die feste Kennung `auto-JJJJ-MM-TT` und läuft
+   nie zweimal, auch nicht nach einem Neustart. Aufträge von Hand dürfen keine Kennung mit `auto-` verwenden.
+3. Unter der Sperre `abruf.allein` wird zuerst die Zielwoche bei MensaMax gelesen (der geplante Abruf liest nur die
+   laufende und nächste Woche).
+4. Bestellt wird nur, was die normale Vorschau als „bestellen“ zeigt: Kita mit Essen laut Wochenrhythmus, keine Ausnahme
+   (krank, Schließtag, isst nicht mit), frischer Stand, Frist offen, Menüzelle mit Preis. Zusätzlich nicht: Preis über der
+   Grenze, oder für den Tag ist noch eine andere Aktion offen.
+5. Danach derselbe Weg wie von Hand (Abschnitte 2 und 3): Planen, einzeln je Kind und Tag senden, Preis und Zustand
+   unmittelbar vor dem Klick prüfen (ein seit dem Lesen geänderter Preis stoppt den Tag), danach nachlesen.
+6. **Nur bestellen, nie abbestellen.** Abbestellen bleibt bei den Eltern (Hinweis „abbestellen?“ in Tag und Woche).
+
+**Fehler:** Läuft gerade ein anderer Abruf, versucht es homebase nach 2 Minuten erneut. Ist MensaMax nicht vollständig
+lesbar oder fehlen Programme oder Zugangsdaten, gibt es bis zu vier Versuche im Abstand von 30 Minuten; beim letzten
+Versuch wird mit dem gelesenen Stand entschieden, Tage ohne belastbaren Stand gelten als „nicht bestellt“ mit Grund.
+
+**Ergebnis:** Profil → Einstellungen zeigt den nächsten Lauf und die letzten vier Wochen je Tag als bestellt, nicht bestellt
+(mit Grund) oder Stand unbekannt. Gebuchte Tage stehen wie jeder Abruf in Heute, Tag und Woche. Push-Nachrichten gibt es noch
+nicht (Erinnerungen, Etappe D).

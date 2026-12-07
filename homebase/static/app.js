@@ -3362,7 +3362,7 @@ function zeichneProfil(r) {
     return inhalt.replaceChildren(...profilKopf("einstellungen", "Einstellungen", "Gelten für beide Eltern und das Küchentablet",
       "einstellungen-titel"), el("a", { class: "zeilen-link", href: RHYTHMUS_PFAD },
       el("span", {}, el("strong", {}, "Wochenrhythmus"), el("small", {}, "Kita, Bringen, Abholen, Essen und Arbeitszeiten der üblichen Woche")),
-      icon("rechts")), einstellungenKarte());
+      icon("rechts")), einstellungenKarte(), zustand.lesebetrieb ? automatikKarte() : null);
   }
   return zeichneZugang();
 }
@@ -3488,6 +3488,103 @@ function zugangKarte() {
 }
 
 const ZEITRAEUME = [["2w", "2 Wochen"], ["1m", "1 Monat"], ["3m", "3 Monate"], ["6m", "6 Monate"], ["12m", "12 Monate"]];
+
+// Automatisch bestellen (nur Eltern): einmal je Woche die Essen einer Woche im Voraus bei MensaMax bestellen.
+// Der Server prüft Rechte und Werte und bestellt selbst; hier nur Einstellung und Ergebnis.
+function automatikKarte() {
+  const meldung = el("p", { class: "form-meldung", role: "alert" });
+  const status = el("p", { class: "small ok-text", role: "status" });
+  const lage = el("p", { class: "small", role: "status" }, "Lädt …");
+  const ergebnisse = el("div", { class: "automatik-ergebnisse" });
+  const ein = el("input", { type: "checkbox", id: "a-ein", name: "ein" });
+  const wochen = el("select", { id: "a-wochen", name: "wochen_voraus" },
+    [1, 2, 3, 4, 5, 6, 7, 8].map((n) => el("option", { value: String(n) }, n === 1 ? "1 Woche" : `${n} Wochen`)));
+  const preis = el("input", { id: "a-preis", name: "preis_max", type: "text", inputmode: "decimal", autocomplete: "off",
+    placeholder: "z. B. 4,00", maxlength: 6, "aria-describedby": "a-preis-hinweis" });
+  const form = el("form", { class: "einstellungen", novalidate: true, "aria-labelledby": "automatik-titel" },
+    el("h2", { id: "automatik-titel" }, "Essen automatisch bestellen"),
+    el("p", { class: "small muted" }, "Jeden Montag ab 6:30 Uhr bestellt homebase bei MensaMax die Essen für eine Woche im Voraus: "
+      + "nur an Tagen mit Kita und Essen laut Wochenrhythmus und ohne Ausnahme (krank, Schließtag, isst nicht mit). "
+      + "homebase bestellt nur, bestellt nie ab, und prüft jeden Tag einzeln und danach in MensaMax."),
+    el("p", {}, el("span", { class: "haken" }, ein, el("label", { for: "a-ein" }, "Automatisch bestellen"))),
+    el("label", { for: "a-wochen" }, "Wie weit im Voraus"),
+    wochen,
+    el("label", { for: "a-preis" }, "Preisgrenze je Essen (€)"),
+    preis,
+    el("p", { class: "small muted", id: "a-preis-hinweis" }, "Kostet ein Essen mehr oder ändert sich der Preis vor dem Bestellen, "
+      + "bestellt homebase diesen Tag nicht und nennt den Grund."),
+    lage, meldung, status,
+    el("div", { class: "actions links" }, el("button", { type: "submit", class: "primary" }, "Automatik speichern")),
+    ergebnisse);
+  const sitzung = zustand.sitzung;
+  const centAus = (text) => {
+    const t = text.trim().replace("€", "").trim();
+    if (!t) return null;
+    if (!/^[0-9]{1,2}([,.][0-9]{1,2})?$/.test(t)) return NaN;
+    return Math.round(Number(t.replace(",", ".")) * 100);
+  };
+  const zeigen = (a) => {
+    ein.checked = a.ein;
+    wochen.value = String(a.wochen_voraus);
+    preis.value = a.preis_max_cent == null ? "" : (a.preis_max_cent / 100).toFixed(2).replace(".", ",");
+    const teile = [];
+    if (!a.verfuegbar) teile.push("Wirkt erst, wenn Buchen bei echtem MensaMax eingeschaltet ist (HOMEBASE_BUCHEN=ein). Bis dahin wird nichts bestellt.");
+    else if (!a.ein) teile.push("Ausgeschaltet: homebase bestellt nichts von selbst.");
+    if (a.ein && a.naechster_lauf) {
+      teile.push(a.laeuft ? `Läuft gerade: Woche ab ${datumLang(a.zielwoche)}.`
+        : `Nächste Bestellung: ${datumLang(a.naechster_lauf)} ab ${uhrzeitAus(a.naechster_lauf)} Uhr für die Woche ab ${datumLang(a.zielwoche)}.`);
+    }
+    if (a.meldung) teile.push(`Letzter Versuch: ${a.meldung} homebase versucht es erneut.`);
+    lage.textContent = teile.join(" ");
+    ergebnisse.replaceChildren(...(a.ergebnisse.length ? [el("h3", {}, "Letzte automatische Bestellungen")] : []),
+      ...a.ergebnisse.map((e) => {
+        const zeilen = [
+          ...e.gebucht.map((g) => el("li", {}, `Bestellt: ${g.name} · ${g.titel}`)),
+          ...e.unklar.map((g) => el("li", {}, `Stand unbekannt: ${g.name} · ${g.titel} – ${g.grund}`)),
+          ...e.nicht_gebucht.map((g) => el("li", {}, `Nicht bestellt: ${g.name} · ${g.titel} – ${g.grund}`)),
+        ];
+        const kopf = e.fehler ? e.fehler
+          : `${e.gebucht.length} bestellt (${euro(e.summe_cent)})${e.nicht_gebucht.length ? `, ${e.nicht_gebucht.length} nicht bestellt` : ""}`
+            + `${e.unklar.length ? `, ${e.unklar.length} Stand unbekannt` : ""}${e.schon_bestellt ? `, ${e.schon_bestellt} waren schon bestellt` : ""}.`;
+        return el("details", { class: "automatik-ergebnis" },
+          el("summary", {}, el("strong", {}, `Woche ab ${datumLang(e.woche)}: `), kopf),
+          zeilen.length ? el("ul", { class: "small" }, ...zeilen) : el("p", { class: "small muted" }, "Keine Tage zu bestellen."));
+      }));
+  };
+  form.setAttribute("aria-busy", "true");
+  api("/api/essen/automatik").then((a) => {
+    if (sitzung !== zustand.sitzung) return;
+    zeigen(a);
+    form.removeAttribute("aria-busy");
+  }).catch((fehler) => {
+    if (sitzung !== zustand.sitzung) return;
+    if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
+    lage.textContent = "";
+    meldung.textContent = `Automatik nicht geladen: ${fehler.message}`;
+  });
+  form.addEventListener("submit", async (ereignis) => {
+    ereignis.preventDefault();
+    meldung.textContent = "";
+    status.textContent = "";
+    const cent = centAus(preis.value);
+    if (Number.isNaN(cent)) {
+      meldung.textContent = "Preisgrenze bitte als Betrag angeben, z. B. 4,00.";
+      return preis.focus();
+    }
+    try {
+      const a = await api("/api/essen/automatik", { method: "PUT",
+        body: JSON.stringify({ ein: ein.checked, wochen_voraus: Number(wochen.value), preis_max_cent: cent }) });
+      if (sitzung !== zustand.sitzung) return;
+      zeigen(a);
+      status.textContent = "Gespeichert.";
+    } catch (fehler) {
+      if (sitzung !== zustand.sitzung) return;
+      if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
+      meldung.textContent = fehler.message;
+    }
+  });
+  return el("section", { class: "panel einstellungen-panel", id: "automatik" }, form);
+}
 
 function einstellungenKarte() {
   const meldung = el("p", { class: "form-meldung", role: "alert" });

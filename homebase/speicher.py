@@ -699,6 +699,24 @@ class Speicher:
         with self.sperre, self._verbindung() as db:
             db.execute("INSERT OR REPLACE INTO meta VALUES ('einstellungen', ?)", (json.dumps(werte),))
 
+    def automatik_laden(self) -> dict | None:
+        """Einstellung „Automatisch bestellen“ (eigener Eintrag, damit ältere Versionen die übrigen Einstellungen weiter lesen)."""
+        with self._verbindung() as db:
+            zeile = db.execute("SELECT wert FROM meta WHERE schluessel = 'automatik'").fetchone()
+        return json.loads(zeile[0]) if zeile else None
+
+    def automatik_speichern(self, werte: dict) -> None:
+        with self.sperre, self._verbindung() as db:
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('automatik', ?)", (json.dumps(werte),))
+
+    def bestellanfragen(self, praefix: str, anzahl: int) -> list[tuple[str, dict, str]]:
+        """Die neuesten gespeicherten Ergebnisse, deren Kennung mit `praefix` beginnt: (Kennung, Ergebnis, erstellt)."""
+        muster = praefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        with self._verbindung() as db:
+            zeilen = db.execute("SELECT anfrage_id, ergebnis, erstellt FROM bestellanfragen WHERE anfrage_id LIKE ? ESCAPE '\\' "
+                                "ORDER BY anfrage_id DESC LIMIT ?", (muster, anzahl)).fetchall()
+        return [(a, json.loads(e), z) for a, e, z in zeilen]
+
     def ausnahme_loeschen(self, ausnahme_id: str, jetzt: datetime) -> bool:
         with self.sperre, self._verbindung() as db:
             geaendert = db.execute("UPDATE ausnahmen SET geloescht = ? WHERE id = ? AND geloescht IS NULL",
