@@ -6,8 +6,9 @@ Dieser Teil steckt in homebase selbst. Tunnel, `cloudflared` und das Docker-Netz
 **Schalter:** `HOMEBASE_ACCESS=ein`, standardmäßig aus. Ohne Schalter ändert sich für das Heimnetz nur zweierlei: Fehlversuche
 zählen hinter Traefik je Gerät, und das Cookie trägt dort `Secure` (beides nur mit `HOMEBASE_PROXY`).
 
-**Vorerst nur Beispieldaten:** Mit `HOMEBASE_QUELLEN=echt` verweigert homebase den Start mit Fernzugang. Echte Daten über den
-Fernzugang kommen erst mit Schritt 6 (neue Startregel statt der Sperre auf `localhost`).
+**Echte Daten nur auf dem Home-Lab-Server:** Mit `HOMEBASE_QUELLEN=echt` startet der Fernzugang nur mit `HOMEBASE_SERVER=ein`
+und den Bedingungen der Startregel aus Schritt 6 (`docs/server-betrieb.md`: Proxy, persönliche Codes, eigener Datenträger für
+Zugangsdaten); sonst verweigert homebase den Start.
 
 ## Zwei Eingänge
 
