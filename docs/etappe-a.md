@@ -46,7 +46,8 @@ dann gilt wieder der Startcode. Wochenrhythmus, Ausnahmen und Einstellungen in `
 bleiben erhalten. Nicht `docker compose down -v` verwenden: Das löscht den ganzen Datenordner. Zehn falsche Versuche sperren die Anmeldung
 für zehn Minuten. Bei einer unterbrochenen Abmeldung bleibt die Ansicht gesperrt, bis der Server sie
 bestätigt. Die App versucht es beim nächsten Start, beim Zurückkehren in die App und wenn das Netz zurück ist
-von selbst erneut, außerdem über „Erneut versuchen“. Verlangt der Fernzugang (Cloudflare) eine neue
+von selbst erneut (ein Anstoß während eines laufenden Versuchs wird danach nachgeholt), außerdem über „Erneut versuchen“.
+Offene Tabs desselben Browsers melden nacheinander ab, nie gleichzeitig. Verlangt der Fernzugang (Cloudflare) eine neue
 Anmeldung, sagt die App das: homebase einmal im Browser öffnen und dort anmelden, dann in die App zurückkehren.
 
 **Uhrzeit der Demo:** Die App tut so, als wäre es Montag, 30. November 2026, 7:30 Uhr, damit die

@@ -160,7 +160,7 @@ const LETZTES_DATUM = "2035-12-31";
 const DATENANSICHTEN = new Set(["heute", "tag", "woche", "essen"]);
 
 const zustand = {
-  rolle: null, person: null, neuLadenBeiVerbindung: false, ansichtStoerung: 0, lesebetrieb: false, buchen: false, sitzung: 0, letzteDaten: null, letzterAbruf: null, ansicht: null, abmeldungLaeuft: false,
+  rolle: null, person: null, neuLadenBeiVerbindung: false, ansichtStoerung: 0, lesebetrieb: false, buchen: false, sitzung: 0, letzteDaten: null, letzterAbruf: null, ansicht: null, abmeldungLaeuft: false, abmeldungNachholen: false,
   // Anfrage-Kennung -> {paare: [{kind, datum}], geklaertUm}: gesendete Essensaufträge. Ihre Tage gelten als
   // "Stand unbekannt", bis (1) der Auftrag geklärt ist – lesbare Rückmeldung oder Server meldet ihn per Kennung als
   // fertig bzw. nie angekommen – und (2) danach ein Abruf mit genau diesen Tagen erfolgreich war.
@@ -473,31 +473,57 @@ function fernzugangAbgelehnt(fehler) {
   return Boolean(fehler && !fehler.lesbar && (fehler.status === 0 || fehler.status === 401 || fehler.status === 403));
 }
 
+// Browserweit läuft für eine offene Abmeldung höchstens ein Versuch gleichzeitig (Web Locks). Sonst könnte die verspätete Antwort
+// eines anderen Tabs mit ihrem Lösch-Cookie eine inzwischen neu begonnene Sitzung beenden. Ohne Web Locks (kein sicherer Kontext)
+// läuft der Versuch ungesperrt.
+function abmeldungSperren(arbeit) {
+  if (navigator.locks && typeof navigator.locks.request === "function") return navigator.locks.request("homebase-abmeldung", arbeit);
+  return arbeit();
+}
+
+// Hat ein anderer Tab die offene Abmeldung abgeschlossen, während dieser auf die Sperre gewartet hat? Nur bei lesbarem Browserspeicher.
+function abmeldungAnderswoErledigt() {
+  try { return localStorage.getItem(ABMELDUNG_SCHLUESSEL) === null; } catch { return false; }
+}
+
 async function abmelden() {
   if (zustand.abmeldungLaeuft) return;
   zustand.abmeldungLaeuft = true;
+  zustand.abmeldungNachholen = false;  // dieser Versuch deckt frühere Anstöße ab
   abmeldungMerken(true);
   sitzungAusblenden();
   zeigeAbmeldung(true);
   let weiter = null;
+  let gescheitert = false;
   try {
-    // Keine Umleitung verfolgen: Leitet der Fernzugang zur Anmeldeseite um, scheitert die Anfrage sonst wie ohne Netz. Mit
-    // X-Requested-With antwortet Cloudflare Access bei abgelaufener Anmeldung mit 401 statt mit einer Umleitung.
-    const antwort = await api("/api/abmelden", {
-      method: "POST", redirect: "manual", headers: { "X-Requested-With": "XMLHttpRequest" }, signal: AbortSignal.timeout(10000),
+    await abmeldungSperren(async () => {
+      if (abmeldungAnderswoErledigt()) return;
+      // Keine Umleitung verfolgen: Leitet der Fernzugang zur Anmeldeseite um, scheitert die Anfrage sonst wie ohne Netz. Mit
+      // X-Requested-With antwortet Cloudflare Access bei abgelaufener Anmeldung mit 401 statt mit einer Umleitung.
+      const antwort = await api("/api/abmelden", {
+        method: "POST", redirect: "manual", headers: { "X-Requested-With": "XMLHttpRequest" }, signal: AbortSignal.timeout(10000),
+      });
+      if (antwort?.ok !== true) throw new Error("Abmeldung nicht bestätigt.");
+      weiter = antwort.weiter || null;
     });
-    if (antwort?.ok !== true) throw new Error("Abmeldung nicht bestätigt.");
-    weiter = antwort.weiter || null;
   } catch (fehler) {
     // Am Fernzugang hält homebase selbst keine Sitzung, abgemeldet wird bei Cloudflare: Auch bei „nicht angemeldet“ oder wenn homebase
     // gerade nicht antwortet (z. B. 502, Codex-Review PR #15) wird Cloudflares Abmeldepfad aufgerufen. Nur ohne Verbindung bleibt es offen.
     // Ohne Fernzugang-Modus (Code-Anmeldung) sagt die Karte, ob ein vorgeschalteter Fernzugang die Anfrage abgelehnt hat.
     if (!(FERNZUGANG && !(fehler instanceof Verbindungsfehler))) {
       zeigeAbmeldung(false, !FERNZUGANG && fernzugangAbgelehnt(fehler));
-      return;
+      gescheitert = true;
     }
   } finally {
     zustand.abmeldungLaeuft = false;
+  }
+  if (gescheitert) {
+    // Kam während des Versuchs die Verbindung zurück oder die App in den Vordergrund, einmal nachholen.
+    if (zustand.abmeldungNachholen) {
+      zustand.abmeldungNachholen = false;
+      return abmelden();
+    }
+    return;
   }
   abmeldungMerken(false);
   if (FERNZUGANG) {
@@ -512,7 +538,9 @@ async function abmelden() {
 // Eine offene Abmeldung wird von selbst erneut versucht, wenn die App wieder in den Vordergrund kommt oder das Netz zurück ist
 // (z. B. nach der Anmeldung beim Fernzugang in einem Browser-Tab). Sonst bliebe die Ansicht gesperrt, bis jemand den Knopf findet.
 function abmeldungFortsetzen() {
-  if (document.visibilityState === "visible" && !zustand.abmeldungLaeuft && abmeldungAusstehend()) abmelden();
+  if (document.visibilityState !== "visible" || !abmeldungAusstehend()) return;
+  if (zustand.abmeldungLaeuft) zustand.abmeldungNachholen = true;  // nach einem Fehlschlag des laufenden Versuchs nachholen
+  else abmelden();
 }
 document.addEventListener("visibilitychange", abmeldungFortsetzen);
 window.addEventListener("online", abmeldungFortsetzen);

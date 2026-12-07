@@ -3754,5 +3754,62 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("button", name="Erneut versuchen").click()
         seite.get_by_label("Zugangscode").wait_for()
 
+    def test_anstoss_waehrend_laufender_abmeldung_wird_nachgeholt(self):
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        gehalten = []
+
+        def erste_halten(route):  # nur der erste Versuch hängt, alle weiteren erreichen den Server
+            if gehalten:
+                route.continue_()
+            else:
+                gehalten.append(route)
+
+        seite.route("**/api/abmelden", erste_halten)
+        seite.get_by_role("link", name="Profil").click()
+        with seite.expect_request("**/api/abmelden"):
+            seite.get_by_role("button", name="Abmelden").click()
+        for _ in range(200):  # der Route-Handler läuft erst bei der nächsten Rückfrage an den Browser
+            if gehalten:
+                break
+            seite.evaluate("1")
+        # Verbindung zurück, während der erste Versuch noch hängt; danach scheitert dieser.
+        seite.evaluate("window.dispatchEvent(new Event('online'))")
+        gehalten[0].abort("internetdisconnected")
+        seite.get_by_label("Zugangscode").wait_for()
+        self.assertEqual(seite.evaluate("localStorage.getItem('homebase-abmeldung-ausstehend')"), None)
+
+    def test_offene_abmeldung_laeuft_browserweit_nur_einmal(self):
+        erster = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        erster.route("**/api/abmelden", lambda route: route.abort("internetdisconnected"))
+        erster.get_by_role("link", name="Profil").click()
+        erster.get_by_role("button", name="Abmelden").click()
+        erster.get_by_text("Die Abmeldung ist noch offen.", exact=False).wait_for()
+        erster.unroute("**/api/abmelden")
+        # Ein zweiter Tab startet mit der offenen Abmeldung; seine Anfrage hängt.
+        zweiter = erster.context.new_page()
+        gehalten = []
+        zweiter.route("**/api/abmelden", lambda route: gehalten.append(route))
+        with zweiter.expect_request("**/api/abmelden"):
+            zweiter.goto(self.basis + "/")
+        for _ in range(200):
+            if gehalten:
+                break
+            zweiter.evaluate("1")
+        # Der erste Tab versucht es erneut: Er wartet, bis der zweite fertig ist, statt parallel abzumelden.
+        erster.get_by_role("button", name="Erneut versuchen").click()
+        erster.get_by_text("Abmeldung läuft", exact=False).wait_for()
+        wartet = "async () => (await navigator.locks.query()).pending.some((l) => l.name === 'homebase-abmeldung')"
+        self.assertTrue(any(erster.evaluate(wartet) for _ in range(200)), "erster Tab wartet nicht auf den laufenden Versuch")
+        self.assertEqual(erster.get_by_label("Zugangscode").count(), 0)
+        gehalten[0].continue_()
+        erster.get_by_label("Zugangscode").wait_for()
+        zweiter.get_by_label("Zugangscode").wait_for()
+        # Neue Sitzung im ersten Tab bleibt bestehen: Keine verspätete Abmeldeantwort löscht ihr Cookie.
+        erster.get_by_label("Zugangscode").fill(CODES[ELTERN])
+        erster.get_by_role("button", name="Anmelden").click()
+        erster.get_by_role("heading", name="Heute").wait_for()
+        erster.reload()
+        erster.get_by_role("heading", name="Heute").wait_for()
+
 if __name__ == "__main__":
     unittest.main()
