@@ -58,7 +58,10 @@ Datenbank `homebase.sqlite3`. Danach ist die Datenbank maßgeblich.
   vorausgefüllt mit Kind, Datum und Uhrzeit (früher abholen bzw. später bringen).
 - **Eingetragene Ausnahmen:** zeigt alle noch nicht vergangenen Ausnahmen. „Löschen“ fragt nach
   und stellt danach den Wochenrhythmus wieder her.
-- **Wochenrhythmus:** Wochentag wählen, je Kind Kita, Bring- und Abholzeit, wer bringt und
+- **Wochenrhythmus:** Die Seite zeigt zuerst die ganze Woche (je Tag eine Zeile mit Kita-Zeiten, Bringen,
+  Abholen, Essen und Arbeitszeiten; ungespeicherte Tage tragen „Geändert“). Ein Tag öffnet sich per Tipp;
+  im Tag wechseln die Pfeile neben dem Wochentag oder waagerechtes Wischen zum Nachbartag, „‹ Woche“ führt
+  zurück. Fehlt beim Speichern eine Zeit, öffnet sich der betroffene Tag. Je Tag: je Kind Kita, Bring- und Abholzeit, wer bringt und
   abholt und ob es mittags mitisst, je Elternteil die Arbeitszeit. „Woche speichern“ speichert
   alle sieben Tage gemeinsam ab dem Datum „Gilt ab“. Frühere Tage bleiben unverändert. Als
   Vorlage lädt das Formular die Woche, die am gewählten „Gilt ab“ gilt, damit keine Werte einer

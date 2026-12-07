@@ -776,6 +776,7 @@ class FernzugangBrowser(unittest.TestCase):
         self.seite.goto(self.cf.adresse + "#/profil/einstellungen/wochenrhythmus")
         speichern = self.seite.get_by_role("button", name="Woche speichern")
         speichern.wait_for()
+        self.seite.get_by_role("button", name="Montag bearbeiten").click()
         zeit = self.seite.locator("main input[type=time]").first
         zeit.fill("06:45")  # ungespeicherter Entwurf
         return speichern, zeit
