@@ -658,6 +658,7 @@ function wahlDatumMerken(r) {
     zustand.wahlDatum = r.datum || null;
     zustand.uebersichtModus = r.ansicht;
   } else if (r.ansicht === "essen" && !r.zeitraum) zustand.wahlDatum = r.datum || null;
+  else if (r.ansicht === "essen" && r.herkunft && erlaubtesDatum(r.herkunft)) zustand.wahlDatum = r.herkunft; // Zeitraumseite: der Tag, von dem aus sie geöffnet wurde
   else if (r.ansicht === "planen" && r.bereich === "ausnahmen") {
     // Datum aus der Adresse oder aus einer vorausgefüllten Ausnahme (…?art=krank&datum=…)
     const vorgabeDatum = /^\d{4}-\d{2}-\d{2}$/.test(r.vorgabe?.datum || "") && erlaubtesDatum(r.vorgabe.datum) ? r.vorgabe.datum : null;

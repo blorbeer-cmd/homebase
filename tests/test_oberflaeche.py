@@ -361,6 +361,11 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("group", name="Zeitraum", exact=True).wait_for()
         # Der gewählte Tag (nicht der Montag) bleibt auf dem Umweg erhalten (Codex-Review PR #39).
         self.assertTrue(seite.url.endswith("/zeitraum/2026-12-16"), seite.url)
+        # Auch nach dem Neuladen der Zeitraumseite tragen die übrigen Wege das Datum (Codex-Review PR #39).
+        seite.reload()
+        seite.get_by_role("group", name="Zeitraum", exact=True).wait_for()
+        self.assertEqual(seite.locator("#handy-nav a[data-nav=uebersicht]").get_attribute("href"), "#/tag/2026-12-16")
+        self.assertEqual(seite.locator("#handy-nav a[data-nav=organisieren]").get_attribute("href"), "#/organisieren/essen/2026-12-16")
         seite.get_by_role("link", name="Essen", exact=True).last.click()
         seite.get_by_role("list", name="Mittagessen der Woche").wait_for()
         self.assertIn("14.12.", seite.locator(".handy-datumwahl").inner_text())
