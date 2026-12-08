@@ -1156,7 +1156,7 @@ class FamilieImBrowser(unittest.TestCase):
         seite.get_by_label("oder Inhalt einfügen").first.fill(json.dumps({"installed": {"client_id": "id", "client_secret": "x"}}))
         seite.get_by_role("button", name="Mit Google verbinden").first.click()
         seite.locator("a:focus", has_text="Google-Anmeldung öffnen").wait_for()  # Fokus auf dem Anmeldelink
-        self.assertIn("Warte auf die Anmeldung", seite.locator("#google-titel").locator("..").inner_text())
+        self.assertIn("Warte auf die Anmeldung", seite.locator("section:has(#google-titel)").inner_text())
         seite.once("dialog", lambda dialog: dialog.accept())
         seite.get_by_role("button", name="Trennen").first.click()
         seite.get_by_role("link", name="Google-Anmeldung öffnen").wait_for(state="detached")
