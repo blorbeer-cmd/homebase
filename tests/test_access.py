@@ -631,6 +631,24 @@ class EinrichtenAufDemServer(unittest.TestCase):
             self.assertNotEqual(self.zustand.google_status.get("standard", {}).get("status"), "wartet")
             self.verbinden(self.papa_fern, True)  # erneut verbinden geht sofort
 
+    def test_waehrend_des_einloesens_kein_zweites_formular(self):
+        # Review PR #31: Solange ein Abschluss bei Google eingelöst wird, liefert der Status weder Link noch Einfügeformular.
+        unterwegs, weiter = self.einloesen_anhalten()
+        start = self.verbinden(self.papa_fern, True)
+        self.assertTrue(self.lesen(self.papa_fern, True)["google"][0].get("einfuegen"))
+        ergebnis = []
+        faden = self.abschliessen_im_hintergrund(self.rueckleitung_fuer(start), ergebnis)
+        try:
+            self.assertTrue(unterwegs.wait(5))
+            g = self.lesen(self.papa_fern, True)["google"][0]
+            self.assertEqual(g["verbindung"], "wartet")
+            self.assertNotIn("adresse", g)
+            self.assertNotIn("einfuegen", g)
+        finally:
+            weiter.set()
+            faden.join(10)
+        self.assertEqual(ergebnis[0][0].status, 200, ergebnis[0][1])
+
     def test_abgelehnter_code_ohne_datenbank_sperrt_nicht(self):
         # Review PR #31: Lehnt Google den Code ab und ist gerade dann die Datenbank nicht erreichbar, endet der Versuch trotzdem.
         self.sim.token_fehler = "invalid_grant"
@@ -1233,6 +1251,71 @@ class FernzugangEinrichtenBrowser(unittest.TestCase):
         s.get_by_role("button", name="Anmeldung abschließen").click()
         s.get_by_role("heading", name="Zugang „standard“: verbunden").wait_for()
         self.assertNotIn("nicht die erwartete Adresse", s.locator("#g-standard-meldung").inner_text())
+        self.assertEqual(self.fehler, [])
+
+    def test_alter_adressfehler_ueberschreibt_keine_neu_geoeffnete_ansicht(self):
+        # Review PR #31: Kommt die Antwort zur falschen Adresse erst nach einem Wechsel der Ansicht und einem erfolgreichen
+        # Abschluss in der neu geöffneten Ansicht an, bleibt dort die Bestätigung stehen.
+        s = self.seite
+        s.goto(self.cf.adresse + "#/profil/quellen")
+        s.get_by_text("Verbinden …").click()
+        s.get_by_label("oder Inhalt einfügen").fill(json.dumps({"installed": {"client_id": "id", "client_secret": "geheim"}}))
+        s.get_by_role("button", name="Mit Google verbinden").click()
+        link = s.locator("#g-standard-link")
+        link.wait_for()
+        state = urllib.parse.parse_qs(urllib.parse.urlsplit(link.get_attribute("href")).query)["state"][0]
+        angehalten = []
+        s.route("**/api/quellen/google/rueckleitung",
+                lambda route: angehalten.append(route) if not angehalten else route.continue_())
+        s.get_by_label("Adresse der Seite „nicht erreichbar“").fill("http://127.0.0.1:8800/?code=x")
+        s.get_by_role("button", name="Anmeldung abschließen").click()
+        for _ in range(100):
+            if angehalten:
+                break
+            s.wait_for_timeout(50)
+        self.assertTrue(angehalten, "Abschluss unterwegs")
+        s.goto(self.cf.adresse + "#/profil/familie")
+        s.get_by_role("heading", name="Familie", exact=True).first.wait_for()
+        s.goto(self.cf.adresse + "#/profil/quellen")
+        s.get_by_label("Adresse der Seite „nicht erreichbar“").fill(
+            "http://127.0.0.1:8799/?" + urllib.parse.urlencode({"code": "guter-code", "state": state}))
+        s.get_by_role("button", name="Anmeldung abschließen").click()
+        s.get_by_role("heading", name="Zugang „standard“: verbunden").wait_for()
+        with s.expect_response("**/api/quellen/google/rueckleitung"):
+            angehalten[0].continue_()
+        s.wait_for_timeout(200)  # kein Ereignis: Die verspätete Antwort darf gerade nichts mehr zeichnen
+        self.assertEqual(s.locator("#g-standard-meldung").inner_text(), "Verbunden (nur Leserechte).")
+        self.assertEqual(self.fehler, [])
+
+    def test_waehrend_des_einloesens_kein_zweiter_abschluss(self):
+        # Review PR #31: „Status aktualisieren“ während des Einlösens bietet keinen zweiten Abschluss an.
+        echt, unterwegs, weiter = google_kalender.code_einloesen, threading.Event(), threading.Event()
+
+        def angehalten(*args, **kwargs):
+            unterwegs.set()
+            weiter.wait(10)
+            return echt(*args, **kwargs)
+        self.enterContext(patch.object(google_kalender, "code_einloesen", angehalten))
+        self.addCleanup(weiter.set)
+        s = self.seite
+        s.goto(self.cf.adresse + "#/profil/quellen")
+        s.get_by_text("Verbinden …").click()
+        s.get_by_label("oder Inhalt einfügen").fill(json.dumps({"installed": {"client_id": "id", "client_secret": "geheim"}}))
+        s.get_by_role("button", name="Mit Google verbinden").click()
+        link = s.locator("#g-standard-link")
+        link.wait_for()
+        state = urllib.parse.parse_qs(urllib.parse.urlsplit(link.get_attribute("href")).query)["state"][0]
+        s.get_by_label("Adresse der Seite „nicht erreichbar“").fill(
+            "http://127.0.0.1:8799/?" + urllib.parse.urlencode({"code": "guter-code", "state": state}))
+        s.get_by_role("button", name="Anmeldung abschließen").click()
+        self.assertTrue(unterwegs.wait(5))
+        with s.expect_response("**/api/familie"):
+            s.locator("#g-standard-status").click()
+        s.get_by_role("heading", name="Zugang „standard“: Anmeldung läuft").wait_for()
+        self.assertEqual(s.locator("#g-standard-abschliessen").count(), 0)
+        weiter.set()
+        s.get_by_role("heading", name="Zugang „standard“: verbunden").wait_for()
+        self.assertNotIn("erneut verbinden", s.locator("#g-standard-meldung").inner_text())
         self.assertEqual(self.fehler, [])
 
     def test_kennwort_und_google_am_handy_ueber_den_fernzugang(self):

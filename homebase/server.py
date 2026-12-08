@@ -2097,7 +2097,10 @@ class Anfrage(BaseHTTPRequestHandler):
                        "verbindung": laufend.get("status"), "meldung": laufend.get("meldung"),
                        # Kennung der aktuellen Verbindung: Eine Kalenderliste gilt nur für sie (Codex-Review PR #1).
                        "kennung": verbindungs_kennung(verbindungen.get(konto)) if status == "gespeichert" else None}
-            if laufend.get("status") == "wartet" and laufend.get("adresse") and sperre is None:
+            # Mit Einfügen nur, solange der Server noch auf die Adresse wartet: Während ein Abschluss eingelöst wird, gibt es
+            # keinen Link und kein zweites Formular (Review PR #31).
+            noch_offen = not laufend.get("einfuegen") or "abschluss" in laufend
+            if laufend.get("status") == "wartet" and laufend.get("adresse") and noch_offen and sperre is None:
                 eintrag["adresse"] = laufend["adresse"]  # Anmeldelink nur, wo auch verbunden werden darf
                 # Server ohne Browser: Google leitet auf 127.0.0.1 um; die Adresse der Fehlerseite wird in der App eingefügt.
                 eintrag["einfuegen"] = bool(laufend.get("einfuegen"))

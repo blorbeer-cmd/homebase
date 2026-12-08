@@ -4632,6 +4632,7 @@ async function zeichneQuellen() {
         await neuLaden(`#g-${g.konto}-titel`);
       } catch (fehler) {
         if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
+        if (!aktuell()) return;  // Ansicht inzwischen verlassen oder neu geöffnet: dort nichts überschreiben (Review PR #31)
         googleOffen = g.konto;
         // Falsche Adresse: weiter warten und erneut einfügen (Meldung nur, solange die Anmeldung wartet). Abgelehnt oder
         // abgelaufen: der neue Stand zeigt „Verbinden“. Die Meldung überdauert ein Neuzeichnen, das währenddessen lief
