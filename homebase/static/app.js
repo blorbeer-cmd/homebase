@@ -2747,8 +2747,8 @@ function zeitraumAnzeige(v, anfrage, abbrechen) {
     el("p", { class: "small muted" }, v.frist_regel
       || `Die ${ab ? "Abbestellfrist" : "Bestellfrist"} der Kita ist nicht hinterlegt (Profil → Einstellungen).`),
     meldung, el("div", { class: "actions links" }, knopf, abbrechenKnopf),
-    el("p", { class: "small muted" }, echtGebucht(v) ? "Echtes MensaMax: Bestätigen bucht wirklich."
-      : "Simulation mit Beispieldaten: Es wird nichts bei MensaMax bestellt."));
+    el("p", { class: "small muted" }, echtGebucht(v) ? `Echtes MensaMax: Bestätigen ${ab ? "bestellt wirklich ab" : "bestellt wirklich"}.`
+      : `Simulation mit Beispieldaten: Es wird nichts bei MensaMax ${ab ? "abbestellt" : "bestellt"}.`));
 }
 
 // Bestellantwort lesbar? Sonst ist offen, ob gesendet wurde (Stand unbekannt).

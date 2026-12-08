@@ -541,8 +541,8 @@ def woche(*zellen, marker="tdselected", konto="Kontostand: 23,50 €"):
 def woche_geschlossen(start: date, grund="Weihnachts-Betriebsferien", tage=5, je_kopf=1, fremd=0, konto="Kontostand: 23,50 €"):
     """Woche ohne Ausgabe wie bei MensaMax: keine Menüzelle, je Tageskopf eine Meldung "Keine Ausgabe" mit Grund darunter."""
     koepfe = [{"text": f"{'Mo Di Mi Do Fr Sa So'.split()[i]}, {start + timedelta(i):%d.%m.%Y}",
-               "geschlossen": [{"text": f"Keine Ausgabe {grund}".strip(), "zeile": mensamax.MENUE}] * je_kopf} for i in range(tage)]
-    return {**woche(konto=konto), "koepfe": koepfe, "fremd": fremd}
+               "geschlossen": [{"text": f"Keine Ausgabe {grund}".strip(), "zeile": 0}] * je_kopf} for i in range(tage)]
+    return {**woche(konto=konto), "koepfe": koepfe, "fremd": fremd, "zeilen": [mensamax.MENUE, "Frühstück"]}
 
 
 MO = date(2026, 11, 30)
@@ -586,7 +586,7 @@ class MensaMaxAuswertung(unittest.TestCase):
                          {regeln.KEIN_ANGEBOT})  # mit Wochenende
         # Verschiedene oder fehlende Gründe: trotzdem kein Angebot, nur ohne Grund im Hinweis.
         gemischt = woche_geschlossen(MO)
-        gemischt["koepfe"][1]["geschlossen"] = [{"text": "Keine Ausgabe Brückentag", "zeile": mensamax.MENUE}]
+        gemischt["koepfe"][1]["geschlossen"] = [{"text": "Keine Ausgabe Brückentag", "zeile": 0}]
         for snap in (gemischt, woche_geschlossen(MO, grund="")):
             with self.subTest(snap=snap["koepfe"][1]["geschlossen"]):
                 tage = mensamax.woche_auswerten(snap, MO)["tage"]
@@ -605,7 +605,7 @@ class MensaMaxAuswertung(unittest.TestCase):
         unlesbar = woche_geschlossen(MO)
         unlesbar["koepfe"][0]["text"] = "Montag"
         andere_zeile = woche_geschlossen(MO)
-        andere_zeile["koepfe"][2]["geschlossen"] = [{"text": "Keine Ausgabe", "zeile": "Frühstück"}]
+        andere_zeile["koepfe"][2]["geschlossen"] = [{"text": "Keine Ausgabe", "zeile": 1}]
         ohne_zeile = woche_geschlossen(MO)
         ohne_zeile["koepfe"][2]["geschlossen"] = [{"text": "Keine Ausgabe", "zeile": None}]
         alte_form = woche_geschlossen(MO)
@@ -616,6 +616,13 @@ class MensaMaxAuswertung(unittest.TestCase):
                            ("Meldung ohne Tag", woche_geschlossen(MO, fremd=1)),
                            ("nur Montag", woche_geschlossen(MO, tage=1)),
                            ("andere Menüzeile", andere_zeile), ("ohne Menüzeile", ohne_zeile), ("Text statt Meldung", alte_form),
+                           # Review PR #32: Die Kita-Zeile muss sichtbar beschriftet (None = unsichtbar) und eindeutig sein.
+                           ("Kita-Zeile unsichtbar", {**woche_geschlossen(MO), "zeilen": [None, "Frühstück"]}),
+                           ("Kita-Zeile doppelt", {**woche_geschlossen(MO), "zeilen": [mensamax.MENUE, mensamax.MENUE]}),
+                           ("Zeilen fehlen", {k: v for k, v in woche_geschlossen(MO).items() if k != "zeilen"}),
+                           ("Zeile als Wahrheitswert", {**woche_geschlossen(MO), "zeilen": ["Frühstück", mensamax.MENUE],
+                                                        "koepfe": [{**k, "geschlossen": [{"text": "Keine Ausgabe", "zeile": True}]}
+                                                                   for k in woche_geschlossen(MO)["koepfe"]]}),
                            ("Kopf außerhalb", fremder_kopf), ("Kopf doppelt", doppelter_kopf), ("Kopf unlesbar", unlesbar),
                            ("keine Köpfe", {**woche_geschlossen(MO), "koepfe": []}),
                            ("kaputte Werte", {**woche_geschlossen(MO), "koepfe": ["Mo, 30.11.2026"]}),
@@ -1132,6 +1139,9 @@ class LesebetriebImBrowser(unittest.TestCase):
         seite = self.geschlossene_seite(zusatz='<div style="display:none">Keine Ausgabe</div>')
         self.assertEqual({t["status"] for t in LokalesPortal(seite).woche_lesen(MO)["tage"]}, {regeln.KEIN_ANGEBOT})
         # Review PR #32: Ein formatiertes Datum in einer breiten Kopfzelle zählt mit der ganzen Zelle.
+        # Review PR #32: Grund direkt hinter einer Überschrift als Block
+        seite = self.geschlossene_seite(feld="<div>Keine Ausgabe</div>Inventur")
+        self.assertEqual(LokalesPortal(seite).woche_lesen(MO)["tage"][0]["hinweis"], "Keine Ausgabe (Inventur)")
         # Datum mit Inline-Formatierung im Kopf
         seite = self.geschlossene_seite(kopf='<th>{}</th>'.replace("{}", "<b>{}</b>"))
         self.assertEqual({t["status"] for t in LokalesPortal(seite).woche_lesen(MO)["tage"]}, {regeln.KEIN_ANGEBOT})
@@ -1163,6 +1173,11 @@ class LesebetriebImBrowser(unittest.TestCase):
             "durchsichtige Überschrift": freitag_mit_gericht(self.geschlossene_seite()),
             "nur Montag": self.geschlossene_seite(tage=1),
             "Meldung ohne Tag": self.geschlossene_seite(zusatz="<p>Keine Ausgabe – Hinweis der Küche</p>"),
+            # Review PR #32: unsichtbare Beschriftung der Kita-Zeile; zweite Kita-Zeile mit Gerichten in unbekannten Zellen.
+            "Beschriftung durchsichtig": self.geschlossene_seite(zeile='<span style="opacity:0">Tagesessen Kita</span>'),
+            "zweite Kita-Zeile": self.geschlossene_seite(weitere_zeilen=(
+                '<tr><td class="menueCell">Tagesessen Kita</td>'
+                + "".join(f'<td class="speiseplan-neu">Nudeln</td>' for i in range(5)) + "</tr>")),
             # Review PR #32: Meldungen einer anderen Menüzeile, die Kita-Zeile mit umbenannten Menüzellen.
             "andere Menüzeile": self.geschlossene_seite(zeile="Frühstück", weitere_zeilen=(
                 '<tr><td class="menueCell">Tagesessen Kita</td>'

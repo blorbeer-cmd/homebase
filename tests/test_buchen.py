@@ -1388,7 +1388,7 @@ class OberflaecheBuchen(BuchenBasis):
         box = seite.locator(".zeitraum-ergebnis")
         box.get_by_text("Anna: 3 zu bestellen", exact=False).wait_for()
         self.assertIn("Ben: 3 zu bestellen", box.inner_text())
-        self.assertIn("Echtes MensaMax", box.inner_text())
+        self.assertIn("Echtes MensaMax: Bestätigen bestellt wirklich.", box.inner_text())
         self.ohne_ueberlauf(seite, "Zeitraum Vorschau (Handy)")
         seite.get_by_role("button", name="6 Essen bestellen").click()
         karte = seite.locator(".ergebnis")
@@ -1404,6 +1404,8 @@ class OberflaecheBuchen(BuchenBasis):
         seite.locator("#z-bis").fill("2026-12-07")
         seite.get_by_role("button", name="Vorschau berechnen").click()
         seite.locator(".zeitraum-ergebnis").get_by_text("Anna: 1 abzubestellen", exact=False).wait_for()
+        # Review PR #32: Der Hinweis nennt die gewählte Aktion, beim Abbestellen keine Buchung.
+        self.assertIn("Echtes MensaMax: Bestätigen bestellt wirklich ab.", seite.locator(".zeitraum-ergebnis").inner_text())
         seite.get_by_role("button", name="1 Essen abbestellen").click()
         seite.locator(".ergebnis").get_by_text("1 abbestellt · 0 nicht abbestellt · 0 unklar").wait_for()
         self.assertEqual(self.anbieter.bestellt, {(k, MONTAG + timedelta(days=d)) for k in ("anna", "ben") for d in range(3)} - {("anna", MONTAG)})

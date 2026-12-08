@@ -71,12 +71,20 @@ SNAPSHOT_JS = """(label) => {
     };
     // Nur der sichtbare Text: innerText enthielte auch durchsichtige Kinder (opacity 0) eines sichtbaren Elements.
     const sichtbarerText = n => {
-        // Zeilenumbrüche (br) und Blockelemente trennen Wörter wie bei innerText; Inline-Formatierung (b, span) nicht.
-        const teile = [], gang = doc.createTreeWalker(n, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
-        for (let t = gang.nextNode(); t; t = gang.nextNode()) {
-            if (t.nodeType === 3) { if (t.parentElement && sichtbar(t.parentElement)) teile.push(t.nodeValue); }
-            else if (t.tagName === 'BR' || !getComputedStyle(t).display.startsWith('inline')) teile.push(' ');
-        }
+        // Zeilenumbrüche (br) und Blockelemente trennen Wörter wie bei innerText (vor und nach dem Block); Inline-Formatierung
+        // (b, span) nicht.
+        const teile = [];
+        const gehen = (e) => {
+            for (const t of e.childNodes) {
+                if (t.nodeType === 3) { if (sichtbar(e)) teile.push(t.nodeValue); continue; }
+                if (t.nodeType !== 1) continue;
+                const block = t.tagName === 'BR' || !getComputedStyle(t).display.startsWith('inline');
+                if (block) teile.push(' ');
+                gehen(t);
+                if (block) teile.push(' ');
+            }
+        };
+        gehen(n);
         return teile.join('').trim().replace(/\\s+/g, ' ');
     };
     // vorab: günstiger Grobtest auf innerText (enthält mindestens den sichtbaren Text), danach der genaue auf sichtbarem Text.
@@ -84,6 +92,12 @@ SNAPSHOT_JS = """(label) => {
         const treffer = [...doc.querySelectorAll('body *')].filter(n => vorab(n.innerText || '') && sichtbar(n) && pruefen(sichtbarerText(n)));
         return treffer.filter(n => !treffer.some(t => t !== n && n.contains(t)));
     };
+    // Menüzeilen (Zeilen mit Beschriftung td.menueCell) mit ihrer sichtbaren Beschriftung; unsichtbar beschriftet = null.
+    const menueZeilen = [...doc.querySelectorAll('tr')].filter(tr => tr.querySelector(':scope > td.menueCell'));
+    const zeilen = menueZeilen.map(tr => {
+        const c = tr.querySelector(':scope > td.menueCell');
+        return sichtbar(c) ? sichtbarerText(c) || null : null;
+    });
     const kopfElemente = innerste(t => /\\d{2}\\.\\d{2}\\.\\d{4}/.test(t), t => /^(Mo|Di|Mi|Do|Fr|Sa|So),\\s*\\d{2}\\.\\d{2}\\.\\d{4}$/.test(t));
     const koepfe = kopfElemente.map(n => ({text: sichtbarerText(n), geschlossen: []}));
     let fremd = 0;
@@ -98,14 +112,14 @@ SNAPSHOT_JS = """(label) => {
         const zelle = n.closest('td');
         const zellText = zelle ? sichtbarerText(zelle) : '';
         const text = /^Keine Ausgabe\\b/.test(zellText) ? zellText : sichtbarerText(n);
-        let zeile = null;
-        for (let tr = n.closest('tr'); tr && !zeile; tr = tr.parentElement?.closest('tr')) {
-            zeile = tr.querySelector(':scope > td.menueCell')?.innerText.trim().replace(/\\s+/g, ' ') || null;
+        let zeile = null;  // Nummer der Menüzeile, in der die Meldung steht
+        for (let tr = n.closest('tr'); tr && zeile === null; tr = tr.parentElement?.closest('tr')) {
+            if (menueZeilen.includes(tr)) zeile = menueZeilen.indexOf(tr);
         }
         if (passend.length === 1) koepfe[passend[0][1]].geschlossen.push({text, zeile});
         else fremd += 1;
     }
-    return {marker: marker?.previousElementSibling?.className.toLowerCase() || null, items, koepfe, fremd,
+    return {marker: marker?.previousElementSibling?.className.toLowerCase() || null, items, koepfe, fremd, zeilen,
             accounts: ['lblKontostand', 'lblVorausKontostand'].map(id => doc.getElementById(id)?.innerText || '')};
 }"""
 
@@ -176,11 +190,15 @@ def tag_auswerten(tag: date, items: list[dict], menue: str = MENUE) -> dict:
 def _ganze_woche_ohne_ausgabe(snapshot: dict, start: date, menue: str = MENUE) -> str | None:
     """Hinweistext, wenn MensaMax für jeden Werktag dieser Woche ausdrücklich "Keine Ausgabe" zeigt (z. B. Betriebsferien);
     sonst None. Nur dann ist eine Woche ohne Menüzellen "kein Angebot": Montag bis Freitag haben je einen sichtbaren Tageskopf
-    dieser Woche, jeder Kopf trägt genau eine "Keine Ausgabe"-Meldung darunter, und zwar in der Menüzeile des Kita-Essens, und
-    keine Meldung steht ohne eindeutigen Kopf.
+    dieser Woche, jeder Kopf trägt genau eine "Keine Ausgabe"-Meldung darunter, und zwar in der einzigen sichtbar beschrifteten
+    Menüzeile des Kita-Essens, und keine Meldung steht ohne eindeutigen Kopf.
     Alles andere bleibt "Seitenaufbau unbekannt" (L15)."""
-    koepfe, fremd = snapshot.get("koepfe"), snapshot.get("fremd")
-    if not isinstance(koepfe, list) or not koepfe or len(koepfe) > 7 or fremd != 0:
+    koepfe, fremd, zeilen = snapshot.get("koepfe"), snapshot.get("fremd"), snapshot.get("zeilen")
+    if not isinstance(koepfe, list) or not koepfe or len(koepfe) > 7 or fremd != 0 or not isinstance(zeilen, list):
+        return None
+    # Genau eine sichtbar beschriftete Kita-Menüzeile; an sie (über ihre Nummer) müssen alle Meldungen gebunden sein.
+    kita = [i for i, z in enumerate(zeilen) if z == menue]
+    if len(kita) != 1:
         return None
     tage, gruende = set(), set()
     for kopf in koepfe:
@@ -189,7 +207,8 @@ def _ganze_woche_ohne_ausgabe(snapshot: dict, start: date, menue: str = MENUE) -
         meldungen = kopf["geschlossen"]
         if len(meldungen) != 1 or not isinstance(meldungen[0], dict) or not isinstance(meldungen[0].get("text"), str):
             return None
-        if meldungen[0].get("zeile") != menue:  # Meldung einer anderen Menüzeile sagt nichts über das Kita-Essen
+        zeile = meldungen[0].get("zeile")
+        if type(zeile) is not int or zeile != kita[0]:  # Meldung einer anderen Menüzeile sagt nichts über das Kita-Essen
             return None
         try:
             tage.add(datetime.strptime(kopf["text"].split(",", 1)[1].strip(), "%d.%m.%Y").date())
