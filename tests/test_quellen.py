@@ -426,7 +426,7 @@ class GoogleAbruf(LesebetriebMitSpeicher):
     def test_abgelaufener_zugang_und_fehlender_zugang(self):
         self.sim.token_fehler = "invalid_grant"
         meldungen = self.abrufen()
-        self.assertTrue(all("erneut ausführen" in m for m in meldungen))
+        self.assertTrue(all("Profil → Quellen" in m and "einrichten google" in m for m in meldungen))
         self.assertEqual(len([a for a in self.sim.anfragen if a[0] == "POST"]), 1)  # Token nur einmal je Konto versucht
         self.geheim = geheim.Speicherintern()
         self.assertTrue(all("Google-Zugang fehlt" in m for m in self.abrufen()))
@@ -538,6 +538,13 @@ def woche(*zellen, marker="tdselected", konto="Kontostand: 23,50 €"):
     return {"marker": marker, "items": list(zellen), "accounts": [konto, ""]}
 
 
+def woche_geschlossen(start: date, grund="Weihnachts-Betriebsferien", tage=5, je_kopf=1, fremd=0, konto="Kontostand: 23,50 €"):
+    """Woche ohne Ausgabe wie bei MensaMax: keine Menüzelle, je Tageskopf eine Meldung "Keine Ausgabe" mit Grund darunter."""
+    koepfe = [{"text": f"{'Mo Di Mi Do Fr Sa So'.split()[i]}, {start + timedelta(i):%d.%m.%Y}",
+               "geschlossen": [{"text": f"Keine Ausgabe {grund}".strip(), "zeile": 0}] * je_kopf} for i in range(tage)]
+    return {**woche(konto=konto), "koepfe": koepfe, "fremd": fremd, "zeilen": [mensamax.MENUE, "Frühstück"]}
+
+
 MO = date(2026, 11, 30)
 
 
@@ -567,6 +574,70 @@ class MensaMaxAuswertung(unittest.TestCase):
         ]:
             with self.subTest(text=text), self.assertRaisesRegex(mensamax.MensaMaxFehler, text):
                 mensamax.woche_auswerten(snap, MO)
+
+    def test_woche_ohne_ausgabe_ist_kein_angebot(self):
+        # Bens Meldung 12/2026: Betriebsferien zeigt MensaMax mit "Keine Ausgabe" statt Menüzellen.
+        ergebnis = mensamax.woche_auswerten(woche_geschlossen(MO), MO)
+        self.assertEqual([t["status"] for t in ergebnis["tage"]], [regeln.KEIN_ANGEBOT] * 7)
+        self.assertEqual([t["datum"] for t in ergebnis["tage"]], [MO + timedelta(i) for i in range(7)])
+        self.assertEqual(ergebnis["tage"][0]["hinweis"], "Keine Ausgabe (Weihnachts-Betriebsferien)")
+        self.assertEqual(ergebnis["guthaben_cent"], 2350)
+        self.assertEqual({t["status"] for t in mensamax.woche_auswerten(woche_geschlossen(MO, tage=7), MO)["tage"]},
+                         {regeln.KEIN_ANGEBOT})  # mit Wochenende
+        # Review PR #32: Gründe je Tag; ohne Grund nur der Kurztext; das Wochenende nur bei gleichem Grund mit Grund.
+        gemischt = woche_geschlossen(MO)
+        gemischt["koepfe"][1]["geschlossen"] = [{"text": "Keine Ausgabe Inventur", "zeile": 0}]
+        gemischt["koepfe"][2]["geschlossen"] = [{"text": "Keine Ausgabe", "zeile": 0}]
+        tage = mensamax.woche_auswerten(gemischt, MO)["tage"]
+        self.assertEqual({t["status"] for t in tage}, {regeln.KEIN_ANGEBOT})
+        self.assertEqual([t["hinweis"] for t in tage], ["Keine Ausgabe (Weihnachts-Betriebsferien)", "Keine Ausgabe (Inventur)",
+                                                        "Keine Ausgabe", "Keine Ausgabe (Weihnachts-Betriebsferien)",
+                                                        "Keine Ausgabe (Weihnachts-Betriebsferien)", "Keine Ausgabe", "Keine Ausgabe"])
+        self.assertEqual([t["hinweis"] for t in mensamax.woche_auswerten(woche_geschlossen(MO, grund=""), MO)["tage"]],
+                         ["Keine Ausgabe"] * 7)
+        self.assertEqual(mensamax.woche_auswerten(woche_geschlossen(MO), MO)["tage"][6]["hinweis"],
+                         "Keine Ausgabe (Weihnachts-Betriebsferien)")
+
+    def test_woche_ohne_ausgabe_nur_bei_eindeutiger_seite(self):
+        # Fehlt einem Tag seine Meldung, steht eine Meldung ohne Tag, liegt ein Kopf außerhalb der Woche oder fehlt ein Werktag,
+        # bleibt die Woche "Seitenaufbau unbekannt" (L15) – nie "kein Angebot". Review PR #32: Zuordnung je Tag, nicht nur Anzahl.
+        ein_tag_ohne = woche_geschlossen(MO)
+        ein_tag_ohne["koepfe"][4]["geschlossen"] = []
+        fremder_kopf = woche_geschlossen(MO)
+        fremder_kopf["koepfe"][4]["text"] = "Fr, 11.12.2026"
+        doppelter_kopf = woche_geschlossen(MO)
+        doppelter_kopf["koepfe"][4]["text"] = doppelter_kopf["koepfe"][3]["text"]
+        unlesbar = woche_geschlossen(MO)
+        unlesbar["koepfe"][0]["text"] = "Montag"
+        andere_zeile = woche_geschlossen(MO)
+        andere_zeile["koepfe"][2]["geschlossen"] = [{"text": "Keine Ausgabe", "zeile": 1}]
+        ohne_zeile = woche_geschlossen(MO)
+        ohne_zeile["koepfe"][2]["geschlossen"] = [{"text": "Keine Ausgabe", "zeile": None}]
+        alte_form = woche_geschlossen(MO)
+        alte_form["koepfe"][2]["geschlossen"] = ["Keine Ausgabe"]
+        for name, snap in [("ein Tag ohne Meldung", ein_tag_ohne),
+                           ("vier Meldungen und eine fremde", {**ein_tag_ohne, "fremd": 1}),
+                           ("zwei Meldungen unter einem Kopf", woche_geschlossen(MO, je_kopf=2)),
+                           ("Meldung ohne Tag", woche_geschlossen(MO, fremd=1)),
+                           ("nur Montag", woche_geschlossen(MO, tage=1)),
+                           ("andere Menüzeile", andere_zeile), ("ohne Menüzeile", ohne_zeile), ("Text statt Meldung", alte_form),
+                           # Review PR #32: Die Kita-Zeile muss sichtbar beschriftet (None = unsichtbar) und eindeutig sein.
+                           ("Kita-Zeile unsichtbar", {**woche_geschlossen(MO), "zeilen": [None, "Frühstück"]}),
+                           ("Kita-Zeile doppelt", {**woche_geschlossen(MO), "zeilen": [mensamax.MENUE, mensamax.MENUE]}),
+                           ("Zeilen fehlen", {k: v for k, v in woche_geschlossen(MO).items() if k != "zeilen"}),
+                           ("Zeile als Wahrheitswert", {**woche_geschlossen(MO), "zeilen": ["Frühstück", mensamax.MENUE],
+                                                        "koepfe": [{**k, "geschlossen": [{"text": "Keine Ausgabe", "zeile": True}]}
+                                                                   for k in woche_geschlossen(MO)["koepfe"]]}),
+                           ("Kopf außerhalb", fremder_kopf), ("Kopf doppelt", doppelter_kopf), ("Kopf unlesbar", unlesbar),
+                           ("keine Köpfe", {**woche_geschlossen(MO), "koepfe": []}),
+                           ("kaputte Werte", {**woche_geschlossen(MO), "koepfe": ["Mo, 30.11.2026"]}),
+                           ("fremd fehlt", {k: v for k, v in woche_geschlossen(MO).items() if k != "fremd"}),
+                           ("ohne Felder", woche())]:
+            with self.subTest(name), self.assertRaisesRegex(mensamax.MensaMaxFehler, "Keine Menüzellen"):
+                mensamax.woche_auswerten(snap, MO)
+        # Mit Menüzellen gilt die bisherige Auswertung je Tag; "Keine Ausgabe" an einzelnen Tagen ändert daran nichts.
+        teilweise = {**woche(zelle(MO, 1, klassen=("speiseplan-menue", "tdselected"))), "koepfe": [], "fremd": 3}
+        self.assertEqual(mensamax.woche_auswerten(teilweise, MO)["tage"][0]["status"], regeln.BESTELLT)
 
     def test_doppelte_menues_sind_unbekannt(self):
         ergebnis = mensamax.woche_auswerten(woche(zelle(MO, 1), zelle(MO, 2)), MO)
@@ -1045,6 +1116,109 @@ class LesebetriebImBrowser(unittest.TestCase):
         self.assertEqual([t["status"] for t in ergebnis["tage"][:3]], [regeln.BESTELLT, regeln.NICHT_BESTELLT, regeln.KEIN_ANGEBOT])
         self.assertEqual(ergebnis["tage"][0]["gericht"], "Reis")  # Zusatzstoffe entfernt
         self.assertEqual((ergebnis["tage"][0]["preis_cent"], ergebnis["guthaben_cent"]), (400, 4000))
+
+    def geschlossene_seite(self, tage=5, zusatz="", feld='Keine Ausgabe<br><br>Weihnachts-Betriebsferien<br><img alt="">',
+                           zeile="Tagesessen Kita", weitere_zeilen="", kopf="<th>{}</th>"):
+        """Aufbau wie bei MensaMax (Bens Screenshot 12/2026): Tagesköpfe, je Tag "Keine Ausgabe", Grund und Bild, keine Menüzelle."""
+        felder = "".join(f"<td>{feld}</td>" for _ in range(tage))
+        koepfe = "".join(kopf.format(f"{t}, {MO + timedelta(i):%d.%m.%Y}") for i, t in enumerate("Mo Di Mi Do Fr".split()[:tage]))
+        seite = self.browser.new_page()
+        self.addCleanup(seite.close)
+        seite.set_content(f"""
+            <span id="lblWoche">30.11.2026 - 06.12.2026</span>
+            <span class="tdselected"></span><span>= bereits bestellt</span>
+            <span id="lblKontostand">Guthaben 40,00 €</span>
+            <table><tr><th></th>{koepfe}</tr><tr><td class="menueCell">{zeile}</td>{felder}</tr>{weitere_zeilen}</table>{zusatz}""")
+        return seite
+
+    def test_liest_woche_ohne_ausgabe(self):
+        seite = self.geschlossene_seite()
+        ergebnis = LokalesPortal(seite).woche_lesen(MO)
+        self.assertEqual({t["status"] for t in ergebnis["tage"]}, {regeln.KEIN_ANGEBOT})
+        self.assertEqual(ergebnis["tage"][2]["hinweis"], "Keine Ausgabe (Weihnachts-Betriebsferien)")
+        self.assertEqual(ergebnis["guthaben_cent"], 4000)
+        # Review PR #32: Grund unter einer formatierten Überschrift gehört dazu.
+        seite = self.geschlossene_seite(feld="<strong>Keine Ausgabe</strong><br>Weihnachts-Betriebsferien")
+        self.assertEqual(LokalesPortal(seite).woche_lesen(MO)["tage"][0]["hinweis"], "Keine Ausgabe (Weihnachts-Betriebsferien)")
+        # Ausgeblendete Meldungen zählen nicht (weder als Tag noch als fremd).
+        seite = self.geschlossene_seite(zusatz='<div style="display:none">Keine Ausgabe</div>')
+        self.assertEqual({t["status"] for t in LokalesPortal(seite).woche_lesen(MO)["tage"]}, {regeln.KEIN_ANGEBOT})
+        # Review PR #32: Ein formatiertes Datum in einer breiten Kopfzelle zählt mit der ganzen Zelle.
+        # Review PR #32: Grund direkt hinter einer Überschrift als Block
+        seite = self.geschlossene_seite(feld="<div>Keine Ausgabe</div>Inventur")
+        self.assertEqual(LokalesPortal(seite).woche_lesen(MO)["tage"][0]["hinweis"], "Keine Ausgabe (Inventur)")
+        # Datum mit Inline-Formatierung im Kopf
+        seite = self.geschlossene_seite(kopf='<th>{}</th>'.replace("{}", "<b>{}</b>"))
+        self.assertEqual({t["status"] for t in LokalesPortal(seite).woche_lesen(MO)["tage"]}, {regeln.KEIN_ANGEBOT})
+        seite = self.geschlossene_seite(kopf='<th style="width:220px;text-align:left"><span>{}</span></th>',
+                                        feld='<div style="text-align:center">Keine Ausgabe<br>Weihnachts-Betriebsferien</div>')
+        self.assertEqual({t["status"] for t in LokalesPortal(seite).woche_lesen(MO)["tage"]}, {regeln.KEIN_ANGEBOT})
+
+    def test_woche_ohne_ausgabe_unklar_bleibt_unbekannt(self):
+        # Review PR #32: Ein Tag ohne Meldung darf nicht durch einen Text außerhalb des Speiseplans "aufgefüllt" werden, ein
+        # ausgeblendeter Text nicht als Meldung zählen und eine verkürzte Tabelle (nur Montag) nicht die ganze Woche schließen.
+        def ohne_freitag(seite):
+            seite.locator("td", has_text="Keine Ausgabe").nth(4).evaluate("n => n.textContent = ''")
+            return seite
+
+        def freitag_mit_gericht(seite):
+            seite.locator("td", has_text="Keine Ausgabe").nth(4).evaluate(
+                """n => n.innerHTML = '<span style="opacity:0">Keine Ausgabe</span><br>Reis'""")
+            return seite
+
+        def freitag_html(html):
+            def anwenden(seite):
+                seite.locator("td", has_text="Keine Ausgabe").nth(4).evaluate("(n, html) => n.innerHTML = html", html)
+                return seite
+            return anwenden
+
+        def versteckt_am_freitag(stil):
+            def anwenden(seite):
+                seite.locator("td", has_text="Keine Ausgabe").nth(4).evaluate(
+                    f"""n => n.innerHTML = '<span style="{stil}">Keine Ausgabe</span><br>Reis'""")
+                return seite
+            return anwenden
+
+        def durchsichtiger_freitag(seite):
+            seite.locator("td", has_text="Keine Ausgabe").nth(4).evaluate("n => n.style.opacity = '0'")
+            return seite
+        faelle = {
+            "Text außerhalb": ohne_freitag(self.geschlossene_seite(zusatz="<p>Keine Ausgabe</p>")),
+            "ausgeblendet": ohne_freitag(self.geschlossene_seite(zusatz='<p style="visibility:hidden">Keine Ausgabe</p>')),
+            # Review PR #32: Eine durchsichtige Meldung (opacity:0) am Freitag zählt nicht.
+            "durchsichtig": durchsichtiger_freitag(self.geschlossene_seite()),
+            # Review PR #32: durchsichtige Überschrift in einer sichtbaren Freitagszelle mit Gericht.
+            "durchsichtige Überschrift": freitag_mit_gericht(self.geschlossene_seite()),
+            # Review PR #32: abgeschnitten, winzig oder in durchsichtiger Farbe am Freitag, daneben sichtbar ein Gericht.
+            "abgeschnitten": versteckt_am_freitag("display:inline-block;clip-path:inset(50%)")(self.geschlossene_seite()),
+            "alte Abschneidung": versteckt_am_freitag("position:absolute;clip:rect(0 0 0 0)")(self.geschlossene_seite()),
+            "winzige Schrift": versteckt_am_freitag("font-size:1px")(self.geschlossene_seite()),
+            "durchsichtige Farbe": versteckt_am_freitag("color:transparent")(self.geschlossene_seite()),
+            "vom Container abgeschnitten": freitag_html(
+                '<div style="height:0;overflow:hidden"><span style="display:block;height:18px">Keine Ausgabe</span></div>Reis')(
+                self.geschlossene_seite()),
+            # Review PR #32: Box sichtbar, ihr Text liegt aber unterhalb der eigenen abgeschnittenen Fläche.
+            "Text unter der eigenen Box": freitag_html(
+                '<div style="height:8px;line-height:50px;overflow:hidden">Keine Ausgabe</div>Reis')(self.geschlossene_seite()),
+            "Rollbereich ohne Fläche": freitag_html(
+                '<div style="height:0;overflow:auto"><span style="display:block;height:18px">Keine Ausgabe</span></div>Reis')(
+                self.geschlossene_seite()),
+            "Nullbreite": versteckt_am_freitag("display:inline-block;width:0;overflow:hidden")(self.geschlossene_seite()),
+            "nur Montag": self.geschlossene_seite(tage=1),
+            "Meldung ohne Tag": self.geschlossene_seite(zusatz="<p>Keine Ausgabe – Hinweis der Küche</p>"),
+            # Review PR #32: unsichtbare Beschriftung der Kita-Zeile; zweite Kita-Zeile mit Gerichten in unbekannten Zellen.
+            "Beschriftung durchsichtig": self.geschlossene_seite(zeile='<span style="opacity:0">Tagesessen Kita</span>'),
+            "zweite Kita-Zeile": self.geschlossene_seite(weitere_zeilen=(
+                '<tr><td class="menueCell">Tagesessen Kita</td>'
+                + "".join(f'<td class="speiseplan-neu">Nudeln</td>' for i in range(5)) + "</tr>")),
+            # Review PR #32: Meldungen einer anderen Menüzeile, die Kita-Zeile mit umbenannten Menüzellen.
+            "andere Menüzeile": self.geschlossene_seite(zeile="Frühstück", weitere_zeilen=(
+                '<tr><td class="menueCell">Tagesessen Kita</td>'
+                + "".join(f'<td id="td{MO + timedelta(i):%Y%m%d}_{i + 1}" class="speiseplan-neu">Nudeln</td>' for i in range(5)) + "</tr>")),
+        }
+        for name, seite in faelle.items():
+            with self.subTest(name), self.assertRaisesRegex(mensamax.MensaMaxFehler, "Keine Menüzellen"):
+                LokalesPortal(seite).woche_lesen(MO)
 
     def test_umbenannte_menuezellen_ergeben_stand_unbekannt(self):
         with self.assertRaisesRegex(mensamax.MensaMaxFehler, "Keine Menüzellen"):

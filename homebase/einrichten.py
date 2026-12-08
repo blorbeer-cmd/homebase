@@ -131,29 +131,40 @@ def rueckleitung_einfuegen(zustand: str, eingabe=None, port: int = EINFUEGEN_POR
 
     def abwarten() -> str:
         text = eingabe("Adresse aus der Adresszeile des Browsers hier einfügen (Eingabe unsichtbar) und Enter drücken: ")
-        text = text.strip()
-        falsch = google_kalender.KalenderFehler(f"Das ist nicht die erwartete Adresse (http://127.0.0.1:{port}/?…). "
-                                                "Einrichtung bitte wiederholen.")
-        if len(text) > 4000:
-            raise falsch
-        try:
-            teile = urlsplit(text)
-            passt = teile.scheme == "http" and teile.hostname == "127.0.0.1" and teile.port == port
-        except ValueError:  # z. B. Port keine Zahl oder außerhalb 0-65535
-            passt = False
-        if not passt:
-            raise falsch
-        werte = parse_qs(teile.query)
-        if werte.get("state", [""])[0] != zustand:
-            raise google_kalender.KalenderFehler("Antwort passt nicht zu dieser Einrichtung (state).")
-        if "error" in werte:
-            raise google_kalender.KalenderFehler("Zustimmung bei Google abgelehnt oder abgebrochen.")
-        code = werte.get("code", [""])[0]
-        if not code:
-            raise google_kalender.KalenderFehler("Google hat keinen Code geliefert.")
-        return code
+        return code_aus_adresse(text, zustand, port, "Einrichtung bitte wiederholen.")
 
     return rueckleitung, abwarten
+
+
+class AdresseFalsch(google_kalender.KalenderFehler):
+    """Eingefügte Adresse ist nicht die Rückleitung dieser Einrichtung (Tippfehler, falsche Seite): erneut einfügen."""
+
+
+def code_aus_adresse(text: str, zustand: str, port: int = EINFUEGEN_PORT, weiter: str = "") -> str:
+    """Code aus der eingefügten Rückleitungsadresse http://127.0.0.1:<port>/?code=…&state=… (Terminal und App).
+    Fremde oder falsche Adressen (anderer Rechner, anderer state) ergeben AdresseFalsch, eine Ablehnung bei Google
+    KalenderFehler."""
+    text = text.strip() if isinstance(text, str) else ""
+    falsch = AdresseFalsch(f"Das ist nicht die erwartete Adresse (http://127.0.0.1:{port}/?…). {weiter}".strip())
+    if len(text) > 4000:
+        raise falsch
+    try:
+        teile = urlsplit(text)
+        passt = teile.scheme == "http" and teile.hostname == "127.0.0.1" and teile.port == port
+    except ValueError:  # z. B. Port keine Zahl oder außerhalb 0-65535
+        passt = False
+    if not passt:
+        raise falsch
+    werte = parse_qs(teile.query)
+    if werte.get("state", [""])[0] != zustand:
+        raise AdresseFalsch("Antwort passt nicht zu dieser Einrichtung (state). Bitte die Adresse der letzten Google-Anmeldung "
+                            "einfügen.")
+    if "error" in werte:
+        raise google_kalender.KalenderFehler("Zustimmung bei Google abgelehnt oder abgebrochen.")
+    code = werte.get("code", [""])[0]
+    if not code:  # meist unvollständig kopiert: dieselbe Anmeldung bleibt offen (Review PR #31)
+        raise AdresseFalsch("Google hat keinen Code geliefert. Bitte die ganze Adresse aus der Adresszeile einfügen.")
+    return code
 
 
 def schreiben_ohne_widerruf(geheim, speicher, name: str, wert: str, widerruf: str | None) -> bool:
