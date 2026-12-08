@@ -658,7 +658,11 @@ function wahlDatumMerken(r) {
     zustand.wahlDatum = r.datum || null;
     zustand.uebersichtModus = r.ansicht;
   } else if (r.ansicht === "essen" && !r.zeitraum) zustand.wahlDatum = r.datum || null;
-  else if (r.ansicht === "planen" && r.bereich === "ausnahmen" && r.datum) zustand.wahlDatum = r.datum;
+  else if (r.ansicht === "planen" && r.bereich === "ausnahmen") {
+    // Datum aus der Adresse oder aus einer vorausgefüllten Ausnahme (…?art=krank&datum=…)
+    const vorgabeDatum = /^\d{4}-\d{2}-\d{2}$/.test(r.vorgabe?.datum || "") && erlaubtesDatum(r.vorgabe.datum) ? r.vorgabe.datum : null;
+    if (r.datum || vorgabeDatum) zustand.wahlDatum = r.datum || vorgabeDatum;
+  }
 }
 const wahlDatumTeil = () => zustand.wahlDatum && erlaubtesDatum(zustand.wahlDatum) ? `/${zustand.wahlDatum}` : "";
 const uebersichtPfad = () => zustand.uebersichtModus === "woche" ? `#/woche${wahlDatumTeil()}`

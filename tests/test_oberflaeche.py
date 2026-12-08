@@ -1218,11 +1218,12 @@ class OberflaecheA6(unittest.TestCase):
         seite.evaluate("location.hash = '#/organisieren/ausnahmen?art=krank&kind=mila&datum=2026-12-08'")
         seite.get_by_text("Aus dem Hinweis vorausgefüllt", exact=False).wait_for()
         seite.get_by_role("button", name="Zurücksetzen").click()
-        self.warte_bis(seite, lambda: seite.locator("#a-datum").input_value() == "2026-11-30", "zurückgesetzt")
+        # Zurückgesetzt heißt: keine Vorgabe mehr, das Formular beginnt am gemeinsamen Datum (hier das der Vorgabe).
+        self.warte_bis(seite, lambda: seite.get_by_text("Aus dem Hinweis vorausgefüllt", exact=False).count() == 0, "zurückgesetzt")
         seite.set_viewport_size({"width": 800, "height": 500})
         seite.wait_for_function("() => matchMedia('(min-width: 760px)').matches")
         seite.locator("#a-art").wait_for()
-        self.assertEqual(seite.locator("#a-datum").input_value(), "2026-11-30")
+        self.assertEqual(seite.locator("#a-datum").input_value(), "2026-12-08")
         self.assertEqual(seite.get_by_text("Aus dem Hinweis vorausgefüllt", exact=False).count(), 0)
 
     def test_offline_zeigt_nie_alte_essensstaende_oder_bestellaktionen(self):
@@ -1812,7 +1813,7 @@ class OberflaecheA6(unittest.TestCase):
         speichern.click()
         # Nach dem Speichern wieder die Liste, auch wenn die Adresse vorher Vorgaben trug.
         seite.get_by_role("heading", name="Ausnahmen", level=1).wait_for()
-        self.assertTrue(seite.url.endswith("#/organisieren/ausnahmen"))
+        self.assertTrue(seite.url.endswith("#/organisieren/ausnahmen/2026-12-08"))  # das Datum der Vorgabe ist das gemeinsame Datum
         seite.get_by_text("Gespeichert.", exact=False).wait_for()
 
     def test_ausnahme_am_handy_zuruecksetzen_beginnt_neu(self):
@@ -2394,6 +2395,13 @@ class OberflaecheA6(unittest.TestCase):
         self.assertIn("3. Dez.", seite.locator("main").inner_text())
         self.assertEqual(seite.locator("header a[data-nav=organisieren], #handy-nav a[data-nav=organisieren]").first.get_attribute("href"),
                          "#/organisieren/essen/2026-12-03")
+
+    def test_vorausgefuellte_ausnahme_setzt_das_gemeinsame_datum(self):
+        seite = self.persoenliche_handyseite(breite=1366, hoehe=900)
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen?art=krank&kind=jonas&datum=2026-12-03")
+        seite.get_by_role("heading", name="Ausnahme eintragen").wait_for()
+        self.assertEqual(seite.locator("header a[data-nav=organisieren]").get_attribute("href"), "#/organisieren/essen/2026-12-03")
+        self.assertEqual(seite.locator("header a[data-nav=uebersicht]").get_attribute("href"), "#/tag/2026-12-03")
 
     def test_woche_zeigt_den_zeitraum_im_datumsfeld_und_rechts_nur_offene_punkte(self):
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
