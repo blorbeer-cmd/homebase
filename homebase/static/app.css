@@ -43,7 +43,9 @@
 :root[data-theme="dark"] { color-scheme: dark; }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; scrollbar-gutter: stable; }  /* Scrollleiste immer reservieren: kurze und lange Seiten sind gleich breit */
+html { -webkit-text-size-adjust: 100%; }
+/* Am PC die Scrollleiste immer reservieren: kurze und lange Seiten sind gleich breit. Schmale Fenster brauchen den Platz selbst. */
+@media (min-width: 760px) { html { scrollbar-gutter: stable; } }
 body {
   margin: 0;
   min-width: 0;
