@@ -1585,6 +1585,19 @@ function mensaErgebnisFuer(tag) {
   return { kind, text: s.text, fehler: s.zustand === "fehler" };
 }
 
+// Gleiche Hinweise mehrerer Kinder (gleicher Text, gleicher Grund, gleiche Aktion) stehen einmal, mit allen Namen: Wer beide Kinder
+// zur selben Zeit abholt, sieht „Flynn & Rune · 15:30 Abholung offen“ nur einmal statt je Kind.
+function hinweisGruppen(tag) {
+  const gruppen = new Map();
+  for (const h of tag.hinweise) {
+    const { kind, ...aktion } = h.aktion || {};
+    const schluessel = JSON.stringify([h.art, h.text, h.detail, h.vorlaeufig || false, aktion]);
+    if (!gruppen.has(schluessel)) gruppen.set(schluessel, []);
+    gruppen.get(schluessel).push(h);
+  }
+  return [...gruppen.values()];
+}
+
 function hinweisListe(tag, kompakt = false, { abruf = true } = {}) {
   const ergebnis = abruf ? mensaErgebnisFuer(tag) : null;
   if (!tag.hinweise.length && !ergebnis) return null;
@@ -1593,14 +1606,21 @@ function hinweisListe(tag, kompakt = false, { abruf = true } = {}) {
     ergebnis ? el("li", { class: "hinweis", "data-kind": ergebnis.kind.id, role: "status" },
       el("strong", {}, `${ergebnis.kind.name} · Essen neu abgerufen`),
       el("span", { class: ergebnis.fehler ? "problem" : null }, ergebnis.text)) : null,
-    tag.hinweise.map((h) => el("li", { class: "hinweis", "data-kind": h.kind },
-      el("strong", {}, `${namen[h.kind]} · ${h.text}`),
-      kompakt ? null : el("span", {}, h.detail),
-      // Die Woche zeigt kein Detail; ein Grund aus veraltetem Kalender bleibt trotzdem als vorläufig erkennbar.
-      kompakt && h.vorlaeufig ? el("span", { class: "vorlaeufig" }, "Vorläufig: Kalender veraltet") : null,
-      !kompakt && h.aktion ? el("a", { class: "nav-btn ghost hinweis-aktion", href: `#/organisieren/ausnahmen?${new URLSearchParams(h.aktion)}` },
-        h.aktion.art === "zustaendigkeit" ? "Wer übernimmt?" : "Ausnahme eintragen") : null,
-      abruf && h.art === "mittagessen_pruefen" ? essenNeuAbrufen(tag, tag.kinder.find((k) => k.id === h.kind)) : null)));
+    hinweisGruppen(tag).map((gruppe) => {
+      const h = gruppe[0];
+      const eigene = persoenlicheAnsicht() ? zustand.person?.id : null;
+      // „Wer übernimmt?“ öffnet die Ausnahme für das erste Kind der Gruppe; die eigene Person ist schon eingetragen.
+      const aktion = h.aktion ? { ...h.aktion, ...(h.aktion.art === "zustaendigkeit" && eigene ? { person: eigene } : {}) } : null;
+      return el("li", { class: "hinweis", "data-kind": gruppe.map((x) => x.kind).join(" ") },
+        el("strong", {}, `${namenListe(gruppe.map((x) => namen[x.kind]))} · ${h.text}`),
+        kompakt ? null : el("span", {}, h.detail),
+        // Die Woche zeigt kein Detail; ein Grund aus veraltetem Kalender bleibt trotzdem als vorläufig erkennbar.
+        kompakt && h.vorlaeufig ? el("span", { class: "vorlaeufig" }, "Vorläufig: Kalender veraltet") : null,
+        !kompakt && aktion ? el("a", { class: "nav-btn ghost hinweis-aktion", href: `#/organisieren/ausnahmen?${new URLSearchParams(aktion)}` },
+          aktion.art === "zustaendigkeit" ? "Wer übernimmt?" : "Ausnahme eintragen") : null,
+        ...(abruf && h.art === "mittagessen_pruefen"
+          ? gruppe.map((x) => essenNeuAbrufen(tag, tag.kinder.find((k) => k.id === x.kind))) : []));
+    }));
 }
 
 function kalenderstandUnklar(tag) {
@@ -2219,15 +2239,30 @@ function abholKarte(tag, offline, morgen = false, essensstand = false) {
     hinweisListe(tag) || (offline || tagStandUnklar(tag) ? null : el("p", { class: "pill ok" }, "Alles geregelt")));
 }
 
+// „Meine Aufgaben“: gleiche Aufgaben mehrerer Kinder stehen einmal („Flynn & Rune“). Eine offene Zuständigkeit steht nur unter
+// „Gemeinsam zu klären“ (mit der Aktion), nicht noch einmal hier.
+function aufgabenGruppen(tag) {
+  const offeneHinweise = new Set(tag.hinweise.filter((h) => h.art === "bringen_offen" || h.art === "abholung_offen")
+    .map((h) => `${tag.kinder.find((k) => k.id === h.kind)?.name}|${h.text}`));
+  const gruppen = new Map();
+  for (const aufgabe of tag.meine_aufgaben) {
+    if (aufgabe.offen && offeneHinweise.has(`${aufgabe.kind}|${aufgabe.zeit} · ${aufgabe.text}`)) continue;
+    const schluessel = JSON.stringify([aufgabe.zeit, aufgabe.text, aufgabe.aenderung, aufgabe.offen]);
+    if (!gruppen.has(schluessel)) gruppen.set(schluessel, { ...aufgabe, namen: [] });
+    gruppen.get(schluessel).namen.push(aufgabe.kind);
+  }
+  return [...gruppen.values()];
+}
+
 function meinTag(tag, offline, handy = false) {
-  const aufgaben = tag.meine_aufgaben;
+  const aufgaben = aufgabenGruppen(tag);
   return el("section", { class: "panel mein-tag", "aria-labelledby": "aufgaben-titel" },
     el("h2", { id: "aufgaben-titel" }, handy ? "Deine Aufgaben" : "Meine Aufgaben"),
     aufgaben.length ? el("ul", { class: "meine-aufgaben" }, aufgaben.map((aufgabe) =>
       el("li", { class: aufgabe.offen ? "offen" : null },
         el("span", { class: "aufgabe-zeit" }, aufgabe.zeit || ""),
         el("div", {}, el("strong", {}, aufgabe.text),
-          el("p", { class: "small muted" }, aufgabe.kind, aufgabe.aenderung ? ` · ${aufgabe.aenderung}` : null)))))
+          el("p", { class: "small muted" }, namenListe(aufgabe.namen), aufgabe.aenderung ? ` · ${aufgabe.aenderung}` : null)))))
       : el("p", { class: "muted" }, offline || kalenderstandUnklar(tag) || tag.kinder.some((k) => !k.plan_bekannt)
         ? "Aktueller Aufgabenstand unklar." : "Für dich ist kein Bringen oder Abholen eingetragen."),
     tag.hinweise.length ? el("div", {},
@@ -2250,8 +2285,9 @@ function zeichneTag(route, daten, offline) {
     el("div", {},
       el("div", { class: "title-line" },
         el("h1", {}, persoenlich ? "Mein Tag" : istHeute ? "Heute" : tag.wochentag),
-        familientablet ? null : kuerzelReihe(tag)),
-      el("p", { class: "sub" }, tag.titel)),
+        familientablet || persoenlich ? null : kuerzelReihe(tag)),
+      // Das Datum steht schon im Datumsfeld daneben; nur „Mein Tag“ braucht es nicht zusätzlich.
+      persoenlich ? null : el("p", { class: "sub" }, tag.titel)),
     el("div", { class: "view-nav" },
       el("div", { class: "datum-nav" },
         el("a", { class: "nav-btn ghost jetzt", href: "#/heute", "data-fokus": "heute-link", "aria-current": tag.ist_heute ? "date" : null }, "Heute"),
@@ -2263,7 +2299,7 @@ function zeichneTag(route, daten, offline) {
     persoenlich || familientablet ? null :
       hinweisListe(tag) || (offline || tagStandUnklar(tag) ? null : el("p", { class: "ruhig" }, icon("ok"), "Alles geregelt")),
     el("div", { class: "tagesablauf-kopf" }, el("h2", { id: "ablauf-titel" }, "Tagesablauf"),
-      handy ? kuerzelReihe(tag) : persoenlich ? bearbeiten : null),
+      handy ? kuerzelReihe(tag) : persoenlich ? el("div", { class: "tagesablauf-aktionen" }, kuerzelReihe(tag), bearbeiten) : null),
     tagesablauf(tag, offline, handy),
     handy ? bearbeiten : null,
     // Der Abruf hängt am unklaren Kalenderstand, nicht daran, ob der Tagesablauf schon Einträge hat.
@@ -3141,12 +3177,16 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
   const zuKlaeren = hinweisListe(tag, false, { abruf: false });  // das erneute Lesen steht bei den Kindern unter „Mittagessen“
   const namen = Object.fromEntries(tag.kinder.map((k) => [k.id, k.name]));
   for (const li of zuKlaeren?.querySelectorAll(".hinweis") || []) {
-    const ziel = essenEinstieg[li.dataset.kind];
-    if (!ziel || !/essen/i.test(li.querySelector("strong")?.textContent || "")) continue;
-    li.append(el("button", { type: "button", class: "nav-btn ghost hinweis-aktion essen-aktion", "data-fokus": `hinweis-${li.dataset.kind}`,
-      disabled: Boolean(zustand.essenAuftragLaeuft) || standVeraltet,
-      onclick: () => { if (!ziel.knopf.disabled) ziel.knopf.click(); else ziel.knopf.focus(); } },
-    `Essen für ${namen[li.dataset.kind]} ${ziel.wort} …`));
+    if (!/essen/i.test(li.querySelector("strong")?.textContent || "")) continue;
+    // Ein gemeinsamer Hinweis mehrerer Kinder (data-kind: „mila jonas“) bekommt je Kind eine eigene Essensaktion.
+    for (const kindId of li.dataset.kind.split(" ")) {
+      const ziel = essenEinstieg[kindId];
+      if (!ziel) continue;
+      li.append(el("button", { type: "button", class: "nav-btn ghost hinweis-aktion essen-aktion", "data-fokus": `hinweis-${kindId}`,
+        disabled: Boolean(zustand.essenAuftragLaeuft) || standVeraltet,
+        onclick: () => { if (!ziel.knopf.disabled) ziel.knopf.click(); else ziel.knopf.focus(); } },
+      `Essen für ${namen[kindId]} ${ziel.wort} …`));
+    }
   }
   dialog.replaceChildren(...[
     el("div", { class: "dialog-head" }, el("h2", { id: "tag-dialog-titel", tabindex: "-1" }, `Tag bearbeiten · ${tag.titel}`),
@@ -5475,8 +5515,12 @@ function ausnahmeFormular(planung, vorgabe, { handy = false } = {}) {
       kalender?.aktualisieren(AUSNAHME_ARTEN[art.value].zeitraum ? "Zeitraum" : "Tag", true);  // Auswahl und Monat folgen der Vorgabe
     }
     if (/^\d{2}:\d{2}$/.test(vorgabe.uhrzeit || "")) uhrzeit.value = vorgabe.uhrzeit;
+    // „Wer übernimmt?“: Wer geklickt hat, ist schon eingetragen und kann es ändern.
+    const zustaendig = vorgabe.feld === "bringt" ? bringt : holt;
+    const eigene = vorgabe.art === "zustaendigkeit" && [...zustaendig.options].some((o) => o.value && o.value === vorgabe.person);
+    if (eigene) zustaendig.value = vorgabe.person;
     status.textContent = vorgabe.art === "zustaendigkeit"
-      ? `Aus dem Hinweis vorausgefüllt. Bitte wählen, wer ${vorgabe.feld === "bringt" ? "bringt" : "abholt"}, und die Vorschau ansehen.`
+      ? (eigene ? "Du bist eingetragen. Bitte die Vorschau ansehen." : `Bitte wählen, wer ${vorgabe.feld === "bringt" ? "bringt" : "abholt"}, und die Vorschau ansehen.`)
       : "Aus dem Hinweis vorausgefüllt. Bitte prüfen und die Vorschau ansehen.";
     // Hinweis aus veraltetem Kalender: die vorausgefüllten Werte können überholt sein.
     vorlaeufigHinweis.hidden = vorgabe.vorlaeufig !== "1";
