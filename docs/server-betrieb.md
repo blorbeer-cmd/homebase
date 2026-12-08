@@ -57,6 +57,10 @@ geprüft vom Server:
   richtig. Die ganze Adresse aus der Adresszeile kopieren, in der App unter „Adresse der Seite ‚nicht erreichbar‘“ einfügen
   und „Anmeldung abschließen“. Eine falsche Adresse speichert nichts, die Anmeldung wartet dann weiter. Nach 15 Minuten
   verfällt eine wartende Anmeldung; „Trennen“ bricht sie sofort ab.
+- **Kalender zuordnen:** Nach dem Verbinden unter **Profil → Familie** bei der jeweiligen Person (bzw. beim Familienkalender)
+  den Google-Kalender aus der Liste wählen. homebase lädt die Liste mit dem Leserecht für die Kalenderliste; Kennungen muss
+  niemand mehr abtippen. Die Anmeldung am Fernzugang (Cloudflare) gibt homebase keinen Zugriff auf Kalender, dafür braucht
+  es diese eigene Google-Verbindung.
 - **Über den Fernzugang** laufen Kennwort, Client-Datei und Google-Code durch Cloudflare (TLS endet dort), im Heimnetz über
   Traefik direkt zum Server. Details und Widerruf: Datensteckbrief in [`fernzugang.md`](fernzugang.md).
 

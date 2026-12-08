@@ -4669,6 +4669,11 @@ async function zeichneQuellen() {
       // Ziel des Fokus nach „Anmeldung abschließen“: Der Bereich „Verbinden …“ ist danach zu (Review PR #31).
       const zeilen = [el("h3", { class: "abschnitt", id: `g-${g.konto}-titel`, tabindex: "-1" },
         `Zugang „${g.konto}“: ${g.verbindung === "wartet" ? "Anmeldung läuft" : text}`), rueck];
+      // Nächster Schritt nach dem Verbinden: Kalender aus der Liste von Google zuordnen, statt Kennungen abzutippen.
+      if (g.status === "verbunden" && g.verbindung !== "wartet") {
+        zeilen.push(el("p", { class: "small" }, "Kalender wählst du jetzt aus der Liste von Google aus: ",
+          el("a", { id: `g-${g.konto}-zuordnen`, href: "#/profil/familie" }, "Kalender unter „Familie“ zuordnen"), "."));
+      }
       if (geladen.einrichten && !geladen.ablage_fehler) {
         const client = el("textarea", { id: `g-${g.konto}-client`, rows: 3, spellcheck: "false", autocomplete: "off" });
         const datei = el("input", { id: `g-${g.konto}-datei`, type: "file", accept: ".json,application/json" });

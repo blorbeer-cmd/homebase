@@ -1362,6 +1362,13 @@ class FernzugangEinrichtenBrowser(unittest.TestCase):
         self.assertEqual(s.locator("#g-standard-rueckleitung").count(), 0)
         # Der Fokus bleibt sichtbar an der Bestätigung, nicht am Seitenanfang (Review PR #31).
         self.assertEqual(s.evaluate("document.activeElement.id"), "g-standard-titel")
+        # Danach Kalender aus der Liste von Google wählen, auch über den Fernzugang (Wunsch des Nutzers, 08.12.2026).
+        s.locator("#g-standard-zuordnen").click()
+        s.get_by_role("link", name="Mama", exact=False).first.click()
+        auswahl = s.get_by_role("combobox", name="Google-Kalender").first
+        auswahl.wait_for()
+        self.assertIn("Mama (Hauptkalender)", auswahl.locator("option").all_inner_texts())
+        self.assertIn("Familie", auswahl.locator("option").all_inner_texts())
         self.assertEqual(self.fehler, [])
 
 
