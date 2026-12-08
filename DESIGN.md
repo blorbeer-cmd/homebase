@@ -150,8 +150,8 @@ angegeben. Alle Textpaare erreichen mindestens 5:1 Kontrast (Prüfung 30.11.2026
   Zustände und Fehler („Stand unbekannt“, „veraltet“, Abruffehler), der Grund, warum eine Aktion gesperrt ist, Texte, die vor einer
   folgenreichen Aktion oder Einstellung gelesen werden müssen (Vorschau, Frist, wer eine Notiz sieht, „Gilt ab“, abgemeldete Geräte beim
   Code-Ändern, gespeicherte Termine beim Kalenderzeitraum, automatische Bestellung, gelöschter Stand beim Abmelden) und Schrittfolgen genau dort, wo man sie
-  gerade braucht. **Hinter „i“:** Hintergrund („Gilt für dieses Gerät“, „Ab wann ein Stand zu alt gilt“), Einrichtungsanleitungen (Google
-  verbinden), Beispiel- und Betriebsarten-Hinweise. **Weg:** Untertitel, die den Reiter oder Titel wiederholen.
+  gerade braucht. Solche Warnungen sind **eine kurze Zeile** (nicht ein Absatz); das Warum dahinter steht hinter „i“. **Hinter „i“:** Hintergrund („Gilt für dieses Gerät“, „Ab wann ein Stand zu alt gilt“), Einrichtungsanleitungen (Google
+  verbinden), Beispiel- und Betriebsarten-Hinweise (auch die Betriebsart im Datenstand-Fenster), Wirkung einer Auswahl, die die Vorschau ohnehin zeigt (Zeitraum bestellen), Preisgrenze der Automatik. **Weg:** Untertitel, die den Reiter oder Titel wiederholen.
 - **Abrufe (Datenstand-Fenster):** Zwei getrennte Blöcke mit Überschrift, „Kalender“ und „MensaMax“. Der Zeitraum steht im Block MensaMax; der
   Datenstand darunter ist in denselben Gruppen aufgeteilt.
 

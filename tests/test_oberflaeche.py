@@ -2086,6 +2086,25 @@ class OberflaecheA6(unittest.TestCase):
         self.assertTrue(text.is_hidden())
         self.pruefe_ohne_ueberlauf(seite, "Info-Knopf in den Einstellungen")
 
+    def test_betriebsart_im_datenstand_steht_hinter_dem_info_knopf(self):
+        seite = self.persoenliche_handyseite()
+        seite.locator("#stand-knopf").tap()
+        knopf = seite.get_by_role("button", name="Hinweis zum Datenstand anzeigen")
+        self.assertEqual(knopf.get_attribute("aria-expanded"), "false")
+        self.assertNotIn("Beispieldaten · Uhrzeit der Demo", seite.locator("#stand-liste").inner_text())
+        knopf.tap()
+        self.assertIn("Beispieldaten · Uhrzeit der Demo", seite.locator("#stand-liste").inner_text())
+
+    def test_einstellungen_zeigen_nur_kurze_warnungen_statt_erklaertexte(self):
+        seite = self.persoenliche_handyseite(breite=1366, hoehe=900)
+        ansicht_oeffnen(seite, "#/profil/einstellungen")
+        seite.get_by_role("heading", name="Einstellungen", level=1).wait_for()
+        text = seite.locator("main").inner_text()
+        self.assertIn("Erinnerung (noch nicht aktiv)", text)
+        self.assertNotIn("Erinnerungen werden noch nicht verschickt", text)
+        self.assertNotIn("Kita, Bringen, Abholen, Essen und Arbeitszeiten", text)
+        self.assertNotIn("Kostet ein Essen mehr", text)  # Preisgrenze: Erklärung hinter dem „i“
+
     def test_datenabruf_trennt_kalender_und_mensamax(self):
         seite = self.persoenliche_handyseite()
         seite.locator("#stand-knopf").tap()
@@ -4387,7 +4406,7 @@ class OberflaecheA6(unittest.TestCase):
                 seite.locator("#a-art").wait_for()
                 seite.locator("#a-art").select_option("krank")
                 feld = seite.locator("#a-notiz").locator("xpath=..")
-                self.assertIn("nur für die Eltern", feld.inner_text())
+                self.assertIn("Nur für Eltern sichtbar", feld.inner_text())
                 seite.locator("#a-art").select_option("frueher_abholen")
                 self.assertIn("auf dem Küchentablet", feld.inner_text())
                 seite.locator("#a-notiz").fill("Notiz (erfunden)")
