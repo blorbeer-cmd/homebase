@@ -2929,7 +2929,7 @@ function ergebnisKarte(e) {
       el("h3", {}, el("span", { class: "ergebnis-zeichen", "aria-hidden": "true" }, zeichen), titel),
       el("ul", {}, eintraege.map((z) => zeile(z, zusatz(z)))))
     : null;
-  const schliessen = el("button", { type: "button", class: "ghost" }, "Schließen");
+  const schliessen = kreuzKnopf("Schließen");
   const karte = el("section", { class: "panel ergebnis", role: "status", "aria-labelledby": "bestellergebnis-titel" },
     el("div", { class: "dialog-head" },
       el("h2", { id: "bestellergebnis-titel", tabindex: "-1" }, ab ? "Ergebnis der Abbestellung" : "Ergebnis der Bestellung"),
@@ -2964,9 +2964,34 @@ function dialogHolen(id) {
   let dialog = document.getElementById(id);
   if (!dialog) {
     dialog = el("dialog", { id, "aria-labelledby": `${id}-titel` });
+    dialogAussenSchliesst(dialog);
     document.body.append(dialog);
   }
   return dialog;
+}
+
+// Alle Fenster gleich: ein kleines Kreuz oben rechts (statt eines Textknopfs „Schließen“) und ein Tipp neben das Fenster schließt es.
+function kreuzKnopf(name = "Schließen", attribute = {}) {
+  return el("button", { type: "button", class: "ghost dialog-kreuz", "aria-label": name, title: name, ...attribute }, icon("schliessen"));
+}
+// Schließt wie Escape: Ein Fenster, das gerade etwas speichert, verhindert das über „cancel“. Beginnt der Tipp im Fenster
+// (z. B. beim Markieren von Text) und endet daneben, bleibt es offen.
+function dialogAussenSchliesst(dialog) {
+  let begannAussen = false;
+  // Ein Tipp auf den Innenabstand des Fensters trifft auch das Fenster selbst; entscheidend ist die Stelle, nicht das Ziel.
+  const aussen = (ereignis) => {
+    if (ereignis.target !== dialog) return false;  // Klicks auf den Inhalt treffen dessen Elemente
+    const r = dialog.getBoundingClientRect();
+    return ereignis.clientX < r.left || ereignis.clientX > r.right || ereignis.clientY < r.top || ereignis.clientY > r.bottom;
+  };
+  dialog.addEventListener("pointerdown", (ereignis) => { begannAussen = aussen(ereignis); });
+  dialog.addEventListener("click", (ereignis) => {
+    if (!begannAussen || !aussen(ereignis)) return;
+    begannAussen = false;
+    const abbruch = new Event("cancel", { cancelable: true });
+    dialog.dispatchEvent(abbruch);
+    if (!abbruch.defaultPrevented) dialog.close();
+  });
 }
 
 // Jede Öffnung des Tagesdialogs hat eine Nummer; Antworten für eine frühere Öffnung werden verworfen.
@@ -3046,7 +3071,7 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
     const rueckmeldung = el("span", { class: "small", role: "status", tabindex: "-1", "data-fokus": `rueckmeldung-${k.id}` });
     if (nachricht?.kind === k.id) { rueckmeldung.textContent = nachricht.text; fokusNachher = rueckmeldung; }
     const { aktion, grund: ohneAktion } = essenAktion(k);
-    const knopf = aktion ? el("button", { type: "button", class: `${aktion === "bestellen" ? "primary" : "ghost"} klein essen-aktion`,
+    const knopf = aktion ? el("button", { type: "button", class: `${aktion === "bestellen" ? "primary" : "ghost abbestellen"} klein essen-aktion`,
       "data-fokus": `essen-${k.id}`, disabled: essenGesperrt }, aktion === "bestellen" ? "Bestellen" : "Abbestellen") : null;
     if (knopf) essenEinstieg[k.id] = { knopf, wort: aktion === "bestellen" ? "bestellen" : "abbestellen" };
     const bestaetigung = el("div", { class: "einzel-bestaetigung", "data-kind": k.id });
@@ -3190,7 +3215,7 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
   }
   dialog.replaceChildren(...[
     el("div", { class: "dialog-head" }, el("h2", { id: "tag-dialog-titel", tabindex: "-1" }, `Tag bearbeiten · ${tag.titel}`),
-      el("button", { type: "button", class: "ghost", "data-fokus": "schliessen", onclick: () => dialog.close() }, "Schließen")),
+      kreuzKnopf("Schließen", { "data-fokus": "schliessen", onclick: () => dialog.close() })),
     zuKlaeren ? el("section", { class: "dialog-abschnitt" }, el("h3", {}, "Zu klären"), zuKlaeren) : null,
     el("section", { class: "dialog-abschnitt" }, el("h3", {}, "Ausnahme eintragen"),
       el("ul", { class: "schnell" }, tag.kinder.map((k) => el("li", {}, el("span", { class: "t-titel" }, k.name),
@@ -3391,7 +3416,7 @@ function terminUmplanen(t, ausloeser = null) {
   const meldung = el("p", { class: "form-meldung", role: "alert" });
   const vorschauBox = el("div", { class: "vorschau-box", "aria-live": "polite" });
   const speichern = el("button", { type: "button", class: "primary", disabled: true }, "Speichern");
-  const abbrechen = el("button", { type: "button", class: "ghost", onclick: () => dialog.close() }, "Abbrechen");
+  const abbrechen = kreuzKnopf("Abbrechen", { onclick: () => dialog.close() });
   const vorschauKnopf = el("button", { type: "button", class: "ghost", onclick: () => senden(false) }, "Vorschau anzeigen");
   const werte = () => ({ datum: datum.value, von: von.value, bis: bis.value });
   let stand = 0;
@@ -3558,7 +3583,7 @@ function zeichneZugang() {
     el("p", { class: "small" }, "Den Code des Familienbildschirms legen die Eltern beim Start von homebase fest."));
 
   inhalt.replaceChildren(...profilKopf("zugang", "Profil", "Dein Zugang und die Darstellung auf diesem Gerät"),
-    el("div", { class: "profil-raster" }, konto, darstellung, zugang));
+    el("div", { class: "profil-raster zugang-raster" }, konto, darstellung, zugang));
 }
 
 // Fernzugang: Offline-Stand nur auf eigenen Geräten, pro Browser eingeschaltet. Zugangscodes gibt es hier nicht.
@@ -5070,15 +5095,10 @@ handyBreite.addEventListener("change", () => {
 for (const knopf of document.querySelectorAll("[data-schliessen]")) {
   knopf.addEventListener("click", () => knopf.closest("dialog").close());
 }
-// Essensfenster (Wunsch des Nutzers vom 07.12.2026): kleines Kreuz statt „Schließen“, ein Tipp neben das Fenster schließt es auch.
+// Fenster (Wunsch des Nutzers vom 07.12. und 08.12.2026): kleines Kreuz statt „Schließen“, ein Tipp neben das Fenster schließt es auch.
 for (const kreuz of document.querySelectorAll(".dialog-kreuz")) kreuz.append(icon("schliessen"));
-document.getElementById("essen-dialog")?.addEventListener("click", (ereignis) => {
-  const dialog = ereignis.currentTarget;
-  if (ereignis.target !== dialog) return;  // Klicks auf den Inhalt treffen dessen Elemente
-  const r = dialog.getBoundingClientRect();
-  const innen = ereignis.clientX >= r.left && ereignis.clientX <= r.right && ereignis.clientY >= r.top && ereignis.clientY <= r.bottom;
-  if (!innen) dialog.close();
-});
+const essenDialog = document.getElementById("essen-dialog");
+if (essenDialog) dialogAussenSchliesst(essenDialog);
 
 let essenDetailsAnsicht = null;  // {kind, datum} des offenen Detailfensters
 function essenDetailsAuffrischen() {
@@ -5134,7 +5154,7 @@ function essenAktionsKnopf(kind, tag, fokus, { klein = false, name = false } = {
   const { aktion } = essenAktion(kind);
   if (!aktion || !erlaubtesDatum(tag.datum)) return null;
   const wort = aktion === "bestellen" ? "Bestellen" : "Abbestellen";
-  return el("button", { type: "button", class: `${aktion === "bestellen" ? "primary" : "ghost"}${klein ? " klein" : ""} essen-aktion`,
+  return el("button", { type: "button", class: `${aktion === "bestellen" ? "primary" : "ghost abbestellen"}${klein ? " klein" : ""} essen-aktion`,
     "data-fokus": fokus, disabled: Boolean(zustand.essenAuftragLaeuft),
     "aria-label": name ? `Essen für ${kind.name} ${aktion} …` : null,
     onclick: () => {

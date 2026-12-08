@@ -441,7 +441,7 @@ class FamilieImBrowser(unittest.TestCase):
     def test_scrollen_waehrend_des_abrufs_wird_nicht_zurueckgesetzt(self):
         # Antwort kommt verzögert: Die weiterhin sichtbare Seite darf beim Eintreffen nicht auf die alte Position zurückspringen.
         seite = self.seite(1366)
-        seite.set_viewport_size({"width": 1366, "height": 500})
+        seite.set_viewport_size({"width": 1366, "height": 400})
         seite.get_by_role("heading", name="Familie", exact=True).wait_for()
         seite.locator(".familie-liste a.familie-zeile").first.wait_for()
         seite.wait_for_function("() => document.documentElement.scrollHeight > window.innerHeight + 500")

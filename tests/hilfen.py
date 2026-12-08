@@ -61,3 +61,23 @@ def ansicht_oeffnen(seite, ziel: str) -> None:
         location.hash = ziel;
     }""", ziel)
     seite.locator(f'#inhalt[data-route="{ziel}"]').wait_for(state="attached")
+
+
+def beruehrhoehe(seite, ort):
+    """Höhe der Fläche, die ein Tipp auf das Element trifft (sichtbare Höhe plus unsichtbare Verlängerung).
+
+    Textknöpfe sind 40 px hoch und reichen per ``::before`` bis 44 px (DESIGN.md, „Knöpfe, Abstände und Fenster“).
+    Gemessen wird, wie weit oberhalb und unterhalb des Knopfs ein Tipp noch den Knopf selbst trifft.
+    """
+    kasten = ort.bounding_box()
+    mitte = kasten["x"] + kasten["width"] / 2
+    ort.evaluate("e => e.scrollIntoView({ block: 'center' })")
+    kasten = ort.bounding_box()
+    treffer = seite.evaluate("""([ort, x, oben, unten]) => {
+        const knopf = ort;
+        let o = 0, u = 0;
+        for (let d = 1; d <= 12; d++) { const e = document.elementFromPoint(x, oben - d); if (e && (e === knopf || knopf.contains(e))) o = d; else break; }
+        for (let d = 1; d <= 12; d++) { const e = document.elementFromPoint(x, unten + d); if (e && (e === knopf || knopf.contains(e))) u = d; else break; }
+        return [o, u];
+    }""", [ort.element_handle(), mitte, kasten["y"], kasten["y"] + kasten["height"] - 1])
+    return kasten["height"] + treffer[0] + treffer[1]
