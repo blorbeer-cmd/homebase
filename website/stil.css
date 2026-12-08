@@ -1,35 +1,26 @@
 :root {
+  /* Farben wie in der App (homebase/static/app.css, DESIGN.md), damit Infoseite und App gleich aussehen. */
   color-scheme: light dark;
-  --hintergrund: #f7f5f0;
-  --flaeche: #ffffff;
-  --text: #1f2328;
-  --leise: #57606a;
-  --akzent: #1f6f5c;
-  --rand: #d8d4cc;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --hintergrund: #15181c;
-    --flaeche: #1e2228;
-    --text: #e8e6e1;
-    --leise: #a8b0b8;
-    --akzent: #7fd1b9;
-    --rand: #363c45;
-  }
+  --hintergrund: light-dark(#f8f7f3, #1c1d27);
+  --flaeche: light-dark(#fffefa, #252633);
+  --text: light-dark(#22243a, #f1efff);
+  --leise: light-dark(#575a70, #b9bbcf);
+  --akzent: light-dark(#493a8b, #c7b8ff);
+  --rand: light-dark(#e1e0e9, #3e4052);
 }
 * { box-sizing: border-box; }
 body {
   margin: 0;
   background: var(--hintergrund);
   color: var(--text);
-  font: 17px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 main { max-width: 46rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
 header { display: flex; align-items: center; gap: .75rem; margin-bottom: 1rem; }
 header img { width: 48px; height: 48px; border-radius: 12px; }
-h1 { font-size: clamp(1.35rem, 6vw, 1.7rem); margin: 0; hyphens: auto; }
-h2 { font-size: 1.25rem; margin-top: 2rem; }
-h3 { font-size: 1.05rem; margin-top: 1.4rem; }
+h1 { font-size: clamp(1.6rem, 7vw, 2.1rem); margin: 0; hyphens: auto; }
+h2 { font-size: 1.4rem; margin-top: 2rem; }
+h3 { font-size: 1.15rem; margin-top: 1.4rem; }
 section, .karte {
   background: var(--flaeche);
   border: 1px solid var(--rand);
