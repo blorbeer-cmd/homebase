@@ -1161,6 +1161,13 @@ class LesebetriebImBrowser(unittest.TestCase):
                 """n => n.innerHTML = '<span style="opacity:0">Keine Ausgabe</span><br>Reis'""")
             return seite
 
+        def versteckt_am_freitag(stil):
+            def anwenden(seite):
+                seite.locator("td", has_text="Keine Ausgabe").nth(4).evaluate(
+                    f"""n => n.innerHTML = '<span style="{stil}">Keine Ausgabe</span><br>Reis'""")
+                return seite
+            return anwenden
+
         def durchsichtiger_freitag(seite):
             seite.locator("td", has_text="Keine Ausgabe").nth(4).evaluate("n => n.style.opacity = '0'")
             return seite
@@ -1171,6 +1178,12 @@ class LesebetriebImBrowser(unittest.TestCase):
             "durchsichtig": durchsichtiger_freitag(self.geschlossene_seite()),
             # Review PR #32: durchsichtige Überschrift in einer sichtbaren Freitagszelle mit Gericht.
             "durchsichtige Überschrift": freitag_mit_gericht(self.geschlossene_seite()),
+            # Review PR #32: abgeschnitten, winzig oder in durchsichtiger Farbe am Freitag, daneben sichtbar ein Gericht.
+            "abgeschnitten": versteckt_am_freitag("display:inline-block;clip-path:inset(50%)")(self.geschlossene_seite()),
+            "alte Abschneidung": versteckt_am_freitag("position:absolute;clip:rect(0 0 0 0)")(self.geschlossene_seite()),
+            "winzige Schrift": versteckt_am_freitag("font-size:1px")(self.geschlossene_seite()),
+            "durchsichtige Farbe": versteckt_am_freitag("color:transparent")(self.geschlossene_seite()),
+            "Nullbreite": versteckt_am_freitag("display:inline-block;width:0;overflow:hidden")(self.geschlossene_seite()),
             "nur Montag": self.geschlossene_seite(tage=1),
             "Meldung ohne Tag": self.geschlossene_seite(zusatz="<p>Keine Ausgabe – Hinweis der Küche</p>"),
             # Review PR #32: unsichtbare Beschriftung der Kita-Zeile; zweite Kita-Zeile mit Gerichten in unbekannten Zellen.

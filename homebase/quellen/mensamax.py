@@ -62,9 +62,15 @@ SNAPSHOT_JS = """(label) => {
         if (sichtbarGemerkt.has(n)) return sichtbarGemerkt.get(n);
         let ja = n.getClientRects().length > 0
             && !(n.checkVisibility && !n.checkVisibility({visibilityProperty: true, opacityProperty: true}));
+        if (ja) {  // lesbar: weder winzig noch in unsichtbarer Schrift
+            const r = n.getBoundingClientRect(), stil = getComputedStyle(n);
+            if (r.width < 4 || r.height < 4 || parseFloat(stil.fontSize) < 6 || /^rgba\\(.*,\\s*0\\)$/.test(stil.color)
+                || stil.color === 'transparent') ja = false;
+        }
         for (let e = n; ja && e && e.nodeType === 1; e = e.parentElement) {
             const stil = getComputedStyle(e);
-            if (parseFloat(stil.opacity) === 0 || stil.visibility === 'hidden' || stil.display === 'none') ja = false;
+            if (parseFloat(stil.opacity) === 0 || stil.visibility === 'hidden' || stil.display === 'none'
+                || (stil.clipPath && stil.clipPath !== 'none') || (stil.clip && stil.clip !== 'auto')) ja = false;
         }
         sichtbarGemerkt.set(n, ja);
         return ja;
