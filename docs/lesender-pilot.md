@@ -51,7 +51,8 @@ Aufgabenplanung ──► python -m homebase.abruf google|mensamax ──► hom
   anderes Menü als „Tagesessen Kita“ ausgewählt, ist der Tag ebenfalls „Stand unbekannt“.
 - Ausnahme Schließzeiten (geklärt 12/2026): Zeigt MensaMax eine Woche ohne Menüzellen, aber unter jedem
   Tageskopf von Montag bis Freitag genau eine sichtbare Meldung „Keine Ausgabe“ (z. B. „Weihnachts-Betriebsferien“),
-  gilt die Woche als „kein Angebot“. Der Grund steht in der App an Stelle des Gerichts. Fehlt die Meldung an
+  gilt die Woche als „kein Angebot“. In der App heißt der Status dann „Keine Ausgabe (Grund)“, ohne Bestellknopf; ist
+  der Stand veraltet, zeigt sie nur „Stand unbekannt“. Fehlt die sichtbare Meldung an
   einem Tag, steht eine Meldung ohne eindeutigen Tag oder passt ein Tageskopf nicht zur Woche, bleibt es bei
   „Stand unbekannt“.
 - Termine: ab dem Montag der laufenden Woche für den eingestellten **Abrufzeitraum** (Standard

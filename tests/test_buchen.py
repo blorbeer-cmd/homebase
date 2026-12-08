@@ -1445,10 +1445,12 @@ class OberflaecheBuchen(BuchenBasis):
         seite.get_by_role("button", name="Tag bearbeiten").click()
         dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 4. Dezember")
         anna = dialog.locator(".schnell > li", has_text="Anna:")
-        anna.get_by_text("Keine Ausgabe (Weihnachts-Betriebsferien)").wait_for()
+        anna.get_by_text("Anna: Keine Ausgabe (Weihnachts-Betriebsferien)").wait_for()  # Status, nicht "Noch kein Gericht"
+        self.assertNotIn("Noch kein Gericht", anna.inner_text())
         self.assertEqual(anna.get_by_role("button", name="Bestellen", exact=True).count(), 0)
         self.assertEqual(dialog.locator(".schnell > li", has_text="Ben:").get_by_role("button", name="Bestellen", exact=True).count(), 1)
         dialog.get_by_role("button", name="Schließen").click()
+        seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember: Keine Ausgabe \(Weihnachts-Betriebsferien\)")).wait_for()
         # Review PR #32: Der Hinweis der Vorschau folgt dem Server, auch wenn die Seite einen veralteten Modus kennt.
         ansicht_oeffnen(seite, "#/essen/2026-12-07")
         seite.get_by_role("heading", name="Für einen Zeitraum bestellen oder abbestellen").wait_for()
@@ -1497,6 +1499,51 @@ class OberflaecheBuchen(BuchenBasis):
         zeile.get_by_role("button", name="Bestellen", exact=True).click()
         dialog.get_by_text("Anna · Freitag, 4. Dezember · 3,80 € · bei echtem MensaMax").wait_for()
         self.assertNotIn("(Simulation)", dialog.inner_text())
+
+    def test_tipp_auf_das_essen_der_handy_woche_bestellt_direkt_und_bestellt_ab(self):
+        # Ben 08.12.2026: Ein Tipp aufs Essen bietet Bestellen bzw. Abbestellen je Kind direkt an (ohne Umweg über „Details“);
+        # Vorschau, Bestätigung und Nachlesen laufen wie im Tagesdialog.
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/woche/2026-11-30")
+        # Wie der Essensknopf der Handy-Woche (persönlicher Zugang): das Essen des Tages für alle Kinder
+        seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember")).wait_for()
+        seite.evaluate("""() => essenTagDetails(zustand.gezeichneteDaten.tage.find((t) => t.datum === "2026-12-04"), document.body)""")
+        fenster = seite.get_by_role("dialog", name="Essen · Freitag, 4. Dezember")
+        fenster.get_by_role("button", name="Essen für Ben bestellen …").wait_for()
+        self.ohne_ueberlauf(seite, "Essen des Tages mit Bestellknöpfen (Handy)")
+        fenster.get_by_role("button", name="Essen für Anna bestellen …").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 4. Dezember")
+        dialog.get_by_text("Anna · Freitag, 4. Dezember · 3,80 € · bei echtem MensaMax").wait_for()
+        self.assertEqual(self.anbieter.gesendet, [], "Vor der Bestätigung wird nichts gesendet")
+        dialog.get_by_role("button", name="Jetzt bestellen").click()
+        dialog.get_by_text("✓ Gebucht (von MensaMax bestätigt)").wait_for()
+        dialog.get_by_role("button", name="Schließen").click()
+        seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember: Bestellt")).wait_for()  # Woche zeigt den neuen Stand
+        seite.evaluate("""() => essenTagDetails(zustand.gezeichneteDaten.tage.find((t) => t.datum === "2026-12-04"), document.body)""")
+        fenster.get_by_role("button", name="Essen für Anna abbestellen …").click()
+        dialog.get_by_text("Erstattung 3,80 € · bei echtem MensaMax").wait_for()
+        dialog.get_by_role("button", name="Jetzt abbestellen").click()
+        dialog.get_by_text("✓ Abbestellt (von MensaMax bestätigt)").wait_for()
+        self.assertEqual((self.anbieter.bestellt, self.anbieter.gesendet), (set(), [("anna", FREITAG, "bestellen"), ("anna", FREITAG, "abbestellen")]))
+
+    def test_ohne_moegliche_aktion_nennt_der_tag_den_grund(self):
+        # Kein Menü bei echtem MensaMax: kein Bestellknopf, der sicher scheitert, sondern der Grund.
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/tag/2026-12-04")
+        seite.evaluate("""() => {
+            const tag = JSON.parse(JSON.stringify(zustand.gezeichneteDaten.tag));
+            const anna = tag.kinder.find((k) => k.id === "anna");
+            Object.assign(anna.essen, { status: "kein_angebot", text: "Kein Angebot", hinweis: null, hinweis_art: null });
+            tag.hinweise = tag.hinweise.filter((h) => h.kind !== "anna");
+            const ben = tag.kinder.find((k) => k.id === "ben");
+            Object.assign(ben.essen, { status: "kein_essen_geplant", text: "Kein Essen geplant", hinweis: null, hinweis_art: null });
+            tag.hinweise = tag.hinweise.filter((h) => h.kind !== "ben");
+            tagBearbeiten(tag);
+        }""")
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 4. Dezember")
+        dialog.get_by_text("MensaMax bietet für diesen Tag noch kein Menü an").wait_for()
+        dialog.get_by_text("Für diesen Tag ist kein Essen geplant.").wait_for()
+        self.assertEqual(dialog.locator(".essen-aktion").count(), 0)
 
     def test_tipp_auf_das_essens_symbol_bestellt_und_bestellt_ab_am_pc(self):
         seite = self.seite(PC)
@@ -1547,6 +1594,14 @@ class OberflaecheOhneBuchen(OberflaecheBuchen):
         dialog.get_by_role("button", name="Schließen").click()
         seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember.*Details öffnen")).click()
         self.assertEqual(seite.get_by_role("button", name="Bestellen …").count(), 0)
+        self.assertEqual(seite.get_by_text("Zum Bestellen erst").count(), 0)  # ohne Buchen auch kein Grund
+        seite.keyboard.press("Escape")
+        ansicht_oeffnen(seite, "#/woche/2026-11-30")
+        seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember")).wait_for()
+        seite.evaluate("""() => essenTagDetails(zustand.gezeichneteDaten.tage.find((t) => t.datum === "2026-12-04"), document.body)""")
+        fenster = seite.get_by_role("dialog", name="Essen · Freitag, 4. Dezember")
+        fenster.get_by_role("button", name="Details zu Anna").wait_for()
+        self.assertEqual(fenster.locator(".essen-aktion").count(), 0)
 
     def test_buchen_nach_neustart_eingeschaltet_zeigt_echte_vorschau(self):
         # Bens Meldung 12/2026: Angemeldet vor dem Einschalten, danach stand in der Vorschau „Simulation“, gebucht wurde aber echt.
@@ -1568,6 +1623,8 @@ class OberflaecheOhneBuchen(OberflaecheBuchen):
     test_organisieren_essen_zeitraum_bestellen_und_abbestellen_am_handy = None
     test_tag_bearbeiten_bestellen_am_handy_und_unklarer_ausgang = None
     test_tipp_auf_das_essens_symbol_bestellt_und_bestellt_ab_am_pc = None
+    test_tipp_auf_das_essen_der_handy_woche_bestellt_direkt_und_bestellt_ab = None
+    test_ohne_moegliche_aktion_nennt_der_tag_den_grund = None
     test_ergebniskarte_zeigt_nach_dem_nachlesen_den_endgueltigen_ausgang = None
     test_schliesstag_ohne_bestellknopf_und_vorschau_folgt_dem_server = None
     test_tagesdialog_vorschau_folgt_dem_server = None

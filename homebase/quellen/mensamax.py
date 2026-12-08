@@ -57,23 +57,37 @@ SNAPSHOT_JS = """(label) => {
     // sichtbare Meldung wird über ihre waagerechte Lage dem Tageskopf ("Mo, 28.12.2026") derselben Tabelle zugeordnet, unter dem
     // sie steht; Meldungen ohne eindeutigen Kopf zählen als "fremd". Ausgewertet wird in Python.
     // Sichtbar heißt: hat eine Fläche, ist nicht ausgeblendet und weder das Element noch ein Vorfahr ist vollständig durchsichtig.
+    const sichtbarGemerkt = new Map();
     const sichtbar = n => {
-        if (n.getClientRects().length === 0) return false;
-        if (n.checkVisibility && !n.checkVisibility({visibilityProperty: true, opacityProperty: true})) return false;
-        for (let e = n; e && e.nodeType === 1; e = e.parentElement) {
+        if (sichtbarGemerkt.has(n)) return sichtbarGemerkt.get(n);
+        let ja = n.getClientRects().length > 0
+            && !(n.checkVisibility && !n.checkVisibility({visibilityProperty: true, opacityProperty: true}));
+        for (let e = n; ja && e && e.nodeType === 1; e = e.parentElement) {
             const stil = getComputedStyle(e);
-            if (parseFloat(stil.opacity) === 0 || stil.visibility === 'hidden' || stil.display === 'none') return false;
+            if (parseFloat(stil.opacity) === 0 || stil.visibility === 'hidden' || stil.display === 'none') ja = false;
         }
-        return true;
+        sichtbarGemerkt.set(n, ja);
+        return ja;
     };
-    const innerste = (pruefen) => {
-        const treffer = [...doc.querySelectorAll('body *')].filter(n => sichtbar(n) && pruefen((n.innerText || '').trim()));
+    // Nur der sichtbare Text: innerText enthielte auch durchsichtige Kinder (opacity 0) eines sichtbaren Elements.
+    const sichtbarerText = n => {
+        // Zeilenumbrüche (br) und Blockelemente trennen Wörter wie bei innerText; Inline-Formatierung (b, span) nicht.
+        const teile = [], gang = doc.createTreeWalker(n, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+        for (let t = gang.nextNode(); t; t = gang.nextNode()) {
+            if (t.nodeType === 3) { if (t.parentElement && sichtbar(t.parentElement)) teile.push(t.nodeValue); }
+            else if (t.tagName === 'BR' || !getComputedStyle(t).display.startsWith('inline')) teile.push(' ');
+        }
+        return teile.join('').trim().replace(/\\s+/g, ' ');
+    };
+    // vorab: günstiger Grobtest auf innerText (enthält mindestens den sichtbaren Text), danach der genaue auf sichtbarem Text.
+    const innerste = (vorab, pruefen) => {
+        const treffer = [...doc.querySelectorAll('body *')].filter(n => vorab(n.innerText || '') && sichtbar(n) && pruefen(sichtbarerText(n)));
         return treffer.filter(n => !treffer.some(t => t !== n && n.contains(t)));
     };
-    const kopfElemente = innerste(t => /^(Mo|Di|Mi|Do|Fr|Sa|So),\\s*\\d{2}\\.\\d{2}\\.\\d{4}$/.test(t));
-    const koepfe = kopfElemente.map(n => ({text: n.innerText.trim(), geschlossen: []}));
+    const kopfElemente = innerste(t => /\\d{2}\\.\\d{2}\\.\\d{4}/.test(t), t => /^(Mo|Di|Mi|Do|Fr|Sa|So),\\s*\\d{2}\\.\\d{2}\\.\\d{4}$/.test(t));
+    const koepfe = kopfElemente.map(n => ({text: sichtbarerText(n), geschlossen: []}));
     let fremd = 0;
-    for (const n of innerste(t => /^Keine Ausgabe\\b/.test(t))) {
+    for (const n of innerste(t => t.includes('Keine Ausgabe'), t => /^Keine Ausgabe\\b/.test(t))) {
         const r = n.getBoundingClientRect(), mitte = r.left + r.width / 2;
         const passend = kopfElemente.map((k, i) => [k, i]).filter(([k]) => {
             const kopfzelle = k.closest('th, td') || k;  // die ganze Spalte, nicht nur die Breite des Datumstexts
@@ -82,7 +96,8 @@ SNAPSHOT_JS = """(label) => {
         });
         // Text der ganzen Tageszelle (Grund unter einer formatierten Überschrift) und die Menüzeile, in der die Meldung steht.
         const zelle = n.closest('td');
-        const text = (zelle && /^Keine Ausgabe\\b/.test((zelle.innerText || '').trim()) ? zelle : n).innerText.trim().replace(/\\s+/g, ' ');
+        const zellText = zelle ? sichtbarerText(zelle) : '';
+        const text = /^Keine Ausgabe\\b/.test(zellText) ? zellText : sichtbarerText(n);
         let zeile = null;
         for (let tr = n.closest('tr'); tr && !zeile; tr = tr.parentElement?.closest('tr')) {
             zeile = tr.querySelector(':scope > td.menueCell')?.innerText.trim().replace(/\\s+/g, ' ') || null;

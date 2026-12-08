@@ -1132,6 +1132,9 @@ class LesebetriebImBrowser(unittest.TestCase):
         seite = self.geschlossene_seite(zusatz='<div style="display:none">Keine Ausgabe</div>')
         self.assertEqual({t["status"] for t in LokalesPortal(seite).woche_lesen(MO)["tage"]}, {regeln.KEIN_ANGEBOT})
         # Review PR #32: Ein formatiertes Datum in einer breiten Kopfzelle zählt mit der ganzen Zelle.
+        # Datum mit Inline-Formatierung im Kopf
+        seite = self.geschlossene_seite(kopf='<th>{}</th>'.replace("{}", "<b>{}</b>"))
+        self.assertEqual({t["status"] for t in LokalesPortal(seite).woche_lesen(MO)["tage"]}, {regeln.KEIN_ANGEBOT})
         seite = self.geschlossene_seite(kopf='<th style="width:220px;text-align:left"><span>{}</span></th>',
                                         feld='<div style="text-align:center">Keine Ausgabe<br>Weihnachts-Betriebsferien</div>')
         self.assertEqual({t["status"] for t in LokalesPortal(seite).woche_lesen(MO)["tage"]}, {regeln.KEIN_ANGEBOT})
@@ -1143,6 +1146,11 @@ class LesebetriebImBrowser(unittest.TestCase):
             seite.locator("td", has_text="Keine Ausgabe").nth(4).evaluate("n => n.textContent = ''")
             return seite
 
+        def freitag_mit_gericht(seite):
+            seite.locator("td", has_text="Keine Ausgabe").nth(4).evaluate(
+                """n => n.innerHTML = '<span style="opacity:0">Keine Ausgabe</span><br>Reis'""")
+            return seite
+
         def durchsichtiger_freitag(seite):
             seite.locator("td", has_text="Keine Ausgabe").nth(4).evaluate("n => n.style.opacity = '0'")
             return seite
@@ -1151,6 +1159,8 @@ class LesebetriebImBrowser(unittest.TestCase):
             "ausgeblendet": ohne_freitag(self.geschlossene_seite(zusatz='<p style="visibility:hidden">Keine Ausgabe</p>')),
             # Review PR #32: Eine durchsichtige Meldung (opacity:0) am Freitag zählt nicht.
             "durchsichtig": durchsichtiger_freitag(self.geschlossene_seite()),
+            # Review PR #32: durchsichtige Überschrift in einer sichtbaren Freitagszelle mit Gericht.
+            "durchsichtige Überschrift": freitag_mit_gericht(self.geschlossene_seite()),
             "nur Montag": self.geschlossene_seite(tage=1),
             "Meldung ohne Tag": self.geschlossene_seite(zusatz="<p>Keine Ausgabe – Hinweis der Küche</p>"),
             # Review PR #32: Meldungen einer anderen Menüzeile, die Kita-Zeile mit umbenannten Menüzellen.

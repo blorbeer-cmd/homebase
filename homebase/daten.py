@@ -217,8 +217,10 @@ def pruefen(roh: dict) -> dict:
             if e.get("status") not in ANBIETER_STATUS:
                 raise DatenFehler(f"{ort}: unbekannter Status '{e.get('status')}'")
             eintrag["status"] = e["status"]
-            if e.get("keine_ausgabe") is True and e["status"] == "kein_angebot":
-                eintrag["keine_ausgabe"] = True
+            schliessung = e.get("keine_ausgabe")
+            if (e["status"] == "kein_angebot" and isinstance(schliessung, str) and schliessung.startswith("Keine Ausgabe")
+                    and len(schliessung) <= 200):
+                eintrag["keine_ausgabe"] = schliessung
         if "preis_cent" in e:
             if not isinstance(e["preis_cent"], int) or not 0 <= e["preis_cent"] <= MAX_PREIS_CENT:
                 raise DatenFehler(f"{ort}: Preis ungültig")

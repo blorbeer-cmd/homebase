@@ -351,7 +351,15 @@ class Ablauf(MensaMaxBasis):
                         self.assertFalse(essen["abruf_fehler"])
                     montag = self.essen(kind, NAECHSTE.isoformat())
                     self.assertEqual(montag["status"], "kein_angebot")
-                    self.assertEqual(montag["gericht"], "Keine Ausgabe (Weihnachts-Betriebsferien)")  # Grund in der App sichtbar
+                    # Review PR #32: Der Grund ist der Status (auch für zugängliche Namen), kein Gericht.
+                    self.assertEqual((montag["text"], montag["gericht"], montag.get("keine_ausgabe")),
+                                     ("Keine Ausgabe (Weihnachts-Betriebsferien)", None, True))
+        # Review PR #32: Ist der Stand veraltet, bleibt nur "Stand unbekannt", ohne Schließungsgrund.
+        self.zustand.jetzt_fest = self.zustand.jetzt() + timedelta(hours=40)
+        for kind in ("anna", "ben"):
+            montag = self.essen(kind, NAECHSTE.isoformat())
+            self.assertEqual((montag["status"], montag["text"], montag["gericht"]), ("unbekannt", "Stand unbekannt", None))
+            self.assertNotIn("keine_ausgabe", montag)
 
     def test_fehler_ohne_vorheriger_stand_ist_nie_nicht_bestellt(self):
         self.lesen.fehler.update({("anna", NAECHSTE): "MensaMax nicht eindeutig erreichbar.",

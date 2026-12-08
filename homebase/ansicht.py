@@ -110,7 +110,9 @@ def _kind_tag(daten, kind, tag, jetzt, einst, rolle, person) -> tuple[dict, list
         "hinweis_art": essen.hinweis,
     }
     if eintrag and eintrag.get("keine_ausgabe") and essen.status == regeln.KEIN_ANGEBOT:
-        essen_info["keine_ausgabe"] = True  # Schließtag laut MensaMax: die Oberfläche bietet kein Bestellen an
+        # Schließtag laut MensaMax, nur mit belastbarem Stand (KEIN_ANGEBOT gibt es nur dann): der Grund ist der Status, auch in
+        # zugänglichen Namen; die Oberfläche bietet kein Bestellen an. Veraltet bleibt es "Stand unbekannt" ohne Grund.
+        essen_info.update(text=eintrag["keine_ausgabe"], keine_ausgabe=True, gericht=None)
     if eintrag and "preis_cent" in eintrag and not essen.abruf_fehler:
         essen_info["preis_cent"] = eintrag["preis_cent"]
     if essen.hinweis:
