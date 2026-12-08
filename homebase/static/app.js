@@ -4588,7 +4588,7 @@ async function zeichneQuellen() {
         feld.value = "";
         googleListenFuer().delete(g.konto);
         googleOffen = null;
-        await neuLaden(`#g-${g.konto}-status`);
+        await neuLaden(`#g-${g.konto}-titel`);
       } catch (fehler) {
         if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
         rueck.textContent = fehler.message;
@@ -4618,7 +4618,9 @@ async function zeichneQuellen() {
       const rueck = el("p", { class: "small", role: "status" }, g.meldung || "");
       const text = { verbunden: "verbunden", fehlt: "nicht verbunden", unbekannt: "Stand unbekannt",
         neu_verbinden: "bitte neu verbinden (gehört nicht zu dieser Datenbank)" }[g.status] || g.status;
-      const zeilen = [el("h3", { class: "abschnitt" }, `Zugang „${g.konto}“: ${g.verbindung === "wartet" ? "Anmeldung läuft" : text}`), rueck];
+      // Ziel des Fokus nach „Anmeldung abschließen“: Der Bereich „Verbinden …“ ist danach zu (Review PR #31).
+      const zeilen = [el("h3", { class: "abschnitt", id: `g-${g.konto}-titel`, tabindex: "-1" },
+        `Zugang „${g.konto}“: ${g.verbindung === "wartet" ? "Anmeldung läuft" : text}`), rueck];
       if (geladen.einrichten && !geladen.ablage_fehler) {
         const client = el("textarea", { id: `g-${g.konto}-client`, rows: 3, spellcheck: "false", autocomplete: "off" });
         const datei = el("input", { id: `g-${g.konto}-datei`, type: "file", accept: ".json,application/json" });

@@ -23,6 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from homebase import access, daten, geheim, server, speicher, zugang
 from homebase.ansicht import ELTERN, FAMILIE
+from homebase.quellen import google_kalender
 from tests import test_familie, test_quellen
 from tests.test_api import CODES
 from tests.test_quellen import JETZT, familie_roh
@@ -534,6 +535,67 @@ class EinrichtenAufDemServer(unittest.TestCase):
         g = self.lesen(self.papa_fern, True)["google"][0]
         self.assertEqual((g["status"], g["verbindung"]), ("fehlt", "fehler"))
         self.verbinden(self.papa_fern, True)  # erneut verbinden geht sofort
+
+    def rueckleitung_fuer(self, start, code="guter-code"):
+        state = urllib.parse.parse_qs(urllib.parse.urlsplit(start["adresse"]).query)["state"][0]
+        return "http://127.0.0.1:8799/?" + urllib.parse.urlencode({"code": code, "state": state})
+
+    def einloesen_anhalten(self):
+        """Hält das Einlösen des ersten Codes bei Google an, bis der Test es freigibt (weitere laufen sofort)."""
+        echt, unterwegs, weiter = google_kalender.code_einloesen, threading.Event(), threading.Event()
+        aufrufe = []
+
+        def angehalten(*args, **kwargs):
+            aufrufe.append(1)
+            if len(aufrufe) == 1:
+                unterwegs.set()
+                weiter.wait(10)
+            return echt(*args, **kwargs)
+        self.enterContext(patch.object(google_kalender, "code_einloesen", angehalten))
+        return unterwegs, weiter
+
+    def abschliessen_im_hintergrund(self, adresse, ergebnis):
+        def los():
+            ergebnis.append(self.anfrage("POST", "/api/quellen/google/rueckleitung", {"adresse": adresse}, kopf=self.papa_fern,
+                                         extern=True))
+        faden = threading.Thread(target=los)
+        faden.start()
+        return faden
+
+    def test_ersetzter_versuch_meldet_keinen_fremden_erfolg(self):
+        # Review PR #31: Mama trennt und verbindet neu, während Papas Abschluss noch bei Google eingelöst wird.
+        unterwegs, weiter = self.einloesen_anhalten()
+        erster = self.verbinden(self.papa_fern, True)
+        ergebnis = []
+        faden = self.abschliessen_im_hintergrund(self.rueckleitung_fuer(erster, "erster-code"), ergebnis)
+        self.assertTrue(unterwegs.wait(5))
+        mama = {"Host": "homebase.example", access.KOPF: nachweis(email="mama@example.org")}
+        self.assertEqual(self.anfrage("DELETE", "/api/quellen/google/standard", kopf=mama, extern=True)[0].status, 200)
+        zweiter = self.verbinden(mama, True)
+        antwort, inhalt = self.anfrage("POST", "/api/quellen/google/rueckleitung", {"adresse": self.rueckleitung_fuer(zweiter)},
+                                       kopf=mama, extern=True)
+        self.assertEqual(antwort.status, 200, inhalt)
+        weiter.set()
+        faden.join(10)
+        antwort, inhalt = ergebnis[0]
+        self.assertEqual(antwort.status, 409, inhalt)  # nicht „verbunden“: das war Mamas Verbindung
+        self.assertIn("abgebrochen", json.loads(inhalt)["fehler"])
+        self.assertEqual(self.lesen(mama, True)["google"][0]["status"], "verbunden")
+
+    def test_frist_endet_mit_dem_einfuegen(self):
+        # Review PR #31: Läuft die Frist ab, während der eingefügte Code bei Google eingelöst wird, gilt der Abschluss trotzdem.
+        unterwegs, weiter = self.einloesen_anhalten()
+        start = self.verbinden(self.papa_fern, True)
+        ergebnis = []
+        faden = self.abschliessen_im_hintergrund(self.rueckleitung_fuer(start), ergebnis)
+        self.assertTrue(unterwegs.wait(5))
+        with self.zustand.google_sperre:
+            self.zustand.google_status["standard"]["bis"] = 0  # Frist abgelaufen
+        self.assertEqual(self.lesen(self.papa_intern)["google"][0]["verbindung"], "wartet")  # Statusabruf von anderem Gerät
+        weiter.set()
+        faden.join(10)
+        self.assertEqual(ergebnis[0][0].status, 200, ergebnis[0][1])
+        self.assertEqual(self.lesen(self.papa_fern, True)["google"][0]["status"], "verbunden")
 
     def test_wartende_anmeldung_verfaellt(self):
         with patch.object(server, "GOOGLE_EINFUEGEN_FRIST", -1):
@@ -1058,6 +1120,8 @@ class FernzugangEinrichtenBrowser(unittest.TestCase):
         eingabe.fill(rueck)
         s.get_by_role("button", name="Anmeldung abschließen").click()
         s.get_by_role("heading", name="Zugang „standard“: verbunden").wait_for()
+        # Der Fokus bleibt sichtbar an der Bestätigung, nicht am Seitenanfang (Review PR #31).
+        self.assertEqual(s.evaluate("document.activeElement.id"), "g-standard-titel")
         self.assertEqual(self.fehler, [])
 
 

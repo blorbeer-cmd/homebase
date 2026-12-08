@@ -863,9 +863,11 @@ class Zustand:
 
     def google_ablauf_pruefen(self, konto: str) -> None:
         """Eine Anmeldung, die auf die eingefügte Rückleitung wartet, verfällt nach GOOGLE_EINFUEGEN_FRIST: sonst sperrte sie
-        das erneute Verbinden, bis jemand „Trennen“ drückt. Nur unter google_sperre aufrufen."""
+        das erneute Verbinden, bis jemand „Trennen“ drückt. Die Frist gilt nur bis zum Einfügen: Ein Abschluss, der schon bei
+        Google eingelöst wird (kein "abschluss" mehr), verfällt nicht (Review PR #31). Nur unter google_sperre aufrufen."""
         eintrag = self.google_status.get(konto, {})
-        if eintrag.get("status") == "wartet" and eintrag.get("einfuegen") and zeit.monotonic() > eintrag.get("bis", 0):
+        if (eintrag.get("status") == "wartet" and eintrag.get("einfuegen") and "abschluss" in eintrag
+                and zeit.monotonic() > eintrag.get("bis", 0)):
             self.google_status[konto] = {"status": "fehler", "meldung": "Anmeldung abgelaufen. Bitte erneut verbinden."}
 
     @staticmethod
@@ -2291,7 +2293,8 @@ class Anfrage(BaseHTTPRequestHandler):
                         z.speicher.google_verbindung_setzen(konto, zugang.verbindung)
                 if widerrufen:
                     status, meldung = "fehler", "Inzwischen wurden alle Zugänge gelöscht. Anmeldung verworfen."
-                z.google_status[konto] = {"status": status, "meldung": meldung}
+                # Kennung bleibt am Ergebnis: So erkennt ein Abschluss, ob das Ergebnis sein eigenes ist (Review PR #31).
+                z.google_status[konto] = {"status": status, "meldung": meldung, "kennung": kennung}
 
         def fertigstellen(holen):
             try:
@@ -2304,7 +2307,7 @@ class Anfrage(BaseHTTPRequestHandler):
             except Exception:  # z. B. Datenbank nicht erreichbar: nie dauerhaft „Anmeldung läuft“
                 with z.google_sperre:  # ohne Datenbank melden, die könnte gerade die Ursache sein
                     if z.google_status.get(konto, {}).get("kennung") == kennung:
-                        z.google_status[konto] = {"status": "fehler",
+                        z.google_status[konto] = {"status": "fehler", "kennung": kennung,
                                                   "meldung": "Zugang konnte nicht gespeichert werden. Bitte erneut verbinden."}
 
         if einfuegen:
@@ -2340,6 +2343,7 @@ class Anfrage(BaseHTTPRequestHandler):
                 return self._fehler(HTTPStatus.CONFLICT, eintrag.get("meldung") if eintrag.get("status") == "fehler"
                                     else "Für diesen Zugang wartet keine Anmeldung. Bitte erneut verbinden.")
             state, fertigstellen = eintrag["abschluss"]
+            kennung = eintrag.get("kennung")
             try:
                 code = einrichten.code_aus_adresse(text, state)
             except einrichten.AdresseFalsch as f:
@@ -2353,6 +2357,8 @@ class Anfrage(BaseHTTPRequestHandler):
         fertigstellen(lambda: code)
         with z.google_sperre:
             ergebnis = z.google_status.get(konto, {})
+            if ergebnis.get("kennung") != kennung:  # inzwischen getrennt oder neu verbunden: nicht das eigene Ergebnis
+                ergebnis = {}
             antwort = {"status": ergebnis.get("status") or "fehler",
                        "meldung": ergebnis.get("meldung") or "Anmeldung wurde inzwischen abgebrochen. Bitte erneut verbinden."}
         if antwort["status"] != "verbunden":  # 409 statt 5xx: die Oberfläche hielte homebase sonst für gestört
