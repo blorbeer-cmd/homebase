@@ -145,6 +145,14 @@ angegeben. Alle Textpaare erreichen mindestens 5:1 Kontrast (Prüfung 30.11.2026
   nicht. „Tag bearbeiten“ darf während eines Essensauftrags schließen: Der Auftrag läuft weiter, und das Fenster zeigt beim Öffnen
   „Wird gesendet …“ bzw. die Rückmeldung. Ein Tipp, der im Fenster beginnt (Text markieren), schließt es nicht.
 - **Zugang** (Profil): „Angemeldet“ und „Code ändern“ stehen links untereinander, „Darstellung“ rechts; keine Lücken im Raster.
+- **Hinweise hinter „i“ (Wunsch des Nutzers vom 08.12.2026):** Erklärungen stehen nicht als Dauertext in der Oberfläche, sondern hinter
+  einem „i“ (Knopf mit Symbol, 44 px Berührungsfläche, `aria-expanded`) neben der Überschrift; der Text klappt darunter auf. **Sichtbar bleiben:**
+  Zustände und Fehler („Stand unbekannt“, „veraltet“, Abruffehler), der Grund, warum eine Aktion gesperrt ist, Texte, die vor einer
+  folgenreichen Aktion gelesen werden müssen (Vorschau, Frist, wer eine Notiz sieht, „Gilt ab“) und Schrittfolgen genau dort, wo man sie
+  gerade braucht. **Hinter „i“:** Hintergrund („Gilt für dieses Gerät“, „Ab wann ein Stand zu alt gilt“), Einrichtungsanleitungen (Google
+  verbinden), Beispiel- und Betriebsarten-Hinweise. **Weg:** Untertitel, die den Reiter oder Titel wiederholen.
+- **Abrufe (Datenstand-Fenster):** Zwei getrennte Blöcke mit Überschrift, „Kalender“ und „MensaMax“. Der Zeitraum steht im Block MensaMax; der
+  Datenstand darunter ist in denselben Gruppen aufgeteilt.
 
 **Essenskürzel:** Buchstabe des Kindes plus Zeichen, damit der Status nicht nur an der Farbe
 hängt: ✓ bestellt (grün), ✕ nicht bestellt (rot, unterstrichen), – kein Essen geplant,

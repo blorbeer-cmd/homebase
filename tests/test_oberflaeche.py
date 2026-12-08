@@ -2069,6 +2069,33 @@ class OberflaecheA6(unittest.TestCase):
             self.assertTrue(knopf.is_disabled())
         self.pruefe_ohne_ueberlauf(seite, "Datenabrufe im Beispielmodus")
 
+    def test_erklaerungen_stehen_hinter_dem_info_knopf(self):
+        seite = self.persoenliche_handyseite()
+        ansicht_oeffnen(seite, "#/profil/einstellungen")
+        knopf = seite.get_by_role("button", name="Hinweis anzeigen").first
+        knopf.wait_for()
+        self.assertEqual(knopf.get_attribute("aria-expanded"), "false")
+        text = seite.locator(f"#{knopf.get_attribute('aria-controls')}")
+        self.assertTrue(text.is_hidden())
+        self.assertGreaterEqual(min(*[knopf.bounding_box()[k] for k in ("width", "height")]), 44)
+        knopf.tap()
+        self.assertEqual(knopf.get_attribute("aria-expanded"), "true")
+        self.assertTrue(text.is_visible())
+        self.assertTrue(text.inner_text().strip())
+        knopf.tap()
+        self.assertTrue(text.is_hidden())
+        self.pruefe_ohne_ueberlauf(seite, "Info-Knopf in den Einstellungen")
+
+    def test_datenabruf_trennt_kalender_und_mensamax(self):
+        seite = self.persoenliche_handyseite()
+        seite.locator("#stand-knopf").tap()
+        kalender = seite.locator("#abruf-titel-kalender")
+        mensa = seite.locator("#abruf-titel-mensa")
+        self.assertTrue(kalender.is_visible())
+        self.assertTrue(mensa.is_visible())
+        self.assertLess(kalender.bounding_box()["y"], mensa.bounding_box()["y"])
+        self.assertEqual(seite.locator(".abruf-block").count(), 2)
+
     def pruefe_wochenkopf(self, seite, name, pfeile=None):
         """Der Wochentitel ist nie abgeschnitten oder überlagert; sichtbare Pfeile haben 44 px."""
         self.warte_bis(seite, lambda: seite.evaluate(

@@ -169,12 +169,27 @@ a { color: var(--plum); }
 }
 .stand-aktion ul { padding-left: var(--space-4); }
 .stand-aktion .problem { color: var(--berry); font-weight: 600; }
+/* Abrufe: Kalender und MensaMax sind zwei klar getrennte Blöcke; der Zeitraum steht im Block MensaMax. */
+.abruf-block { display: grid; gap: var(--space-2); }
+.abruf-block + .abruf-block { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--edge); }
+.abruf-titel, .stand-gruppe { margin: 0; font-size: var(--text-s); font-weight: 650; color: var(--muted-ink); text-transform: none; }
+.stand-gruppe { margin-top: var(--space-3); }
 .stand-aktion .abruf-gruppe { display: grid; gap: var(--space-2); justify-items: start; width: 100%; }
 .abruf-zeitraum { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .abruf-zeitraum select { min-height: var(--touch); max-width: 100%; }
 .abruf-gruppe .actions { margin: 0; }
 .panel[data-nur-lesen] { position: relative; }
 .panel[data-nur-lesen] > h2 { padding-inline-end: var(--touch); }
+/* „i“ neben einer Überschrift: sichtbar 24 px, 44 px Berührungsfläche, ohne die Zeile höher zu machen */
+.titel-zeile { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
+.titel-zeile > :is(h1, h2, h3, legend, label) { min-width: 0; }
+.info-knopf {
+  flex: none; display: inline-grid; place-items: center; width: var(--touch); height: var(--touch); margin: -10px;
+  padding: 0; border: 0; border-radius: var(--radius-s); background: transparent; color: var(--plum); cursor: pointer;
+}
+.info-knopf:hover, .info-knopf[aria-expanded="true"] { background: var(--lilac); }
+.info-text { margin: var(--space-2) 0 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--edge); border-radius: var(--radius-s); background: var(--paper); color: var(--ink); }
+.info-text[hidden] { display: none; }
 .kurzhilfe summary {
   position: absolute; inset: var(--space-2) var(--space-2) auto auto;
   display: grid; place-items: center; width: var(--touch); height: var(--touch);
@@ -656,7 +671,7 @@ a.tag-link:hover { background: var(--lilac); color: var(--plum); }
 .profil-raster { display: grid; gap: var(--space-4); align-items: start; }
 @media (min-width: 760px) { .profil-raster { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .profil-raster .panel { display: grid; gap: var(--space-2); }
-.profil-raster .panel > h2 { margin-bottom: var(--space-1); }
+.profil-raster .panel > h2, .profil-raster .panel > .titel-zeile { margin-bottom: var(--space-1); }
 /* Zugang: „Angemeldet“ und „Code ändern“ untereinander links, „Darstellung“ rechts, ohne Lücken */
 @media (min-width: 760px) {
   .zugang-raster { grid-template-rows: auto 1fr; }  /* Überhöhe der rechten Karte landet unter der linken Spalte, nicht zwischen den Karten */

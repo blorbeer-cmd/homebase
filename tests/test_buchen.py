@@ -1388,6 +1388,7 @@ class OberflaecheBuchen(BuchenBasis):
         seite = self.seite(HANDY)
         ansicht_oeffnen(seite, "#/essen/2026-12-07")
         seite.get_by_role("heading", name="Für einen Zeitraum bestellen oder abbestellen").wait_for()
+        seite.get_by_role("button", name="Hinweis anzeigen").first.click()
         self.assertIn("Echtes MensaMax", seite.locator("main").inner_text())
         seite.locator("#z-von").fill("2026-12-07")
         seite.locator("#z-bis").fill("2026-12-09")

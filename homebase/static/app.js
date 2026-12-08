@@ -240,6 +240,26 @@ function icon(name) {
   return svg;
 }
 
+// Erklärungen stehen hinter einem „i“ neben der Überschrift (Wunsch des Nutzers vom 08.12.2026). Sichtbar bleiben Zustände, Fehler,
+// Gründe für gesperrte Aktionen und alles, was vor einer folgenreichen Aktion gelesen werden muss (DESIGN.md, „Hinweise hinter i“).
+let infoZaehler = 0;
+function infoKnopf(text, name = "Hinweis anzeigen") {
+  const id = `info-${++infoZaehler}`;
+  const absatz = el("div", { class: "info-text small", id, hidden: true }, text);
+  const knopf = el("button", { type: "button", class: "info-knopf", title: name, "aria-label": name, "aria-expanded": "false", "aria-controls": id },
+    icon("info"));
+  knopf.addEventListener("click", () => {
+    absatz.hidden = !absatz.hidden;
+    knopf.setAttribute("aria-expanded", String(!absatz.hidden));
+  });
+  return { knopf, absatz };
+}
+// Überschrift (oder anderes Element) mit „i“ daneben; der Text steht darunter, solange er aufgeklappt ist.
+function mitInfo(kopf, text, name) {
+  const { knopf, absatz } = infoKnopf(text, name);
+  return [el("div", { class: "titel-zeile" }, kopf, knopf), absatz];
+}
+
 function uhrzeitAus(iso) {
   if (!iso) return "–";
   return iso.slice(11, 16);
@@ -1117,13 +1137,14 @@ function datenstand(tage, daten, offline) {
     name: quelle,
     text: `${essenTeile.length ? essenTeile.join(", ") : "aktuell"} · ${offline ? "letzter Abruf" : "zuletzt"} ${standText(letzterEssenAbruf)}`,
     problem: essenTeile.length > 0,
+    gruppe: "MensaMax",
   }];
   for (const k of kalender.values()) {
     schlechter(k.stand);
     const text = offline ? `Stand unbekannt · letzter Abruf ${standText(k.abgerufen)}`
       : k.stand === "aktuell" ? `aktuell · ${standText(k.abgerufen)}`
       : k.stand === "veraltet" ? `veraltet · ${standText(k.abgerufen)}` : "Stand unbekannt";
-    zeilen.push({ name: k.name, text, problem: offline || k.stand !== "aktuell" });
+    zeilen.push({ name: k.name, text, problem: offline || k.stand !== "aktuell", gruppe: "Kalender" });
   }
   if (offline) zeilen.unshift(zustand.offlineGrund === "server"
     ? { name: "Abruf", text: "fehlgeschlagen (Server meldet einen Fehler) – angezeigt wird der letzte Stand", problem: true }
@@ -1169,11 +1190,17 @@ function standSetzen(stand) {
   standBeispiel.textContent = beispiel ? "Beispieldaten · Abrufe sind erst mit echten Daten verfügbar." : "";
   standAktion.disabled = !abrufbar;
   if (abrufbar) { mensaStatusLaden(); abrufAktualisieren(); }
-  standListe.replaceChildren(
-    el("strong", {}, "Datenstand"),
-    el("ul", {}, stand.zeilen.map((z) => typeof z === "string"
-      ? el("li", { class: "muted" }, z)
-      : el("li", { class: z.problem ? "problem" : null }, el("span", { class: "label" }, `${z.name}: `), z.text))));
+  // Der Stand steht in denselben Gruppen wie die Abrufe darüber: Kalender, MensaMax, danach Allgemeines (Verbindung, Betriebsart).
+  const zeile = (z) => (typeof z === "string"
+    ? el("li", { class: "muted" }, z)
+    : el("li", { class: z.problem ? "problem" : null }, el("span", { class: "label" }, `${z.name}: `), z.text));
+  const gruppenListen = ["Kalender", "MensaMax"].flatMap((gruppe) => {
+    const eintraege = stand.zeilen.filter((z) => typeof z !== "string" && z.gruppe === gruppe);
+    return eintraege.length ? [el("h4", { class: "stand-gruppe" }, gruppe), el("ul", {}, eintraege.map(zeile))] : [];
+  });
+  const allgemein = stand.zeilen.filter((z) => typeof z === "string" || !z.gruppe);
+  standListe.replaceChildren(el("strong", {}, "Datenstand"), ...gruppenListen,
+    allgemein.length ? el("ul", {}, allgemein.map(zeile)) : null);
 }
 
 // ---------- Abrufe: Kalender und MensaMax (nur Eltern, nur im Lesebetrieb) ----------
@@ -2495,13 +2522,12 @@ function zeichneEssen(daten, offline) {
       auswahlFeld.focus({ preventScroll: true });
     });
     bestellen = el("section", { class: "panel", "aria-labelledby": "bestellen-titel" },
-      el("h2", { id: "bestellen-titel" }, "Bestellen und abbestellen"),
+      ...mitInfo(el("h2", { id: "bestellen-titel" }, "Bestellen und abbestellen"),
+        buchenEin ? ECHT_BUCHEN_HINWEIS : "Beispieldaten · Bestellung wird simuliert."),
       offen.length
         ? [el("ul", { class: "auswahl" }, auswahl.map((a) => a.zeile)), summe]
         : el("p", { class: "muted" }, "In dieser Woche fehlt kein bestätigtes Mittagessen."),
       wochenMeldung, el("div", { class: "actions links" }, knopf, zumAbbestellen), wochenVorschau,
-      el("p", { class: "small muted" }, buchenEin ? ECHT_BUCHEN_HINWEIS
-        : "Beispieldaten · Bestellung wird simuliert."),
       buchenEin ? mensaBereich("mensa", () => montagVon(daten.start)) : null);
     if (buchenEin) mensaStatusLaden();
   }
@@ -2558,7 +2584,7 @@ function essenHandy(daten, offline, { guthaben, bestellen, zeitraum }) {
       el("span", {}, fehlt.map(({ tag, k }) => `${k.name} · ${wochentagKurz(tag.datum)} ${datumKurz(tag.datum)}`).join(", "))),
     el("button", { type: "button", class: "nav-btn ghost", onclick: () => {
       bestellen.scrollIntoView({ block: "start" });
-      bestellen.querySelector("input, button")?.focus({ preventScroll: true });
+      bestellen.querySelector("input, button:not(.info-knopf)")?.focus({ preventScroll: true });
     } }, bestellen.matches("[data-nur-lesen]") ? "Hinweis lesen" : "Bestellen …")) : null;
   const liste = el("ol", { class: "handy-woche", "aria-label": "Mittagessen der Woche" }, daten.tage.map((tag) => {
     const gerichte = [...new Set(tag.kinder.map((k) => k.essen.gericht).filter(Boolean))];
@@ -2681,7 +2707,8 @@ function zeitraumBestellen(daten) {
   const knopf = el("button", { type: "submit", class: "primary" }, "Vorschau berechnen");
   ergebnis.meldung = meldung;
   ergebnis.knopf = knopf;
-  const erklaerung = el("p", { class: "small muted" });
+  const erklaerungInfo = infoKnopf("");  // die Erklärung wechselt mit der gewählten Aktion
+  const erklaerung = erklaerungInfo.absatz;
   const aktionen = [["bestellen", "Bestellen"], ["abbestellen", "Abbestellen"]].map(([wert, text]) => ({
     wert, feld: el("input", { type: "radio", name: "zeitraum-aktion", id: `z-aktion-${wert}`, value: wert, checked: wert === (w ? w.aktion : "bestellen") }), text }));
   const aktion = () => aktionen.find((a) => a.feld.checked).wert;
@@ -2694,7 +2721,8 @@ function zeitraumBestellen(daten) {
   const form = el("form", { class: "einstellungen", novalidate: true, "aria-labelledby": "zeitraum-titel" },
     el("h2", { id: "zeitraum-titel" }, "Für einen Zeitraum bestellen oder abbestellen"),
     el("fieldset", { class: "segment" }, el("legend", {}, "Aktion"),
-      aktionen.map((a) => el("span", { class: "segment-option" }, a.feld, el("label", { for: a.feld.id }, a.text)))),
+      aktionen.map((a) => el("span", { class: "segment-option" }, a.feld, el("label", { for: a.feld.id }, a.text))),
+      erklaerungInfo.knopf),
     erklaerung,
     el("fieldset", { class: "haken-gruppe" }, el("legend", {}, "Kinder"),
       kinderFelder.map((k) => el("span", { class: "haken" }, k.feld, el("label", { for: k.feld.id }, k.name)))),
@@ -3221,14 +3249,14 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
       el("ul", { class: "schnell" }, tag.kinder.map((k) => el("li", {}, el("span", { class: "t-titel" }, k.name),
         el("span", { class: "schnell-knoepfe" }, ausnahmeLink("krank", "Krank", k), ausnahmeLink("spaeter_bringen", "Später bringen", k),
           ausnahmeLink("frueher_abholen", "Früher abholen", k), ausnahmeLink("zustaendigkeit", "Wer bringt/holt", k)))))),
-    el("section", { class: "dialog-abschnitt" }, el("h3", {}, "Mittagessen"),
+    el("section", { class: "dialog-abschnitt" },
+      ...mitInfo(el("h3", {}, "Mittagessen"), zustand.buchen ? ECHT_BUCHEN_HINWEIS : zustand.lesebetrieb
+        ? "Bestellen und Abbestellen bitte direkt in MensaMax."
+        : "Bestellen und Abbestellen laufen über den MensaMax-Simulator (Beispieldaten)."),
       el("ul", { class: "schnell" }, essenZeilen),
       el("p", { class: "small essen-sendet", role: "status" },
         zustand.essenAuftragLaeuft ? "Ein Essensauftrag wird gesendet … Weitere Essensaktionen sind so lange gesperrt."
-          : standVeraltet ? "Der aktuelle Stand konnte nicht geladen werden. Essensaktionen sind gesperrt, bis er geladen ist." : ""),
-      el("p", { class: "small muted" }, zustand.buchen ? ECHT_BUCHEN_HINWEIS : zustand.lesebetrieb
-        ? "Bestellen und Abbestellen bitte direkt in MensaMax."
-        : "Bestellen und Abbestellen laufen über den MensaMax-Simulator (Beispieldaten).")),
+          : standVeraltet ? "Der aktuelle Stand konnte nicht geladen werden. Essensaktionen sind gesperrt, bis er geladen ist." : "")),
     terminAbschnitt(tag, standVeraltet)].filter(Boolean));
   if (!dialog.open) {
     // Hat die Ansicht den Auslöser inzwischen neu gezeichnet (z. B. nach einer Buchung), geht der Fokus an sein Gegenstück
@@ -3269,14 +3297,14 @@ function terminAbschnitt(tag, standVeraltet) {
   const kalenderUnklar = (tag.kalender || []).map((k) => standVeraltet ? { ...k, stand: "unbekannt", letzterAbruf: k.abgerufen } : k)
     .filter((k) => k.stand !== "aktuell");
   const keineKalender = standVeraltet && !kalenderUnklar.length;
-  return el("section", { class: "dialog-abschnitt", "data-abschnitt": "termine" }, el("h3", {}, "Termine"),
+  return el("section", { class: "dialog-abschnitt", "data-abschnitt": "termine" },
+    ...mitInfo(el("h3", {}, "Termine"), "Neue Termine tragt ihr im Kalender ein; homebase zeigt sie hier an."),
     kalenderUnklar.length ? el("p", { class: "small kalender-unklar" }, `Kalenderstand: ${kalenderUnklar.map((k) =>
       `${k.name} ${k.stand === "veraltet" ? "veraltet" : `Stand unbekannt${k.letzterAbruf ? ` (letzter Abruf ${standText(k.letzterAbruf)})` : ""}`}`).join(", ")}. Die Liste kann unvollständig sein.`)
       : keineKalender ? el("p", { class: "small kalender-unklar" }, "Kalenderstand: Stand unbekannt. Die Liste kann unvollständig sein.") : null,
     standVeraltet ? null : kalenderEinzel(kalenderUnklar.length > 0),
     termine.length || entfallen.length ? el("ul", { class: "schnell" }, termine, entfallen)
-      : el("p", { class: "small muted" }, kalenderUnklar.length || keineKalender ? "Keine Termine bekannt." : "Keine Termine."),
-    el("p", { class: "small muted" }, "Neue Termine tragt ihr im Kalender ein; homebase zeigt sie hier an."));
+      : el("p", { class: "small muted" }, kalenderUnklar.length || keineKalender ? "Keine Termine bekannt." : "Keine Termine."));
 }
 
 function terminAbschnittErsetzen(dialog, tag, standVeraltet) {
@@ -3528,7 +3556,7 @@ function profilKopf(bereich, titel, untertitel, id) {
   // Persönliches Handy: kompakter Kopf wie in der Übersicht (nur der Titel, keine Unterzeile, flache Abschnitte statt Karten)
   const kopf = persoenlichesHandy()
     ? el("header", { class: "handy-kopf profil-kopf" }, el("h1", { class: "handy-seitentitel", id }, titel))
-    : el("div", { class: "view-head" }, el("div", {}, el("h1", { id }, titel), el("p", { class: "sub" }, untertitel)));
+    : el("div", { class: "view-head" }, el("div", {}, untertitel ? mitInfo(el("h1", { id }, titel), untertitel) : el("h1", { id }, titel)));
   return [zustand.rolle === "eltern" ? unterReiter("Profil", PROFIL_REITER, bereich) : null, kopf].filter(Boolean);
 }
 
@@ -3552,7 +3580,8 @@ function zeichneZugang() {
   const schema = schemaLesen();
   const optionen = [["system", "Systemdesign"], ["light", "Hell"], ["dark", "Dunkel"]];
   const darstellung = el("section", { class: "panel", "aria-labelledby": "darstellung-titel" },
-    el("h2", { id: "darstellung-titel" }, "Darstellung"),
+    ...mitInfo(el("h2", { id: "darstellung-titel" }, "Darstellung"),
+      "Gilt für dieses Gerät. Dashboard: große Übersicht für den Bildschirm in der Küche, alle Funktionen bleiben."),
     el("fieldset", { class: "segment" },
       el("legend", {}, "Farbschema"),
       optionen.map(([wert, text]) => {
@@ -3568,21 +3597,20 @@ function zeichneZugang() {
         const feld = el("input", { type: "radio", name: "ansichtsart", id, value: wert, checked: dashboardAktiv() === (wert === "dashboard") });
         feld.addEventListener("change", () => dashboardSetzen(wert === "dashboard"));
         return el("span", { class: "segment-option" }, feld, el("label", { for: id }, text));
-      })),
-    el("p", { class: "small muted" }, "Gilt für dieses Gerät. Dashboard: große Übersicht für den Bildschirm in der Küche, alle Funktionen bleiben."));
+      })));
 
   const konto = el("section", { class: "panel", "aria-labelledby": "konto-titel" },
-    el("h2", { id: "konto-titel" }, "Angemeldet"),
+    FERNZUGANG ? mitInfo(el("h2", { id: "konto-titel" }, "Angemeldet"),
+      "Von unterwegs, angemeldet über Cloudflare. Abmelden beendet auch die Anmeldung bei Cloudflare.") : el("h2", { id: "konto-titel" }, "Angemeldet"),
     el("p", {}, zustand.person ? `Persönlicher Zugang · ${zustand.person.name}` :
       eltern ? "Zugang Eltern – alle Angaben und Einstellungen." : "Zugang Küchentablet – alles für den Alltag; Familie, Quellen und Einstellungen nur mit Eltern-Zugang."),
-    FERNZUGANG ? el("p", { class: "small muted" }, "Von unterwegs, angemeldet über Cloudflare. Abmelden beendet auch die Anmeldung bei Cloudflare.") : null,
     el("div", { class: "actions links" }, el("button", { type: "button", class: "ghost", onclick: abmelden }, "Abmelden")));
 
   const zugang = FERNZUGANG ? geraetKarte() : eltern ? zugangKarte() : el("section", { class: "panel", "aria-labelledby": "zugang-titel" },
-    el("h2", { id: "zugang-titel" }, "Zugangscode"),
-    el("p", { class: "small" }, "Den Code des Familienbildschirms legen die Eltern beim Start von homebase fest."));
+    ...mitInfo(el("h2", { id: "zugang-titel" }, "Zugangscode"),
+      "Den Code des Familienbildschirms legen die Eltern beim Start von homebase fest."));
 
-  inhalt.replaceChildren(...profilKopf("zugang", "Profil", "Dein Zugang und die Darstellung auf diesem Gerät"),
+  inhalt.replaceChildren(...profilKopf("zugang", "Profil", null),
     el("div", { class: "profil-raster zugang-raster" }, konto, darstellung, zugang));
 }
 
@@ -3604,11 +3632,11 @@ function geraetKarte() {
     status.textContent = text();
   });
   return el("section", { class: "panel", "aria-labelledby": "geraet-titel" },
-    el("h2", { id: "geraet-titel" }, "Dieses Gerät"),
+    ...mitInfo(el("h2", { id: "geraet-titel" }, "Dieses Gerät"),
+      "Nur auf eigenen Geräten einschalten, nie an fremden Rechnern. Beim Abmelden wird es ausgeschaltet "
+      + "und der gespeicherte Stand gelöscht. Zugangscodes gibt es nur im Heimnetz."),
     el("p", {}, el("span", { class: "haken" }, feld, el("label", { for: "offline-erlaubt" }, "Das ist mein Gerät: letzten Stand offline speichern"))),
-    status,
-    el("p", { class: "small muted" }, "Nur auf eigenen Geräten einschalten, nie an fremden Rechnern. Beim Abmelden wird es ausgeschaltet "
-      + "und der gespeicherte Stand gelöscht. Zugangscodes gibt es nur im Heimnetz."));
+    status);
 }
 
 // Der Server prüft den bisherigen Code und speichert nur einen Hash.
@@ -3616,7 +3644,9 @@ function zugangKarte() {
   const persoenlich = Boolean(zustand.person);
   const meldung = el("p", { class: "form-meldung", role: "alert" });
   const status = el("p", { class: "small ok-text", role: "status" });
-  const info = el("p", { class: "small muted" }, "Lädt …");
+  const info = el("p", { class: "small muted" }, "Lädt …");  // nur Zustand: lädt, nicht möglich, Fehler
+  const hilfe = infoKnopf("");  // die Erklärung, sobald der Code änderbar ist
+  hilfe.knopf.hidden = true;
   const feld = (id, name, autocomplete) => el("input", { id, name, type: "password", autocomplete, required: true, maxlength: 200 });
   const form = el("form", { class: "einstellungen", novalidate: true, hidden: true },
     el("label", { for: "z-aktuell" }, "Bisheriger Code"),
@@ -3629,9 +3659,12 @@ function zugangKarte() {
     el("div", { class: "actions links" }, el("button", { type: "submit", class: "primary" }, "Code ändern")));
   const sitzung = zustand.sitzung;
   const infoSetzen = (z) => {
-    info.textContent = z.aenderbar
-      ? `${persoenlich ? "Gilt für deinen Zugang." : "Gilt für beide Eltern."} Nach dem Ändern werden andere Geräte mit diesem Zugang abgemeldet.${z.geaendert ? ` Zuletzt geändert: ${standText(z.geaendert)}.` : ""}`
+    info.textContent = z.aenderbar ? ""
       : "Ändern ist hier noch nicht möglich: Für homebase ist kein Speicherort (Datenordner) eingerichtet. Der Code gilt so, wie er beim Start festgelegt wurde.";
+    info.hidden = z.aenderbar;
+    hilfe.absatz.textContent = `${persoenlich ? "Gilt für deinen Zugang." : "Gilt für beide Eltern."} Nach dem Ändern werden andere Geräte mit diesem Zugang abgemeldet.${z.geaendert ? ` Zuletzt geändert: ${standText(z.geaendert)}.` : ""}`;
+    hilfe.knopf.hidden = !z.aenderbar;
+    if (!z.aenderbar) hilfe.absatz.hidden = true;
     form.hidden = !z.aenderbar;
   };
   api("/api/zugangscode").then((z) => { if (sitzung === zustand.sitzung) infoSetzen(z); }).catch((fehler) => {
@@ -3664,7 +3697,8 @@ function zugangKarte() {
     }
   });
   return el("section", { class: "panel", "aria-labelledby": "zugang-titel" },
-    el("h2", { id: "zugang-titel" }, persoenlich ? "Persönlichen Code ändern" : "Eltern-Code ändern"), info, form);
+    el("div", { class: "titel-zeile" }, el("h2", { id: "zugang-titel" }, persoenlich ? "Persönlichen Code ändern" : "Eltern-Code ändern"), hilfe.knopf),
+    hilfe.absatz, info, form);
 }
 
 const ZEITRAEUME = [["2w", "2 Wochen"], ["1m", "1 Monat"], ["3m", "3 Monate"], ["6m", "6 Monate"], ["12m", "12 Monate"]];
@@ -3687,8 +3721,8 @@ function automatikKarte() {
   // Erst nach dem Laden speicherbar: Ohne geladenen Stand könnten Standardwerte eine gespeicherte Einstellung überschreiben.
   const speichern = el("button", { type: "submit", class: "primary", disabled: true }, "Automatik speichern");
   const form = el("form", { class: "einstellungen", novalidate: true, "aria-labelledby": "automatik-titel" },
-    el("h2", { id: "automatik-titel" }, "Essen automatisch bestellen"),
-    el("p", { class: "small muted" }, "Jeden Montag ab 6:30 Uhr bestellt homebase bei MensaMax die Essen für eine Woche im Voraus: "
+    ...mitInfo(el("h2", { id: "automatik-titel" }, "Essen automatisch bestellen"),
+      "Jeden Montag ab 6:30 Uhr bestellt homebase bei MensaMax die Essen für eine Woche im Voraus: "
       + "nur an Tagen mit Kita und Essen laut Wochenrhythmus und ohne Ausnahme (krank, Schließtag, isst nicht mit). "
       + "homebase bestellt nur, bestellt nie ab, und prüft jeden Tag einzeln und danach in MensaMax."),
     el("p", {}, el("span", { class: "haken" }, ein, el("label", { for: "a-ein" }, "Automatisch bestellen"))),
@@ -3880,25 +3914,29 @@ function automatikKarte() {
 function einstellungenKarte() {
   const meldung = el("p", { class: "form-meldung", role: "alert" });
   const status = el("p", { class: "small ok-text", role: "status" });
+  const speicherHilfe = infoKnopf("Mit Datenordner bleiben die Werte nach einem Neustart erhalten.");
   const feld = (id, name, typ, attrs) => el("input", { id, name, type: typ, required: true, ...attrs });
-  const gruppe = (titel, ...teile) => el("fieldset", { class: "gruppe" }, el("legend", {}, titel), ...teile);
+  // Gruppe mit Titel und optionaler Erklärung hinter einem „i“ im Titel.
+  const gruppe = (titel, hinweis, ...teile) => {
+    if (!hinweis) return el("fieldset", { class: "gruppe" }, el("legend", {}, titel), ...teile);
+    const { knopf, absatz } = infoKnopf(hinweis);
+    return el("fieldset", { class: "gruppe" }, el("legend", {}, el("span", { class: "titel-zeile" }, titel, knopf)), absatz, ...teile);
+  };
   const form = el("form", { class: "einstellungen einstellungen-gruppen", novalidate: true, "aria-labelledby": "einstellungen-titel" },
-    gruppe("Aktualität",
-      el("p", { class: "muted small" }, "Ab wann ein Stand als zu alt gilt."),
+    gruppe("Aktualität", "Ab wann ein Stand als zu alt gilt.",
       el("label", { for: "e-mensamax" }, "Essensstatus zu alt nach (Stunden)"),
       feld("e-mensamax", "mensamax_max_alter_stunden", "number", { min: 1, max: 168, step: 1, inputmode: "numeric" }),
       el("label", { for: "e-kalender" }, "Kalender zu alt nach (Minuten)"),
       feld("e-kalender", "kalender_max_alter_minuten", "number", { min: 1, max: 1440, step: 1, inputmode: "numeric" })),
     zustand.lesebetrieb ? gruppe("Kalender-Abruf",
+      "Je länger der Zeitraum, desto mehr Termine speichert homebase auf diesem PC (auch Titel persönlicher Kalender). Die Änderung gilt ab dem nächsten Abruf (z. B. „Kalender abrufen“ beim Datenstand).",
       el("label", { for: "e-zeitraum" }, "Kalender abrufen für den Zeitraum ab dieser Woche"),
-      el("select", { id: "e-zeitraum", name: "kalender_zeitraum" }, ZEITRAEUME.map(([wert, text]) => el("option", { value: wert }, text))),
-      el("p", { class: "small muted" }, "Je länger der Zeitraum, desto mehr Termine speichert homebase auf diesem PC (auch Titel persönlicher Kalender). Die Änderung gilt ab dem nächsten Abruf (z. B. „Kalender abrufen“ beim Datenstand).")) : null,
-    gruppe("Erinnerung",
+      el("select", { id: "e-zeitraum", name: "kalender_zeitraum" }, ZEITRAEUME.map(([wert, text]) => el("option", { value: wert }, text)))) : null,
+    gruppe("Erinnerung", null,
       el("label", { for: "e-erinnerung" }, "Erinnerung am Vortag um"),
       feld("e-erinnerung", "erinnerung_vortag", "time", {}),
       el("p", { class: "small muted" }, "Erinnerungen werden noch nicht verschickt.")),
-    gruppe("Kita-Fristen fürs Mittagessen",
-      el("p", { class: "small muted" }, "Leer lassen, solange die Frist nicht bekannt ist. Die Vorschau beim Planen nennt sie dann."),
+    gruppe("Kita-Fristen fürs Mittagessen", "Leer lassen, solange die Frist nicht bekannt ist. Die Vorschau beim Planen nennt sie dann.",
       el("div", { class: "fristen" },
         el("div", { class: "feld" }, el("label", { for: "e-best-tage" }, "Bestellen: Tage vorher"),
           el("input", { id: "e-best-tage", name: "bestellen_tage_vorher", type: "number", min: 0, max: 14, step: 1, inputmode: "numeric" })),
@@ -3908,9 +3946,8 @@ function einstellungenKarte() {
           el("input", { id: "e-abb-tage", name: "abbestellen_tage_vorher", type: "number", min: 0, max: 14, step: 1, inputmode: "numeric" })),
         el("div", { class: "feld" }, el("label", { for: "e-abb-bis" }, "Abbestellen: bis Uhrzeit"),
           el("input", { id: "e-abb-bis", name: "abbestellen_bis", type: "time" })))),
-    el("p", { class: "small muted" }, "Mit Datenordner bleiben die Werte nach einem Neustart erhalten."),
     meldung, status,
-    el("div", { class: "actions links" }, el("button", { type: "submit", class: "primary" }, "Speichern")));
+    el("div", { class: "actions links" }, el("button", { type: "submit", class: "primary" }, "Speichern"), speicherHilfe.knopf), speicherHilfe.absatz);
   const sitzung = zustand.sitzung;
   form.setAttribute("aria-busy", "true");
   let geladen = null;  // Stand beim Laden: der Server übernimmt nur die hier geänderten Felder
@@ -4104,7 +4141,7 @@ async function zeichneFamilie(r) {
   const nr = ++familieNummer;
   const hash = location.hash;
   const aktuell = () => sitzung === zustand.sitzung && nr === familieNummer && location.hash === hash;
-  const kopf = profilKopf("familie", "Familie", "Kinder, Erwachsene und ihre Kalender");
+  const kopf = profilKopf("familie", "Familie", null);
   const stehtSchon = Boolean(inhalt.querySelector(".familie-layout"));
   const geladen = await familieLaden(kopf, aktuell, stehtSchon);
   if (!geladen) return;
@@ -4116,8 +4153,8 @@ async function zeichneFamilie(r) {
   let detail;
   if (!auswahl) {
     detail = el("section", { class: "panel familie-detail familie-leer" },
-      el("p", { class: "muted nur-pc" }, "Wähle ein Kind, eine Person oder einen Kalender, um Angaben zu ändern."),
-      el("p", { class: "small muted" }, "Neue Kinder haben zunächst an keinem Tag Kita; den Wochenrhythmus unter Profil → Einstellungen pflegen. Termine erscheinen nach „Kalender abrufen“ beim Datenstand, das Essen nach „MensaMax abrufen“."));
+      ...mitInfo(el("p", { class: "muted nur-pc" }, "Wähle ein Kind, eine Person oder einen Kalender, um Angaben zu ändern."),
+        "Neue Kinder haben zunächst an keinem Tag Kita; den Wochenrhythmus unter Profil → Einstellungen pflegen. Termine erscheinen nach „Kalender abrufen“ beim Datenstand, das Essen nach „MensaMax abrufen“."));
   } else {
     detail = familieDetail(geladen, auswahl, aktuell, rueckmeldung);
   }
@@ -4396,8 +4433,7 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
       textFeld("fd-name", "Name", k.name, (v) => { k.name = v; }),
       textFeld("fd-kuerzel", "Kürzel (bis 3 Zeichen)", k.kuerzel, (v) => { k.kuerzel = v; }, { maxlength: 3 }),
       textFeld("fd-emails", "E-Mail-Adressen für Einladungen (optional)", emailsText(k.emails), (v) => { k.emails = emailsListe(v); }),
-      el("h3", { class: "abschnitt" }, "Essen (MensaMax)"),
-      el("p", { class: "small muted" }, "Wie bei der Anmeldung in MensaMax."),
+      ...mitInfo(el("h3", { class: "abschnitt" }, "Essen (MensaMax)"), "Wie bei der Anmeldung in MensaMax."),
       textFeld("fd-projekt", "Projekt", mm.projekt, mmSetzen("projekt")),
       textFeld("fd-einrichtung", "Einrichtung", mm.einrichtung, mmSetzen("einrichtung")),
       textFeld("fd-benutzer", "Benutzer", mm.benutzer, mmSetzen("benutzer"), { autocomplete: "off" }),
@@ -4428,9 +4464,9 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
       textFeld("fd-name", "Name", person.name, (v) => { person.name = v; }),
       auswahlFeld("fd-art", "Rolle", PERSONEN_ARTEN, person.art, (v) => { person.art = v; }),
       textFeld("fd-emails", "E-Mail-Adressen (Google-Konto, Einladungen)", emailsText(person.emails), (v) => { person.emails = emailsListe(v); }),
-      el("p", { class: "small muted" }, "Über die E-Mail-Adressen ordnet homebase Einladungen im Kalender zu."),
       el("h3", { class: "abschnitt" }, `Kalender von ${person.name || "dieser Person"}`),
-      w.kalender.length ? null : el("p", { class: "small muted" }, "Noch kein eigener Kalender. homebase liest nur Kalender, die hier oder bei „Gemeinsame Kalender“ zugeordnet sind."),
+      w.kalender.length ? null : mitInfo(el("p", { class: "small muted" }, "Noch kein eigener Kalender."),
+        "homebase liest nur Kalender, die hier oder bei „Gemeinsame Kalender“ zugeordnet sind."),
       w.kalender.map((k, i) => {
         const p = `fd-k${i}`;
         return el("fieldset", { class: "gruppe" }, el("legend", {}, k.name || "Neuer Kalender"),
@@ -4453,7 +4489,6 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
 
   function kalenderFelder() {
     return [
-      el("p", { class: "small muted" }, "Termine eines Familienkalenders gehören den eingeladenen Personen und Kindern."),
       textFeld("fd-name", "Name in homebase", w.name, (v) => { w.name = v; }),
       zuordnungFeld(w, "fd-person", null),
       w.art === "familie" ? null : [
@@ -4754,8 +4789,14 @@ async function zeichneQuellen() {
   }
 
   function googleKarte() {
-    const teile = [el("h2", { id: "google-titel" }, "Google Kalender"),
-      el("p", { class: "small muted" }, "homebase bekommt nur zwei Leserechte: Termine lesen und die Liste der Kalender lesen. Im Kalender wird nichts geändert. Welche Kalender gelesen werden, legst du unter „Familie“ bei der jeweiligen Person fest.")];
+    // Die Erklärung (nur zwei Leserechte) bleibt über das „i“ erreichbar; mit der Schrittfolge, was zu tun ist.
+    const teile = [...mitInfo(el("h2", { id: "google-titel" }, "Google Kalender"),
+      el("div", {}, el("p", {}, "homebase bekommt nur zwei Leserechte: Termine lesen und die Liste der Kalender lesen. Im Kalender wird nichts geändert. Welche Kalender gelesen werden, legst du unter „Familie“ bei der jeweiligen Person fest."),
+        el("p", {}, el("strong", {}, "So verbindest du Google:")),
+        el("ol", {},
+          el("li", {}, "Im Bereich zum Verbinden die Client-Datei von Google auswählen und „Mit Google verbinden“ tippen."),
+          el("li", {}, "Bei Google zustimmen. Danach zeigt der Browser „Seite nicht erreichbar“; die ganze Adresse kopieren und hier einfügen."),
+          el("li", {}, "Unter „Familie“ bei der Person den Kalender zuordnen."))))];
     if (!geladen.lesebetrieb) {
       // Beispielbetrieb: keine echten Zugänge (eigener Datenordner, darf ins Heimnetz).
       teile.push(el("p", { class: "small" }, "Google lässt sich nur mit echten Daten verbinden, nicht in der Demo."));
@@ -4835,8 +4876,7 @@ async function zeichneQuellen() {
 
   function mensamaxKarte() {
     return el("section", { class: "panel", "aria-labelledby": "mensamax-titel" },
-      el("h2", { id: "mensamax-titel" }, "MensaMax"),
-      el("p", { class: "small muted" }, "Konto und Kennwort trägst du beim jeweiligen Kind unter „Familie“ ein."),
+      ...mitInfo(el("h2", { id: "mensamax-titel" }, "MensaMax"), "Konto und Kennwort trägst du beim jeweiligen Kind unter „Familie“ ein."),
       el("ul", { class: "familie-liste-eintraege" }, geladen.kinder.map((k) => {
         const s = eintragStatus(geladen, "kind", k);
         return el("li", {}, el("a", { class: "familie-zeile", href: `#/profil/familie/kind/${encodeURIComponent(k.id)}` },
@@ -5269,8 +5309,8 @@ async function zeichnePlanen(vorgabe = null, bereich = "ausnahmen") {
   const kopf = bereich === "rhythmus"
     ? [unterReiter("Profil", PROFIL_REITER, "einstellungen"), persoenlichesHandy()
       ? el("header", { class: "handy-kopf profil-kopf" }, zurueck, el("h1", { class: "handy-seitentitel" }, "Wochenrhythmus"))
-      : el("div", { class: "view-head" }, el("div", {}, el("h1", {}, "Wochenrhythmus"),
-        el("p", { class: "sub" }, "Die übliche Woche: Kita, Bringen, Abholen, Essen und Arbeitszeiten")), zurueck)]
+      : el("div", { class: "view-head" }, el("div", {}, ...mitInfo(el("h1", {}, "Wochenrhythmus"),
+        "Die übliche Woche: Kita, Bringen, Abholen, Essen und Arbeitszeiten")), zurueck)]
     : handy ? [organisierenTabs(bereich), el("header", { class: "handy-kopf" },
     formularSeite ? el("a", { class: "handy-zurueck", href: "#/organisieren/ausnahmen" }, icon("links"), "Ausnahmen") : null,
     el("h1", { class: "handy-seitentitel" }, formularSeite ? "Neue Ausnahme" : "Ausnahmen"))]
@@ -5739,8 +5779,7 @@ function rhythmusKarte(planung) {
       el("span", { class: "rhythmus-tagname" }, el("strong", {}, kurz), anders ? el("small", { class: "rhythmus-geaendert" }, "Geändert") : null),
       el("span", { class: "rhythmus-zusammenfassung" }, tagZusammenfassung(t)), icon("rechts")));
     }));
-    ansicht.replaceChildren(el("h3", { class: "rhythmus-ueberschrift" }, "Woche"),
-      el("p", { class: "small muted" }, "Einen Tag wählen, um ihn zu ändern."), liste);
+    ansicht.replaceChildren(...mitInfo(el("h3", { class: "rhythmus-ueberschrift" }, "Woche"), "Einen Tag wählen, um ihn zu ändern."), liste);
   }
 
   const tagTitel = el("h3", { class: "rhythmus-tagtitel", id: "rhythmus-tagtitel", tabindex: "-1", "aria-live": "polite" });
@@ -5844,8 +5883,8 @@ function rhythmusKarte(planung) {
 
   const speichern = el("button", { type: "submit", class: "primary" }, "Woche speichern");
   const form = el("form", { class: "einstellungen", novalidate: true, "aria-labelledby": "rhythmus-titel" },
-    el("h2", { id: "rhythmus-titel" }, "Woche bearbeiten"),
-    el("p", { class: "small muted" }, `Die übliche Woche: Kita-Zeiten, wer bringt und abholt, Mittagessen und Arbeitszeiten. Gespeicherte Versionen gelten ab: ${planung.versionen.map(datumKurz).join(", ") || "–"}`),
+    ...mitInfo(el("h2", { id: "rhythmus-titel" }, "Woche bearbeiten"),
+      `Die übliche Woche: Kita-Zeiten, wer bringt und abholt, Mittagessen und Arbeitszeiten. Gespeicherte Versionen gelten ab: ${planung.versionen.map(datumKurz).join(", ") || "–"}`),
     feldZeile("Gilt ab", "r-ab", ab, "Ab diesem Tag gilt die neue Woche. Frühere Tage bleiben, wie sie waren."),
     vorlageHinweis, ansicht, meldung,
     el("div", { class: "actions links rhythmus-speichern" }, speichern), status);
