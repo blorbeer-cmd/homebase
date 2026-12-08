@@ -18,7 +18,7 @@ from contextlib import closing, contextmanager, nullcontext
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import daten as daten_modul, familie as familie_modul
+from . import daten as daten_modul, familie as familie_modul, regeln
 from .quellen import konfiguration
 
 DATEI = "homebase.sqlite3"
@@ -285,7 +285,7 @@ class Speicher:
         with self._verbindung() as db:
             for kind, konto in konten.items():
                 essen += db.execute("""
-                    SELECT e.kind, e.datum, e.abgerufen, e.status, e.gericht, e.preis_cent FROM abruf_essen e
+                    SELECT e.kind, e.datum, e.abgerufen, e.status, e.gericht, e.preis_cent, e.hinweis FROM abruf_essen e
                     WHERE e.kind = ? AND e.konto = ? AND e.abgerufen = (SELECT abgerufen FROM abruf_essen
                           WHERE kind = e.kind AND datum = e.datum AND konto = e.konto
                           ORDER BY julianday(abgerufen) DESC LIMIT 1)
@@ -300,13 +300,17 @@ class Speicher:
         kinder = {k["id"] for k in roh.get("kinder", [])}
         bekannt = kinder | {p["id"] for p in roh.get("personen", [])}
         eintraege = []
-        for kind, datum, abgerufen, status, gericht, preis in essen:
+        for kind, datum, abgerufen, status, gericht, preis, hinweis in essen:
             if kind not in kinder:
                 continue
             eintrag = {"kind": kind, "datum": datum, "abgerufen": abgerufen}
             if status is None:
                 eintrag["abruf_fehler"] = True
             else:
+                # Ohne Angebot nennt MensaMax manchmal den Grund ("Keine Ausgabe (Betriebsferien)"). Er wird zum Status des Tages,
+                # solange der Stand belastbar ist (ansicht.py), nie zum Gericht.
+                if status == regeln.KEIN_ANGEBOT and isinstance(hinweis, str) and hinweis.startswith("Keine Ausgabe"):
+                    eintrag["keine_ausgabe"] = hinweis[:200]
                 eintrag.update(status=status, gericht=gericht)
                 if preis is not None:
                     eintrag["preis_cent"] = preis
