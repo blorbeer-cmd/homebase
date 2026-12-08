@@ -4558,10 +4558,13 @@ async function zeichneQuellen() {
   // inzwischen neuen Verbindung verschwinden (Review PR #31). Gilt bis zur nächsten eigenen Aktion an diesem Zugang.
   const eigeneMeldung = new Map();
 
+  let neuLadenNr = 0;  // nur die Antwort des zuletzt gestarteten Abrufs zeichnet (Review PR #31)
   async function neuLaden(fokus) {
+    const nr = ++neuLadenNr;
     try {
       const neu = await api("/api/familie");
-      if (!aktuell()) return;
+      // Eine ältere Antwort (z. B. „Status aktualisieren“ vor dem Abschluss) überschreibt keinen neueren Stand.
+      if (!aktuell() || nr !== neuLadenNr) return;
       Object.assign(geladen, neu);
       // Eine Kalenderliste gilt nur für die Verbindung, mit der sie geladen wurde: nach Trennen, beim Neu-Verbinden
       // und bei "bitte neu verbinden" verwerfen, damit kein Kalender eines vorigen Kontos wählbar bleibt.
@@ -4570,6 +4573,7 @@ async function zeichneQuellen() {
       googleOffen = null;
     } catch (fehler) {
       if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
+      if (nr !== neuLadenNr) return;
       const ziel = document.getElementById("quellen-meldung");
       if (ziel) ziel.textContent = fehler.message;
     }

@@ -8,6 +8,7 @@ import io
 import ipaddress
 import json
 import os
+import sqlite3
 import tempfile
 import threading
 import time
@@ -609,6 +610,27 @@ class EinrichtenAufDemServer(unittest.TestCase):
         self.assertIn("Profil → Quellen", json.loads(inhalt)["fehler"])
         self.assertIsNone(geheim.fuer_datenordner(self.zustand.speicher, self.ablage).lesen("google/standard"))
 
+    def test_fehlgeschlagener_start_sperrt_nicht(self):
+        # Review PR #31: Fällt die Datenbank beim Start kurz aus, bleibt keine Anmeldung im Wartestatus hängen.
+        echt = self.zustand.speicher.widerruf_stand
+        aufrufe = []
+
+        def einmal_kaputt():
+            aufrufe.append(1)
+            if len(aufrufe) == 1:
+                raise sqlite3.OperationalError("database is locked")
+            return echt()
+        with patch.object(self.zustand.speicher, "widerruf_stand", einmal_kaputt):
+            client = json.dumps({"installed": {"client_id": "id", "client_secret": "geheim"}})
+            try:
+                antwort, _ = self.anfrage("POST", "/api/quellen/google/verbinden", {"konto": "standard", "client": client},
+                                          kopf=self.papa_fern, extern=True)
+                self.assertNotEqual(antwort.status, 200)
+            except (http.client.HTTPException, ConnectionError):
+                pass  # abgebrochene Anfrage: Hauptsache, danach ist nichts hängen geblieben
+            self.assertNotEqual(self.zustand.google_status.get("standard", {}).get("status"), "wartet")
+            self.verbinden(self.papa_fern, True)  # erneut verbinden geht sofort
+
     def test_wartende_anmeldung_verfaellt(self):
         with patch.object(server, "GOOGLE_EINFUEGEN_FRIST", -1):
             self.verbinden(self.papa_fern, True)
@@ -1175,12 +1197,27 @@ class FernzugangEinrichtenBrowser(unittest.TestCase):
         self.assertEqual(werte["redirect_uri"], ["http://127.0.0.1:8799/"])
         rueck = "http://127.0.0.1:8799/?" + urllib.parse.urlencode({"code": "guter-code", "state": werte["state"][0]})
         eingabe = s.get_by_label("Adresse der Seite „nicht erreichbar“")
+        # „Status aktualisieren“, dessen Antwort erst nach dem Abschluss ankommt (angehalten bis unten).
+        angehalten = []
+        s.route("**/api/familie", lambda route: angehalten.append(route) if not angehalten else route.continue_())
+        s.locator("#g-standard-status").click()
+        for _ in range(100):
+            if angehalten:
+                break
+            s.wait_for_timeout(50)
+        self.assertTrue(angehalten, "Statusabruf unterwegs")
         eingabe.fill("http://127.0.0.1:8800/?code=x")
         s.get_by_role("button", name="Anmeldung abschließen").click()
         s.get_by_text("Das ist nicht die erwartete Adresse").wait_for()  # falsche Adresse: Anmeldung wartet weiter
         eingabe.fill(rueck)
         s.get_by_role("button", name="Anmeldung abschließen").click()
         s.get_by_role("heading", name="Zugang „standard“: verbunden").wait_for()
+        self.assertEqual(s.evaluate("document.activeElement.id"), "g-standard-titel")
+        # Eine ältere Statusantwort von vorher überschreibt den neuen Stand nicht (Review PR #31).
+        with s.expect_response("**/api/familie"):
+            angehalten[0].continue_()
+        self.assertTrue(s.get_by_role("heading", name="Zugang „standard“: verbunden").is_visible())
+        self.assertEqual(s.locator("#g-standard-rueckleitung").count(), 0)
         # Der Fokus bleibt sichtbar an der Bestätigung, nicht am Seitenanfang (Review PR #31).
         self.assertEqual(s.evaluate("document.activeElement.id"), "g-standard-titel")
         self.assertEqual(self.fehler, [])

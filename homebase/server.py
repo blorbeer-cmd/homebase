@@ -2258,23 +2258,9 @@ class Anfrage(BaseHTTPRequestHandler):
         # Am PC selbst empfängt homebase die Rückleitung von Google auf 127.0.0.1. Sonst (Server, Handy, Fernzugang) endet sie
         # im Browser auf einer Fehlerseite, deren Adresse in der App eingefügt wird (wie "einrichten google --einfuegen").
         einfuegen = not self._lokal()
-        with z.google_sperre:
-            z.google_ablauf_pruefen(konto)
-            if z.google_status.get(konto, {}).get("status") == "wartet":
-                return self._fehler(HTTPStatus.CONFLICT, "Für diesen Zugang wartet bereits eine Anmeldung bei Google.")
-            pruefwert, herausforderung = google_kalender.pkce()
-            if einfuegen:
-                rueckleitung, abwarten = f"http://127.0.0.1:{einrichten.EINFUEGEN_PORT}/", None
-            else:
-                rueckleitung, abwarten = einrichten.rueckleitung_abwarten(state)
-            z.google_status[konto] = {"status": "wartet", "meldung": (
-                "Bei Google anmelden, dann die Adresse der Fehlerseite hier einfügen." if einfuegen
-                else "Warte auf die Anmeldung bei Google …"), "kennung": kennung, "einfuegen": einfuegen,
-                "bis": zeit.monotonic() + GOOGLE_EINFUEGEN_FRIST}
-        adresse = google_kalender.anmeldeadresse(client_id, rueckleitung, state, herausforderung, urls["auth"])
-        with z.google_sperre:  # Link bleibt abrufbar, solange die Anmeldung wartet (Seite neu gezeichnet oder geladen)
-            if z.google_status.get(konto, {}).get("kennung") == kennung:
-                z.google_status[konto]["adresse"] = adresse
+        # Alles, was scheitern kann (Datenbank), vor dem Wartestatus: Ein abgebrochener Start hinterlässt sonst eine Anmeldung,
+        # die ohne "abschluss" nie verfällt und neues Verbinden sperrt (Review PR #31). melden/fertigstellen lesen ihre Werte
+        # erst beim Aufruf.
         widerruf = z.speicher.widerruf_stand() if z.speicher is not None else None
 
         def melden(status, meldung, zugang=None):
@@ -2310,11 +2296,25 @@ class Anfrage(BaseHTTPRequestHandler):
                         z.google_status[konto] = {"status": "fehler", "kennung": kennung,
                                                   "meldung": "Zugang konnte nicht gespeichert werden. Bitte erneut verbinden."}
 
-        if einfuegen:
-            with z.google_sperre:  # der Abschluss wartet auf die eingefügte Adresse (_google_rueckleitung)
-                if z.google_status.get(konto, {}).get("kennung") == kennung:
-                    z.google_status[konto]["abschluss"] = (state, fertigstellen)
-        else:
+        with z.google_sperre:
+            z.google_ablauf_pruefen(konto)
+            if z.google_status.get(konto, {}).get("status") == "wartet":
+                return self._fehler(HTTPStatus.CONFLICT, "Für diesen Zugang wartet bereits eine Anmeldung bei Google.")
+            pruefwert, herausforderung = google_kalender.pkce()
+            if einfuegen:
+                rueckleitung, abwarten = f"http://127.0.0.1:{einrichten.EINFUEGEN_PORT}/", None
+            else:
+                rueckleitung, abwarten = einrichten.rueckleitung_abwarten(state)
+            adresse = google_kalender.anmeldeadresse(client_id, rueckleitung, state, herausforderung, urls["auth"])
+            # Vollständig vorbereitet in einem Schritt: Link (bleibt abrufbar, solange die Anmeldung wartet) und, ohne Browser
+            # am Server, der Abschluss, der auf die eingefügte Adresse wartet (_google_rueckleitung).
+            z.google_status[konto] = {"status": "wartet", "meldung": (
+                "Bei Google anmelden, dann die Adresse der Fehlerseite hier einfügen." if einfuegen
+                else "Warte auf die Anmeldung bei Google …"), "kennung": kennung, "einfuegen": einfuegen,
+                "bis": zeit.monotonic() + GOOGLE_EINFUEGEN_FRIST, "adresse": adresse}
+            if einfuegen:
+                z.google_status[konto]["abschluss"] = (state, fertigstellen)
+        if not einfuegen:
             threading.Thread(target=fertigstellen, args=(abwarten,), daemon=True).start()
         return self._json(HTTPStatus.OK, {"adresse": adresse, "einfuegen": einfuegen})
 
