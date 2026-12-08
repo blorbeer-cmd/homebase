@@ -148,7 +148,8 @@ angegeben. Alle Textpaare erreichen mindestens 5:1 Kontrast (Prüfung 30.11.2026
 - **Hinweise hinter „i“ (Wunsch des Nutzers vom 08.12.2026):** Erklärungen stehen nicht als Dauertext in der Oberfläche, sondern hinter
   einem „i“ (Knopf mit Symbol, 44 px Berührungsfläche, `aria-expanded`) neben der Überschrift; der Text klappt darunter auf. **Sichtbar bleiben:**
   Zustände und Fehler („Stand unbekannt“, „veraltet“, Abruffehler), der Grund, warum eine Aktion gesperrt ist, Texte, die vor einer
-  folgenreichen Aktion gelesen werden müssen (Vorschau, Frist, wer eine Notiz sieht, „Gilt ab“) und Schrittfolgen genau dort, wo man sie
+  folgenreichen Aktion oder Einstellung gelesen werden müssen (Vorschau, Frist, wer eine Notiz sieht, „Gilt ab“, abgemeldete Geräte beim
+  Code-Ändern, gespeicherte Termine beim Kalenderzeitraum, automatische Bestellung, gelöschter Stand beim Abmelden) und Schrittfolgen genau dort, wo man sie
   gerade braucht. **Hinter „i“:** Hintergrund („Gilt für dieses Gerät“, „Ab wann ein Stand zu alt gilt“), Einrichtungsanleitungen (Google
   verbinden), Beispiel- und Betriebsarten-Hinweise. **Weg:** Untertitel, die den Reiter oder Titel wiederholen.
 - **Abrufe (Datenstand-Fenster):** Zwei getrennte Blöcke mit Überschrift, „Kalender“ und „MensaMax“. Der Zeitraum steht im Block MensaMax; der

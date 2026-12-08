@@ -2707,8 +2707,7 @@ function zeitraumBestellen(daten) {
   const knopf = el("button", { type: "submit", class: "primary" }, "Vorschau berechnen");
   ergebnis.meldung = meldung;
   ergebnis.knopf = knopf;
-  const erklaerungInfo = infoKnopf("");  // die Erklärung wechselt mit der gewählten Aktion
-  const erklaerung = erklaerungInfo.absatz;
+  const erklaerung = el("p", { class: "small muted" });  // Wirkung der gewählten Aktion: bleibt sichtbar
   const aktionen = [["bestellen", "Bestellen"], ["abbestellen", "Abbestellen"]].map(([wert, text]) => ({
     wert, feld: el("input", { type: "radio", name: "zeitraum-aktion", id: `z-aktion-${wert}`, value: wert, checked: wert === (w ? w.aktion : "bestellen") }), text }));
   const aktion = () => aktionen.find((a) => a.feld.checked).wert;
@@ -2721,8 +2720,7 @@ function zeitraumBestellen(daten) {
   const form = el("form", { class: "einstellungen", novalidate: true, "aria-labelledby": "zeitraum-titel" },
     el("h2", { id: "zeitraum-titel" }, "Für einen Zeitraum bestellen oder abbestellen"),
     el("fieldset", { class: "segment" }, el("legend", {}, "Aktion"),
-      aktionen.map((a) => el("span", { class: "segment-option" }, a.feld, el("label", { for: a.feld.id }, a.text))),
-      erklaerungInfo.knopf),
+      aktionen.map((a) => el("span", { class: "segment-option" }, a.feld, el("label", { for: a.feld.id }, a.text)))),
     erklaerung,
     el("fieldset", { class: "haken-gruppe" }, el("legend", {}, "Kinder"),
       kinderFelder.map((k) => el("span", { class: "haken" }, k.feld, el("label", { for: k.feld.id }, k.name)))),
@@ -3632,10 +3630,10 @@ function geraetKarte() {
     status.textContent = text();
   });
   return el("section", { class: "panel", "aria-labelledby": "geraet-titel" },
-    ...mitInfo(el("h2", { id: "geraet-titel" }, "Dieses Gerät"),
-      "Nur auf eigenen Geräten einschalten, nie an fremden Rechnern. Beim Abmelden wird es ausgeschaltet "
-      + "und der gespeicherte Stand gelöscht. Zugangscodes gibt es nur im Heimnetz."),
+    ...mitInfo(el("h2", { id: "geraet-titel" }, "Dieses Gerät"), "Zugangscodes gibt es nur im Heimnetz."),
     el("p", {}, el("span", { class: "haken" }, feld, el("label", { for: "offline-erlaubt" }, "Das ist mein Gerät: letzten Stand offline speichern"))),
+    // Folgen der Einstellung: bleiben sichtbar (DESIGN.md, Hinweise hinter „i“)
+    el("p", { class: "small muted" }, "Nur auf eigenen Geräten einschalten, nie an fremden Rechnern. Beim Abmelden wird es ausgeschaltet und der gespeicherte Stand gelöscht."),
     status);
 }
 
@@ -3718,9 +3716,10 @@ function automatikKarte() {
   const speichern = el("button", { type: "submit", class: "primary", disabled: true }, "Automatik speichern");
   const form = el("form", { class: "einstellungen", novalidate: true, "aria-labelledby": "automatik-titel" },
     ...mitInfo(el("h2", { id: "automatik-titel" }, "Essen automatisch bestellen"),
-      "Jeden Montag ab 6:30 Uhr bestellt homebase bei MensaMax die Essen für eine Woche im Voraus: "
-      + "nur an Tagen mit Kita und Essen laut Wochenrhythmus und ohne Ausnahme (krank, Schließtag, isst nicht mit). "
-      + "homebase bestellt nur, bestellt nie ab, und prüft jeden Tag einzeln und danach in MensaMax."),
+      "Nur an Tagen mit Kita und Essen laut Wochenrhythmus und ohne Ausnahme (krank, Schließtag, isst nicht mit). "
+      + "homebase prüft jeden Tag einzeln und danach in MensaMax."),
+    // Wirkung der Einstellung (kostenpflichtig): bleibt sichtbar (DESIGN.md, Hinweise hinter „i“)
+    el("p", { class: "small muted" }, "Jeden Montag ab 6:30 Uhr bestellt homebase bei MensaMax die Essen für eine Woche im Voraus. Es wird nur bestellt, nie abbestellt."),
     el("p", {}, el("span", { class: "haken" }, ein, el("label", { for: "a-ein" }, "Automatisch bestellen"))),
     el("label", { for: "a-wochen" }, "Wie weit im Voraus"),
     wochen,
@@ -3924,10 +3923,11 @@ function einstellungenKarte() {
       feld("e-mensamax", "mensamax_max_alter_stunden", "number", { min: 1, max: 168, step: 1, inputmode: "numeric" }),
       el("label", { for: "e-kalender" }, "Kalender zu alt nach (Minuten)"),
       feld("e-kalender", "kalender_max_alter_minuten", "number", { min: 1, max: 1440, step: 1, inputmode: "numeric" })),
-    zustand.lesebetrieb ? gruppe("Kalender-Abruf",
-      "Je länger der Zeitraum, desto mehr Termine speichert homebase auf diesem PC (auch Titel persönlicher Kalender). Die Änderung gilt ab dem nächsten Abruf (z. B. „Kalender abrufen“ beim Datenstand).",
+    zustand.lesebetrieb ? gruppe("Kalender-Abruf", null,
       el("label", { for: "e-zeitraum" }, "Kalender abrufen für den Zeitraum ab dieser Woche"),
-      el("select", { id: "e-zeitraum", name: "kalender_zeitraum" }, ZEITRAEUME.map(([wert, text]) => el("option", { value: wert }, text)))) : null,
+      el("select", { id: "e-zeitraum", name: "kalender_zeitraum" }, ZEITRAEUME.map(([wert, text]) => el("option", { value: wert }, text))),
+      // Folge der Einstellung: bleibt sichtbar (DESIGN.md, Hinweise hinter „i“)
+      el("p", { class: "small muted" }, "Je länger der Zeitraum, desto mehr Termine speichert homebase auf diesem PC (auch Titel persönlicher Kalender). Die Änderung gilt ab dem nächsten Abruf (z. B. „Kalender abrufen“ beim Datenstand).")) : null,
     gruppe("Erinnerung", null,
       el("label", { for: "e-erinnerung" }, "Erinnerung am Vortag um"),
       feld("e-erinnerung", "erinnerung_vortag", "time", {}),
