@@ -4041,9 +4041,10 @@ async function zeichneFamilie(r) {
   const aktuell = () => sitzung === zustand.sitzung && nr === familieNummer && location.hash === hash;
   const kopf = profilKopf("familie", "Familie", "Kinder, Erwachsene und ihre Kalender");
   const stehtSchon = Boolean(inhalt.querySelector(".familie-layout"));
-  const hoehe = window.scrollY;
   const geladen = await familieLaden(kopf, aktuell, stehtSchon);
   if (!geladen) return;
+  // Erst jetzt gemerkt: Wer während eines langsamen Abrufs weitergescrollt hat, bleibt dort (die alte Seite steht bis hierhin).
+  const hoehe = window.scrollY;
   const rueckmeldung = familieRueckmeldung;
   familieRueckmeldung = null;
   const auswahl = r.eintrag;

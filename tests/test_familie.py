@@ -438,6 +438,23 @@ class FamilieImBrowser(unittest.TestCase):
             self.assertEqual(seite.evaluate("window.scrollY"), hoehe, f"Seite sprang beim Wählen von {name}")
         self.assertEqual(seite.evaluate("window.__laedt"), 0, "„Lädt …“ erschien beim Wechsel des Eintrags")
 
+    def test_scrollen_waehrend_des_abrufs_wird_nicht_zurueckgesetzt(self):
+        # Antwort kommt verzögert: Die weiterhin sichtbare Seite darf beim Eintreffen nicht auf die alte Position zurückspringen.
+        seite = self.seite(1366)
+        seite.set_viewport_size({"width": 1366, "height": 500})
+        seite.get_by_role("heading", name="Familie", exact=True).wait_for()
+        seite.locator(".familie-liste a.familie-zeile").first.wait_for()
+        seite.wait_for_function("() => document.documentElement.scrollHeight > window.innerHeight + 500")
+        seite.evaluate("""() => { const f = window.fetch;
+            window.fetch = (...a) => String(a[0]).includes("/api/familie") ? new Promise((r) => setTimeout(r, 700)).then(() => f(...a)) : f(...a);
+            window.scrollTo(0, 200); }""")
+        seite.wait_for_function("() => window.scrollY === 200")
+        seite.locator(".familie-liste a.familie-zeile").filter(has_text="Anna").first.evaluate("e => e.click()")
+        seite.evaluate("window.scrollTo(0, 450)")  # während der Abruf noch läuft
+        seite.wait_for_function("() => window.scrollY === 450")
+        seite.locator("#detail-titel").filter(has_text="Anna").wait_for()
+        self.assertEqual(seite.evaluate("window.scrollY"), 450)
+
     def test_einstellungen_nutzen_das_raster_der_reiter(self):
         seite = self.seite(1366, pfad="/#/profil/einstellungen")
         seite.get_by_role("heading", name="Einstellungen", exact=True).wait_for()
