@@ -1121,7 +1121,9 @@ function datenstand(tage, daten, offline) {
   if (offline) zeilen.unshift(zustand.offlineGrund === "server"
     ? { name: "Abruf", text: "fehlgeschlagen (Server meldet einen Fehler) – angezeigt wird der letzte Stand", problem: true }
     : { name: "Verbindung", text: "offline – angezeigt wird der letzte Stand", problem: true });
-  zeilen.push(daten.lesebetrieb && daten.buchen ? "Echte Daten · Google nur lesen · MensaMax: Bestellen und Abbestellen nur nach Ihrer Bestätigung"
+  zeilen.push(daten.lesebetrieb && daten.buchen && daten.automatik
+    ? "Echte Daten · Google nur lesen · MensaMax: von Hand nur nach Ihrer Bestätigung; außerdem bestellt homebase einmal je Woche automatisch (Profil → Einstellungen)"
+    : daten.lesebetrieb && daten.buchen ? "Echte Daten · Google nur lesen · MensaMax: Bestellen und Abbestellen nur nach Ihrer Bestätigung"
     : daten.lesebetrieb ? "Echte Daten · nur lesen (MensaMax und Google werden nicht geändert)"
     : `Beispieldaten · Uhrzeit der Demo ${standText(daten.jetzt)}`);
   return { status: gesamt, zeilen };
@@ -2920,6 +2922,31 @@ function dialogHolen(id) {
 
 // Jede Öffnung des Tagesdialogs hat eine Nummer; Antworten für eine frühere Öffnung werden verworfen.
 let tagDialogNummer = 0;
+// Welche Essensaktion für ein Kind an einem Tag angeboten wird (Tag bearbeiten, Essensdetails, Tipp aufs Essenssymbol), und
+// sonst ein kurzer Grund. Der Server prüft beim Vorschauen und Senden erneut; dies vermeidet nur Knöpfe, die sicher scheitern.
+// Bestellen nur an Tagen mit geplantem Essen ohne Bestellung (Hinweis „Essen fehlt“); „kein Angebot“ nur in der Simulation
+// (echtes MensaMax bietet dann kein Menü zum Anklicken an). Abbestellen jedes bestellte Essen, auch ohne geplantes Essen.
+function essenAktion(kind) {
+  const e = kind.essen;
+  if (!alltagErlaubt() || (zustand.lesebetrieb && !zustand.buchen)) return { aktion: null, grund: null };
+  if (e.in_bearbeitung) return { aktion: null, grund: "Ein Auftrag für dieses Essen wird gerade geklärt." };
+  if (e.status === "bestellt") return { aktion: "abbestellen", grund: null };
+  if (e.hinweis_art === "essen_fehlt") return { aktion: "bestellen", grund: null };
+  if (e.status === "kein_angebot" && kind.kita) {
+    return zustand.buchen ? { aktion: null, grund: "MensaMax bietet für diesen Tag noch kein Menü an – Bestellen nicht möglich." }
+      : { aktion: "bestellen", grund: null };
+  }
+  if (e.status === "unbekannt") return { aktion: null, grund: "Stand unbekannt – erst bei MensaMax neu abrufen, dann bestellen oder abbestellen." };
+  if (e.hinweis_art === "mittagessen_pruefen") return { aktion: null, grund: e.hinweis ? `${e.hinweis}: erst klären, dann bestellen.` : null };
+  if (!kind.plan_bekannt) return { aktion: null, grund: "Kein Wochenrhythmus hinterlegt – zum Bestellen erst unter Planen eintragen." };
+  // Kita, aber laut Wochenrhythmus oder Ausnahme kein Essen („isst nicht mit“): Bestellen erst nach Änderung des Plans.
+  // Ohne Kita (Wochenende, krank, Schließtag) ist der Grund schon sichtbar; dann kein zusätzlicher Text.
+  if (kind.kita && e.status !== "kein_angebot") {
+    return { aktion: null, grund: "Für diesen Tag ist kein Essen geplant. Zum Bestellen erst Wochenrhythmus oder Ausnahme ändern." };
+  }
+  return { aktion: null, grund: null };
+}
+
 let tagDialogAnsicht = null;  // {datum, tag (Server-Stand), ausloeser, nachricht, veraltet} der gezeichneten Fassung
 let tagDialogLaufend = null;  // {datum, kind} der Essensaktion, die gerade gesendet wird
 // Eine Anfrage-Kennung gehört zu genau einer bestätigten Vorschau. Doppelbuchungen verhindert der Server: Er führt nur
@@ -2967,10 +2994,7 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
     const titel = el("span", { class: "t-titel" }, `${k.name}: ${laeuft ? "Wird gesendet …" : k.essen.text}`);
     const rueckmeldung = el("span", { class: "small", role: "status", tabindex: "-1", "data-fokus": `rueckmeldung-${k.id}` });
     if (nachricht?.kind === k.id) { rueckmeldung.textContent = nachricht.text; fokusNachher = rueckmeldung; }
-    // Bestellbar auch, wenn noch kein Gericht angezeigt wird; die Vorschau des Servers entscheidet.
-    const fehlt = k.essen.hinweis_art === "essen_fehlt" || (k.essen.status === "kein_angebot" && k.kita);
-    const bestellt = k.essen.status === "bestellt";
-    const aktion = zustand.lesebetrieb && !zustand.buchen ? null : fehlt ? "bestellen" : bestellt ? "abbestellen" : null;
+    const { aktion, grund: ohneAktion } = essenAktion(k);
     const knopf = aktion ? el("button", { type: "button", class: `${aktion === "bestellen" ? "primary" : "ghost"} klein essen-aktion`,
       "data-fokus": `essen-${k.id}`, disabled: essenGesperrt }, aktion === "bestellen" ? "Bestellen" : "Abbestellen") : null;
     if (knopf) essenEinstieg[k.id] = { knopf, wort: aktion === "bestellen" ? "bestellen" : "abbestellen" };
@@ -3093,7 +3117,9 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
     }
     return el("li", {}, el("span", { class: "t-text" },
       titel,
-      k.essen.gericht ? el("span", { class: "t-meta" }, k.essen.gericht) : null, rueckmeldung, bestaetigung,
+      k.essen.gericht ? el("span", { class: "t-meta" }, k.essen.gericht) : null,
+      !knopf && ohneAktion && !standVeraltet && !laeuft ? el("span", { class: "small muted essen-ohne-aktion" }, ohneAktion) : null,
+      rueckmeldung, bestaetigung,
       standVeraltet ? null : essenNeuAbrufen(tag, k)), knopf);
   });
   // Am Hinweis "Essen fehlt" direkt die passende Essensaktion des Kindes anbieten (öffnet dort die Vorschau).
@@ -3125,7 +3151,16 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
         : "Bestellen und Abbestellen laufen über den MensaMax-Simulator (Beispieldaten).")),
     terminAbschnitt(tag, standVeraltet)].filter(Boolean));
   if (!dialog.open) {
-    dialog.addEventListener("close", () => ausloeser?.focus?.(), { once: true });
+    // Hat die Ansicht den Auslöser inzwischen neu gezeichnet (z. B. nach einer Buchung), geht der Fokus an sein Gegenstück
+    // desselben Tages: Essenssymbol der Handy-Woche, sonst der Tageslink (Review PR #33).
+    const datum = tag.datum;
+    dialog.addEventListener("close", () => {
+      const ziel = ausloeser?.isConnected ? ausloeser
+        : ausloeser?.matches?.(".kuerzel-mini") ? document.querySelector(`.kuerzel-mini[data-datum="${datum}"]`)
+          || inhalt.querySelector(`a[href="#/tag/${datum}"]`) || inhalt
+          : ausloeser;
+      ziel?.focus?.({ preventScroll: true });
+    }, { once: true });
     dialog.showModal();
   }
   if (fokusNachher && !nachricht?.ohneFokus) {
@@ -3425,7 +3460,7 @@ function zeichneProfil(r) {
     return inhalt.replaceChildren(...profilKopf("einstellungen", "Einstellungen", "Gelten für beide Eltern und das Küchentablet",
       "einstellungen-titel"), el("a", { class: "zeilen-link", href: RHYTHMUS_PFAD },
       el("span", {}, el("strong", {}, "Wochenrhythmus"), el("small", {}, "Kita, Bringen, Abholen, Essen und Arbeitszeiten der üblichen Woche")),
-      icon("rechts")), einstellungenKarte());
+      icon("rechts")), einstellungenKarte(), ...(zustand.lesebetrieb ? [automatikKarte()] : []));
   }
   return zeichneZugang();
 }
@@ -3551,6 +3586,214 @@ function zugangKarte() {
 }
 
 const ZEITRAEUME = [["2w", "2 Wochen"], ["1m", "1 Monat"], ["3m", "3 Monate"], ["6m", "6 Monate"], ["12m", "12 Monate"]];
+
+// Automatisch bestellen (nur Eltern): einmal je Woche die Essen einer Woche im Voraus bei MensaMax bestellen.
+// Der Server prüft Rechte und Werte und bestellt selbst; hier nur Einstellung und Ergebnis.
+// Auffrischen der offenen Automatik-Karte (Profil → Einstellungen); während eines Laufs öfter. Tests können es verkürzen.
+const AUTOMATIK_TAKT_MS = Number(window.HOMEBASE_AUTOMATIK_TAKT_MS) || 30000;
+const AUTOMATIK_TAKT_LAUF_MS = Math.min(5000, AUTOMATIK_TAKT_MS);
+function automatikKarte() {
+  const meldung = el("p", { class: "form-meldung", role: "alert" });
+  const status = el("p", { class: "small ok-text", role: "status" });
+  const lage = el("p", { class: "small", role: "status" }, "Lädt …");
+  const ergebnisse = el("div", { class: "automatik-ergebnisse" });
+  const ein = el("input", { type: "checkbox", id: "a-ein", name: "ein" });
+  const wochen = el("select", { id: "a-wochen", name: "wochen_voraus" },
+    [1, 2, 3, 4, 5, 6, 7, 8].map((n) => el("option", { value: String(n) }, n === 1 ? "1 Woche" : `${n} Wochen`)));
+  const preis = el("input", { id: "a-preis", name: "preis_max", type: "text", inputmode: "decimal", autocomplete: "off",
+    placeholder: "z. B. 4,00", maxlength: 6, "aria-describedby": "a-preis-hinweis" });
+  // Erst nach dem Laden speicherbar: Ohne geladenen Stand könnten Standardwerte eine gespeicherte Einstellung überschreiben.
+  const speichern = el("button", { type: "submit", class: "primary", disabled: true }, "Automatik speichern");
+  const form = el("form", { class: "einstellungen", novalidate: true, "aria-labelledby": "automatik-titel" },
+    el("h2", { id: "automatik-titel" }, "Essen automatisch bestellen"),
+    el("p", { class: "small muted" }, "Jeden Montag ab 6:30 Uhr bestellt homebase bei MensaMax die Essen für eine Woche im Voraus: "
+      + "nur an Tagen mit Kita und Essen laut Wochenrhythmus und ohne Ausnahme (krank, Schließtag, isst nicht mit). "
+      + "homebase bestellt nur, bestellt nie ab, und prüft jeden Tag einzeln und danach in MensaMax."),
+    el("p", {}, el("span", { class: "haken" }, ein, el("label", { for: "a-ein" }, "Automatisch bestellen"))),
+    el("label", { for: "a-wochen" }, "Wie weit im Voraus"),
+    wochen,
+    el("label", { for: "a-preis" }, "Preisgrenze je Essen (€)"),
+    preis,
+    el("p", { class: "small muted", id: "a-preis-hinweis" }, "Kostet ein Essen mehr oder ändert sich der Preis vor dem Bestellen, "
+      + "bestellt homebase diesen Tag nicht und nennt den Grund."),
+    lage, meldung, status,
+    el("div", { class: "actions links" }, speichern),
+    ergebnisse);
+  const sitzung = zustand.sitzung;
+  const centAus = (text) => {
+    const t = text.trim().replace("€", "").trim();
+    if (!t) return null;
+    if (!/^[0-9]{1,2}([,.][0-9]{1,2})?$/.test(t)) return NaN;
+    return Math.round(Number(t.replace(",", ".")) * 100);
+  };
+  let geladen = null;  // Stand beim Laden: der Server übernimmt nur die hier geänderten Felder
+  const preisText = (cent) => (cent == null ? "" : (cent / 100).toFixed(2).replace(".", ","));
+  const FELDER = {
+    ein: { lesen: () => ein.checked, setzen: (w) => { ein.checked = w; }, text: (w) => (w ? "eingeschaltet" : "ausgeschaltet") },
+    wochen_voraus: { lesen: () => Number(wochen.value), setzen: (w) => { wochen.value = String(w); },
+      text: (w) => (w === 1 ? "1 Woche" : `${w} Wochen`) },
+    preis_max_cent: { lesen: () => centAus(preis.value), setzen: (w) => { preis.value = preisText(w); },
+      text: (w) => (w == null ? "keine Preisgrenze" : `${preisText(w)} €`) },
+  };
+  const zeigen = (a) => {
+    geladen = { ein: a.ein, wochen_voraus: a.wochen_voraus, preis_max_cent: a.preis_max_cent };
+    for (const [feld, f] of Object.entries(FELDER)) f.setzen(a[feld]);
+    statusZeigen(a);
+  };
+  // Beim Auffrischen: Felder, die hier niemand geändert hat, folgen dem gespeicherten Stand (samt Ausgangsstand) – sonst ginge ein
+  // sichtbarer Wert beim Speichern als „unverändert“ verloren. Hat jemand hier etwas geändert und anderswo wurde dasselbe Feld
+  // gespeichert, bleibt die Eingabe stehen und der Unterschied steht ausdrücklich da; Speichern übernimmt dann die Eingabe.
+  const felderAbgleichen = (a) => {
+    if (!geladen) return;
+    const konflikte = [];
+    for (const [feld, f] of Object.entries(FELDER)) {
+      if (a[feld] === geladen[feld]) continue;
+      if (f.lesen() === geladen[feld]) f.setzen(a[feld]);
+      else if (f.lesen() !== a[feld]) konflikte.push(`„${feld === "ein" ? "Automatisch bestellen" : feld === "wochen_voraus" ? "Wie weit im Voraus" : "Preisgrenze"}“ ist inzwischen gespeichert als ${f.text(a[feld])}`);
+      geladen[feld] = a[feld];
+    }
+    if (konflikte.length) {
+      meldung.textContent = `Anderswo geändert: ${konflikte.join("; ")}. Deine Eingabe hier ist noch nicht gespeichert und gilt erst nach „Automatik speichern“.`;
+    }
+  };
+  // Status und Ergebnisse ohne die Formularfelder: wird auch beim Auffrischen der offenen Karte genutzt (Eingaben bleiben).
+  let statusStand = null;
+  let ergebnisSignatur = null;
+  const statusZeigen = (a) => {
+    statusStand = new Date();
+    const teile = [];
+    if (!a.verfuegbar) teile.push("Wirkt erst, wenn Buchen bei echtem MensaMax eingeschaltet ist (HOMEBASE_BUCHEN=ein). Bis dahin wird nichts bestellt.");
+    else if (!a.ein) teile.push("Ausgeschaltet: homebase bestellt nichts von selbst.");
+    if (a.laeuft && a.laufende_zielwoche) teile.push(`Läuft gerade: Woche ab ${datumLang(a.laufende_zielwoche)}.`);
+    else if (a.ein && a.naechster_lauf) {
+      teile.push(`Nächste Bestellung: ${datumLang(a.naechster_lauf)} ab ${uhrzeitAus(a.naechster_lauf)} Uhr für die Woche ab ${datumLang(a.zielwoche)}.`);
+    }
+    // „Versucht es erneut“ nur, wenn ein weiterer Versuch tatsächlich ansteht (eingeschaltet, Buchen an, Termin bekannt).
+    if (a.meldung) teile.push(`Letzter Versuch: ${a.meldung}${a.verfuegbar && a.ein && (a.naechster_lauf || a.laeuft) ? " homebase versucht es erneut." : ""}`);
+    lage.textContent = teile.join(" ");
+    delete lage.dataset.veraltet;
+    // Unveränderte Ergebnisse bleiben stehen (geöffnete Details und Fokus bleiben); sonst Zustand und Fokus je Woche übernehmen.
+    const signatur = JSON.stringify(a.ergebnisse);
+    if (signatur === ergebnisSignatur) return;
+    ergebnisSignatur = signatur;
+    const offen = new Set([...ergebnisse.querySelectorAll("details[open]")].map((d) => d.dataset.woche));
+    const fokusWoche = ergebnisse.contains(document.activeElement) ? document.activeElement.closest("details")?.dataset.woche : null;
+    ergebnisse.replaceChildren(...(a.ergebnisse.length ? [el("h3", {}, "Letzte automatische Bestellungen")] : []),
+      ...a.ergebnisse.map((e) => {
+        const zeilen = [
+          ...e.gebucht.map((g) => el("li", {}, `Bestellt: ${g.name} · ${g.titel}`)),
+          ...e.unklar.map((g) => el("li", {}, `Stand unbekannt: ${g.name} · ${g.titel} – ${g.grund}`)),
+          ...e.nicht_gebucht.map((g) => el("li", {}, `Nicht bestellt: ${g.name} · ${g.titel} – ${g.grund}`)),
+          ...e.uebersprungen.map((g) => el("li", {}, `Ausgelassen: ${g.name} · ${g.titel} – ${g.grund}`)),
+        ];
+        const kopf = e.fehler ? e.fehler
+          : `${e.gebucht.length} bestellt (${euro(e.summe_cent)})${e.nicht_gebucht.length ? `, ${e.nicht_gebucht.length} nicht bestellt` : ""}`
+            + `${e.unklar.length ? `, ${e.unklar.length} Stand unbekannt` : ""}${e.uebersprungen.length ? `, ${e.uebersprungen.length} ausgelassen` : ""}.`;
+        return el("details", { class: "automatik-ergebnis", "data-woche": e.woche, open: offen.has(e.woche) },
+          el("summary", {}, el("strong", {}, `Woche ab ${datumLang(e.woche)}: `), kopf),
+          zeilen.length ? el("ul", { class: "small" }, ...zeilen) : el("p", { class: "small muted" }, "Keine Tage zu bestellen."));
+      }));
+    if (fokusWoche) ergebnisse.querySelector(`details[data-woche="${fokusWoche}"] summary`)?.focus();
+  };
+  // Bis zum Laden gesperrt: Sonst überschriebe die verspätete Antwort eine schon gemachte Eingabe lautlos.
+  [ein, wochen, preis].forEach((f) => { f.disabled = true; });
+  form.setAttribute("aria-busy", "true");
+  // Die offene Karte frischt Termin, Lauf und Ergebnisse selbst auf (während eines Laufs öfter); ungespeicherte Eingaben bleiben.
+  // Scheitert das Auffrischen, steht der Stand des letzten erfolgreichen Abrufs mit Uhrzeit da.
+  // speicherNummer zählt jeden begonnenen Speichervorgang: Eine Statusantwort, deren Abfrage vor dem Speichern begann, kann
+  // nach „Gespeichert.“ ankommen und zeigte sonst den alten Stand (z. B. „aus“) – sie wird verworfen.
+  let speichertGerade = false;
+  let speicherNummer = 0;
+  const auffrischenPlanen = (laeuft) => setTimeout(async () => {
+    if (!form.isConnected || sitzung !== zustand.sitzung) return;
+    let naechstes = laeuft;
+    if (!speichertGerade && !document.hidden) {
+      const nummer = speicherNummer;
+      try {
+        const a = await api("/api/essen/automatik");
+        if (!form.isConnected || sitzung !== zustand.sitzung) return;
+        if (speichertGerade || nummer !== speicherNummer) return auffrischenPlanen(a.laeuft);
+        felderAbgleichen(a);
+        statusZeigen(a);
+        naechstes = a.laeuft;
+      } catch (fehler) {
+        if (!form.isConnected || sitzung !== zustand.sitzung) return;
+        if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
+        if (speichertGerade || nummer !== speicherNummer) return auffrischenPlanen(laeuft);
+        const uhr = statusStand ? `${String(statusStand.getHours()).padStart(2, "0")}:${String(statusStand.getMinutes()).padStart(2, "0")}` : "?";
+        if (!lage.dataset.veraltet) lage.append(` (Stand von ${uhr} Uhr – nicht aktualisiert: ${fehler.message})`);
+        lage.dataset.veraltet = "1";
+      }
+    }
+    auffrischenPlanen(naechstes);
+  }, laeuft ? AUTOMATIK_TAKT_LAUF_MS : AUTOMATIK_TAKT_MS);
+  api("/api/essen/automatik").then((a) => {
+    if (sitzung !== zustand.sitzung) return;
+    zeigen(a);
+    [ein, wochen, preis].forEach((f) => { f.disabled = false; });
+    speichern.disabled = false;
+    form.removeAttribute("aria-busy");
+    auffrischenPlanen(a.laeuft);
+  }).catch((fehler) => {
+    if (sitzung !== zustand.sitzung) return;
+    if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
+    lage.textContent = "";
+    meldung.textContent = `Automatik nicht geladen: ${fehler.message} Speichern ist erst nach dem Laden möglich – bitte die Seite neu laden.`;
+  });
+  form.addEventListener("submit", async (ereignis) => {
+    ereignis.preventDefault();
+    if (!geladen) return;
+    meldung.textContent = "";
+    status.textContent = "";
+    const cent = centAus(preis.value);
+    if (Number.isNaN(cent)) {
+      meldung.textContent = "Preisgrenze bitte als Betrag angeben, z. B. 4,00.";
+      return preis.focus();
+    }
+    // Während des Speicherns gesperrt: Ein zweiter Wunsch mit demselben alten Ausgangsstand ginge sonst verloren.
+    const felder = [ein, wochen, preis, speichern];
+    felder.forEach((f) => { f.disabled = true; });
+    speichertGerade = true;
+    speicherNummer += 1;
+    form.setAttribute("aria-busy", "true");
+    try {
+      const a = await api("/api/essen/automatik", { method: "PUT",
+        body: JSON.stringify({ ein: ein.checked, wochen_voraus: Number(wochen.value), preis_max_cent: cent, basis: geladen }) });
+      if (sitzung !== zustand.sitzung) return;
+      zeigen(a);
+      status.textContent = "Gespeichert.";
+    } catch (fehler) {
+      if (sitzung !== zustand.sitzung) return;
+      if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
+      if (fehler.status === 400 || fehler.status === 403 || fehler.status === 409) {
+        meldung.textContent = fehler.message;  // vom Server abgelehnt: nichts gespeichert, der Ausgangsstand gilt weiter
+      } else {
+        // Ausgang unbekannt (Verbindung weg, Antwort verloren, Serverfehler): Der Server kann gespeichert haben. Mit dem alten
+        // Ausgangsstand ginge ein weiterer Wunsch (z. B. ausschalten) als „unverändert“ verloren – deshalb erst neu laden.
+        geladen = null;
+        meldung.textContent = `${fehler.message} Ob gespeichert wurde, ist unklar – der aktuelle Stand wird neu geladen.`;
+        try {
+          const a = await api("/api/essen/automatik");
+          if (sitzung !== zustand.sitzung) return;
+          zeigen(a);
+          meldung.textContent = `${fehler.message} Ob gespeichert wurde, war unklar – unten steht jetzt der gespeicherte Stand. `
+            + "Bitte prüfen und bei Bedarf erneut speichern.";
+        } catch (neu) {
+          if (sitzung !== zustand.sitzung) return;
+          if (neu instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
+          meldung.textContent = `${fehler.message} Ob gespeichert wurde, ist unklar und der Stand ließ sich nicht neu laden. `
+            + "Speichern ist erst nach dem Laden möglich – bitte die Seite neu laden.";
+        }
+      }
+    } finally {
+      [ein, wochen, preis].forEach((f) => { f.disabled = !geladen; });
+      speichern.disabled = !geladen;  // ohne geladenen Ausgangsstand weder ändern noch speichern
+      speichertGerade = false;
+      form.removeAttribute("aria-busy");
+    }
+  });
+  return el("section", { class: "panel einstellungen-panel", id: "automatik" }, form);
+}
 
 function einstellungenKarte() {
   const meldung = el("p", { class: "form-meldung", role: "alert" });
@@ -4739,12 +4982,40 @@ function essenTagInhalt(tag) {
         el("span", { class: "zeichen" }, ESSEN_ZEICHEN[kind.essen.status] || "?")),
       el("span", {}, el("strong", {}, `${kind.name}: ${kind.essen.text}`),
         [kind.essen.gericht, kind.essen.hinweis].filter(Boolean).map((t) => el("span", { class: "small muted" }, t))),
-      el("button", { type: "button", class: "ghost", "data-fokus": `essen-kind-${kind.id}`, onclick: () => {
-        essenDetailsAnsicht = { kind: kind.id, datum: tag.datum };
-        essenDetailsInhalt(kind, tag);
-        document.querySelector("#essen-dialog [data-schliessen]")?.focus();
-      }, "aria-label": `Details zu ${kind.name}` }, "Details")))));
-  if (fokus) [...huelle.querySelectorAll("[data-fokus]")].find((x) => x.dataset.fokus === fokus)?.focus({ preventScroll: true });
+      el("span", { class: "essen-tag-knoepfe" },
+        essenAktionsKnopf(kind, tag, `essen-aktion-${kind.id}`, { klein: true, name: true }),
+        el("button", { type: "button", class: "ghost", "data-fokus": `essen-kind-${kind.id}`, onclick: () => {
+          essenDetailsAnsicht = { kind: kind.id, datum: tag.datum };
+          essenDetailsInhalt(kind, tag);
+          document.querySelector("#essen-dialog [data-schliessen]")?.focus();
+        }, "aria-label": `Details zu ${kind.name}` }, "Details"))))));
+  if (fokus) essenFensterFokus(huelle, fokus);
+}
+
+// Bestellen oder Abbestellen aus einem Essensfenster (Tipp aufs Essenssymbol): schließt das Fenster, öffnet „Tag bearbeiten“
+// und startet dort die Vorschau dieses Kindes. Dort stehen Preis, Frist und „Jetzt bestellen/abbestellen“; derselbe geprüfte Weg.
+function essenAktionsKnopf(kind, tag, fokus, { klein = false, name = false } = {}) {
+  const { aktion } = essenAktion(kind);
+  if (!aktion || !erlaubtesDatum(tag.datum)) return null;
+  const wort = aktion === "bestellen" ? "Bestellen" : "Abbestellen";
+  return el("button", { type: "button", class: `${aktion === "bestellen" ? "primary" : "ghost"}${klein ? " klein" : ""} essen-aktion`,
+    "data-fokus": fokus, disabled: Boolean(zustand.essenAuftragLaeuft),
+    "aria-label": name ? `Essen für ${kind.name} ${aktion} …` : null,
+    onclick: () => {
+      document.getElementById("essen-dialog").close();
+      tagBearbeiten(tag);
+      const knopf = document.querySelector(`#tag-dialog [data-fokus="essen-${kind.id}"]`);
+      if (knopf && !knopf.disabled) knopf.click(); else knopf?.focus();
+    } }, `${wort} …`);
+}
+
+// Fokus nach dem Neuzeichnen eines Essensfensters: am selben Bedienelement, sonst (die Aktion ist weggefallen, z. B. offline)
+// an „Details“ desselben Kindes bzw. am Schließkreuz, nie ins Leere (Review PR #33).
+function essenFensterFokus(huelle, fokus) {
+  const finden = (name) => [...huelle.querySelectorAll("[data-fokus]")].find((x) => x.dataset.fokus === name);
+  const kindAktion = /^essen-aktion-(.+)$/.exec(fokus);
+  const ziel = finden(fokus) || (kindAktion && finden(`essen-kind-${kindAktion[1]}`)) || huelle.querySelector("[data-schliessen]");
+  ziel?.focus({ preventScroll: true });
 }
 
 function essenDetails(kind, tag, ausloeser) {
@@ -4770,22 +5041,13 @@ function essenDetailsInhalt(kind, tag) {
   // Fokus merken (Kennzeichen des Bedienelements): Das Nachladen ersetzt den Inhalt, der Fokus geht an den Nachfolger.
   const huelle = document.getElementById("essen-dialog");
   const fokus = huelle.contains(document.activeElement) ? document.activeElement.dataset.fokus || null : null;
-  // Bestellen oder Abbestellen: öffnet "Tag bearbeiten" und startet dort die Vorschau dieses Kindes (mit Preis und Bestätigung).
-  const fehlt = e.hinweis_art === "essen_fehlt" || (e.status === "kein_angebot" && kind.kita);
-  const aktion = !alltagErlaubt() || (zustand.lesebetrieb && !zustand.buchen) || e.in_bearbeitung ? null
-    : fehlt ? "bestellen" : e.status === "bestellt" ? "abbestellen" : null;
-  const bestellKnopf = aktion ? el("button", { type: "button", class: aktion === "bestellen" ? "primary" : "ghost", "data-fokus": "essen-aktion",
-    disabled: Boolean(zustand.essenAuftragLaeuft),
-    onclick: () => {
-      huelle.close();
-      tagBearbeiten(tag);
-      document.querySelector(`#tag-dialog [data-fokus="essen-${kind.id}"]`)?.click();
-    } }, `${aktion === "bestellen" ? "Bestellen" : "Abbestellen"} …`) : null;
+  const { grund } = essenAktion(kind);
+  const bestellKnopf = essenAktionsKnopf(kind, tag, "essen-aktion");
   document.getElementById("essen-inhalt").replaceChildren(...[
     el("dl", {}, zeilen.flatMap(([n, w]) => [el("dt", {}, n), el("dd", {}, w)])),
-    bestellKnopf,
+    bestellKnopf || (grund && erlaubtesDatum(tag.datum) ? el("p", { class: "small muted" }, grund) : null),
     essenNeuAbrufen(tag, kind)].filter(Boolean));
-  if (fokus) [...huelle.querySelectorAll("[data-fokus]")].find((x) => x.dataset.fokus === fokus)?.focus({ preventScroll: true });
+  if (fokus) essenFensterFokus(huelle, fokus);
 }
 
 // ---------- Planen (nur Eltern): Ausnahmen und Wochenrhythmus ----------

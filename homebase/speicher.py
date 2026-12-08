@@ -699,6 +699,60 @@ class Speicher:
         with self.sperre, self._verbindung() as db:
             db.execute("INSERT OR REPLACE INTO meta VALUES ('einstellungen', ?)", (json.dumps(werte),))
 
+    def automatik_laden(self) -> dict | None:
+        """Einstellung „Automatisch bestellen“ (eigener Eintrag, damit ältere Versionen die übrigen Einstellungen weiter lesen)."""
+        with self._verbindung() as db:
+            zeile = db.execute("SELECT wert FROM meta WHERE schluessel = 'automatik'").fetchone()
+        try:
+            return json.loads(zeile[0]) if zeile else None
+        except (TypeError, ValueError):  # beschädigt: die Automatik startet ausgeschaltet, die App startet trotzdem
+            return None
+
+    def automatik_speichern(self, werte: dict) -> None:
+        with self.sperre, self._verbindung() as db:
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('automatik', ?)", (json.dumps(werte),))
+
+    def automatik_woche(self) -> dict | None:
+        """Lauf der Automatik in der zuletzt bearbeiteten Kalenderwoche: {"woche": Montag, "kennung", "abgeschlossen"}. Wird vor dem
+        ersten möglichen Senden gespeichert, damit ein Neustart den Lauf wiedererkennt."""
+        with self._verbindung() as db:
+            zeile = db.execute("SELECT wert FROM meta WHERE schluessel = 'automatik_woche'").fetchone()
+        try:
+            wert = json.loads(zeile[0]) if zeile else None
+        except (TypeError, ValueError):
+            return None
+        return wert if isinstance(wert, dict) and isinstance(wert.get("woche"), str) else None
+
+    def automatik_woche_setzen(self, wert: dict) -> None:
+        with self.sperre, self._verbindung() as db:
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('automatik_woche', ?)", (json.dumps(wert),))
+
+    def automatik_wartet(self) -> dict | None:
+        """Fehlversuche der Automatik je noch offener Zielwoche, Wartefrist und Meldung (überdauert einen Neustart):
+        {"versuche": {Zielwoche: Anzahl}, "naechster", "meldung"} oder None."""
+        with self._verbindung() as db:
+            zeile = db.execute("SELECT wert FROM meta WHERE schluessel = 'automatik_wartet'").fetchone()
+        try:
+            wert = json.loads(zeile[0]) if zeile else None
+        except (TypeError, ValueError):
+            return None
+        return wert if isinstance(wert, dict) else None
+
+    def automatik_wartet_setzen(self, wert: dict | None) -> None:
+        with self.sperre, self._verbindung() as db:
+            if wert is None:
+                db.execute("DELETE FROM meta WHERE schluessel = 'automatik_wartet'")
+            else:
+                db.execute("INSERT OR REPLACE INTO meta VALUES ('automatik_wartet', ?)", (json.dumps(wert),))
+
+    def bestellanfragen(self, praefix: str, anzahl: int) -> list[tuple[str, dict, str]]:
+        """Die neuesten gespeicherten Ergebnisse, deren Kennung mit `praefix` beginnt: (Kennung, Ergebnis, erstellt)."""
+        muster = praefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        with self._verbindung() as db:
+            zeilen = db.execute("SELECT anfrage_id, ergebnis, erstellt FROM bestellanfragen WHERE anfrage_id LIKE ? ESCAPE '\\' "
+                                "ORDER BY erstellt DESC, anfrage_id DESC LIMIT ?", (muster, anzahl)).fetchall()
+        return [(a, json.loads(e), z) for a, e, z in zeilen]
+
     def ausnahme_loeschen(self, ausnahme_id: str, jetzt: datetime) -> bool:
         with self.sperre, self._verbindung() as db:
             geaendert = db.execute("UPDATE ausnahmen SET geloescht = ? WHERE id = ? AND geloescht IS NULL",

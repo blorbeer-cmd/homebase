@@ -4,6 +4,7 @@ Kein Test spricht MensaMax an. Der Lesedienst `mensamax.buchen` wird durch einen
 Klickablauf selbst (`Portal.buchen_woche`) läuft im Browsertest gegen eine lokale Testseite.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -55,6 +56,7 @@ class Anbieter:
         self.preise: dict[date, int] = {}
         self.ablehnen: set[tuple[str, date]] = set()  # MensaMax führt den Klick nicht aus (z. B. Frist, Guthaben)
         self.seitenfehler: str | None = None  # unbekannter Seitenaufbau vor dem Senden
+        self.seitenfehler_kinder: set[str] = set()  # dasselbe nur für diese Kinder
         self.nach_senden_defekt: set[tuple[str, date]] = set()  # Wochenseite danach nicht lesbar (Tag des Kindes)
         self.absturz_nach_senden: bool = False  # Prozess/Verbindung bricht nach "gesendet" ab
         self.aufrufe: list[dict] = []
@@ -63,16 +65,17 @@ class Anbieter:
         self.lesen_fehler: str | None = None
         self.nebenwirkung: set[tuple[str, date]] = set()  # Klick ändert auch andere Tage: Ergebnis "unklar" mit Warnung (manuell)
         self.vor_hook = None  # optional: wird unmittelbar vor dem Speichern von "gesendet" gerufen (Kind, Tag)
+        self.beim_klick = None  # optional: nach dem Speichern von "gesendet", unmittelbar vor dem Klick (Kind, Tag)
 
-    def __call__(self, konten, geheim_, auftraege, aktion, vor_senden, kanal=None):
+    def __call__(self, konten, geheim_, auftraege, aktion, vor_senden, kanal=None, klick_sperre=None):
         self.aufrufe.append({"aktion": aktion, "auftraege": auftraege})
         ergebnis = {}
         for konto in konten:
             je_woche = {}
             ergebnis[konto.kind] = {"wochen": je_woche}
             for montag, tage in auftraege[konto.kind].items():
-                if self.seitenfehler:
-                    je_woche[montag] = f"{self.seitenfehler} Nichts gesendet."
+                if self.seitenfehler or konto.kind in self.seitenfehler_kinder:
+                    je_woche[montag] = f"{self.seitenfehler or 'Unbekannter Seitenaufbau.'} Nichts gesendet."
                     continue
                 ziel_bestellt = aktion == "bestellen"
                 ergebnis_tage, gesendet = {}, []
@@ -86,23 +89,27 @@ class Anbieter:
                         ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht",
                                               "grund": "Der Preis hat sich seit der Vorschau geändert – nichts gesendet."}
                     else:
-                        try:  # wie Portal.buchen_woche: Scheitert das Speichern des Zustands, wird nicht gesendet
-                            if self.vor_hook:
-                                self.vor_hook(konto.kind, tag)
-                            vor_senden(konto.kind, tag)
-                        except mensamax.NichtSenden as grund:
-                            ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": str(grund)}
-                            continue
-                        except Exception:  # noqa: BLE001
-                            ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht",
-                                                  "grund": "Der Auftrag konnte nicht gespeichert werden – nichts gesendet."}
-                            continue
-                        self.gesendet.append((konto.kind, tag, aktion))
-                        gesendet.append(tag)
-                        if self.absturz_nach_senden:
-                            raise ConnectionResetError("Verbindung abgebrochen")
-                        if schluessel not in self.ablehnen:
-                            (self.bestellt.add if ziel_bestellt else self.bestellt.discard)(schluessel)
+                        if self.vor_hook:
+                            self.vor_hook(konto.kind, tag)
+                        # wie Portal.buchen_woche: klick_sperre umschließt Prüfung, Speichern von „gesendet“ und den Klick
+                        with klick_sperre if klick_sperre is not None else contextlib.nullcontext():
+                            try:  # Scheitert das Speichern des Zustands, wird nicht gesendet
+                                vor_senden(konto.kind, tag)
+                            except mensamax.NichtSenden as grund:
+                                ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": str(grund)}
+                                continue
+                            except Exception:  # noqa: BLE001
+                                ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht",
+                                                      "grund": "Der Auftrag konnte nicht gespeichert werden – nichts gesendet."}
+                                continue
+                            if self.beim_klick:
+                                self.beim_klick(konto.kind, tag)
+                            self.gesendet.append((konto.kind, tag, aktion))
+                            gesendet.append(tag)
+                            if self.absturz_nach_senden:
+                                raise ConnectionResetError("Verbindung abgebrochen")
+                            if schluessel not in self.ablehnen:
+                                (self.bestellt.add if ziel_bestellt else self.bestellt.discard)(schluessel)
                         ergebnis_tage[tag] = {"gesendet": True, "ergebnis": "unklar", "grund": "Nach dem Senden nicht bestätigt."}
                 woche_ = auswertung(montag, self.bestellt, self.preise, konto.kind)
                 for tag in gesendet:
@@ -1413,6 +1420,51 @@ class OberflaecheBuchen(BuchenBasis):
         self.assertEqual(self.zustaende(), {("anna", "2026-12-04"): "bestaetigt", ("ben", "2026-12-04"): "unklar"})
         self.ohne_ueberlauf(seite, "Tag bearbeiten unklar (Handy)")
 
+    def test_tipp_auf_das_essen_der_handy_woche_bestellt_direkt_und_bestellt_ab(self):
+        # Ben 08.12.2026: Ein Tipp aufs Essen bietet Bestellen bzw. Abbestellen je Kind direkt an (ohne Umweg über „Details“);
+        # Vorschau, Bestätigung und Nachlesen laufen wie im Tagesdialog.
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/woche/2026-11-30")
+        # Wie der Essensknopf der Handy-Woche (persönlicher Zugang): das Essen des Tages für alle Kinder
+        seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember")).wait_for()
+        seite.evaluate("""() => essenTagDetails(zustand.gezeichneteDaten.tage.find((t) => t.datum === "2026-12-04"), document.body)""")
+        fenster = seite.get_by_role("dialog", name="Essen · Freitag, 4. Dezember")
+        fenster.get_by_role("button", name="Essen für Ben bestellen …").wait_for()
+        self.ohne_ueberlauf(seite, "Essen des Tages mit Bestellknöpfen (Handy)")
+        fenster.get_by_role("button", name="Essen für Anna bestellen …").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 4. Dezember")
+        dialog.get_by_text("Anna · Freitag, 4. Dezember · 3,80 € · bei echtem MensaMax").wait_for()
+        self.assertEqual(self.anbieter.gesendet, [], "Vor der Bestätigung wird nichts gesendet")
+        dialog.get_by_role("button", name="Jetzt bestellen").click()
+        dialog.get_by_text("✓ Gebucht (von MensaMax bestätigt)").wait_for()
+        dialog.get_by_role("button", name="Schließen").click()
+        seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember: Bestellt")).wait_for()  # Woche zeigt den neuen Stand
+        seite.evaluate("""() => essenTagDetails(zustand.gezeichneteDaten.tage.find((t) => t.datum === "2026-12-04"), document.body)""")
+        fenster.get_by_role("button", name="Essen für Anna abbestellen …").click()
+        dialog.get_by_text("Erstattung 3,80 € · bei echtem MensaMax").wait_for()
+        dialog.get_by_role("button", name="Jetzt abbestellen").click()
+        dialog.get_by_text("✓ Abbestellt (von MensaMax bestätigt)").wait_for()
+        self.assertEqual((self.anbieter.bestellt, self.anbieter.gesendet), (set(), [("anna", FREITAG, "bestellen"), ("anna", FREITAG, "abbestellen")]))
+
+    def test_ohne_moegliche_aktion_nennt_der_tag_den_grund(self):
+        # Kein Menü bei echtem MensaMax: kein Bestellknopf, der sicher scheitert, sondern der Grund.
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/tag/2026-12-04")
+        seite.evaluate("""() => {
+            const tag = JSON.parse(JSON.stringify(zustand.gezeichneteDaten.tag));
+            const anna = tag.kinder.find((k) => k.id === "anna");
+            Object.assign(anna.essen, { status: "kein_angebot", text: "Kein Angebot", hinweis: null, hinweis_art: null });
+            tag.hinweise = tag.hinweise.filter((h) => h.kind !== "anna");
+            const ben = tag.kinder.find((k) => k.id === "ben");
+            Object.assign(ben.essen, { status: "kein_essen_geplant", text: "Kein Essen geplant", hinweis: null, hinweis_art: null });
+            tag.hinweise = tag.hinweise.filter((h) => h.kind !== "ben");
+            tagBearbeiten(tag);
+        }""")
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 4. Dezember")
+        dialog.get_by_text("MensaMax bietet für diesen Tag noch kein Menü an").wait_for()
+        dialog.get_by_text("Für diesen Tag ist kein Essen geplant.").wait_for()
+        self.assertEqual(dialog.locator(".essen-aktion").count(), 0)
+
     def test_tipp_auf_das_essens_symbol_bestellt_und_bestellt_ab_am_pc(self):
         seite = self.seite(PC)
         ansicht_oeffnen(seite, "#/tag/2026-12-04")
@@ -1462,11 +1514,21 @@ class OberflaecheOhneBuchen(OberflaecheBuchen):
         dialog.get_by_role("button", name="Schließen").click()
         seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember.*Details öffnen")).click()
         self.assertEqual(seite.get_by_role("button", name="Bestellen …").count(), 0)
+        self.assertEqual(seite.get_by_text("Zum Bestellen erst").count(), 0)  # ohne Buchen auch kein Grund
+        seite.keyboard.press("Escape")
+        ansicht_oeffnen(seite, "#/woche/2026-11-30")
+        seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember")).wait_for()
+        seite.evaluate("""() => essenTagDetails(zustand.gezeichneteDaten.tage.find((t) => t.datum === "2026-12-04"), document.body)""")
+        fenster = seite.get_by_role("dialog", name="Essen · Freitag, 4. Dezember")
+        fenster.get_by_role("button", name="Details zu Anna").wait_for()
+        self.assertEqual(fenster.locator(".essen-aktion").count(), 0)
 
     # Die geerbten Tests laufen nur mit eingeschaltetem Buchen.
     test_organisieren_essen_zeitraum_bestellen_und_abbestellen_am_handy = None
     test_tag_bearbeiten_bestellen_am_handy_und_unklarer_ausgang = None
     test_tipp_auf_das_essens_symbol_bestellt_und_bestellt_ab_am_pc = None
+    test_tipp_auf_das_essen_der_handy_woche_bestellt_direkt_und_bestellt_ab = None
+    test_ohne_moegliche_aktion_nennt_der_tag_den_grund = None
     test_ergebniskarte_zeigt_nach_dem_nachlesen_den_endgueltigen_ausgang = None
 
 

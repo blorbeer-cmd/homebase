@@ -18,6 +18,7 @@ Lesen geladen; die Web-App selbst braucht es nicht.
 
 from __future__ import annotations
 
+import contextlib
 import re
 from datetime import date, datetime, timedelta
 from urllib.parse import urlsplit
@@ -236,12 +237,14 @@ class Portal:
                 return
         self.oeffnen()
 
-    def buchen_woche(self, start: date, tage: dict[date, int | None], aktion: str, vor_senden) -> dict:
+    def buchen_woche(self, start: date, tage: dict[date, int | None], aktion: str, vor_senden, klick_sperre=None) -> dict:
         """Bestellt ("bestellen") oder storniert ("abbestellen") die angegebenen Tage einer Woche (Tag -> bestätigter Preis in Cent).
 
         Gesendet wird je Tag nur, wenn unmittelbar vorher alles zur bestätigten Vorschau passt (siehe docs/mensamax-buchen.md,
         Abschnitt 3). vor_senden(tag) wird unmittelbar vor dem Klick gerufen und muss den Zustand "gesendet" speichern; löst es
-        eine Ausnahme aus, wird dieser Tag nicht gesendet. Nach dem Senden wird die Woche neu geladen und gelesen; nur ein dort
+        eine Ausnahme aus, wird dieser Tag nicht gesendet. klick_sperre (optional) umschließt vor_senden und den Klick gemeinsam:
+        Eine Änderung, die der Aufrufer unter derselben Sperre bestätigt (z. B. Automatik ausgeschaltet), liegt dann ganz vor der
+        Prüfung oder ganz nach dem Klick. Nach dem Senden wird die Woche neu geladen und gelesen; nur ein dort
         sichtbarer Zielzustand zählt als bestätigt.
 
         Rückgabe: {"woche": Auswertung der Woche oder Fehlertext, "tage": {Tag: {"gesendet": bool, "ergebnis": "bestaetigt" |
@@ -315,19 +318,23 @@ class Portal:
                 if knopf.count() != 1 or knopf.get_attribute("title") != knopf_titel:
                     nein(tag, "Der Bestellstatus hat sich geändert – nichts gesendet. Bitte erneut prüfen.")
                     continue
+                with klick_sperre if klick_sperre is not None else contextlib.nullcontext():
+                    try:
+                        vor_senden(tag)  # speichert "gesendet", bevor irgendetwas ausgelöst wird
+                    except NichtSenden as grund:  # z. B. Frist inzwischen abgelaufen, Konto geändert
+                        nein(tag, str(grund))
+                        continue
+                    except Exception:  # noqa: BLE001 - ohne gespeicherten Zustand wird nicht gesendet
+                        nein(tag, "Der Auftrag konnte nicht gespeichert werden – nichts gesendet.")
+                        continue
+                    gesendet.append(tag)
+                    ergebnis[tag] = {"gesendet": True, "ergebnis": "unklar", "grund": "Nach dem Senden nicht bestätigt."}
+                    dialoge.clear()  # höchstens ein Dialog je Klick
+                    try:
+                        knopf.click(timeout=4000)
+                    except Exception:  # noqa: BLE001 - Klick unklar: entscheidet allein das erneute Lesen
+                        pass
                 try:
-                    vor_senden(tag)  # speichert "gesendet", bevor irgendetwas ausgelöst wird
-                except NichtSenden as grund:  # z. B. Frist inzwischen abgelaufen, Konto geändert
-                    nein(tag, str(grund))
-                    continue
-                except Exception:  # noqa: BLE001 - ohne gespeicherten Zustand wird nicht gesendet
-                    nein(tag, "Der Auftrag konnte nicht gespeichert werden – nichts gesendet.")
-                    continue
-                gesendet.append(tag)
-                ergebnis[tag] = {"gesendet": True, "ergebnis": "unklar", "grund": "Nach dem Senden nicht bestätigt."}
-                dialoge.clear()  # höchstens ein Dialog je Klick
-                try:
-                    knopf.click(timeout=4000)
                     feld.wait_for(state="hidden", timeout=2500)
                 except Exception:  # noqa: BLE001 - Klick unklar: entscheidet allein das erneute Lesen
                     pass
@@ -449,12 +456,12 @@ def lesen(konten, geheim, wochen: list[date], kanal: str | None = "msedge", star
 
 
 def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None]]], aktion: str, vor_senden, kanal: str | None = "msedge",
-           start_url: str = START_URL, portal=Portal) -> dict:
+           start_url: str = START_URL, portal=Portal, klick_sperre=None) -> dict:
     """Bucht je Kind die Tage der Aufträge (Kind -> Wochenmontag -> Tag -> bestätigter Preis).
 
     Ergebnis je Kind: {"wochen": {Montag: Ergebnis von Portal.buchen_woche | Fehlertext}}. Ein Fehlertext heißt: In dieser Woche
     wurde nichts gesendet. Ein Fehler nach dem Senden steckt dagegen im Ergebnis der Woche (Tage "unklar").
-    vor_senden(kind, tag) speichert den Zustand "gesendet" unmittelbar vor jedem Klick.
+    vor_senden(kind, tag) speichert den Zustand "gesendet" unmittelbar vor jedem Klick; klick_sperre siehe Portal.buchen_woche.
     """
     from playwright.sync_api import Error as BrowserFehler, sync_playwright
 
@@ -489,7 +496,8 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
                         continue
                     for w in sorted(wochen):
                         try:
-                            je_woche[w] = sitzung.buchen_woche(w, wochen[w], aktion, lambda tag, kind=konto.kind: vor_senden(kind, tag))
+                            je_woche[w] = sitzung.buchen_woche(w, wochen[w], aktion, lambda tag, kind=konto.kind: vor_senden(kind, tag),
+                                                               klick_sperre)
                         except MensaMaxFehler as fehler:
                             je_woche[w] = f"{fehler} Nichts gesendet."
                         except BrowserFehler:

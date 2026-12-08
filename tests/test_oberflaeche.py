@@ -594,6 +594,8 @@ class OberflaecheA6(unittest.TestCase):
                                    ("#/woche/2026-11-30", "30.11. – 6.12."), ("#/woche/2026-12-28", "28.12. – 3.1.")):
                     seite.evaluate("(z) => { location.hash = z; }", ziel)
                     self.warte_bis(seite, lambda t=text: datum.inner_text().strip() == t, f"{ziel} im Kopf")
+                    # Die Wochenpfeile blendet ein ResizeObserver erst im nächsten Frame aus: Lage erst danach messen.
+                    seite.evaluate("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
                     heute = seite.locator(".handy-datumkopf").get_by_role("button", name="Heute", exact=True).bounding_box()
                     umschalter = seite.locator(".handy-umschalter").bounding_box()
                     lagen.add(round(heute["x"]))
@@ -697,7 +699,10 @@ class OberflaecheA6(unittest.TestCase):
         self.warte_bis(seite, lambda: seite.evaluate(
             "document.activeElement?.matches('.kuerzel-mini[data-datum=\"2026-11-30\"]') && document.activeElement.isConnected"),
             "Fokus zurück am aktuellen Essensknopf")
+        # Wieder online zeichnet homebase die Woche im Hintergrund neu: erst danach weiter, sonst trifft „Enter“ den alten Knopf.
+        offline_knopf = seite.locator(".kuerzel-mini[data-datum='2026-11-30']").element_handle()
         seite.context.set_offline(False)
+        self.warte_bis(seite, lambda: not offline_knopf.evaluate("e => e.isConnected"), "Woche nach der Verbindung neu gezeichnet")
         # Gedreht in die breite Woche (ohne Essensknopf je Tag): Der Fokus geht beim Schließen an den Tageslink (Review PR #27).
         seite.locator(".kuerzel-mini[data-datum='2026-11-30']").focus()
         seite.keyboard.press("Enter")
@@ -713,6 +718,46 @@ class OberflaecheA6(unittest.TestCase):
         # Tipp auf das Datum öffnet den Tag wie der Link.
         zeilen.nth(2).locator(".handy-wochendatum").tap()
         self.warte_bis(seite, lambda: seite.evaluate("location.hash") == "#/tag/2026-12-02", "Tag nach Tipp aufs Datum")
+
+    def test_essenssymbol_der_handy_woche_bestellt_per_tastatur_und_gibt_den_fokus_zurueck(self):
+        # Review PR #33: Nach der Buchung zeichnet die Woche neu; beim Schließen von „Tag bearbeiten“ geht der Fokus an das
+        # aktuelle Essenssymbol desselben Tages, nicht ins Leere.
+        seite = self.persoenliche_handyseite(breite=375, hoehe=812)
+        seite.evaluate("location.hash = '#/woche/2026-11-30'")
+        symbol = seite.locator(".kuerzel-mini[data-datum='2026-12-03']")
+        symbol.wait_for()
+        alter_knopf = symbol.element_handle()
+        symbol.focus()
+        seite.keyboard.press("Enter")
+        fenster = seite.get_by_role("dialog", name="Essen · Donnerstag, 3. Dezember")
+        fenster.get_by_role("button", name="Essen für Jonas bestellen …").focus()
+        seite.keyboard.press("Enter")
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Donnerstag, 3. Dezember")
+        dialog.get_by_role("button", name="Jetzt bestellen").wait_for()
+        self.assertEqual(seite.evaluate("document.activeElement?.textContent"), "Jetzt bestellen")
+        seite.keyboard.press("Enter")
+        dialog.get_by_text("✓ Gebucht").wait_for()
+        self.warte_bis(seite, lambda: not alter_knopf.evaluate("e => e.isConnected"), "Woche nach der Buchung neu gezeichnet")
+        seite.keyboard.press("Escape")
+        self.warte_bis(seite, lambda: seite.evaluate(
+            "document.activeElement?.matches('.kuerzel-mini[data-datum=\"2026-12-03\"]') && document.activeElement.isConnected"),
+            "Fokus am aktuellen Essenssymbol des Tages")
+
+    def test_essensfenster_haelt_den_fokus_wenn_die_aktion_wegfaellt(self):
+        # Review PR #33: Fällt „Bestellen …“ weg (Verbindung weg, Stand unbekannt), bleibt der Fokus im offenen Fenster.
+        seite = self.persoenliche_handyseite(breite=375, hoehe=812)
+        seite.evaluate("location.hash = '#/woche/2026-11-30'")
+        symbol = seite.locator(".kuerzel-mini[data-datum='2026-12-03']")
+        symbol.wait_for()
+        symbol.focus()
+        seite.keyboard.press("Enter")
+        fenster = seite.get_by_role("dialog", name="Essen · Donnerstag, 3. Dezember")
+        fenster.get_by_role("button", name="Essen für Jonas bestellen …").focus()
+        seite.context.set_offline(True)
+        self.addCleanup(lambda: seite.context.set_offline(False))
+        self.warte_bis(seite, lambda: "Stand unbekannt" in fenster.inner_text(), "Fenster zeigt den Offline-Stand")
+        self.assertEqual(fenster.locator(".essen-aktion").count(), 0)
+        self.assertEqual(seite.evaluate("document.activeElement?.dataset.fokus"), "essen-kind-jonas")
 
     def test_wochenpfeile_bleiben_bei_320_px_fuer_tastatur_erreichbar(self):
         seite = self.persoenliche_handyseite()
@@ -1193,10 +1238,14 @@ class OberflaecheA6(unittest.TestCase):
         seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
         self.warte_bis(seite, lambda: senden.is_disabled(), "Bestätigung offline gesperrt")
         self.assertIn("Stand unbekannt", seite.locator(".vorschau-box").inner_text())
+        # Bannertexte mitschreiben: Wieder online kann ein zweites Neuladen (Browserereignis und das hier ausgelöste) den Hinweis
+        # gleich wieder durch den normalen Stand ersetzen. Geprüft wird, dass er beim Verwerfen erschien.
+        seite.evaluate("""() => { window.__banner = []; const b = document.getElementById('banner');
+            new MutationObserver(() => window.__banner.push(b.textContent)).observe(b, { childList: true, characterData: true, subtree: true }); }""")
         seite.context.set_offline(False)
         seite.evaluate("() => window.dispatchEvent(new Event('online'))")
         self.warte_bis(seite, lambda: seite.locator(".vorschau-box").count() == 0, "Vorschau verworfen")
-        self.assertIn("Wieder verbunden", seite.locator("#banner").inner_text())
+        self.warte_bis(seite, lambda: any("Wieder verbunden" in t for t in seite.evaluate("window.__banner")), "Hinweis „Wieder verbunden“")
         self.assertIn("Essen fehlt", seite.locator(".handy-essen-aufruf").inner_text())
         seite.get_by_role("button", name="Bestellen", exact=True).click()
         self.warte_bis(seite, lambda: senden.count() == 1 and senden.is_enabled(), "neue Vorschau bestätigbar")
@@ -2192,6 +2241,9 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("link", name="Profil").click()
         seite.get_by_role("navigation", name="Profil").get_by_role("link", name="Einstellungen").click()
         seite.get_by_role("group", name="Kita-Fristen fürs Mittagessen").wait_for()  # Einstellungen in Gruppen
+        # Beispielbetrieb: keine Automatik-Karte und kein Rest wie der Text „null“ (Review PR #29)
+        self.assertEqual(seite.locator("#automatik").count(), 0)
+        self.assertNotIn("null", seite.locator("main").inner_text())
         feld = seite.get_by_label("Kalender zu alt nach (Minuten)")
         seite.wait_for_function("() => document.getElementById('e-kalender').value === '15'")
         feld.fill("60")
