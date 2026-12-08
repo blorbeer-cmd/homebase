@@ -297,7 +297,14 @@ class Vorschau(BuchenBasis):
         self.zustand.auffrischen()
         v = self.vorschau(("anna", FREITAG), ("ben", FREITAG))
         self.assertEqual(v["anzahl"], 0)
-        self.assertEqual({t["art"] for k in v["kinder"] for t in k["tage"]}, {"pruefen"})
+        # Review PR #32: bestätigte Schließtage sind ausgelassen, mit Grund (DESIGN.md), nicht "zu prüfen".
+        self.assertEqual({(t["art"], t["text"]) for k in v["kinder"] for t in k["tage"]},
+                         {("ausgelassen", "Keine Ausgabe (Weihnachts-Betriebsferien)")})
+        # Veraltet: Stand unbekannt, wieder zu prüfen.
+        self.zustand.jetzt_fest = JETZT + timedelta(hours=40)
+        v = self.vorschau(("anna", FREITAG), ("ben", FREITAG))
+        self.assertEqual((v["anzahl"], {t["art"] for k in v["kinder"] for t in k["tage"]}), (0, {"pruefen"}))
+        self.assertIn("Stand unbekannt", v["kinder"][0]["tage"][0]["text"])
 
     def test_menuezelle_mit_preis_aber_noch_ohne_gericht_ist_bestellbar(self):
         # Weit in der Zukunft zeigt MensaMax nur "Tagesessen", bestellen geht trotzdem (Hinweis des Nutzers, 03.12.2026).

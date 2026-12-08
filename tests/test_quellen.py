@@ -584,14 +584,19 @@ class MensaMaxAuswertung(unittest.TestCase):
         self.assertEqual(ergebnis["guthaben_cent"], 2350)
         self.assertEqual({t["status"] for t in mensamax.woche_auswerten(woche_geschlossen(MO, tage=7), MO)["tage"]},
                          {regeln.KEIN_ANGEBOT})  # mit Wochenende
-        # Verschiedene oder fehlende Gründe: trotzdem kein Angebot, nur ohne Grund im Hinweis.
+        # Review PR #32: Gründe je Tag; ohne Grund nur der Kurztext; das Wochenende nur bei gleichem Grund mit Grund.
         gemischt = woche_geschlossen(MO)
-        gemischt["koepfe"][1]["geschlossen"] = [{"text": "Keine Ausgabe Brückentag", "zeile": 0}]
-        for snap in (gemischt, woche_geschlossen(MO, grund="")):
-            with self.subTest(snap=snap["koepfe"][1]["geschlossen"]):
-                tage = mensamax.woche_auswerten(snap, MO)["tage"]
-                self.assertEqual({t["status"] for t in tage}, {regeln.KEIN_ANGEBOT})
-                self.assertEqual(tage[0]["hinweis"], "Keine Ausgabe")
+        gemischt["koepfe"][1]["geschlossen"] = [{"text": "Keine Ausgabe Inventur", "zeile": 0}]
+        gemischt["koepfe"][2]["geschlossen"] = [{"text": "Keine Ausgabe", "zeile": 0}]
+        tage = mensamax.woche_auswerten(gemischt, MO)["tage"]
+        self.assertEqual({t["status"] for t in tage}, {regeln.KEIN_ANGEBOT})
+        self.assertEqual([t["hinweis"] for t in tage], ["Keine Ausgabe (Weihnachts-Betriebsferien)", "Keine Ausgabe (Inventur)",
+                                                        "Keine Ausgabe", "Keine Ausgabe (Weihnachts-Betriebsferien)",
+                                                        "Keine Ausgabe (Weihnachts-Betriebsferien)", "Keine Ausgabe", "Keine Ausgabe"])
+        self.assertEqual([t["hinweis"] for t in mensamax.woche_auswerten(woche_geschlossen(MO, grund=""), MO)["tage"]],
+                         ["Keine Ausgabe"] * 7)
+        self.assertEqual(mensamax.woche_auswerten(woche_geschlossen(MO), MO)["tage"][6]["hinweis"],
+                         "Keine Ausgabe (Weihnachts-Betriebsferien)")
 
     def test_woche_ohne_ausgabe_nur_bei_eindeutiger_seite(self):
         # Fehlt einem Tag seine Meldung, steht eine Meldung ohne Tag, liegt ein Kopf außerhalb der Woche oder fehlt ein Werktag,
@@ -1161,6 +1166,12 @@ class LesebetriebImBrowser(unittest.TestCase):
                 """n => n.innerHTML = '<span style="opacity:0">Keine Ausgabe</span><br>Reis'""")
             return seite
 
+        def freitag_html(html):
+            def anwenden(seite):
+                seite.locator("td", has_text="Keine Ausgabe").nth(4).evaluate("(n, html) => n.innerHTML = html", html)
+                return seite
+            return anwenden
+
         def versteckt_am_freitag(stil):
             def anwenden(seite):
                 seite.locator("td", has_text="Keine Ausgabe").nth(4).evaluate(
@@ -1183,6 +1194,12 @@ class LesebetriebImBrowser(unittest.TestCase):
             "alte Abschneidung": versteckt_am_freitag("position:absolute;clip:rect(0 0 0 0)")(self.geschlossene_seite()),
             "winzige Schrift": versteckt_am_freitag("font-size:1px")(self.geschlossene_seite()),
             "durchsichtige Farbe": versteckt_am_freitag("color:transparent")(self.geschlossene_seite()),
+            "vom Container abgeschnitten": freitag_html(
+                '<div style="height:0;overflow:hidden"><span style="display:block;height:18px">Keine Ausgabe</span></div>Reis')(
+                self.geschlossene_seite()),
+            "Rollbereich ohne Fläche": freitag_html(
+                '<div style="height:0;overflow:auto"><span style="display:block;height:18px">Keine Ausgabe</span></div>Reis')(
+                self.geschlossene_seite()),
             "Nullbreite": versteckt_am_freitag("display:inline-block;width:0;overflow:hidden")(self.geschlossene_seite()),
             "nur Montag": self.geschlossene_seite(tage=1),
             "Meldung ohne Tag": self.geschlossene_seite(zusatz="<p>Keine Ausgabe – Hinweis der Küche</p>"),

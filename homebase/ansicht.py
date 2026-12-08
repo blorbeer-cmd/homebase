@@ -601,6 +601,9 @@ def bestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime
                 art, text = "bestellt", "schon bestellt"
             elif essen.status == regeln.UNBEKANNT:
                 art, text = "pruefen", "Stand unbekannt – vorher in MensaMax prüfen"
+            elif essen.status == regeln.KEIN_ANGEBOT and eintrag and eintrag.get("keine_ausgabe"):
+                # Schließtag laut MensaMax mit belastbarem Stand (veraltet wäre er oben "Stand unbekannt"): ausgelassen, mit Grund.
+                art, text = "ausgelassen", eintrag["keine_ausgabe"]
             elif plan.essen_unklar:
                 art, text = "pruefen", "Kita-Zeit geändert: zur Mittagszeit nicht in der Kita – bitte entscheiden"
             elif grenze is not None and regeln.frist_abgelaufen(jetzt, grenze):

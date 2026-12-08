@@ -67,10 +67,23 @@ SNAPSHOT_JS = """(label) => {
             if (r.width < 4 || r.height < 4 || parseFloat(stil.fontSize) < 6 || /^rgba\\(.*,\\s*0\\)$/.test(stil.color)
                 || stil.color === 'transparent') ja = false;
         }
+        // Sichtbare Fläche: das eigene Rechteck, beschnitten von jedem Vorfahren, der seinen Inhalt abschneidet (overflow
+        // hidden/clip). Ein Rollbereich (auto/scroll) zählt nur, wenn er selbst keine Fläche hat; sonst kann man hinrollen.
+        let [links, oben, rechts, unten] = (() => { const r = n.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })();
         for (let e = n; ja && e && e.nodeType === 1; e = e.parentElement) {
             const stil = getComputedStyle(e);
             if (parseFloat(stil.opacity) === 0 || stil.visibility === 'hidden' || stil.display === 'none'
                 || (stil.clipPath && stil.clipPath !== 'none') || (stil.clip && stil.clip !== 'auto')) ja = false;
+            if (e === n || e === doc.documentElement || e === doc.body) continue;
+            const ueberlauf = [stil.overflowX, stil.overflowY];
+            const er = e.getBoundingClientRect();
+            const schneidet = ueberlauf.some(o => o === 'hidden' || o === 'clip')
+                || (ueberlauf.some(o => o === 'auto' || o === 'scroll') && (er.width < 4 || er.height < 4));
+            if (schneidet) {
+                links = Math.max(links, er.left); oben = Math.max(oben, er.top);
+                rechts = Math.min(rechts, er.right); unten = Math.min(unten, er.bottom);
+                if (rechts - links < 4 || unten - oben < 4) ja = false;
+            }
         }
         sichtbarGemerkt.set(n, ja);
         return ja;
@@ -193,8 +206,8 @@ def tag_auswerten(tag: date, items: list[dict], menue: str = MENUE) -> dict:
     return {**ergebnis, "status": None, "hinweis": "Unbekannte Markierung im Speiseplan – Stand unbekannt."}
 
 
-def _ganze_woche_ohne_ausgabe(snapshot: dict, start: date, menue: str = MENUE) -> str | None:
-    """Hinweistext, wenn MensaMax für jeden Werktag dieser Woche ausdrücklich "Keine Ausgabe" zeigt (z. B. Betriebsferien);
+def _ganze_woche_ohne_ausgabe(snapshot: dict, start: date, menue: str = MENUE) -> dict | None:
+    """Hinweistext je Tag ({Datum: "Keine Ausgabe (Grund)"}), wenn MensaMax für jeden Werktag dieser Woche ausdrücklich "Keine Ausgabe" zeigt (z. B. Betriebsferien);
     sonst None. Nur dann ist eine Woche ohne Menüzellen "kein Angebot": Montag bis Freitag haben je einen sichtbaren Tageskopf
     dieser Woche, jeder Kopf trägt genau eine "Keine Ausgabe"-Meldung darunter, und zwar in der einzigen sichtbar beschrifteten
     Menüzeile des Kita-Essens, und keine Meldung steht ohne eindeutigen Kopf.
@@ -206,7 +219,7 @@ def _ganze_woche_ohne_ausgabe(snapshot: dict, start: date, menue: str = MENUE) -
     kita = [i for i, z in enumerate(zeilen) if z == menue]
     if len(kita) != 1:
         return None
-    tage, gruende = set(), set()
+    tage = {}
     for kopf in koepfe:
         if not isinstance(kopf, dict) or not isinstance(kopf.get("text"), str) or not isinstance(kopf.get("geschlossen"), list):
             return None
@@ -217,15 +230,20 @@ def _ganze_woche_ohne_ausgabe(snapshot: dict, start: date, menue: str = MENUE) -
         if type(zeile) is not int or zeile != kita[0]:  # Meldung einer anderen Menüzeile sagt nichts über das Kita-Essen
             return None
         try:
-            tage.add(datetime.strptime(kopf["text"].split(",", 1)[1].strip(), "%d.%m.%Y").date())
+            tag = datetime.strptime(kopf["text"].split(",", 1)[1].strip(), "%d.%m.%Y").date()
         except (IndexError, ValueError):
             return None
-        gruende.add(re.sub(r"[^\w .,:+/()-]", "", meldungen[0]["text"][len("Keine Ausgabe"):]).strip(" :-")[:80])
+        if tag in tage:
+            return None
+        grund = re.sub(r"[^\w .,:+/()-]", "", meldungen[0]["text"][len("Keine Ausgabe"):]).strip(" :-")[:80]
+        tage[tag] = f"Keine Ausgabe ({grund})" if grund else "Keine Ausgabe"
     woche = {start + timedelta(days=i) for i in range(7)}
-    if len(tage) != len(koepfe) or not tage <= woche or not {start + timedelta(days=i) for i in range(5)} <= tage:
+    if not set(tage) <= woche or not {start + timedelta(days=i) for i in range(5)} <= set(tage):
         return None
-    grund = gruende.pop() if len(gruende) == 1 else ""
-    return f"Keine Ausgabe ({grund})" if grund else "Keine Ausgabe"
+    # Wochenende ohne eigene Meldung: der Grund, wenn alle Werktage denselben haben, sonst der Kurztext.
+    rest = set(tage.values())
+    rest = rest.pop() if len(rest) == 1 else "Keine Ausgabe"
+    return {t: tage.get(t, rest) for t in sorted(woche)}
 
 
 def woche_auswerten(snapshot: dict, start: date, menue: str = MENUE) -> dict:
@@ -236,13 +254,13 @@ def woche_auswerten(snapshot: dict, start: date, menue: str = MENUE) -> dict:
         raise MensaMaxFehler("Die Bestellmarkierung hat sich geändert.")
     items = snapshot["items"]
     if not items:  # L15: keine Menüzellen heißt nicht "kein Angebot" – außer MensaMax sagt es ausdrücklich für jeden Tag
-        hinweis = _ganze_woche_ohne_ausgabe(snapshot, start, menue)
-        if hinweis is None:
+        hinweise = _ganze_woche_ohne_ausgabe(snapshot, start, menue)
+        if hinweise is None:
             raise MensaMaxFehler("Keine Menüzellen im Speiseplan gefunden – Seitenaufbau unbekannt.")
         konten = snapshot.get("accounts") or [""]
         return {"guthaben_cent": _guthaben(konten[0]),
                 "tage": [{"datum": start + timedelta(days=i), "gericht": None, "preis_cent": None,
-                          "status": regeln.KEIN_ANGEBOT, "hinweis": hinweis} for i in range(7)]}
+                          "status": regeln.KEIN_ANGEBOT, "hinweis": hinweise[start + timedelta(days=i)]} for i in range(7)]}
     if not any(i.get("category") == menue for i in items):
         raise MensaMaxFehler(f"Die Menüzeile „{menue}“ fehlt im Speiseplan.")
     # Jede Menüzelle muss über ihre Kennung genau einem Tag dieser Woche zugeordnet sein. Sonst würde eine Bestellung
