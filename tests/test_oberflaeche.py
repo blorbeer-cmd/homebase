@@ -997,6 +997,13 @@ class OberflaecheA6(unittest.TestCase):
             self.assertEqual(knopf.evaluate("e => getComputedStyle(e).fontWeight"), "600", name)
         ansicht_oeffnen(seite, "#/heute")
         self.assertEqual(seite.get_by_role("button", name="Tag bearbeiten").first.bounding_box()["height"], 40)
+        # Review PR #37: Datumszeile und Pfeile bleiben sichtbar 44 px hoch; Auswahlschalter 40 px sichtbar mit 44 px Radiofläche.
+        for knopf in seite.locator(".datum-nav > .nav-btn").all():
+            self.assertEqual(knopf.bounding_box()["height"], 44)
+        ansicht_oeffnen(seite, "#/profil")
+        hell = seite.get_by_label("Hell", exact=True)
+        self.assertGreaterEqual(hell.bounding_box()["height"], 44)
+        self.assertEqual(seite.locator("label[for='schema-light']").bounding_box()["height"], 40)
 
     def test_abbestellen_ist_eine_flaeche_mit_abstand_zum_text(self):
         self.planen_einrichten()

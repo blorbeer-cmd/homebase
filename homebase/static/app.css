@@ -665,7 +665,8 @@ a.tag-link:hover { background: var(--lilac); color: var(--plum); }
 .segment { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .segment legend { font-weight: 600; margin-bottom: var(--space-2); padding: 0; }
 .segment-option { position: relative; display: inline-flex; }
-.segment-option input { position: absolute; opacity: 0; inset: 0; margin: 0; width: 100%; height: 100%; cursor: pointer; }
+/* Das Radiofeld deckt die Auswahl ab und reicht oben und unten 2 px darüber hinaus: 44 px Berührungsfläche bei 40 px sichtbarer Höhe. */
+.segment-option input { position: absolute; opacity: 0; inset: 0; top: calc((var(--touch) - var(--knopf)) / -2); margin: 0; width: 100%; height: calc(100% + var(--touch) - var(--knopf)); cursor: pointer; }
 .segment-option label {
   display: inline-flex; align-items: center; min-height: var(--knopf); padding: 0 var(--space-4);
   border: 1px solid var(--edge); border-radius: 999px; background: var(--sheet);
@@ -918,6 +919,8 @@ input.datum-wahl { width: 10rem; }
 .view-nav { align-items: flex-start; }
 .datum-nav { min-height: var(--touch); align-items: center; }
 .datum-nav > * { height: var(--touch); }
+/* Datumszeile und Pfeile bleiben sichtbar 44 px hoch (DESIGN.md), auch wo sie außerhalb von .datum-nav stehen. */
+.nav-btn.pfeil, .nav-btn.jetzt { min-height: var(--touch); }
 
 /* Profil: Familie (Liste und Eintrag), Quellen, Einstellungen */
 .familie-layout { display: grid; gap: var(--space-4); align-items: start; }
