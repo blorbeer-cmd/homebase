@@ -21,7 +21,7 @@ from unittest import mock
 from homebase import daten, mensamax_sim, server, speicher, zugang
 from homebase.ansicht import ELTERN, FAMILIE
 
-from .hilfen import ansicht_oeffnen
+from .hilfen import ansicht_oeffnen, beruehrhoehe
 
 try:
     from playwright.sync_api import sync_playwright
@@ -951,6 +951,83 @@ class OberflaecheA6(unittest.TestCase):
         self.warte_bis(seite, lambda: "Nicht bestellt" not in dialog.inner_text(), "Dialog ohne alten Essensstand")
         self.assertNotIn("Essen fehlt", dialog.inner_text())
         seite.context.set_offline(False)
+
+    def test_fenster_haben_kreuz_und_schliessen_beim_tipp_daneben(self):
+        # Alle Fenster gleich (Wunsch des Nutzers vom 08.12.2026): Kreuz statt Textknopf „Schließen“, Tipp neben das Fenster schließt.
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, 1366, 900, "light")
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Donnerstag, 3. Dezember")
+        dialog.wait_for()
+        kreuz = dialog.get_by_role("button", name="Schließen")
+        self.assertEqual(kreuz.inner_text().strip(), "")
+        self.assertEqual(dialog.get_by_role("button", name="Schließen").count(), 1)
+        box = dialog.bounding_box()
+        # Ein Tipp im Fenster schließt es nicht; ein Zug, der im Fenster beginnt und daneben endet, auch nicht (Text markieren).
+        seite.mouse.click(box["x"] + 20, box["y"] + box["height"] - 6)
+        self.assertTrue(dialog.is_visible())
+        seite.mouse.move(box["x"] + 30, box["y"] + box["height"] - 8)
+        seite.mouse.down()
+        seite.mouse.move(box["x"] + box["width"] + 40, box["y"] + box["height"] / 2)
+        seite.mouse.up()
+        self.assertTrue(dialog.is_visible())
+        seite.mouse.click(box["x"] + box["width"] + 40, box["y"] + box["height"] / 2)
+        dialog.wait_for(state="hidden")
+        # Auch das Umplanen-Fenster: Kreuz („Abbrechen“) und Tipp daneben.
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog.wait_for()
+        dialog.get_by_role("button", name="Aktionen für Zahnarzt Praxis Beispiel").click()
+        dialog.get_by_role("menuitem", name="Umplanen …").click()
+        umplanen = seite.get_by_role("dialog", name="Umplanen: Zahnarzt Praxis Beispiel")
+        umplanen.wait_for()
+        self.assertEqual(umplanen.get_by_role("button", name="Abbrechen").inner_text().strip(), "")
+        box = umplanen.bounding_box()
+        seite.mouse.click(box["x"] + box["width"] + 40, box["y"] + box["height"] / 2)
+        umplanen.wait_for(state="hidden")
+
+    def test_knoepfe_sind_40_px_hoch_mit_44_px_beruehrflaeche(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, 1366, 900, "light")
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        for name in ("Vorschau anzeigen", "Zurücksetzen", "Speichern"):
+            knopf = seite.get_by_role("button", name=name, exact=True)
+            self.assertEqual(knopf.bounding_box()["height"], 40, name)
+            self.assertGreaterEqual(beruehrhoehe(seite, knopf), 44, name)
+            self.assertEqual(knopf.evaluate("e => getComputedStyle(e).fontWeight"), "600", name)
+        ansicht_oeffnen(seite, "#/heute")
+        self.assertEqual(seite.get_by_role("button", name="Tag bearbeiten").first.bounding_box()["height"], 40)
+        # Review PR #37: Datumszeile und Pfeile bleiben sichtbar 44 px hoch; Auswahlschalter 40 px sichtbar mit 44 px Radiofläche.
+        for knopf in seite.locator(".datum-nav > .nav-btn").all():
+            self.assertEqual(knopf.bounding_box()["height"], 44)
+        ansicht_oeffnen(seite, "#/profil")
+        hell = seite.get_by_label("Hell", exact=True)
+        self.assertGreaterEqual(hell.bounding_box()["height"], 44)
+        self.assertEqual(seite.locator("label[for='schema-light']").bounding_box()["height"], 40)
+
+    def test_abbestellen_ist_eine_flaeche_mit_abstand_zum_text(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, 1366, 900, "light")
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        seite.locator("button.kuerzel").filter(has_text="M").first.evaluate("e => e.click()")
+        dialog = seite.get_by_role("dialog", name="Mila · Donnerstag, 3. Dezember")
+        dialog.wait_for()
+        knopf = dialog.get_by_role("button", name="Abbestellen …")
+        self.assertNotEqual(knopf.evaluate("e => getComputedStyle(e).backgroundColor"), "rgba(0, 0, 0, 0)")
+        oben = dialog.locator("dl").bounding_box()
+        self.assertGreaterEqual(knopf.bounding_box()["y"] - (oben["y"] + oben["height"]), 16)
+
+    def test_zugang_ordnet_die_karten_ohne_luecke(self):
+        seite = self.seite(ELTERN, 1366, 900, "light")
+        ansicht_oeffnen(seite, "#/profil")
+        seite.locator("section.panel").nth(2).wait_for()
+        angemeldet = seite.locator("section[aria-labelledby='konto-titel']").bounding_box()
+        code = seite.get_by_role("region", name="Persönlichen Code ändern").bounding_box() if seite.get_by_role("region", name="Persönlichen Code ändern").count() else seite.locator("section.panel").nth(2).bounding_box()
+        darstellung = seite.get_by_role("region", name="Darstellung").bounding_box()
+        self.assertEqual(angemeldet["x"], code["x"])
+        self.assertGreater(darstellung["x"], angemeldet["x"] + angemeldet["width"])
+        self.assertEqual(angemeldet["y"], darstellung["y"])
+        self.assertLessEqual(code["y"] - (angemeldet["y"] + angemeldet["height"]), 16)  # nur der Abstand zwischen Karten
 
     def test_tagesdialog_mit_offener_einzelvorschau_offline_gesperrt(self):
         self.planen_einrichten()
@@ -1960,7 +2037,7 @@ class OberflaecheA6(unittest.TestCase):
             with self.subTest(pfad=vorher):
                 ansicht_oeffnen(seite, vorher)
                 knopf = seite.locator(".handy-datumkopf").get_by_role("button", name="Heute", exact=True)
-                self.assertGreaterEqual(knopf.bounding_box()["height"], 44)
+                self.assertGreaterEqual(beruehrhoehe(seite, knopf), 44)
                 knopf.tap()
                 seite.locator(f"main[data-route='{heute}']").wait_for()
                 self.assertEqual(knopf.get_attribute("aria-current"), "date")
@@ -3056,6 +3133,21 @@ class OberflaecheA6(unittest.TestCase):
         self.assertIn("Jonas: Wird gesendet", dialog.inner_text())
         self.assertIn("Weitere Essensaktionen sind so lange gesperrt", dialog.inner_text())
         dialog.get_by_role("button", name="Schließen").click()
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        self.assertIn("Jonas: Wird gesendet", dialog.inner_text())
+        angehalten[0].continue_()
+        dialog.get_by_text("Unklar:").wait_for()
+        self.pruefe_jonas_unbekannt(dialog)
+
+    def test_tipp_neben_den_tagesdialog_waehrend_des_auftrags_verliert_nichts(self):
+        # Review PR #37: Der Auftrag läuft weiter; wie beim Kreuz zeigt der wieder geöffnete Dialog „Wird gesendet …“ und dann die Rückmeldung.
+        seite, dialog = self.tagesdialog_11()
+        angehalten = []
+        seite.route("**/api/essen/bestellen", lambda route: angehalten.append(route))
+        self.jonas_bestellen(dialog)
+        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        seite.mouse.click(2, 2)  # Abdunklung neben dem Fenster (am Handy ist es fast so breit wie die Seite)
+        dialog.wait_for(state="hidden")
         seite.get_by_role("button", name="Tag bearbeiten").click()
         self.assertIn("Jonas: Wird gesendet", dialog.inner_text())
         angehalten[0].continue_()

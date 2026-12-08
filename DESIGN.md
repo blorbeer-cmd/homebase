@@ -128,7 +128,23 @@ angegeben. Alle Textpaare erreichen mindestens 5:1 Kontrast (Prüfung 30.11.2026
 | `space-1` … `space-5` | 4 / 8 / 12 / 16 / 24 px | Abstände |
 | `radius-s` / `radius-m` | 8 / 14 px | Bedienelemente / Karten |
 | `touch` | 44 px | Mindestgröße jeder Berührungsfläche, auch der Essenskürzel |
+| `knopf` / `knopf-klein` | 40 / 36 px | sichtbare Höhe eines Textknopfs / eines kleinen Knopfs; die Berührungsfläche reicht unsichtbar bis `touch` |
 | Fokus | 3 px Rahmen in `plum`, 2 px Abstand | sichtbarer Tastaturfokus |
+
+**Knöpfe, Abstände und Fenster (UI/UX-Review 08.12.2026):**
+
+- **Eine Familie von Knöpfen:** `primary` (gefüllt, die eine Hauptaktion einer Gruppe), `ghost` (Rand, alles andere), `ghost abbestellen`
+  (rosa Fläche für Abbestellen, nie nur ein Rand), `klein` für Knöpfe in Zeilen. Alle Textknöpfe: Schrift halbfett, 16 px Innenabstand
+  seitlich, 40 px hoch (klein: 36 px, 12 px seitlich); die Berührungsfläche bleibt über eine unsichtbare Verlängerung 44 px hoch.
+  Navigation (Reiter, Datumszeile, Pfeile, Symbolknöpfe, Handy-Leiste) bleibt 44 px.
+- **Abstände nur aus der Skala** `space-1` … `space-5`: zwischen Knöpfen einer Reihe `space-2` (klein: `space-2`), zwischen Feld und
+  Knopfreihe `space-3` bis `space-4`, zwischen Karten `space-4`, zwischen Abschnitten in einem Fenster `space-4`. Ein Knopf klebt nie am Text darüber.
+- **Aufklappbare Aktionen** („Neu verbinden …“) sehen aus wie ein Knopf mit kleinem Pfeil, nicht wie eine Überschrift.
+- **Fenster (Dialoge) sind alle gleich:** Titel links, Kreuz rechts oben (zugänglicher Name „Schließen“ bzw. „Abbrechen“), kein Textknopf
+  „Schließen“. Ein Tipp neben das Fenster oder Esc schließt es, genau wie das Kreuz. Ein Fenster, das gerade etwas speichert (Umplanen), schließt
+  nicht. „Tag bearbeiten“ darf während eines Essensauftrags schließen: Der Auftrag läuft weiter, und das Fenster zeigt beim Öffnen
+  „Wird gesendet …“ bzw. die Rückmeldung. Ein Tipp, der im Fenster beginnt (Text markieren), schließt es nicht.
+- **Zugang** (Profil): „Angemeldet“ und „Code ändern“ stehen links untereinander, „Darstellung“ rechts; keine Lücken im Raster.
 
 **Essenskürzel:** Buchstabe des Kindes plus Zeichen, damit der Status nicht nur an der Farbe
 hängt: ✓ bestellt (grün), ✕ nicht bestellt (rot, unterstrichen), – kein Essen geplant,
