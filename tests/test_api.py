@@ -292,10 +292,17 @@ class UngelesenerKoerper(ServerTest):
                 handler.connection.setblocking(True)
             original(handler)
 
-        familie = self.anmelden(FAMILIE)
-        faelle = (("PUT", "/api/wochenrhythmus", None, 401), ("PUT", "/api/einstellungen", familie, 403),
+        faelle = (("PUT", "/api/wochenrhythmus", None, 401), ("PUT", "/api/einstellungen", None, 403),
                   ("POST", "/api/essen/vorschau", None, 401), ("POST", "/api/anmelden", None, 400))
         with patch.object(server.Anfrage, "finish", finish):
+            # Die Anmeldung läuft schon mit dem Ersatz: Ihr Server-Faden schließt erst nach der Antwort ab und zählte sonst
+            # mitunter in die Fälle unten (CI 12/2026: fünf statt vier Einträge). Erst nach ihrem Abschluss zählen.
+            familie = self.anmelden(FAMILIE)
+            ende = time.monotonic() + 5
+            while not rest and time.monotonic() < ende:
+                time.sleep(0.01)
+            rest.clear()
+            faelle = tuple((m, p, familie if s == 403 else k, s) for m, p, k, s in faelle)
             for nr, (methode, pfad, keks, status) in enumerate(faelle, 1):
                 with self.subTest(methode=methode, pfad=pfad, status=status):
                     koerper = {"x": "a" * 12_000} if status != 400 else {"code": "a" * (server.MAX_KOERPER + 10)}

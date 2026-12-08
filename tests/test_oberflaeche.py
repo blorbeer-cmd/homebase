@@ -709,6 +709,46 @@ class OberflaecheA6(unittest.TestCase):
         zeilen.nth(2).locator(".handy-wochendatum").tap()
         self.warte_bis(seite, lambda: seite.evaluate("location.hash") == "#/tag/2026-12-02", "Tag nach Tipp aufs Datum")
 
+    def test_essenssymbol_der_handy_woche_bestellt_per_tastatur_und_gibt_den_fokus_zurueck(self):
+        # Review PR #33: Nach der Buchung zeichnet die Woche neu; beim Schließen von „Tag bearbeiten“ geht der Fokus an das
+        # aktuelle Essenssymbol desselben Tages, nicht ins Leere.
+        seite = self.persoenliche_handyseite(breite=375, hoehe=812)
+        seite.evaluate("location.hash = '#/woche/2026-11-30'")
+        symbol = seite.locator(".kuerzel-mini[data-datum='2026-12-03']")
+        symbol.wait_for()
+        alter_knopf = symbol.element_handle()
+        symbol.focus()
+        seite.keyboard.press("Enter")
+        fenster = seite.get_by_role("dialog", name="Essen · Donnerstag, 3. Dezember")
+        fenster.get_by_role("button", name="Essen für Jonas bestellen …").focus()
+        seite.keyboard.press("Enter")
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Donnerstag, 3. Dezember")
+        dialog.get_by_role("button", name="Jetzt bestellen").wait_for()
+        self.assertEqual(seite.evaluate("document.activeElement?.textContent"), "Jetzt bestellen")
+        seite.keyboard.press("Enter")
+        dialog.get_by_text("✓ Gebucht").wait_for()
+        self.warte_bis(seite, lambda: not alter_knopf.evaluate("e => e.isConnected"), "Woche nach der Buchung neu gezeichnet")
+        seite.keyboard.press("Escape")
+        self.warte_bis(seite, lambda: seite.evaluate(
+            "document.activeElement?.matches('.kuerzel-mini[data-datum=\"2026-12-03\"]') && document.activeElement.isConnected"),
+            "Fokus am aktuellen Essenssymbol des Tages")
+
+    def test_essensfenster_haelt_den_fokus_wenn_die_aktion_wegfaellt(self):
+        # Review PR #33: Fällt „Bestellen …“ weg (Verbindung weg, Stand unbekannt), bleibt der Fokus im offenen Fenster.
+        seite = self.persoenliche_handyseite(breite=375, hoehe=812)
+        seite.evaluate("location.hash = '#/woche/2026-11-30'")
+        symbol = seite.locator(".kuerzel-mini[data-datum='2026-12-03']")
+        symbol.wait_for()
+        symbol.focus()
+        seite.keyboard.press("Enter")
+        fenster = seite.get_by_role("dialog", name="Essen · Donnerstag, 3. Dezember")
+        fenster.get_by_role("button", name="Essen für Jonas bestellen …").focus()
+        seite.context.set_offline(True)
+        self.addCleanup(lambda: seite.context.set_offline(False))
+        self.warte_bis(seite, lambda: "Stand unbekannt" in fenster.inner_text(), "Fenster zeigt den Offline-Stand")
+        self.assertEqual(fenster.locator(".essen-aktion").count(), 0)
+        self.assertEqual(seite.evaluate("document.activeElement?.dataset.fokus"), "essen-kind-jonas")
+
     def test_wochenpfeile_bleiben_bei_320_px_fuer_tastatur_erreichbar(self):
         seite = self.persoenliche_handyseite()
         seite.locator(".handy-umschalter").get_by_text("Woche").tap()
