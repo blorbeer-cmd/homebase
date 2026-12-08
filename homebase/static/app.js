@@ -1187,6 +1187,7 @@ function datenstand(tage, daten, offline) {
 // Ein Zustand für Sichtbarkeit und aria-expanded: Klasse "offen". Hover (nur Maus) öffnet vorläufig und schließt beim Verlassen;
 // Klick oder Tastatur öffnen fest, Escape schließt in jedem Fall.
 let standHoverOffen = false;
+let standInfoOffen = false;  // Betriebsart im Datenstand-Fenster aufgeklappt?
 function standOeffnen(durchHover = false) {
   standHoverOffen = durchHover;
   standInfo.classList.add("offen");
@@ -1225,9 +1226,18 @@ function standSetzen(stand) {
     const eintraege = stand.zeilen.filter((z) => typeof z !== "string" && z.gruppe === gruppe);
     return eintraege.length ? [el("h4", { class: "stand-gruppe" }, gruppe), el("ul", {}, eintraege.map(zeile))] : [];
   });
-  const allgemein = stand.zeilen.filter((z) => typeof z === "string" || !z.gruppe);
-  standListe.replaceChildren(el("strong", {}, "Datenstand"), ...gruppenListen,
-    allgemein.length ? el("ul", {}, allgemein.map(zeile)) : null);
+  // Die Betriebsart („Echte Daten · Google nur lesen …“) steht hinter einem „i“ am Titel; Verbindungsprobleme bleiben sichtbar.
+  const allgemein = stand.zeilen.filter((z) => typeof z !== "string" && !z.gruppe);
+  const betriebsart = stand.zeilen.filter((z) => typeof z === "string").join(" ");
+  const titel = [el("strong", {}, "Datenstand")];
+  if (betriebsart) {
+    const { knopf, absatz } = infoKnopf(betriebsart, "Hinweis zum Datenstand anzeigen");
+    absatz.hidden = !standInfoOffen;
+    knopf.setAttribute("aria-expanded", String(standInfoOffen));
+    knopf.addEventListener("click", () => { standInfoOffen = !absatz.hidden; });  // überlebt das Neuzeichnen im Hintergrund
+    titel.splice(0, 1, el("div", { class: "titel-zeile" }, titel[0], knopf), absatz);
+  }
+  standListe.replaceChildren(...titel, ...gruppenListen, allgemein.length ? el("ul", {}, allgemein.map(zeile)) : null);
 }
 
 // ---------- Abrufe: Kalender und MensaMax (nur Eltern, nur im Lesebetrieb) ----------
@@ -2743,7 +2753,8 @@ function zeitraumBestellen(daten) {
   const knopf = el("button", { type: "submit", class: "primary" }, "Vorschau berechnen");
   ergebnis.meldung = meldung;
   ergebnis.knopf = knopf;
-  const erklaerung = el("p", { class: "small muted" });  // Wirkung der gewählten Aktion: bleibt sichtbar
+  const erklaerungInfo = infoKnopf("");  // die Erklärung wechselt mit der gewählten Aktion; die Vorschau zeigt vor dem Senden jeden Tag
+  const erklaerung = erklaerungInfo.absatz;
   const aktionen = [["bestellen", "Bestellen"], ["abbestellen", "Abbestellen"]].map(([wert, text]) => ({
     wert, feld: el("input", { type: "radio", name: "zeitraum-aktion", id: `z-aktion-${wert}`, value: wert, checked: wert === (w ? w.aktion : "bestellen") }), text }));
   const aktion = () => aktionen.find((a) => a.feld.checked).wert;
@@ -2756,7 +2767,8 @@ function zeitraumBestellen(daten) {
   const form = el("form", { class: "einstellungen", novalidate: true, "aria-labelledby": "zeitraum-titel" },
     el("h2", { id: "zeitraum-titel" }, "Für einen Zeitraum bestellen oder abbestellen"),
     el("fieldset", { class: "segment" }, el("legend", {}, "Aktion"),
-      aktionen.map((a) => el("span", { class: "segment-option" }, a.feld, el("label", { for: a.feld.id }, a.text)))),
+      aktionen.map((a) => el("span", { class: "segment-option" }, a.feld, el("label", { for: a.feld.id }, a.text))),
+      erklaerungInfo.knopf),
     erklaerung,
     el("fieldset", { class: "haken-gruppe" }, el("legend", {}, "Kinder"),
       kinderFelder.map((k) => el("span", { class: "haken" }, k.feld, el("label", { for: k.feld.id }, k.name)))),
@@ -3602,7 +3614,7 @@ function zeichneProfil(r) {
     return inhalt.replaceChildren(...profilKopf("einstellungen", "Einstellungen", "Gelten für beide Eltern und das Küchentablet",
       "einstellungen-titel"), el("div", { class: "profil-raster einstellungen-raster" },
       el("a", { class: "zeilen-link", href: RHYTHMUS_PFAD },
-        el("span", {}, el("strong", {}, "Wochenrhythmus"), el("small", {}, "Kita, Bringen, Abholen, Essen und Arbeitszeiten der üblichen Woche")),
+        el("span", {}, el("strong", {}, "Wochenrhythmus")),
         icon("rechts")),
       einstellungenKarte(), ...(zustand.lesebetrieb ? [automatikKarte()] : [])));
   }
@@ -3669,7 +3681,7 @@ function geraetKarte() {
     ...mitInfo(el("h2", { id: "geraet-titel" }, "Dieses Gerät"), "Zugangscodes gibt es nur im Heimnetz."),
     el("p", {}, el("span", { class: "haken" }, feld, el("label", { for: "offline-erlaubt" }, "Das ist mein Gerät: letzten Stand offline speichern"))),
     // Folgen der Einstellung: bleiben sichtbar (DESIGN.md, Hinweise hinter „i“)
-    el("p", { class: "small muted" }, "Nur auf eigenen Geräten einschalten, nie an fremden Rechnern. Beim Abmelden wird es ausgeschaltet und der gespeicherte Stand gelöscht."),
+    el("p", { class: "small muted" }, "Nur auf eigenen Geräten. Beim Abmelden wird der gespeicherte Stand gelöscht."),
     status);
 }
 
@@ -3750,19 +3762,21 @@ function automatikKarte() {
     placeholder: "z. B. 4,00", maxlength: 6, "aria-describedby": "a-preis-hinweis" });
   // Erst nach dem Laden speicherbar: Ohne geladenen Stand könnten Standardwerte eine gespeicherte Einstellung überschreiben.
   const speichern = el("button", { type: "submit", class: "primary", disabled: true }, "Automatik speichern");
+  const preisInfo = infoKnopf("Kostet ein Essen mehr oder ändert sich der Preis vor dem Bestellen, bestellt homebase diesen Tag nicht und nennt den Grund.");
+  preisInfo.absatz.id = "a-preis-hinweis";
+  preisInfo.knopf.setAttribute("aria-controls", "a-preis-hinweis");
   const form = el("form", { class: "einstellungen", novalidate: true, "aria-labelledby": "automatik-titel" },
     ...mitInfo(el("h2", { id: "automatik-titel" }, "Essen automatisch bestellen"),
       "Nur an Tagen mit Kita und Essen laut Wochenrhythmus und ohne Ausnahme (krank, Schließtag, isst nicht mit). "
       + "homebase prüft jeden Tag einzeln und danach in MensaMax."),
     // Wirkung der Einstellung (kostenpflichtig): bleibt sichtbar (DESIGN.md, Hinweise hinter „i“)
-    el("p", { class: "small muted" }, "Jeden Montag ab 6:30 Uhr bestellt homebase bei MensaMax die Essen für eine Woche im Voraus. Es wird nur bestellt, nie abbestellt."),
+    el("p", { class: "small muted" }, "Bestellt jeden Montag ab 6:30 Uhr automatisch, nur bestellen, nie abbestellen."),
     el("p", {}, el("span", { class: "haken" }, ein, el("label", { for: "a-ein" }, "Automatisch bestellen"))),
     el("label", { for: "a-wochen" }, "Wie weit im Voraus"),
     wochen,
-    el("label", { for: "a-preis" }, "Preisgrenze je Essen (€)"),
+    el("div", { class: "titel-zeile" }, el("label", { for: "a-preis" }, "Preisgrenze je Essen (€)"), preisInfo.knopf),
+    preisInfo.absatz,
     preis,
-    el("p", { class: "small muted", id: "a-preis-hinweis" }, "Kostet ein Essen mehr oder ändert sich der Preis vor dem Bestellen, "
-      + "bestellt homebase diesen Tag nicht und nennt den Grund."),
     lage, meldung, status,
     el("div", { class: "actions links" }, speichern),
     ergebnisse);
@@ -3963,11 +3977,10 @@ function einstellungenKarte() {
       el("label", { for: "e-zeitraum" }, "Kalender abrufen für den Zeitraum ab dieser Woche"),
       el("select", { id: "e-zeitraum", name: "kalender_zeitraum" }, ZEITRAEUME.map(([wert, text]) => el("option", { value: wert }, text))),
       // Folge der Einstellung: bleibt sichtbar (DESIGN.md, Hinweise hinter „i“)
-      el("p", { class: "small muted" }, "Je länger der Zeitraum, desto mehr Termine speichert homebase auf diesem PC (auch Titel persönlicher Kalender). Die Änderung gilt ab dem nächsten Abruf (z. B. „Kalender abrufen“ beim Datenstand).")) : null,
-    gruppe("Erinnerung", null,
+      el("p", { class: "small muted" }, "Mehr Zeitraum = mehr gespeicherte Termine, auch Titel privater Kalender.")) : null,
+    gruppe("Erinnerung (noch nicht aktiv)", null,
       el("label", { for: "e-erinnerung" }, "Erinnerung am Vortag um"),
-      feld("e-erinnerung", "erinnerung_vortag", "time", {}),
-      el("p", { class: "small muted" }, "Erinnerungen werden noch nicht verschickt.")),
+      feld("e-erinnerung", "erinnerung_vortag", "time", {})),
     gruppe("Kita-Fristen fürs Mittagessen", "Leer lassen, solange die Frist nicht bekannt ist. Die Vorschau beim Planen nennt sie dann.",
       el("div", { class: "fristen" },
         el("div", { class: "feld" }, el("label", { for: "e-best-tage" }, "Bestellen: Tage vorher"),
@@ -4826,7 +4839,8 @@ async function zeichneQuellen() {
       el("div", {}, el("p", {}, "homebase bekommt nur zwei Leserechte: Termine lesen und die Liste der Kalender lesen. Im Kalender wird nichts geändert. Welche Kalender gelesen werden, legst du unter „Familie“ bei der jeweiligen Person fest."),
         el("p", {}, el("strong", {}, "So verbindest du Google:")),
         el("ol", {},
-          el("li", {}, "Im Bereich zum Verbinden die Client-Datei von Google auswählen und „Mit Google verbinden“ tippen."),
+          el("li", {}, "In der Google Cloud Console eine OAuth-Client-ID vom Typ „Desktop-App“ anlegen und die JSON-Datei herunterladen (Anleitung: docs/lesender-pilot.md)."),
+          el("li", {}, "Im Bereich zum Verbinden die Client-Datei auswählen und „Mit Google verbinden“ tippen."),
           el("li", {}, "Bei Google zustimmen. Danach zeigt der Browser „Seite nicht erreichbar“; die ganze Adresse kopieren und hier einfügen."),
           el("li", {}, "Unter „Familie“ bei der Person den Kalender zuordnen."))))];
     if (!geladen.lesebetrieb) {
@@ -4894,7 +4908,6 @@ async function zeichneQuellen() {
         zeilen.push(el("div", { class: "actions links" }, trennen),
           el("details", { class: "familie-details", open: googleOffen === g.konto || Boolean(g.verbindung === "wartet" && g.adresse) },
             el("summary", {}, g.status === "verbunden" ? "Neu verbinden …" : "Verbinden …"),
-            el("p", { class: "small muted" }, "Client-Datei: in der Google Cloud Console eine OAuth-Client-ID vom Typ „Desktop-App“ anlegen und die JSON-Datei herunterladen (Anleitung: docs/lesender-pilot.md)."),
             el("div", { class: "feld" }, el("label", { for: `g-${g.konto}-datei` }, "Client-Datei auswählen"), datei),
             el("div", { class: "feld" }, el("label", { for: `g-${g.konto}-client` }, "oder Inhalt einfügen"), client),
             el("div", { class: "actions links" }, verbinden,
@@ -5449,7 +5462,7 @@ function ausnahmeFormular(planung, vorgabe, { handy = false } = {}) {
     if (art.value === "nicht_verfuegbar") zeilen.von.append(el("p", { class: "small muted" }, "Ohne Uhrzeit gilt der ganze Tag."));
     // Wer die Notiz liest: Ein Krankheitsgrund bleibt bei den Eltern, alle anderen Notizen zeigt auch das Küchentablet.
     zeilen.notiz.querySelector("p").textContent = art.value === "krank"
-      ? "Sichtbar nur für die Eltern, nicht auf dem Küchentablet."
+      ? "Nur für Eltern sichtbar."
       : "Sichtbar für die Eltern und auf dem Küchentablet.";
     ungueltig();
   }
