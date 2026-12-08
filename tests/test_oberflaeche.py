@@ -2382,6 +2382,19 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("heading", name="Neue Ausnahme").wait_for()
         self.assertEqual(seite.locator("#a-datum").input_value(), "2026-12-03")
 
+    def test_neue_ausnahme_am_handy_behaelt_das_datum_in_der_adresse_auch_nach_neuladen(self):
+        seite = self.persoenliche_handyseite()
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen/2026-12-03")
+        seite.get_by_role("link", name="Neue Ausnahme eintragen").click()
+        seite.locator('#inhalt[data-route="#/organisieren/ausnahmen/2026-12-03/neu"]').wait_for(state="attached")
+        self.assertEqual(seite.get_by_role("link", name="Ausnahmen", exact=True).first.get_attribute("href"),
+                         "#/organisieren/ausnahmen/2026-12-03")
+        seite.reload()  # das gemeinsame Datum kommt dann nur noch aus der Adresse
+        seite.get_by_role("heading", name="Neue Ausnahme").wait_for()
+        self.assertIn("3. Dez.", seite.locator("main").inner_text())
+        self.assertEqual(seite.locator("header a[data-nav=organisieren], #handy-nav a[data-nav=organisieren]").first.get_attribute("href"),
+                         "#/organisieren/essen/2026-12-03")
+
     def test_woche_zeigt_den_zeitraum_im_datumsfeld_und_rechts_nur_offene_punkte(self):
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
         ansicht_oeffnen(seite, "#/woche/2026-12-03")

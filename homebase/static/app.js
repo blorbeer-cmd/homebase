@@ -664,7 +664,7 @@ const wahlDatumTeil = () => zustand.wahlDatum && erlaubtesDatum(zustand.wahlDatu
 const uebersichtPfad = () => zustand.uebersichtModus === "woche" ? `#/woche${wahlDatumTeil()}`
   : wahlDatumTeil() ? `#/tag${wahlDatumTeil()}` : "#/heute";
 const essenBereichPfad = () => `#/organisieren/essen${wahlDatumTeil()}`;
-const ausnahmenBereichPfad = () => `#/organisieren/ausnahmen${wahlDatumTeil()}`;
+const ausnahmenBereichPfad = (neu = false) => `#/organisieren/ausnahmen${wahlDatumTeil()}${neu ? "/neu" : ""}`;
 
 function navMarkieren(r) {
   wahlDatumMerken(r);
@@ -5305,7 +5305,7 @@ async function zeichnePlanen(vorgabe = null, bereich = "ausnahmen") {
     // Der Wochenrhythmus ist eine Einstellung: nur mit Eltern-Zugang (der Server lehnt das Speichern sonst ab).
     inhalt.replaceChildren(el("div", { class: "state", role: "status" },
       el("p", {}, "Den Wochenrhythmus ändern die Eltern mit ihrem eigenen Zugang (Profil → Einstellungen)."),
-      el("a", { class: "nav-btn ghost", href: "#/organisieren/ausnahmen" }, "Zu den Ausnahmen")));
+      el("a", { class: "nav-btn ghost", href: ausnahmenBereichPfad() }, "Zu den Ausnahmen")));
     return;
   }
   const sitzung = zustand.sitzung;
@@ -5340,7 +5340,7 @@ async function zeichnePlanen(vorgabe = null, bereich = "ausnahmen") {
       : el("div", { class: "view-head" }, el("div", {}, ...mitInfo(el("h1", {}, "Wochenrhythmus"),
         "Die übliche Woche: Kita, Bringen, Abholen, Essen und Arbeitszeiten")), zurueck)]
     : handy ? [organisierenTabs(bereich), el("header", { class: "handy-kopf" },
-    formularSeite ? el("a", { class: "handy-zurueck", href: "#/organisieren/ausnahmen" }, icon("links"), "Ausnahmen") : null,
+    formularSeite ? el("a", { class: "handy-zurueck", href: ausnahmenBereichPfad() }, icon("links"), "Ausnahmen") : null,
     el("h1", { class: "handy-seitentitel" }, formularSeite ? "Neue Ausnahme" : "Ausnahmen"))]
     : [organisierenTabs(bereich), el("div", { class: "view-head" }, el("h1", {}, "Ausnahmen"))];
   if (!planung.aenderbar) {
@@ -5357,7 +5357,7 @@ async function zeichnePlanen(vorgabe = null, bereich = "ausnahmen") {
     if (formularSeite) { inhalt.replaceChildren(...kopf, ausnahmeFormular(planung, vorgabe, { handy: true })); return; }
     const liste = ausnahmenListe(planung, namen);
     if (rueckmeldung) liste.querySelector(".ok-text").textContent = rueckmeldung;
-    inhalt.replaceChildren(...kopf, el("a", { class: "nav-btn primary handy-neue-ausnahme", href: "#/organisieren/ausnahmen/neu" },
+    inhalt.replaceChildren(...kopf, el("a", { class: "nav-btn primary handy-neue-ausnahme", href: ausnahmenBereichPfad(true) },
       "Neue Ausnahme eintragen"), liste);
     return;
   }
@@ -5503,7 +5503,7 @@ function ausnahmeFormular(planung, vorgabe, { handy = false } = {}) {
   form.addEventListener("reset", () => {
     delete form.dataset.entwurf;
     // Vorgaben aus der Adresse sind mit dem Zurücksetzen erledigt; sonst kämen sie bei einem Layoutwechsel zurück (Finding 4).
-    if (location.hash.includes("?")) history.replaceState(null, "", handy ? "#/organisieren/ausnahmen/neu" : "#/organisieren/ausnahmen");
+    if (location.hash.includes("?")) history.replaceState(null, "", ausnahmenBereichPfad(handy));
     ungueltig();
     setTimeout(() => {
       anpassen();
@@ -5550,7 +5550,7 @@ function ausnahmeFormular(planung, vorgabe, { handy = false } = {}) {
       if (!form.isConnected) return;
       // Die Adresse verliert die Vorgaben, damit ein Neuladen nichts erneut vorausfüllt. Am Handy bleibt es die Formularseite,
       // damit „Zurück zur Liste“ und das Speichern danach ein hashchange auslösen.
-      if (location.hash.includes("?")) history.replaceState(null, "", handy ? "#/organisieren/ausnahmen/neu" : "#/organisieren/ausnahmen");
+      if (location.hash.includes("?")) history.replaceState(null, "", ausnahmenBereichPfad(handy));
       if (gesendet !== gepruefte || gesendetStand !== eingabeStand) {
         // Entwurf inzwischen weiterbearbeitet: nur Liste und Rückmeldung aktualisieren, den Entwurf behalten.
         status.textContent = antwort.angelegt ? "✓ Die vorherige Ausnahme ist gespeichert. Dein neuer Entwurf bleibt erhalten." : "";
@@ -5566,7 +5566,7 @@ function ausnahmeFormular(planung, vorgabe, { handy = false } = {}) {
         // Maßgeblich ist das Layout beim Speichern, nicht das beim Aufbau des Formulars (Breitenwechsel dazwischen):
         // Zurück zur Liste; sie nennt das Ergebnis.
         zustand.ausnahmeRueckmeldung = antwort.angelegt ? "✓ Gespeichert. Heute, Woche und Essen zeigen die Ausnahme jetzt." : "War bereits gespeichert.";
-        if (location.hash === "#/organisieren/ausnahmen") await zeichnePlanen(); else location.hash = "#/organisieren/ausnahmen";
+        if (location.hash === ausnahmenBereichPfad()) await zeichnePlanen(); else location.hash = ausnahmenBereichPfad();
         return;
       }
       await zeichnePlanen();
