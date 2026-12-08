@@ -3151,7 +3151,16 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
         : "Bestellen und Abbestellen laufen über den MensaMax-Simulator (Beispieldaten).")),
     terminAbschnitt(tag, standVeraltet)].filter(Boolean));
   if (!dialog.open) {
-    dialog.addEventListener("close", () => ausloeser?.focus?.(), { once: true });
+    // Hat die Ansicht den Auslöser inzwischen neu gezeichnet (z. B. nach einer Buchung), geht der Fokus an sein Gegenstück
+    // desselben Tages: Essenssymbol der Handy-Woche, sonst der Tageslink (Review PR #33).
+    const datum = tag.datum;
+    dialog.addEventListener("close", () => {
+      const ziel = ausloeser?.isConnected ? ausloeser
+        : ausloeser?.matches?.(".kuerzel-mini") ? document.querySelector(`.kuerzel-mini[data-datum="${datum}"]`)
+          || inhalt.querySelector(`a[href="#/tag/${datum}"]`) || inhalt
+          : ausloeser;
+      ziel?.focus?.({ preventScroll: true });
+    }, { once: true });
     dialog.showModal();
   }
   if (fokusNachher && !nachricht?.ohneFokus) {
@@ -4980,7 +4989,7 @@ function essenTagInhalt(tag) {
           essenDetailsInhalt(kind, tag);
           document.querySelector("#essen-dialog [data-schliessen]")?.focus();
         }, "aria-label": `Details zu ${kind.name}` }, "Details"))))));
-  if (fokus) [...huelle.querySelectorAll("[data-fokus]")].find((x) => x.dataset.fokus === fokus)?.focus({ preventScroll: true });
+  if (fokus) essenFensterFokus(huelle, fokus);
 }
 
 // Bestellen oder Abbestellen aus einem Essensfenster (Tipp aufs Essenssymbol): schließt das Fenster, öffnet „Tag bearbeiten“
@@ -4998,6 +5007,15 @@ function essenAktionsKnopf(kind, tag, fokus, { klein = false, name = false } = {
       const knopf = document.querySelector(`#tag-dialog [data-fokus="essen-${kind.id}"]`);
       if (knopf && !knopf.disabled) knopf.click(); else knopf?.focus();
     } }, `${wort} …`);
+}
+
+// Fokus nach dem Neuzeichnen eines Essensfensters: am selben Bedienelement, sonst (die Aktion ist weggefallen, z. B. offline)
+// an „Details“ desselben Kindes bzw. am Schließkreuz, nie ins Leere (Review PR #33).
+function essenFensterFokus(huelle, fokus) {
+  const finden = (name) => [...huelle.querySelectorAll("[data-fokus]")].find((x) => x.dataset.fokus === name);
+  const kindAktion = /^essen-aktion-(.+)$/.exec(fokus);
+  const ziel = finden(fokus) || (kindAktion && finden(`essen-kind-${kindAktion[1]}`)) || huelle.querySelector("[data-schliessen]");
+  ziel?.focus({ preventScroll: true });
 }
 
 function essenDetails(kind, tag, ausloeser) {
@@ -5029,7 +5047,7 @@ function essenDetailsInhalt(kind, tag) {
     el("dl", {}, zeilen.flatMap(([n, w]) => [el("dt", {}, n), el("dd", {}, w)])),
     bestellKnopf || (grund && erlaubtesDatum(tag.datum) ? el("p", { class: "small muted" }, grund) : null),
     essenNeuAbrufen(tag, kind)].filter(Boolean));
-  if (fokus) [...huelle.querySelectorAll("[data-fokus]")].find((x) => x.dataset.fokus === fokus)?.focus({ preventScroll: true });
+  if (fokus) essenFensterFokus(huelle, fokus);
 }
 
 // ---------- Planen (nur Eltern): Ausnahmen und Wochenrhythmus ----------
