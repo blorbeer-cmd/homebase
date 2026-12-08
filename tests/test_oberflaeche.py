@@ -2411,6 +2411,8 @@ class OberflaecheA6(unittest.TestCase):
 
         z.datenordner, z.iterationen = Path(ordner.name), 1000
         seite.reload()
+        # Folgen des Änderns stehen sichtbar beim Formular, nicht hinter einem „i“.
+        seite.get_by_text("Nach dem Ändern werden andere Geräte", exact=False).wait_for()
         seite.get_by_label("Bisheriger Code").fill(CODES[ELTERN])
         seite.get_by_label("Neuer Code (mindestens 8 Zeichen)").fill("ui-neuer-code-01")
         seite.get_by_label("Neuen Code wiederholen").fill("ui-anderer-code")

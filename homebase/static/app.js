@@ -3644,9 +3644,8 @@ function zugangKarte() {
   const persoenlich = Boolean(zustand.person);
   const meldung = el("p", { class: "form-meldung", role: "alert" });
   const status = el("p", { class: "small ok-text", role: "status" });
-  const info = el("p", { class: "small muted" }, "Lädt …");  // nur Zustand: lädt, nicht möglich, Fehler
-  const hilfe = infoKnopf("");  // die Erklärung, sobald der Code änderbar ist
-  hilfe.knopf.hidden = true;
+  // Zustand (lädt, nicht möglich, Fehler) und, sobald der Code änderbar ist, die Folgen des Änderns: bleibt sichtbar (DESIGN.md)
+  const info = el("p", { class: "small muted" }, "Lädt …");
   const feld = (id, name, autocomplete) => el("input", { id, name, type: "password", autocomplete, required: true, maxlength: 200 });
   const form = el("form", { class: "einstellungen", novalidate: true, hidden: true },
     el("label", { for: "z-aktuell" }, "Bisheriger Code"),
@@ -3659,12 +3658,9 @@ function zugangKarte() {
     el("div", { class: "actions links" }, el("button", { type: "submit", class: "primary" }, "Code ändern")));
   const sitzung = zustand.sitzung;
   const infoSetzen = (z) => {
-    info.textContent = z.aenderbar ? ""
+    info.textContent = z.aenderbar
+      ? `${persoenlich ? "Gilt für deinen Zugang." : "Gilt für beide Eltern."} Nach dem Ändern werden andere Geräte mit diesem Zugang abgemeldet.${z.geaendert ? ` Zuletzt geändert: ${standText(z.geaendert)}.` : ""}`
       : "Ändern ist hier noch nicht möglich: Für homebase ist kein Speicherort (Datenordner) eingerichtet. Der Code gilt so, wie er beim Start festgelegt wurde.";
-    info.hidden = z.aenderbar;
-    hilfe.absatz.textContent = `${persoenlich ? "Gilt für deinen Zugang." : "Gilt für beide Eltern."} Nach dem Ändern werden andere Geräte mit diesem Zugang abgemeldet.${z.geaendert ? ` Zuletzt geändert: ${standText(z.geaendert)}.` : ""}`;
-    hilfe.knopf.hidden = !z.aenderbar;
-    if (!z.aenderbar) hilfe.absatz.hidden = true;
     form.hidden = !z.aenderbar;
   };
   api("/api/zugangscode").then((z) => { if (sitzung === zustand.sitzung) infoSetzen(z); }).catch((fehler) => {
@@ -3697,8 +3693,8 @@ function zugangKarte() {
     }
   });
   return el("section", { class: "panel", "aria-labelledby": "zugang-titel" },
-    el("div", { class: "titel-zeile" }, el("h2", { id: "zugang-titel" }, persoenlich ? "Persönlichen Code ändern" : "Eltern-Code ändern"), hilfe.knopf),
-    hilfe.absatz, info, form);
+    el("h2", { id: "zugang-titel" }, persoenlich ? "Persönlichen Code ändern" : "Eltern-Code ändern"),
+    info, form);
 }
 
 const ZEITRAEUME = [["2w", "2 Wochen"], ["1m", "1 Monat"], ["3m", "3 Monate"], ["6m", "6 Monate"], ["12m", "12 Monate"]];
