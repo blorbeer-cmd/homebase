@@ -2349,8 +2349,64 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.evaluate("location.hash"), "#/tag/2026-12-03")
         seite.get_by_role("link", name="Woche", exact=True).click()
         seite.get_by_label("Woche wählen", exact=False).fill("2026-12-10")
-        seite.get_by_text("7.12. bis 13.12.", exact=False).wait_for()
+        seite.locator(".datum-anzeige", has_text="7.12. – 13.12.").wait_for()
         self.assertEqual(seite.evaluate("location.hash"), "#/woche/2026-12-10")
+
+    def test_gemeinsames_datum_bleibt_zwischen_uebersicht_essen_und_ausnahmen(self):
+        seite = self.persoenliche_handyseite(breite=1366, hoehe=900)
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        seite.locator("header a[data-nav=organisieren]").click()
+        seite.locator('#inhalt[data-route="#/organisieren/essen/2026-12-03"]').wait_for(state="attached")
+        seite.get_by_role("link", name="Ausnahmen", exact=True).click()
+        seite.locator('#inhalt[data-route="#/organisieren/ausnahmen/2026-12-03"]').wait_for(state="attached")
+        # Neue Ausnahme beginnt am gewählten Tag, nicht an heute.
+        self.assertEqual(seite.locator("#a-datum").input_value(), "2026-12-03")
+        seite.get_by_role("link", name="Essen", exact=True).click()
+        seite.locator('#inhalt[data-route="#/organisieren/essen/2026-12-03"]').wait_for(state="attached")
+        seite.locator("header a[data-nav=uebersicht]").click()
+        seite.locator('#inhalt[data-route="#/tag/2026-12-03"]').wait_for(state="attached")
+        # Die Woche bleibt Woche, und die Übersicht von heute setzt das gemeinsame Datum zurück.
+        seite.get_by_role("link", name="Woche", exact=True).click()
+        seite.locator('#inhalt[data-route^="#/woche"]').wait_for(state="attached")
+        seite.locator("header a[data-nav=organisieren]").click()
+        seite.locator('#inhalt[data-route^="#/organisieren/essen"]').wait_for(state="attached")
+        seite.locator("header a[data-nav=uebersicht]").click()
+        seite.locator('#inhalt[data-route^="#/woche"]').wait_for(state="attached")
+        ansicht_oeffnen(seite, "#/heute")
+        self.assertEqual(seite.locator("header a[data-nav=organisieren]").get_attribute("href"), "#/organisieren")
+        self.assertEqual(seite.locator("header a[data-nav=uebersicht]").get_attribute("href"), "#/heute")
+
+    def test_ausnahmen_adresse_mit_datum_und_neu(self):
+        seite = self.persoenliche_handyseite()
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen/2026-12-03/neu")
+        seite.get_by_role("heading", name="Neue Ausnahme").wait_for()
+        self.assertEqual(seite.locator("#a-datum").input_value(), "2026-12-03")
+
+    def test_woche_zeigt_den_zeitraum_im_datumsfeld_und_rechts_nur_offene_punkte(self):
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/woche/2026-12-03")
+        anzeige = seite.locator(".datum-anzeige")
+        anzeige.wait_for()
+        self.assertEqual(anzeige.inner_text(), "30.11. – 6.12.")
+        self.assertNotIn("bis", seite.locator(".kopfzeile .view-head").inner_text())
+        # Das Feld bleibt bedienbar: Auswahl eines anderen Tages wechselt die Woche.
+        seite.get_by_label("Woche wählen", exact=False).fill("2026-12-10")
+        seite.locator(".datum-anzeige", has_text="7.12. – 13.12.").wait_for()
+
+    def test_ganze_wochenkarte_oeffnet_den_tag_aber_essenssymbole_behalten_ihre_aktion(self):
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/woche/2026-12-03")
+        karte = seite.locator("li.tag").nth(3)  # Donnerstag, 3. Dezember
+        karte.wait_for()
+        box = karte.bounding_box()
+        # Klick auf eine freie Stelle unten rechts in der Karte öffnet den Tag.
+        seite.mouse.click(box["x"] + box["width"] - 6, box["y"] + box["height"] - 6)
+        seite.locator('#inhalt[data-route="#/tag/2026-12-03"]').wait_for(state="attached")
+        # Ein Essenssymbol öffnet seinen eigenen Dialog, ohne den Tag zu öffnen.
+        ansicht_oeffnen(seite, "#/woche/2026-12-03")
+        seite.locator("li.tag").nth(3).locator("button.kuerzel").first.evaluate("e => e.click()")
+        seite.locator("dialog[open]").wait_for()
+        self.assertEqual(seite.evaluate("location.hash"), "#/woche/2026-12-03")
 
     def test_morgen_ohne_tag_oeffnen_und_kinder_zusammengefasst(self):
         seite = self.seite(FAMILIE, *GROESSEN["handy"], "light")
@@ -2794,7 +2850,7 @@ class OberflaecheA6(unittest.TestCase):
         diese = seite.get_by_role("link", name="Diese Woche")
         self.assertEqual(diese.get_attribute("aria-current"), "date")
         seite.get_by_role("link", name="Nächste Woche").click()
-        seite.get_by_text("7.12. bis 13.12.", exact=False).wait_for()
+        seite.locator(".datum-anzeige", has_text="7.12. – 13.12.").wait_for()
         self.assertIsNone(diese.get_attribute("aria-current"))
 
     def test_hinweis_bei_neuer_version(self):
@@ -2841,7 +2897,7 @@ class OberflaecheA6(unittest.TestCase):
                 woche = (lage("Vorwoche"), lage("Nächste Woche"))
                 self.assertEqual(woche, heute)
                 seite.get_by_role("link", name="Nächste Woche", exact=True).click()
-                seite.get_by_text("7.12. bis 13.12.", exact=False).wait_for()
+                seite.locator(".datum-anzeige", has_text="7.12. – 13.12.").wait_for()
                 self.assertEqual((lage("Vorwoche"), lage("Nächste Woche")), woche)
                 seite.get_by_role("link", name="Organisieren").click()
                 seite.get_by_role("heading", name="Mittagessen der Woche").wait_for()

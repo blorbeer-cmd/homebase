@@ -634,6 +634,15 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   border-radius: var(--radius-s); color: var(--ink); text-decoration: none; line-height: 1.15;
 }
 a.tag-link:hover { background: var(--lilac); color: var(--plum); }
+/* Wochenkarte am PC: Die ganze Karte öffnet den Tag (Wunsch des Nutzers vom 08.12.2026). Der Link spannt sich über die Karte;
+   Essenssymbole, Hinweise und Knöpfe darin behalten ihre eigene Aktion (liegen darüber). */
+.tag { position: relative; }
+.tag:has(a.tag-link) { cursor: pointer; }
+.tag a.tag-link::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-m); }
+.tag a.tag-link:focus-visible { outline: none; }
+.tag a.tag-link:focus-visible::after { outline: 3px solid var(--plum); outline-offset: 2px; }
+.tag:has(a.tag-link:hover) { border-color: var(--plum); background: color-mix(in srgb, var(--lilac) 40%, var(--sheet)); }
+.tag :is(button, a:not(.tag-link), summary, input, select, label) { position: relative; z-index: 1; }
 .nav-btn[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 .tag-link .wt { font-size: var(--text-s); color: var(--muted-ink); font-weight: 600; white-space: nowrap; }
 .tag-link .heute-marke { color: var(--plum); }
@@ -931,6 +940,14 @@ input.datum-wahl { width: 10rem; }
   .datum-nav { gap: var(--space-1); width: 100%; }
   .datum-wahl, input.datum-wahl { flex: 1 1 0; width: auto; padding: 0 4px; font-size: var(--text-s); }
 }
+/* Datumsfeld der Woche: Zeitraum als Text über dem (unsichtbaren) Datum; Kalender öffnet sich beim Tippen. */
+.datum-huelle { position: relative; display: inline-flex; flex: none; }
+.datum-huelle input.datum-wahl { color: transparent; }
+.datum-huelle input.datum-wahl::-webkit-datetime-edit { color: transparent; }
+.datum-anzeige { position: absolute; inset: 0 2.25rem 0 var(--space-3); display: flex; align-items: center; pointer-events: none;
+  color: var(--ink); white-space: nowrap; overflow: hidden; }
+@media (max-width: 479px) { .datum-anzeige { left: 6px; } }
+@media (max-width: 359px) { .datum-huelle { flex: 1 1 0; } .datum-huelle input.datum-wahl { width: 100%; } .datum-anzeige { left: 4px; font-size: var(--text-s); } }
 .view-nav { align-items: flex-start; }
 .datum-nav { min-height: var(--touch); align-items: center; }
 .datum-nav > * { height: var(--touch); }
