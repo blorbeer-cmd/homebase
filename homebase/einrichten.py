@@ -162,8 +162,8 @@ def code_aus_adresse(text: str, zustand: str, port: int = EINFUEGEN_PORT, weiter
     if "error" in werte:
         raise google_kalender.KalenderFehler("Zustimmung bei Google abgelehnt oder abgebrochen.")
     code = werte.get("code", [""])[0]
-    if not code:
-        raise google_kalender.KalenderFehler("Google hat keinen Code geliefert.")
+    if not code:  # meist unvollständig kopiert: dieselbe Anmeldung bleibt offen (Review PR #31)
+        raise AdresseFalsch("Google hat keinen Code geliefert. Bitte die ganze Adresse aus der Adresszeile einfügen.")
     return code
 
 

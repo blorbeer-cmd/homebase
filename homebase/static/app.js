@@ -4554,6 +4554,9 @@ async function zeichneQuellen() {
   const geladen = await familieLaden(kopf, aktuell);
   if (!geladen) return;
   let googleOffen = null;  // Google-Zugang, dessen Bereich „Verbinden …“ nach dem Neuzeichnen offen bleibt
+  // Meldung zum eigenen Versuch, die das Neuzeichnen überdauert: Ein abgebrochener Abschluss darf nicht hinter dem Stand einer
+  // inzwischen neuen Verbindung verschwinden (Review PR #31). Gilt bis zur nächsten eigenen Aktion an diesem Zugang.
+  const eigeneMeldung = new Map();
 
   async function neuLaden(fokus) {
     try {
@@ -4582,6 +4585,7 @@ async function zeichneQuellen() {
     fertig.addEventListener("click", async () => {
       if (!feld.value.trim()) { rueck.textContent = "Bitte die ganze Adresse aus der Adresszeile einfügen."; return feld.focus(); }
       fertig.disabled = true;
+      eigeneMeldung.delete(g.konto);
       rueck.textContent = "Anmeldung wird abgeschlossen …";
       try {
         await api("/api/quellen/google/rueckleitung", { method: "POST", body: JSON.stringify({ konto: g.konto, adresse: feld.value }) });
@@ -4594,7 +4598,10 @@ async function zeichneQuellen() {
         rueck.textContent = fehler.message;
         googleOffen = g.konto;
         // Falsche Adresse: weiter warten und erneut einfügen. Abgelehnt oder abgelaufen: der neue Stand zeigt „Verbinden“.
-        if (!fehler.daten?.weiter_warten) await neuLaden(`#g-${g.konto}-status`);
+        if (!fehler.daten?.weiter_warten) {
+          eigeneMeldung.set(g.konto, fehler.message);  // bleibt nach dem Neuzeichnen stehen
+          await neuLaden(`#g-${g.konto}-status`);
+        }
       } finally { fertig.disabled = false; }
     });
     return [el("ol", { class: "small" },
@@ -4615,7 +4622,7 @@ async function zeichneQuellen() {
     if (geladen.ablage_fehler) teile.push(el("p", { class: "small" }, `Ablage für Zugänge nicht verfügbar: ${geladen.ablage_fehler}`));
     if (!geladen.einrichten) teile.push(el("p", { class: "small" }, `Verbinden und Trennen gehen hier nicht. ${geladen.einrichten_hinweis || ""}`));
     for (const g of geladen.google) {
-      const rueck = el("p", { class: "small", role: "status" }, g.meldung || "");
+      const rueck = el("p", { class: "small", role: "status" }, eigeneMeldung.get(g.konto) ?? g.meldung ?? "");
       const text = { verbunden: "verbunden", fehlt: "nicht verbunden", unbekannt: "Stand unbekannt",
         neu_verbinden: "bitte neu verbinden (gehört nicht zu dieser Datenbank)" }[g.status] || g.status;
       // Ziel des Fokus nach „Anmeldung abschließen“: Der Bereich „Verbinden …“ ist danach zu (Review PR #31).
@@ -4635,6 +4642,7 @@ async function zeichneQuellen() {
         verbinden.addEventListener("click", async () => {
           if (!client.value.trim()) { rueck.textContent = "Bitte die Client-Datei von Google auswählen oder ihren Inhalt einfügen."; return datei.focus(); }
           verbinden.disabled = true;
+          eigeneMeldung.delete(g.konto);
           try {
             await api("/api/quellen/google/verbinden", { method: "POST", body: JSON.stringify({ konto: g.konto, client: client.value }) });
             client.value = "";
@@ -4650,6 +4658,7 @@ async function zeichneQuellen() {
         const trennen = el("button", { type: "button", class: "ghost klein", disabled: !["verbunden", "neu_verbinden"].includes(g.status) && g.verbindung !== "wartet" }, "Trennen");
         trennen.addEventListener("click", async () => {
           if (!confirm(`Google-Zugang „${g.konto}“ aus dem Anmeldespeicher entfernen? Termine werden dann nicht mehr gelesen.`)) return;
+          eigeneMeldung.delete(g.konto);
           try {
             await api(`/api/quellen/google/${encodeURIComponent(g.konto)}`, { method: "DELETE" });
             googleListenFuer().delete(g.konto);

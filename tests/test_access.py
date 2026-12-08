@@ -502,7 +502,9 @@ class EinrichtenAufDemServer(unittest.TestCase):
                 self.assertEqual((g["verbindung"], g["adresse"], g["einfuegen"]), ("wartet", start["adresse"], True))
                 rueck = "http://127.0.0.1:8799/?" + urllib.parse.urlencode({"code": "guter-code", "state": werte["state"][0]})
                 # Falsche Adresse oder fremder state: nichts einlösen, die Anmeldung wartet weiter.
-                for falsch in (rueck.replace("8799", "8800"), rueck.replace(werte["state"][0], "fremd"), "irgendwas"):
+                # Auch eine unvollständig kopierte Adresse ohne Code (Review PR #31).
+                ohne_code = "http://127.0.0.1:8799/?" + urllib.parse.urlencode({"state": werte["state"][0]})
+                for falsch in (rueck.replace("8799", "8800"), rueck.replace(werte["state"][0], "fremd"), "irgendwas", ohne_code):
                     antwort, inhalt = self.anfrage("POST", "/api/quellen/google/rueckleitung", {"konto": "standard", "adresse": falsch},
                                                    kopf=kopf, extern=extern)
                     self.assertEqual(antwort.status, 400, inhalt)
@@ -596,6 +598,16 @@ class EinrichtenAufDemServer(unittest.TestCase):
         faden.join(10)
         self.assertEqual(ergebnis[0][0].status, 200, ergebnis[0][1])
         self.assertEqual(self.lesen(self.papa_fern, True)["google"][0]["status"], "verbunden")
+
+    def test_abgelaufener_code_nennt_den_weg_in_der_app(self):
+        # Review PR #31: Lehnt Google den Code ab (invalid_grant), nennt die Meldung Profil → Quellen, nicht nur das Terminal.
+        self.sim.token_fehler = "invalid_grant"
+        start = self.verbinden(self.papa_fern, True)
+        antwort, inhalt = self.anfrage("POST", "/api/quellen/google/rueckleitung", {"adresse": self.rueckleitung_fuer(start)},
+                                       kopf=self.papa_fern, extern=True)
+        self.assertEqual(antwort.status, 409, inhalt)
+        self.assertIn("Profil → Quellen", json.loads(inhalt)["fehler"])
+        self.assertIsNone(geheim.fuer_datenordner(self.zustand.speicher, self.ablage).lesen("google/standard"))
 
     def test_wartende_anmeldung_verfaellt(self):
         with patch.object(server, "GOOGLE_EINFUEGEN_FRIST", -1):
@@ -1085,13 +1097,62 @@ class FernzugangEinrichtenBrowser(unittest.TestCase):
         threading.Thread(target=sv.serve_forever, daemon=True).start()
         self.addCleanup(sv.server_close)
         self.addCleanup(sv.shutdown)
-        self.cf = CloudflareSimulator(sv.server_address[1])
+        self.port = sv.server_address[1]
+        self.cf = CloudflareSimulator(self.port)
         self.addCleanup(self.cf.beenden)
         self.kontext = self.browser.new_context(viewport={"width": 375, "height": 812}, locale="de-DE")
         self.addCleanup(self.kontext.close)
         self.seite = self.kontext.new_page()
         self.fehler = []
         self.seite.on("pageerror", lambda e: self.fehler.append(str(e)))
+
+    def papa(self, methode, pfad, koerper=None):
+        """Zweites Gerät: Papa über den Fernzugang, direkt an homebase."""
+        verbindung = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        kopf = {"Content-Type": "application/json", "Host": "homebase.example", access.KOPF: nachweis(email="papa@example.org")}
+        verbindung.request(methode, pfad, body=json.dumps(koerper).encode() if koerper is not None else None, headers=kopf)
+        antwort = verbindung.getresponse()
+        inhalt = json.loads(antwort.read().decode("utf-8"))
+        verbindung.close()
+        return antwort.status, inhalt
+
+    def test_abgebrochener_abschluss_bleibt_als_meldung_stehen(self):
+        # Review PR #31: Papa trennt und verbindet neu, während Mamas Abschluss bei Google eingelöst wird. Mamas Ansicht zeigt
+        # danach den Abbruch ihres Versuchs, nicht nur „Verbunden“ aus Papas Verbindung.
+        echt, unterwegs, weiter = google_kalender.code_einloesen, threading.Event(), threading.Event()
+        aufrufe = []
+
+        def angehalten(*args, **kwargs):
+            aufrufe.append(1)
+            if len(aufrufe) == 1:
+                unterwegs.set()
+                weiter.wait(10)
+            return echt(*args, **kwargs)
+        self.enterContext(patch.object(google_kalender, "code_einloesen", angehalten))
+        s = self.seite
+        client = json.dumps({"installed": {"client_id": "id", "client_secret": "geheim"}})
+        s.goto(self.cf.adresse + "#/profil/quellen")
+        s.get_by_text("Verbinden …").click()
+        s.get_by_label("oder Inhalt einfügen").fill(client)
+        s.get_by_role("button", name="Mit Google verbinden").click()
+        link = s.locator("#g-standard-link")
+        link.wait_for()
+        state = urllib.parse.parse_qs(urllib.parse.urlsplit(link.get_attribute("href")).query)["state"][0]
+        s.get_by_label("Adresse der Seite „nicht erreichbar“").fill(
+            "http://127.0.0.1:8799/?" + urllib.parse.urlencode({"code": "guter-code", "state": state}))
+        s.get_by_role("button", name="Anmeldung abschließen").click()
+        self.assertTrue(unterwegs.wait(5))
+        self.assertEqual(self.papa("DELETE", "/api/quellen/google/standard")[0], 200)
+        status, start = self.papa("POST", "/api/quellen/google/verbinden", {"konto": "standard", "client": client})
+        self.assertEqual(status, 200, start)
+        papas_state = urllib.parse.parse_qs(urllib.parse.urlsplit(start["adresse"]).query)["state"][0]
+        status, inhalt = self.papa("POST", "/api/quellen/google/rueckleitung", {"adresse": "http://127.0.0.1:8799/?" + urllib.parse.urlencode(
+            {"code": "guter-code", "state": papas_state})})
+        self.assertEqual(status, 200, inhalt)
+        weiter.set()
+        s.get_by_role("heading", name="Zugang „standard“: verbunden").wait_for()
+        s.get_by_text("Diese Anmeldung wurde inzwischen abgebrochen", exact=False).wait_for()
+        self.assertEqual(self.fehler, [])
 
     def test_kennwort_und_google_am_handy_ueber_den_fernzugang(self):
         s = self.seite

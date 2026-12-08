@@ -2360,7 +2360,8 @@ class Anfrage(BaseHTTPRequestHandler):
             if ergebnis.get("kennung") != kennung:  # inzwischen getrennt oder neu verbunden: nicht das eigene Ergebnis
                 ergebnis = {}
             antwort = {"status": ergebnis.get("status") or "fehler",
-                       "meldung": ergebnis.get("meldung") or "Anmeldung wurde inzwischen abgebrochen. Bitte erneut verbinden."}
+                       "meldung": ergebnis.get("meldung") or "Diese Anmeldung wurde inzwischen abgebrochen (getrennt oder neu "
+                                  "verbunden, z. B. auf einem anderen Gerät). Der angezeigte Stand gehört zur aktuellen Verbindung."}
         if antwort["status"] != "verbunden":  # 409 statt 5xx: die Oberfläche hielte homebase sonst für gestört
             return self._fehler(HTTPStatus.CONFLICT, antwort["meldung"])
         return self._json(HTTPStatus.OK, antwort)
