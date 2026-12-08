@@ -359,9 +359,12 @@ class OberflaecheA6(unittest.TestCase):
         self.warte_bis(seite, lambda: "14.12." in seite.locator(".handy-datumwahl").inner_text(), "Woche vom 14.12.")
         seite.get_by_role("link", name="Für einen Zeitraum bestellen oder abbestellen", exact=False).click()
         seite.get_by_role("group", name="Zeitraum", exact=True).wait_for()
+        # Der gewählte Tag (nicht der Montag) bleibt auf dem Umweg erhalten (Codex-Review PR #39).
+        self.assertTrue(seite.url.endswith("/zeitraum/2026-12-16"), seite.url)
         seite.get_by_role("link", name="Essen", exact=True).last.click()
         seite.get_by_role("list", name="Mittagessen der Woche").wait_for()
         self.assertIn("14.12.", seite.locator(".handy-datumwahl").inner_text())
+        self.assertTrue(seite.url.endswith("#/organisieren/essen/2026-12-16"), seite.url)
 
     def wischgeste(self, seite, flaeche, dx, schritte=8, loslassen=True, y=None):
         """Echte Touch-Geste über die DevTools (Pointer-Ereignisse mit pointerType "touch") quer über eine Fläche (Höhe y

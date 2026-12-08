@@ -2557,7 +2557,7 @@ function zeichneEssen(daten, offline) {
     zumAbbestellen.addEventListener("click", () => {
       if (persoenlichesHandy()) {
         zustand.zeitraumWerte = { ...(zustand.zeitraumWerte || zeitraumVorgabe(daten)), aktion: "abbestellen" };
-        location.hash = zeitraumPfad(begrenzterTag(daten.start));
+        location.hash = zeitraumPfad(begrenzterTag(zustand.ansicht?.datum || zustand.wahlDatum || daten.start));
         return;
       }
       const auswahlFeld = document.getElementById("z-aktion-abbestellen");
@@ -2651,7 +2651,7 @@ function essenHandy(daten, offline, { guthaben, bestellen, zeitraum }) {
     el("span", {}, new Set(guthaben.map((g) => g.abgerufen)).size === 1
       ? `${guthaben.map((g) => `${g.name} ${euro(g.betrag_cent)}`).join(" · ")} · Stand ${standText(guthaben[0].abgerufen)}`
       : guthaben.map((g) => `${g.name} ${euro(g.betrag_cent)} (Stand ${standText(g.abgerufen)})`).join(" · "))) : null;
-  const zeitraumZeile = zeitraum ? el("a", { class: "handy-zeile handy-zeilenlink", href: zeitraumPfad(begrenzterTag(daten.start)) },
+  const zeitraumZeile = zeitraum ? el("a", { class: "handy-zeile handy-zeilenlink", href: zeitraumPfad(begrenzterTag(auswahl)) },
     el("strong", {}, "Für einen Zeitraum bestellen oder abbestellen"), icon("rechts")) : null;
   inhalt.replaceChildren(...[organisierenTabs("essen"), datum.kopf, datum.monat,
     zustand.bestellErgebnis ? ergebnisKarte(zustand.bestellErgebnis) : null, aufruf,
