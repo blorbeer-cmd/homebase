@@ -933,7 +933,7 @@ input[type="text"] {
 input.datum-wahl { width: 10rem; }
 @media (max-width: 479px) {
   .nav-btn.jetzt { width: auto; padding-inline: var(--space-2); }
-  .datum-wahl, input.datum-wahl { width: 8.25rem; padding: 0 6px; }
+  .datum-wahl, input.datum-wahl { width: 9.25rem; padding: 0 6px; }
 }
 @media (max-width: 359px) {
   /* Sehr schmale Handys: Heute und Pfeile behalten ihre Breite, das Datum füllt den Rest. */
@@ -941,13 +941,19 @@ input.datum-wahl { width: 10rem; }
   .datum-wahl, input.datum-wahl { flex: 1 1 0; width: auto; padding: 0 4px; font-size: var(--text-s); }
 }
 /* Datumsfeld der Woche: Zeitraum als Text über dem (unsichtbaren) Datum; Kalender öffnet sich beim Tippen. */
-.datum-huelle { position: relative; display: inline-flex; flex: none; }
-.datum-huelle input.datum-wahl { color: transparent; }
+.datum-huelle { position: relative; display: inline-grid; flex: none; min-width: 10rem; }
+@media (max-width: 479px) { .datum-huelle { min-width: 9.25rem; } }
+/* Feld und Zeitraumtext teilen sich eine Zelle: Der Text bestimmt die Breite, damit nichts abgeschnitten wird. */
+.datum-huelle input.datum-wahl { grid-area: 1 / 1; width: 0; min-width: 100%; color: transparent; }
 .datum-huelle input.datum-wahl::-webkit-datetime-edit { color: transparent; }
-.datum-anzeige { position: absolute; inset: 0 2.25rem 0 var(--space-3); display: flex; align-items: center; pointer-events: none;
-  color: var(--ink); white-space: nowrap; overflow: hidden; }
-@media (max-width: 479px) { .datum-anzeige { left: 6px; } }
-@media (max-width: 359px) { .datum-huelle { flex: 1 1 0; } .datum-huelle input.datum-wahl { width: 100%; } .datum-anzeige { left: 4px; font-size: var(--text-s); } }
+.datum-anzeige { grid-area: 1 / 1; display: flex; align-items: center; padding: 0 2.25rem 0 var(--space-3); pointer-events: none;
+  color: var(--ink); white-space: nowrap; }
+/* Beim Tippen: das echte Feld sichtbar, der Zeitraumtext ausgeblendet. */
+.datum-huelle.tippt input.datum-wahl, .datum-huelle.tippt input.datum-wahl::-webkit-datetime-edit { color: var(--ink); }
+.datum-huelle.tippt .datum-anzeige { visibility: hidden; }
+@media (max-width: 479px) { .datum-anzeige { padding-left: 6px; } }
+/* Sehr schmal (oder große Schrift): der Zeitraum bricht um, statt abgeschnitten zu werden oder den Rand zu überragen. */
+@media (max-width: 359px) { .datum-huelle { min-width: 0; flex: 1 1 0; } .datum-anzeige { padding: 2px 2rem 2px 4px; font-size: var(--text-s); white-space: normal; line-height: 1.2; } }
 .view-nav { align-items: flex-start; }
 .datum-nav { min-height: var(--touch); align-items: center; }
 .datum-nav > * { height: var(--touch); }

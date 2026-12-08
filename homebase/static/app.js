@@ -1707,13 +1707,21 @@ function datumWahl(wert, beschriftung, ziel, anzeige = null) {
     }
   });
   if (!anzeige) return feld;
+  const huelle = el("span", { class: "datum-huelle" });
+  const anzeigeId = `datum-anzeige-${++datumAnzeigeZaehler}`;
+  feld.setAttribute("aria-describedby", anzeigeId);
   const kalenderOeffnen = () => { try { feld.showPicker?.(); } catch { /* Browser ohne Auswahlfenster: Eingabe im Feld */ } };
   feld.addEventListener("click", kalenderOeffnen);
   feld.addEventListener("keydown", (ereignis) => {
-    if (ereignis.key === "Enter" || ereignis.key === " ") { ereignis.preventDefault(); kalenderOeffnen(); }
+    if (ereignis.key === "Enter" || ereignis.key === " ") { ereignis.preventDefault(); kalenderOeffnen(); return; }
+    // Tippen, Rücktaste oder Entf: das Feld selbst zeigen, damit die Eingabe zu sehen ist (auch ohne Kalenderfenster).
+    if (/^\d$/.test(ereignis.key) || ereignis.key === "Backspace" || ereignis.key === "Delete") huelle.classList.add("tippt");
   });
-  return el("span", { class: "datum-huelle" }, feld, el("span", { class: "datum-anzeige", "aria-hidden": "true" }, anzeige));
+  feld.addEventListener("blur", () => huelle.classList.remove("tippt"));
+  huelle.append(feld, el("span", { class: "datum-anzeige", id: anzeigeId, "aria-hidden": "true" }, anzeige));
+  return huelle;
 }
+let datumAnzeigeZaehler = 0;
 
 // Einheitliche Unter-Reiter für alle Bereiche: immer oben links, gleiche Form, springt nicht.
 function unterReiter(beschriftung, eintraege, aktiv) {

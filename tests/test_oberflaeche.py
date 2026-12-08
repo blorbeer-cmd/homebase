@@ -2443,6 +2443,31 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_label("Woche wählen", exact=False).fill("2026-12-10")
         seite.locator(".datum-anzeige", has_text="7.12. – 13.12.").wait_for()
 
+    def test_wochenzeitraum_im_datumsfeld_ist_vollstaendig_lesbar_beschrieben_und_tippbar(self):
+        # Codex-Review PR #39: nichts abgeschnitten (375 und 320 px), Zeitraum als Beschreibung des Felds, Tippen sichtbar.
+        for breite in (375, 320):
+            with self.subTest(breite=breite):
+                seite = self.seite(ELTERN, breite, 800, "light")
+                ansicht_oeffnen(seite, "#/woche/2026-11-25")
+                anzeige = seite.locator(".datum-anzeige")
+                anzeige.wait_for()
+                self.assertEqual(anzeige.inner_text(), "23.11. – 29.11.")
+                masse = anzeige.evaluate("e => [e.scrollWidth, e.clientWidth, e.parentElement.getBoundingClientRect().width, e.getBoundingClientRect().width]")
+                self.assertLessEqual(masse[0], masse[1], "Zeitraum abgeschnitten")
+                self.assertLessEqual(masse[3], masse[2] + 0.5, "Zeitraum breiter als das Feld")
+                self.pruefe_ohne_ueberlauf(seite, f"Woche {breite} px")
+        feld = seite.get_by_label("Woche wählen", exact=False)
+        beschreibung = feld.evaluate("e => document.getElementById(e.getAttribute('aria-describedby'))?.textContent")
+        self.assertEqual(beschreibung, "23.11. – 29.11.")
+        # Tippen zeigt das echte Feld statt des Zeitraums, ohne Kalenderfenster.
+        feld.evaluate("e => { e.showPicker = undefined; }")
+        feld.focus()
+        seite.keyboard.press("Backspace")
+        self.assertTrue(seite.locator(".datum-huelle.tippt").count() == 1)
+        self.assertEqual(seite.locator(".datum-anzeige").evaluate("e => getComputedStyle(e).visibility"), "hidden")
+        seite.evaluate("() => document.activeElement.blur()")
+        self.assertEqual(seite.locator(".datum-huelle.tippt").count(), 0)
+
     def test_ganze_wochenkarte_oeffnet_den_tag_aber_essenssymbole_behalten_ihre_aktion(self):
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
         ansicht_oeffnen(seite, "#/woche/2026-12-03")
