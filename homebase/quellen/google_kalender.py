@@ -87,8 +87,9 @@ def _anfrage(url: str, daten: dict | None = None, kopf: dict | None = None) -> d
         except (ValueError, AttributeError):
             art = None
         if art == "invalid_grant":
-            raise KalenderFehler("Google-Zugang abgelaufen oder widerrufen. Bitte 'python -m homebase.einrichten google' "
-                                 "erneut ausführen.") from None
+            # Auch für Code und Zugang aus der App: zuerst den Weg in der App nennen (Review PR #31).
+            raise KalenderFehler("Google-Zugang oder Code abgelaufen bzw. widerrufen. Bitte unter Profil → Quellen erneut mit "
+                                 "Google verbinden (oder 'python -m homebase.einrichten google' ausführen).") from None
         if code in (401, 403):
             raise KalenderFehler(f"Google verweigert den Zugriff (HTTP {code}). Kalender freigegeben?") from None
         if code == 404:

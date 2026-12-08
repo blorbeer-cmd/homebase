@@ -426,7 +426,7 @@ class GoogleAbruf(LesebetriebMitSpeicher):
     def test_abgelaufener_zugang_und_fehlender_zugang(self):
         self.sim.token_fehler = "invalid_grant"
         meldungen = self.abrufen()
-        self.assertTrue(all("erneut ausführen" in m for m in meldungen))
+        self.assertTrue(all("Profil → Quellen" in m and "einrichten google" in m for m in meldungen))
         self.assertEqual(len([a for a in self.sim.anfragen if a[0] == "POST"]), 1)  # Token nur einmal je Konto versucht
         self.geheim = geheim.Speicherintern()
         self.assertTrue(all("Google-Zugang fehlt" in m for m in self.abrufen()))

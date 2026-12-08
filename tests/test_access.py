@@ -8,10 +8,12 @@ import io
 import ipaddress
 import json
 import os
+import sqlite3
 import tempfile
 import threading
 import time
 import unittest
+import urllib.parse
 from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import patch
 
@@ -20,8 +22,10 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from homebase import access, daten, server, speicher, zugang
+from homebase import access, daten, geheim, server, speicher, zugang
 from homebase.ansicht import ELTERN, FAMILIE
+from homebase.quellen import google_kalender
+from tests import test_familie, test_quellen
 from tests.test_api import CODES
 from tests.test_quellen import JETZT, familie_roh
 
@@ -393,6 +397,287 @@ class FamilieMitFernzugang(unittest.TestCase):
         self.assertEqual(antwort.status, 401)
         self.assertEqual(json.loads(inhalt)["access"], "abgelehnt")
         self.assertEqual(self.anfrage("GET", "/api/tag", kopf={access.KOPF: nachweis()}, extern=True)[0].status, 200)
+
+
+class EinrichtenAufDemServer(unittest.TestCase):
+    """Entscheidung des Nutzers vom 07.12.2026: Auf dem Home-Lab-Server richten Eltern Familie und Zugänge (MensaMax-Kennwort,
+    Google) in der App ein, im Heimnetz hinter Traefik (HTTPS) und über den Fernzugang. Nur mit persönlichem Elternzugang,
+    nie am Küchentablet, nie unverschlüsselt; Kennwörter werden nie zurückgegeben. Nur erfundene Daten."""
+
+    HTTPS = {"Host": "homebase.example", "X-Forwarded-Proto": "https", "X-Forwarded-For": "192.0.2.10"}
+
+    def setUp(self):
+        ordner = tempfile.TemporaryDirectory()
+        self.addCleanup(ordner.cleanup)
+        self.sim = test_quellen.GoogleSimulator()
+        self.addCleanup(self.sim.schliessen)
+        self.ablage = geheim.Speicherintern()
+        pruefer = access.Pruefer(TEAM, AUD, PERSONEN, holen=Schluesselserver("k1"))
+        self.zustand = server.Zustand(
+            None, dict(CODES), JETZT, ordner.name, basis_roh=familie_roh(), echt=True, geheim_fabrik=lambda: self.ablage,
+            google_urls={"auth": self.sim.basis + "/auth", "token": self.sim.basis + "/token", "api": self.sim.basis + "/calendar/v3"},
+            personen_codes={"mama": "mama-code-0001", "papa": "papa-code-0001"}, iterationen=1000, access=pruefer,
+            proxys=(ipaddress.ip_network("127.0.0.1/32"),), server_betrieb=True)
+        self.ports = {}
+        for extern in (False, True):
+            sv = server.erzeugen(self.zustand, "127.0.0.1", 0, protokoll=False, extern=extern)
+            threading.Thread(target=sv.serve_forever, daemon=True).start()
+            self.addCleanup(sv.server_close)
+            self.addCleanup(sv.shutdown)
+            self.ports[extern] = sv.server_address[1]
+        self.papa_intern = {**self.HTTPS, "Cookie": self.anmelden("papa-code-0001")}
+        self.papa_fern = {"Host": "homebase.example", access.KOPF: nachweis(email="papa@example.org")}
+
+    def anfrage(self, methode, pfad, koerper=None, kopf=None, extern=False):
+        verbindung = http.client.HTTPConnection("127.0.0.1", self.ports[extern], timeout=10)
+        roh = json.dumps(koerper).encode() if koerper is not None else None
+        verbindung.request(methode, pfad, body=roh, headers={"Content-Type": "application/json", **(kopf or {})})
+        antwort = verbindung.getresponse()
+        inhalt = antwort.read().decode("utf-8")
+        verbindung.close()
+        return antwort, inhalt
+
+    def anmelden(self, code, kopf=None):
+        antwort, inhalt = self.anfrage("POST", "/api/anmelden", {"code": code}, kopf={**self.HTTPS, **(kopf or {})})
+        self.assertEqual(antwort.status, 200, inhalt)
+        return antwort.getheader("Set-Cookie").split(";")[0]
+
+    def lesen(self, kopf, extern=False):
+        antwort, inhalt = self.anfrage("GET", "/api/familie", kopf=kopf, extern=extern)
+        self.assertEqual(antwort.status, 200, inhalt)
+        return json.loads(inhalt)
+
+    def kennwort(self, wert, kopf, extern=False):
+        return self.anfrage("PUT", "/api/quellen/mensamax/anna", {"kennwort": wert, "konto": test_familie.ANNA}, kopf=kopf,
+                            extern=extern)
+
+    def test_kennwort_im_heimnetz_und_ueber_den_fernzugang_nur_schreiben(self):
+        for extern, kopf, wert in ((False, self.papa_intern, "erfunden-heim-1"), (True, self.papa_fern, "erfunden-fern-2")):
+            with self.subTest(extern=extern):
+                f = self.lesen(kopf, extern)
+                self.assertTrue(f["einrichten"])
+                self.assertTrue(f["familie_aendern"])
+                antwort, inhalt = self.kennwort(wert, kopf, extern)
+                self.assertEqual(antwort.status, 200, inhalt)
+                self.assertEqual(geheim.fuer_datenordner(self.zustand.speicher, self.ablage).lesen(test_quellen.ANNA_KONTO), wert)
+                roh = json.dumps(self.lesen(kopf, extern))
+                self.assertNotIn(wert, roh)  # nie zurück angezeigt
+                self.assertIn('"kennwort": "gespeichert"', roh)
+
+    def test_nie_unverschluesselt_nie_tablet_nie_gemeinsamer_code(self):
+        ohne_https = {**self.papa_intern, "X-Forwarded-Proto": "http"}
+        f = self.lesen(ohne_https)
+        self.assertFalse(f["einrichten"])
+        self.assertIn("verschlüsselte", f["einrichten_hinweis"])
+        antwort, inhalt = self.kennwort("erfunden-3", ohne_https)
+        self.assertEqual(antwort.status, 403, inhalt)
+        tablet = {**self.HTTPS, "Cookie": self.anmelden(CODES[FAMILIE])}
+        self.assertEqual(self.kennwort("erfunden-4", tablet)[0].status, 403)
+        self.assertEqual(self.anfrage("POST", "/api/quellen/google/verbinden", {"client": "x"}, kopf=tablet)[0].status, 403)
+        self.assertEqual(self.anfrage("GET", "/api/familie", kopf=tablet)[0].status, 403)
+        self.assertIsNone(geheim.fuer_datenordner(self.zustand.speicher, self.ablage).lesen(test_quellen.ANNA_KONTO))
+
+    def test_familie_aendern_ueber_den_fernzugang(self):
+        f = self.lesen(self.papa_fern, extern=True)
+        koerper = {k: f[k] for k in ("stand", "personen", "kinder", "kalender")}
+        koerper["kinder"][0]["name"] = "Anders"
+        antwort, inhalt = self.anfrage("PUT", "/api/familie", koerper, kopf=self.papa_fern, extern=True)
+        self.assertEqual(antwort.status, 200, inhalt)
+        self.assertEqual(self.lesen(self.papa_intern)["kinder"][0]["name"], "Anders")
+
+    def verbinden(self, kopf, extern):
+        client = json.dumps({"installed": {"client_id": "id", "client_secret": "geheim"}})
+        antwort, inhalt = self.anfrage("POST", "/api/quellen/google/verbinden", {"konto": "standard", "client": client},
+                                       kopf=kopf, extern=extern)
+        self.assertEqual(antwort.status, 200, inhalt)
+        return json.loads(inhalt)
+
+    def test_google_mit_eingefuegter_adresse(self):
+        for extern, kopf in ((True, self.papa_fern), (False, self.papa_intern)):
+            with self.subTest(extern=extern):
+                start = self.verbinden(kopf, extern)
+                self.assertTrue(start["einfuegen"])
+                werte = urllib.parse.parse_qs(urllib.parse.urlsplit(start["adresse"]).query)
+                self.assertEqual(werte["redirect_uri"], ["http://127.0.0.1:8799/"])  # dort lauscht nichts
+                g = self.lesen(kopf, extern)["google"][0]
+                self.assertEqual((g["verbindung"], g["adresse"], g["einfuegen"]), ("wartet", start["adresse"], True))
+                rueck = "http://127.0.0.1:8799/?" + urllib.parse.urlencode({"code": "guter-code", "state": werte["state"][0]})
+                # Falsche Adresse oder fremder state: nichts einlösen, die Anmeldung wartet weiter.
+                # Auch eine unvollständig kopierte Adresse ohne Code (Review PR #31).
+                ohne_code = "http://127.0.0.1:8799/?" + urllib.parse.urlencode({"state": werte["state"][0]})
+                for falsch in (rueck.replace("8799", "8800"), rueck.replace(werte["state"][0], "fremd"), "irgendwas", ohne_code):
+                    antwort, inhalt = self.anfrage("POST", "/api/quellen/google/rueckleitung", {"konto": "standard", "adresse": falsch},
+                                                   kopf=kopf, extern=extern)
+                    self.assertEqual(antwort.status, 400, inhalt)
+                    self.assertTrue(json.loads(inhalt)["weiter_warten"])
+                self.assertEqual(self.lesen(kopf, extern)["google"][0]["verbindung"], "wartet")
+                self.assertEqual([a for a in self.sim.anfragen if a[0] == "POST"], [])
+                antwort, inhalt = self.anfrage("POST", "/api/quellen/google/rueckleitung", {"konto": "standard", "adresse": rueck},
+                                               kopf=kopf, extern=extern)
+                self.assertEqual(antwort.status, 200, inhalt)
+                g = self.lesen(kopf, extern)["google"][0]
+                self.assertEqual((g["status"], g["verbindung"]), ("verbunden", "verbunden"))
+                self.assertNotIn("adresse", g)
+                # Derselbe Code wird nicht ein zweites Mal eingelöst.
+                antwort, _ = self.anfrage("POST", "/api/quellen/google/rueckleitung", {"konto": "standard", "adresse": rueck},
+                                          kopf=kopf, extern=extern)
+                self.assertEqual(antwort.status, 409)
+                antwort, inhalt = self.anfrage("GET", "/api/quellen/google/kalender?konto=standard", kopf=kopf, extern=extern)
+                self.assertEqual(antwort.status, 200, inhalt)
+                self.assertNotIn("geheim", json.dumps(self.lesen(kopf, extern)))
+                self.sim.anfragen.clear()
+
+    def test_abgelehnt_bei_google_beendet_die_anmeldung(self):
+        start = self.verbinden(self.papa_fern, True)
+        state = urllib.parse.parse_qs(urllib.parse.urlsplit(start["adresse"]).query)["state"][0]
+        abgelehnt = "http://127.0.0.1:8799/?" + urllib.parse.urlencode({"error": "access_denied", "state": state})
+        antwort, inhalt = self.anfrage("POST", "/api/quellen/google/rueckleitung", {"adresse": abgelehnt}, kopf=self.papa_fern,
+                                       extern=True)
+        self.assertEqual(antwort.status, 400, inhalt)
+        self.assertNotIn("weiter_warten", json.loads(inhalt))
+        g = self.lesen(self.papa_fern, True)["google"][0]
+        self.assertEqual((g["status"], g["verbindung"]), ("fehlt", "fehler"))
+        self.verbinden(self.papa_fern, True)  # erneut verbinden geht sofort
+
+    def rueckleitung_fuer(self, start, code="guter-code"):
+        state = urllib.parse.parse_qs(urllib.parse.urlsplit(start["adresse"]).query)["state"][0]
+        return "http://127.0.0.1:8799/?" + urllib.parse.urlencode({"code": code, "state": state})
+
+    def einloesen_anhalten(self):
+        """Hält das Einlösen des ersten Codes bei Google an, bis der Test es freigibt (weitere laufen sofort)."""
+        echt, unterwegs, weiter = google_kalender.code_einloesen, threading.Event(), threading.Event()
+        aufrufe = []
+
+        def angehalten(*args, **kwargs):
+            aufrufe.append(1)
+            if len(aufrufe) == 1:
+                unterwegs.set()
+                weiter.wait(10)
+            return echt(*args, **kwargs)
+        self.enterContext(patch.object(google_kalender, "code_einloesen", angehalten))
+        return unterwegs, weiter
+
+    def abschliessen_im_hintergrund(self, adresse, ergebnis):
+        def los():
+            ergebnis.append(self.anfrage("POST", "/api/quellen/google/rueckleitung", {"adresse": adresse}, kopf=self.papa_fern,
+                                         extern=True))
+        faden = threading.Thread(target=los)
+        faden.start()
+        return faden
+
+    def test_ersetzter_versuch_meldet_keinen_fremden_erfolg(self):
+        # Review PR #31: Mama trennt und verbindet neu, während Papas Abschluss noch bei Google eingelöst wird.
+        unterwegs, weiter = self.einloesen_anhalten()
+        erster = self.verbinden(self.papa_fern, True)
+        ergebnis = []
+        faden = self.abschliessen_im_hintergrund(self.rueckleitung_fuer(erster, "erster-code"), ergebnis)
+        self.assertTrue(unterwegs.wait(5))
+        mama = {"Host": "homebase.example", access.KOPF: nachweis(email="mama@example.org")}
+        self.assertEqual(self.anfrage("DELETE", "/api/quellen/google/standard", kopf=mama, extern=True)[0].status, 200)
+        zweiter = self.verbinden(mama, True)
+        antwort, inhalt = self.anfrage("POST", "/api/quellen/google/rueckleitung", {"adresse": self.rueckleitung_fuer(zweiter)},
+                                       kopf=mama, extern=True)
+        self.assertEqual(antwort.status, 200, inhalt)
+        weiter.set()
+        faden.join(10)
+        antwort, inhalt = ergebnis[0]
+        self.assertEqual(antwort.status, 409, inhalt)  # nicht „verbunden“: das war Mamas Verbindung
+        self.assertIn("abgebrochen", json.loads(inhalt)["fehler"])
+        self.assertEqual(self.lesen(mama, True)["google"][0]["status"], "verbunden")
+
+    def test_frist_endet_mit_dem_einfuegen(self):
+        # Review PR #31: Läuft die Frist ab, während der eingefügte Code bei Google eingelöst wird, gilt der Abschluss trotzdem.
+        unterwegs, weiter = self.einloesen_anhalten()
+        start = self.verbinden(self.papa_fern, True)
+        ergebnis = []
+        faden = self.abschliessen_im_hintergrund(self.rueckleitung_fuer(start), ergebnis)
+        self.assertTrue(unterwegs.wait(5))
+        with self.zustand.google_sperre:
+            self.zustand.google_status["standard"]["bis"] = 0  # Frist abgelaufen
+        self.assertEqual(self.lesen(self.papa_intern)["google"][0]["verbindung"], "wartet")  # Statusabruf von anderem Gerät
+        weiter.set()
+        faden.join(10)
+        self.assertEqual(ergebnis[0][0].status, 200, ergebnis[0][1])
+        self.assertEqual(self.lesen(self.papa_fern, True)["google"][0]["status"], "verbunden")
+
+    def test_abgelaufener_code_nennt_den_weg_in_der_app(self):
+        # Review PR #31: Lehnt Google den Code ab (invalid_grant), nennt die Meldung Profil → Quellen, nicht nur das Terminal.
+        self.sim.token_fehler = "invalid_grant"
+        start = self.verbinden(self.papa_fern, True)
+        antwort, inhalt = self.anfrage("POST", "/api/quellen/google/rueckleitung", {"adresse": self.rueckleitung_fuer(start)},
+                                       kopf=self.papa_fern, extern=True)
+        self.assertEqual(antwort.status, 409, inhalt)
+        self.assertIn("Profil → Quellen", json.loads(inhalt)["fehler"])
+        self.assertIsNone(geheim.fuer_datenordner(self.zustand.speicher, self.ablage).lesen("google/standard"))
+
+    def test_fehlgeschlagener_start_sperrt_nicht(self):
+        # Review PR #31: Fällt die Datenbank beim Start kurz aus, bleibt keine Anmeldung im Wartestatus hängen.
+        echt = self.zustand.speicher.widerruf_stand
+        aufrufe = []
+
+        def einmal_kaputt():
+            aufrufe.append(1)
+            if len(aufrufe) == 1:
+                raise sqlite3.OperationalError("database is locked")
+            return echt()
+        with patch.object(self.zustand.speicher, "widerruf_stand", einmal_kaputt):
+            client = json.dumps({"installed": {"client_id": "id", "client_secret": "geheim"}})
+            antwort, inhalt = self.anfrage("POST", "/api/quellen/google/verbinden", {"konto": "standard", "client": client},
+                                           kopf=self.papa_fern, extern=True)
+            # Verständliche Meldung am Formular statt abgebrochener Anfrage (Review PR #31).
+            self.assertEqual(antwort.status, 409, inhalt)
+            self.assertIn("nicht gestartet", json.loads(inhalt)["fehler"])
+            self.assertNotEqual(self.zustand.google_status.get("standard", {}).get("status"), "wartet")
+            self.verbinden(self.papa_fern, True)  # erneut verbinden geht sofort
+
+    def test_waehrend_des_einloesens_kein_zweites_formular(self):
+        # Review PR #31: Solange ein Abschluss bei Google eingelöst wird, liefert der Status weder Link noch Einfügeformular.
+        unterwegs, weiter = self.einloesen_anhalten()
+        start = self.verbinden(self.papa_fern, True)
+        self.assertTrue(self.lesen(self.papa_fern, True)["google"][0].get("einfuegen"))
+        ergebnis = []
+        faden = self.abschliessen_im_hintergrund(self.rueckleitung_fuer(start), ergebnis)
+        try:
+            self.assertTrue(unterwegs.wait(5))
+            g = self.lesen(self.papa_fern, True)["google"][0]
+            self.assertEqual(g["verbindung"], "wartet")
+            self.assertNotIn("adresse", g)
+            self.assertNotIn("einfuegen", g)
+        finally:
+            weiter.set()
+            faden.join(10)
+        self.assertEqual(ergebnis[0][0].status, 200, ergebnis[0][1])
+
+    def test_abgelehnter_code_ohne_datenbank_sperrt_nicht(self):
+        # Review PR #31: Lehnt Google den Code ab und ist gerade dann die Datenbank nicht erreichbar, endet der Versuch trotzdem.
+        self.sim.token_fehler = "invalid_grant"
+        start = self.verbinden(self.papa_fern, True)
+        echt = self.zustand.speicher.widerruf_stand
+        aufrufe = []
+
+        def einmal_kaputt():
+            aufrufe.append(1)
+            if len(aufrufe) == 1:
+                raise sqlite3.OperationalError("database is locked")
+            return echt()
+        with patch.object(self.zustand.speicher, "widerruf_stand", einmal_kaputt):
+            antwort, inhalt = self.anfrage("POST", "/api/quellen/google/rueckleitung",
+                                           {"adresse": self.rueckleitung_fuer(start)}, kopf=self.papa_fern, extern=True)
+        self.assertEqual(antwort.status, 409, inhalt)
+        self.assertIn("Profil → Quellen", json.loads(inhalt)["fehler"])
+        self.assertEqual(aufrufe, [1])
+        g = self.lesen(self.papa_fern, True)["google"][0]
+        self.assertEqual(g["verbindung"], "fehler")
+        self.sim.token_fehler = None
+        self.verbinden(self.papa_fern, True)  # erneut verbinden geht sofort
+
+    def test_wartende_anmeldung_verfaellt(self):
+        with patch.object(server, "GOOGLE_EINFUEGEN_FRIST", -1):
+            self.verbinden(self.papa_fern, True)
+        g = self.lesen(self.papa_fern, True)["google"][0]
+        self.assertEqual(g["verbindung"], "fehler")
+        self.assertIn("abgelaufen", g["meldung"])
+        self.verbinden(self.papa_fern, True)  # sperrt das erneute Verbinden nicht
 
 
 class SperreJeGeraet(unittest.TestCase):
@@ -847,6 +1132,285 @@ class FernzugangBrowser(unittest.TestCase):
         self.assertFalse(self.cf.angemeldet)
         self.assertIsNone(self.stand())
         self.assertIsNone(self.seite.evaluate("localStorage.getItem('homebase-offline-erlaubt')"))
+        self.assertEqual(self.fehler, [])
+
+
+@unittest.skipIf(sync_playwright is None and not PFLICHT, "Playwright nicht installiert")
+class FernzugangEinrichtenBrowser(unittest.TestCase):
+    """Entscheidung des Nutzers vom 07.12.2026: Am Fernzugang des Home-Lab-Servers trägt ein Elternteil das MensaMax-Kennwort
+    ein und verbindet Google mit dem Einfüge-Schritt, am Handy. Nur erfundene Daten, Google simuliert."""
+
+    setUpClass = classmethod(FernzugangBrowser.setUpClass.__func__)
+    tearDownClass = classmethod(FernzugangBrowser.tearDownClass.__func__)
+
+    def setUp(self):
+        ordner = tempfile.TemporaryDirectory()
+        self.addCleanup(ordner.cleanup)
+        self.sim = test_quellen.GoogleSimulator()
+        self.addCleanup(self.sim.schliessen)
+        self.ablage = geheim.Speicherintern()
+        pruefer = access.Pruefer(TEAM, AUD, PERSONEN, holen=Schluesselserver("k1"))
+        self.zustand = server.Zustand(
+            None, dict(CODES), JETZT, ordner.name, basis_roh=familie_roh(), echt=True, geheim_fabrik=lambda: self.ablage,
+            google_urls={"auth": self.sim.basis + "/auth", "token": self.sim.basis + "/token", "api": self.sim.basis + "/calendar/v3"},
+            personen_codes={"mama": "mama-code-0001", "papa": "papa-code-0001"}, iterationen=1000, access=pruefer,
+            server_betrieb=True)
+        sv = server.erzeugen(self.zustand, "127.0.0.1", 0, protokoll=False, extern=True)
+        threading.Thread(target=sv.serve_forever, daemon=True).start()
+        self.addCleanup(sv.server_close)
+        self.addCleanup(sv.shutdown)
+        self.port = sv.server_address[1]
+        self.cf = CloudflareSimulator(self.port)
+        self.addCleanup(self.cf.beenden)
+        self.kontext = self.browser.new_context(viewport={"width": 375, "height": 812}, locale="de-DE")
+        self.addCleanup(self.kontext.close)
+        self.seite = self.kontext.new_page()
+        self.fehler = []
+        self.seite.on("pageerror", lambda e: self.fehler.append(str(e)))
+
+    def papa(self, methode, pfad, koerper=None):
+        """Zweites Gerät: Papa über den Fernzugang, direkt an homebase."""
+        verbindung = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        kopf = {"Content-Type": "application/json", "Host": "homebase.example", access.KOPF: nachweis(email="papa@example.org")}
+        verbindung.request(methode, pfad, body=json.dumps(koerper).encode() if koerper is not None else None, headers=kopf)
+        antwort = verbindung.getresponse()
+        inhalt = json.loads(antwort.read().decode("utf-8"))
+        verbindung.close()
+        return antwort.status, inhalt
+
+    def test_abgebrochener_abschluss_bleibt_als_meldung_stehen(self):
+        # Review PR #31: Papa trennt und verbindet neu, während Mamas Abschluss bei Google eingelöst wird. Mamas Ansicht zeigt
+        # danach den Abbruch ihres Versuchs, nicht nur „Verbunden“ aus Papas Verbindung.
+        echt, unterwegs, weiter = google_kalender.code_einloesen, threading.Event(), threading.Event()
+        aufrufe = []
+
+        def angehalten(*args, **kwargs):
+            aufrufe.append(1)
+            if len(aufrufe) == 1:
+                unterwegs.set()
+                weiter.wait(10)
+            return echt(*args, **kwargs)
+        self.enterContext(patch.object(google_kalender, "code_einloesen", angehalten))
+        s = self.seite
+        client = json.dumps({"installed": {"client_id": "id", "client_secret": "geheim"}})
+        s.goto(self.cf.adresse + "#/profil/quellen")
+        s.get_by_text("Verbinden …").click()
+        s.get_by_label("oder Inhalt einfügen").fill(client)
+        s.get_by_role("button", name="Mit Google verbinden").click()
+        link = s.locator("#g-standard-link")
+        link.wait_for()
+        state = urllib.parse.parse_qs(urllib.parse.urlsplit(link.get_attribute("href")).query)["state"][0]
+        s.get_by_label("Adresse der Seite „nicht erreichbar“").fill(
+            "http://127.0.0.1:8799/?" + urllib.parse.urlencode({"code": "guter-code", "state": state}))
+        s.get_by_role("button", name="Anmeldung abschließen").click()
+        self.assertTrue(unterwegs.wait(5))
+        self.assertEqual(self.papa("DELETE", "/api/quellen/google/standard")[0], 200)
+        status, start = self.papa("POST", "/api/quellen/google/verbinden", {"konto": "standard", "client": client})
+        self.assertEqual(status, 200, start)
+        papas_state = urllib.parse.parse_qs(urllib.parse.urlsplit(start["adresse"]).query)["state"][0]
+        status, inhalt = self.papa("POST", "/api/quellen/google/rueckleitung", {"adresse": "http://127.0.0.1:8799/?" + urllib.parse.urlencode(
+            {"code": "guter-code", "state": papas_state})})
+        self.assertEqual(status, 200, inhalt)
+        weiter.set()
+        s.get_by_role("heading", name="Zugang „standard“: verbunden").wait_for()
+        s.get_by_text("Diese Anmeldung wurde inzwischen abgebrochen", exact=False).wait_for()
+        self.assertEqual(self.fehler, [])
+
+    def test_falsche_adresse_bleibt_nach_statusaktualisierung_stehen(self):
+        # Review PR #31: Zeichnet „Status aktualisieren“ das Formular neu, während die Antwort zur falschen Adresse unterwegs
+        # ist, steht der Hinweis danach am neuen Formular (nicht im entfernten alten).
+        s = self.seite
+        s.goto(self.cf.adresse + "#/profil/quellen")
+        s.get_by_text("Verbinden …").click()
+        s.get_by_label("oder Inhalt einfügen").fill(json.dumps({"installed": {"client_id": "id", "client_secret": "geheim"}}))
+        s.get_by_role("button", name="Mit Google verbinden").click()
+        link = s.locator("#g-standard-link")
+        link.wait_for()
+        state = urllib.parse.parse_qs(urllib.parse.urlsplit(link.get_attribute("href")).query)["state"][0]
+        angehalten = []
+        s.route("**/api/quellen/google/rueckleitung", lambda route: angehalten.append(route))
+        alt = s.locator("#g-standard-rueckleitung").element_handle()
+        s.get_by_label("Adresse der Seite „nicht erreichbar“").fill("http://127.0.0.1:8800/?code=x")
+        s.get_by_role("button", name="Anmeldung abschließen").click()
+        for _ in range(100):
+            if angehalten:
+                break
+            s.wait_for_timeout(50)
+        self.assertTrue(angehalten, "Abschluss unterwegs")
+        with s.expect_response("**/api/familie"):
+            s.locator("#g-standard-status").click()
+        s.wait_for_function("alt => !alt.isConnected", arg=alt)  # Formular wurde neu gezeichnet
+        with s.expect_response("**/api/quellen/google/rueckleitung"):
+            angehalten[0].continue_()
+        s.locator("#g-standard-meldung", has_text="Das ist nicht die erwartete Adresse").wait_for()
+        s.unroute("**/api/quellen/google/rueckleitung")
+        # Die Anmeldung wartet weiter: mit der richtigen Adresse geht es am neuen Formular weiter.
+        s.get_by_label("Adresse der Seite „nicht erreichbar“").fill(
+            "http://127.0.0.1:8799/?" + urllib.parse.urlencode({"code": "guter-code", "state": state}))
+        s.get_by_role("button", name="Anmeldung abschließen").click()
+        s.get_by_role("heading", name="Zugang „standard“: verbunden").wait_for()
+        self.assertNotIn("nicht die erwartete Adresse", s.locator("#g-standard-meldung").inner_text())
+        self.assertEqual(self.fehler, [])
+
+    def test_alter_adressfehler_ueberschreibt_keine_neu_geoeffnete_ansicht(self):
+        # Review PR #31: Kommt die Antwort zur falschen Adresse erst nach einem Wechsel der Ansicht und einem erfolgreichen
+        # Abschluss in der neu geöffneten Ansicht an, bleibt dort die Bestätigung stehen.
+        s = self.seite
+        s.goto(self.cf.adresse + "#/profil/quellen")
+        s.get_by_text("Verbinden …").click()
+        s.get_by_label("oder Inhalt einfügen").fill(json.dumps({"installed": {"client_id": "id", "client_secret": "geheim"}}))
+        s.get_by_role("button", name="Mit Google verbinden").click()
+        link = s.locator("#g-standard-link")
+        link.wait_for()
+        state = urllib.parse.parse_qs(urllib.parse.urlsplit(link.get_attribute("href")).query)["state"][0]
+        angehalten = []
+        s.route("**/api/quellen/google/rueckleitung",
+                lambda route: angehalten.append(route) if not angehalten else route.continue_())
+        s.get_by_label("Adresse der Seite „nicht erreichbar“").fill("http://127.0.0.1:8800/?code=x")
+        s.get_by_role("button", name="Anmeldung abschließen").click()
+        for _ in range(100):
+            if angehalten:
+                break
+            s.wait_for_timeout(50)
+        self.assertTrue(angehalten, "Abschluss unterwegs")
+        s.goto(self.cf.adresse + "#/profil/familie")
+        s.get_by_role("heading", name="Familie", exact=True).first.wait_for()
+        s.goto(self.cf.adresse + "#/profil/quellen")
+        s.get_by_label("Adresse der Seite „nicht erreichbar“").fill(
+            "http://127.0.0.1:8799/?" + urllib.parse.urlencode({"code": "guter-code", "state": state}))
+        s.get_by_role("button", name="Anmeldung abschließen").click()
+        s.get_by_role("heading", name="Zugang „standard“: verbunden").wait_for()
+        with s.expect_response("**/api/quellen/google/rueckleitung"):
+            angehalten[0].continue_()
+        s.wait_for_timeout(200)  # kein Ereignis: Die verspätete Antwort darf gerade nichts mehr zeichnen
+        self.assertEqual(s.locator("#g-standard-meldung").inner_text(), "Verbunden (nur Leserechte).")
+        self.assertEqual(self.fehler, [])
+
+    def test_waehrend_des_einloesens_kein_zweiter_abschluss(self):
+        # Review PR #31: „Status aktualisieren“ während des Einlösens bietet keinen zweiten Abschluss an.
+        echt, unterwegs, weiter = google_kalender.code_einloesen, threading.Event(), threading.Event()
+
+        def angehalten(*args, **kwargs):
+            unterwegs.set()
+            weiter.wait(10)
+            return echt(*args, **kwargs)
+        self.enterContext(patch.object(google_kalender, "code_einloesen", angehalten))
+        self.addCleanup(weiter.set)
+        s = self.seite
+        s.goto(self.cf.adresse + "#/profil/quellen")
+        s.get_by_text("Verbinden …").click()
+        s.get_by_label("oder Inhalt einfügen").fill(json.dumps({"installed": {"client_id": "id", "client_secret": "geheim"}}))
+        s.get_by_role("button", name="Mit Google verbinden").click()
+        link = s.locator("#g-standard-link")
+        link.wait_for()
+        state = urllib.parse.parse_qs(urllib.parse.urlsplit(link.get_attribute("href")).query)["state"][0]
+        s.get_by_label("Adresse der Seite „nicht erreichbar“").fill(
+            "http://127.0.0.1:8799/?" + urllib.parse.urlencode({"code": "guter-code", "state": state}))
+        s.get_by_role("button", name="Anmeldung abschließen").click()
+        self.assertTrue(unterwegs.wait(5))
+        with s.expect_response("**/api/familie"):
+            s.locator("#g-standard-status").click()
+        s.get_by_role("heading", name="Zugang „standard“: Anmeldung läuft").wait_for()
+        self.assertEqual(s.locator("#g-standard-abschliessen").count(), 0)
+        weiter.set()
+        s.get_by_role("heading", name="Zugang „standard“: verbunden").wait_for()
+        self.assertNotIn("erneut verbinden", s.locator("#g-standard-meldung").inner_text())
+        self.assertEqual(self.fehler, [])
+
+    def test_verspaeteter_statusabruf_bietet_laufenden_abschluss_nicht_erneut_an(self):
+        # Review PR #31: Eine Statusantwort von vor dem Abschluss kommt an, während der Abschluss noch läuft. Das neu gezeichnete
+        # Formular bietet keinen zweiten Abschluss an, und danach steht keine Fehlermeldung neben „verbunden“.
+        echt, unterwegs, weiter = google_kalender.code_einloesen, threading.Event(), threading.Event()
+
+        def angehalten(*args, **kwargs):
+            unterwegs.set()
+            weiter.wait(10)
+            return echt(*args, **kwargs)
+        self.enterContext(patch.object(google_kalender, "code_einloesen", angehalten))
+        self.addCleanup(weiter.set)
+        s = self.seite
+        s.goto(self.cf.adresse + "#/profil/quellen")
+        s.get_by_text("Verbinden …").click()
+        s.get_by_label("oder Inhalt einfügen").fill(json.dumps({"installed": {"client_id": "id", "client_secret": "geheim"}}))
+        s.get_by_role("button", name="Mit Google verbinden").click()
+        link = s.locator("#g-standard-link")
+        link.wait_for()
+        state = urllib.parse.parse_qs(urllib.parse.urlsplit(link.get_attribute("href")).query)["state"][0]
+        # Statusabruf vor dem Abschluss: Antwort vom Server holen (Stand „wartet“ mit Formular), aber noch nicht ausliefern.
+        geholt, zurueck = [], []
+        s.route("**/api/familie", lambda route: (zurueck.append(route), geholt.append(route.fetch())) if not zurueck
+                else route.continue_())
+        s.locator("#g-standard-status").click()
+        for _ in range(100):
+            if geholt:
+                break
+            s.wait_for_timeout(50)
+        self.assertTrue(geholt, "Statusabruf beim Server")
+        s.get_by_label("Adresse der Seite „nicht erreichbar“").fill(
+            "http://127.0.0.1:8799/?" + urllib.parse.urlencode({"code": "guter-code", "state": state}))
+        s.get_by_role("button", name="Anmeldung abschließen").click()
+        self.assertTrue(unterwegs.wait(5))
+        alt = s.locator("#g-standard-abschliessen").element_handle()
+        zurueck[0].fulfill(response=geholt[0])
+        s.wait_for_function("alt => !alt.isConnected", arg=alt)  # mit der alten Antwort neu gezeichnet
+        self.assertTrue(s.locator("#g-standard-abschliessen").is_disabled())
+        self.assertEqual(s.locator("#g-standard-meldung").inner_text(), "Anmeldung wird abgeschlossen …")
+        weiter.set()
+        s.get_by_role("heading", name="Zugang „standard“: verbunden").wait_for()
+        self.assertEqual(s.locator("#g-standard-meldung").inner_text(), "Verbunden (nur Leserechte).")
+        self.assertEqual(self.fehler, [])
+
+    def test_kennwort_und_google_am_handy_ueber_den_fernzugang(self):
+        s = self.seite
+        s.goto(self.cf.adresse + "#/profil/familie/kind/anna")
+        s.get_by_label("MensaMax-Kennwort (Kennwort fehlt)").wait_for()
+        feld = s.locator("#fd-pw")
+        feld.fill("erfunden-handy-1")
+        s.get_by_role("button", name="Kennwort speichern").click()
+        s.get_by_text("Kennwort gespeichert. homebase zeigt es nie wieder an.").wait_for()
+        self.assertEqual(feld.input_value(), "")
+        self.assertEqual(geheim.fuer_datenordner(self.zustand.speicher, self.ablage).lesen(test_quellen.ANNA_KONTO), "erfunden-handy-1")
+
+        s.goto(self.cf.adresse + "#/profil/quellen")
+        s.get_by_text("Verbinden …").click()
+        s.get_by_label("oder Inhalt einfügen").fill(json.dumps({"installed": {"client_id": "id", "client_secret": "geheim"}}))
+        s.get_by_role("button", name="Mit Google verbinden").click()
+        link = s.locator("#g-standard-link")
+        link.wait_for()
+        werte = urllib.parse.parse_qs(urllib.parse.urlsplit(link.get_attribute("href")).query)
+        self.assertEqual(werte["redirect_uri"], ["http://127.0.0.1:8799/"])
+        rueck = "http://127.0.0.1:8799/?" + urllib.parse.urlencode({"code": "guter-code", "state": werte["state"][0]})
+        eingabe = s.get_by_label("Adresse der Seite „nicht erreichbar“")
+        # „Status aktualisieren“, dessen Antwort erst nach dem Abschluss ankommt (angehalten bis unten).
+        angehalten = []
+        s.route("**/api/familie", lambda route: angehalten.append(route) if not angehalten else route.continue_())
+        s.locator("#g-standard-status").click()
+        for _ in range(100):
+            if angehalten:
+                break
+            s.wait_for_timeout(50)
+        self.assertTrue(angehalten, "Statusabruf unterwegs")
+        eingabe.fill("http://127.0.0.1:8800/?code=x")
+        s.get_by_role("button", name="Anmeldung abschließen").click()
+        s.get_by_text("Das ist nicht die erwartete Adresse").wait_for()  # falsche Adresse: Anmeldung wartet weiter
+        eingabe.fill(rueck)
+        s.get_by_role("button", name="Anmeldung abschließen").click()
+        s.get_by_role("heading", name="Zugang „standard“: verbunden").wait_for()
+        self.assertEqual(s.evaluate("document.activeElement.id"), "g-standard-titel")
+        # Eine ältere Statusantwort von vorher überschreibt den neuen Stand nicht (Review PR #31).
+        with s.expect_response("**/api/familie"):
+            angehalten[0].continue_()
+        self.assertTrue(s.get_by_role("heading", name="Zugang „standard“: verbunden").is_visible())
+        self.assertEqual(s.locator("#g-standard-rueckleitung").count(), 0)
+        # Der Fokus bleibt sichtbar an der Bestätigung, nicht am Seitenanfang (Review PR #31).
+        self.assertEqual(s.evaluate("document.activeElement.id"), "g-standard-titel")
+        # Danach Kalender aus der Liste von Google wählen, auch über den Fernzugang (Wunsch des Nutzers, 08.12.2026).
+        s.locator("#g-standard-zuordnen").click()
+        s.get_by_role("link", name="Mama", exact=False).first.click()
+        auswahl = s.get_by_role("combobox", name="Google-Kalender").first
+        auswahl.wait_for()
+        self.assertIn("Mama (Hauptkalender)", auswahl.locator("option").all_inner_texts())
+        self.assertIn("Familie", auswahl.locator("option").all_inner_texts())
         self.assertEqual(self.fehler, [])
 
 

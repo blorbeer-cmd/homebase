@@ -3990,8 +3990,8 @@ async function familieLaden(kopf, aktuell) {
   try {
     const geladen = await api("/api/familie");
     if (!aktuell()) return null;
-    if (zustand.person && !geladen.lokal) {
-      inhalt.replaceChildren(...kopf, el("p", { class: "state" }, "Familie und Quellen lassen sich direkt am homebase-PC verwalten."));
+    if (geladen.familie_aendern === false) {
+      inhalt.replaceChildren(...kopf, el("p", { class: "state" }, geladen.einrichten_hinweis || "Familie und Quellen lassen sich hier nicht verwalten."));
       return null;
     }
     return geladen;
@@ -4163,7 +4163,7 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
     }
     const zustandText = { gespeichert: "Kennwort gespeichert", fehlt: "Kennwort fehlt", unbekannt: "Kennwort: Ablage nicht verfügbar" }[alt.kennwort] || "";
     if (!geladen.lesebetrieb) return [el("p", { class: "small muted" }, "Kennwörter gibt es nur mit echten Daten, nicht in der Demo."), () => {}];
-    if (!geladen.lokal) return [el("p", { class: "small" }, `${zustandText}. Eingeben nur direkt am PC (http://localhost).`), () => {}];
+    if (!geladen.einrichten) return [el("p", { class: "small" }, `${zustandText}. ${geladen.einrichten_hinweis || ""}`), () => {}];
     const pw = el("input", { id: "fd-pw", type: "password", autocomplete: "off", maxlength: 200 });
     const rueck = el("span", { class: "small", role: "status" });
     const speichernKnopf = el("button", { type: "button", class: "ghost klein" }, "Kennwort speichern");
@@ -4182,7 +4182,7 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
           body: JSON.stringify({ kennwort: pw.value, konto: alt.mensamax }) });
         pw.value = "";
         alt.kennwort = "gespeichert";
-        rueck.textContent = "Kennwort im Windows-Anmeldespeicher gespeichert.";
+        rueck.textContent = "Kennwort gespeichert. homebase zeigt es nie wieder an.";
         // Beschriftung und die Zeile der Liste daneben zeigen den neuen Stand sofort (Codex-Review PR #1, Runde 6).
         beschriftung.textContent = "MensaMax-Kennwort (Kennwort gespeichert)";
         zeileAktualisieren();
@@ -4232,7 +4232,7 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
   function googleAuswahl(k, p, neuZeichnen) {
     const konto = k.google_konto || "standard";
     const g = googleStatus(geladen, konto);
-    const kannLaden = geladen.lesebetrieb && geladen.lokal && !geladen.ablage_fehler && g?.status === "verbunden" && g?.verbindung !== "wartet";
+    const kannLaden = geladen.lesebetrieb && geladen.einrichten && !geladen.ablage_fehler && g?.status === "verbunden" && g?.verbindung !== "wartet";
     const listen = googleListenFuer();
     // Eine fertige Liste gilt nur für den Stand, mit dem sie geladen wurde: Beim nächsten Öffnen kann der Zugang (auch
     // in einem anderen Tab) neu verbunden sein, mit anderen Kalendern. Eine noch ladende Liste wird nur mitgenutzt, wenn
@@ -4272,10 +4272,10 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
       const hinweis = liste?.laedt ? "Lädt die Kalenderliste von Google …"
         : liste?.fehler ? `Kalenderliste nicht geladen: ${liste.fehler}`
         : !geladen.lesebetrieb ? "Beispieldaten: keine Verbindung zu Google."
-        : !geladen.lokal ? "Die Auswahl aus der Liste von Google gibt es nur direkt am PC (http://localhost)."
+        : !geladen.einrichten ? `Keine Auswahl aus der Liste von Google: ${geladen.einrichten_hinweis || ""}`
         : "Für eine Auswahl aus der Liste zuerst unter „Quellen“ mit Google verbinden.";
       teile.push(el("p", { class: "small muted", role: "status" }, hinweis,
-        !liste?.laedt && geladen.lesebetrieb && geladen.lokal && !kannLaden ? [" ", el("a", { href: "#/profil/quellen" }, "Zu den Quellen")] : null));
+        !liste?.laedt && geladen.lesebetrieb && geladen.einrichten && !kannLaden ? [" ", el("a", { href: "#/profil/quellen" }, "Zu den Quellen")] : null));
     }
     if (liste?.kalender || liste?.fehler) {
       teile.push(el("div", { class: "actions links" }, el("button", { type: "button", class: "ghost klein", id: `${p}-neu-laden`,
@@ -4602,11 +4602,21 @@ async function zeichneQuellen() {
   const geladen = await familieLaden(kopf, aktuell);
   if (!geladen) return;
   let googleOffen = null;  // Google-Zugang, dessen Bereich „Verbinden …“ nach dem Neuzeichnen offen bleibt
+  // Meldung zum eigenen Versuch, die das Neuzeichnen überdauert: Ein abgebrochener Abschluss darf nicht hinter dem Stand einer
+  // inzwischen neuen Verbindung verschwinden (Review PR #31). Gilt bis zur nächsten eigenen Aktion an diesem Zugang.
+  const eigeneMeldung = new Map();
+  // Zugänge, deren „Anmeldung abschließen“ gerade beim Server läuft: Auch ein Formular, das eine verspätete Statusantwort neu
+  // zeichnet, bietet den Abschluss dann nicht ein zweites Mal an (Review PR #31). Eine neu geöffnete Ansicht richtet sich nach
+  // dem Server: Er liefert das Formular nicht mehr, sobald ein Abschluss angekommen ist.
+  const abschlussLaeuft = new Set();
 
+  let neuLadenNr = 0;  // nur die Antwort des zuletzt gestarteten Abrufs zeichnet (Review PR #31)
   async function neuLaden(fokus) {
+    const nr = ++neuLadenNr;
     try {
       const neu = await api("/api/familie");
-      if (!aktuell()) return;
+      // Eine ältere Antwort (z. B. „Status aktualisieren“ vor dem Abschluss) überschreibt keinen neueren Stand.
+      if (!aktuell() || nr !== neuLadenNr) return;
       Object.assign(geladen, neu);
       // Eine Kalenderliste gilt nur für die Verbindung, mit der sie geladen wurde: nach Trennen, beim Neu-Verbinden
       // und bei "bitte neu verbinden" verwerfen, damit kein Kalender eines vorigen Kontos wählbar bleibt.
@@ -4615,9 +4625,57 @@ async function zeichneQuellen() {
       googleOffen = null;
     } catch (fehler) {
       if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
+      if (nr !== neuLadenNr) return;
       const ziel = document.getElementById("quellen-meldung");
       if (ziel) ziel.textContent = fehler.message;
     }
+  }
+
+  // Server ohne Browser (Handy, Fernzugang): Google leitet nach der Zustimmung auf http://127.0.0.1:8799/ um. Dort lauscht
+  // nichts, der Browser zeigt „Seite nicht erreichbar“. Die Adresse dieser Seite wird hier eingefügt; erst dann ist der
+  // Zugang verbunden.
+  function einfuegenTeil(g, rueck) {
+    const feld = el("input", { id: `g-${g.konto}-rueckleitung`, type: "url", inputmode: "url", autocomplete: "off",
+      autocapitalize: "off", spellcheck: "false", maxlength: 4000, placeholder: "http://127.0.0.1:8799/?…" });
+    const fertig = el("button", { type: "button", class: "primary klein", id: `g-${g.konto}-abschliessen`,
+      disabled: abschlussLaeuft.has(g.konto) }, "Anmeldung abschließen");
+    fertig.addEventListener("click", async () => {
+      if (!feld.value.trim()) { rueck.textContent = "Bitte die ganze Adresse aus der Adresszeile einfügen."; return feld.focus(); }
+      if (abschlussLaeuft.has(g.konto)) return;
+      fertig.disabled = true;
+      abschlussLaeuft.add(g.konto);
+      eigeneMeldung.delete(g.konto);
+      rueck.textContent = "Anmeldung wird abgeschlossen …";
+      try {
+        await api("/api/quellen/google/rueckleitung", { method: "POST", body: JSON.stringify({ konto: g.konto, adresse: feld.value }) });
+        feld.value = "";
+        googleListenFuer().delete(g.konto);
+        googleOffen = null;
+        await neuLaden(`#g-${g.konto}-titel`);
+      } catch (fehler) {
+        if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
+        if (!aktuell()) return;  // Ansicht inzwischen verlassen oder neu geöffnet: dort nichts überschreiben (Review PR #31)
+        googleOffen = g.konto;
+        // Falsche Adresse: weiter warten und erneut einfügen (Meldung nur, solange die Anmeldung wartet). Abgelehnt oder
+        // abgelaufen: der neue Stand zeigt „Verbinden“. Die Meldung überdauert ein Neuzeichnen, das währenddessen lief
+        // (z. B. „Status aktualisieren“), und landet am aktuell gezeigten Formular (Review PR #31).
+        const weiterWarten = Boolean(fehler.daten?.weiter_warten);
+        eigeneMeldung.set(g.konto, { text: fehler.message, nurWartend: weiterWarten });
+        (document.getElementById(`g-${g.konto}-meldung`) ?? rueck).textContent = fehler.message;
+        if (!weiterWarten) await neuLaden(`#g-${g.konto}-status`);
+      } finally {
+        abschlussLaeuft.delete(g.konto);
+        fertig.disabled = false;
+        // Wurde das Formular inzwischen neu gezeichnet, den Knopf dort wieder freigeben.
+        const aktuellerKnopf = document.getElementById(`g-${g.konto}-abschliessen`);
+        if (aktuellerKnopf) aktuellerKnopf.disabled = false;
+      }
+    });
+    return [el("ol", { class: "small" },
+      el("li", {}, "Nach der Zustimmung zeigt der Browser „Seite nicht erreichbar“ (127.0.0.1). Das ist richtig."),
+      el("li", {}, "Die ganze Adresse aus der Adresszeile kopieren und hier einfügen.")),
+      el("div", { class: "feld" }, el("label", { for: `g-${g.konto}-rueckleitung` }, "Adresse der Seite „nicht erreichbar“"), feld),
+      el("div", { class: "actions links" }, fertig)];
   }
 
   function googleKarte() {
@@ -4629,25 +4687,37 @@ async function zeichneQuellen() {
       return el("section", { class: "panel", "aria-labelledby": "google-titel" }, teile);
     }
     if (geladen.ablage_fehler) teile.push(el("p", { class: "small" }, `Ablage für Zugänge nicht verfügbar: ${geladen.ablage_fehler}`));
-    if (!geladen.lokal) teile.push(el("p", { class: "small" }, "Verbinden und Trennen gehen nur direkt am PC, auf dem homebase läuft (http://localhost)."));
+    if (!geladen.einrichten) teile.push(el("p", { class: "small" }, `Verbinden und Trennen gehen hier nicht. ${geladen.einrichten_hinweis || ""}`));
     for (const g of geladen.google) {
-      const rueck = el("p", { class: "small", role: "status" }, g.meldung || "");
+      const eigen = eigeneMeldung.get(g.konto);
+      const meldung = abschlussLaeuft.has(g.konto) && g.verbindung === "wartet" ? "Anmeldung wird abgeschlossen …"
+        : eigen && (!eigen.nurWartend || g.verbindung === "wartet") ? eigen.text : g.meldung ?? "";
+      const rueck = el("p", { class: "small", role: "status", id: `g-${g.konto}-meldung` }, meldung);
       const text = { verbunden: "verbunden", fehlt: "nicht verbunden", unbekannt: "Stand unbekannt",
         neu_verbinden: "bitte neu verbinden (gehört nicht zu dieser Datenbank)" }[g.status] || g.status;
-      const zeilen = [el("h3", { class: "abschnitt" }, `Zugang „${g.konto}“: ${g.verbindung === "wartet" ? "Anmeldung läuft" : text}`), rueck];
-      if (geladen.lokal && !geladen.ablage_fehler) {
+      // Ziel des Fokus nach „Anmeldung abschließen“: Der Bereich „Verbinden …“ ist danach zu (Review PR #31).
+      const zeilen = [el("h3", { class: "abschnitt", id: `g-${g.konto}-titel`, tabindex: "-1" },
+        `Zugang „${g.konto}“: ${g.verbindung === "wartet" ? "Anmeldung läuft" : text}`), rueck];
+      // Nächster Schritt nach dem Verbinden: Kalender aus der Liste von Google zuordnen, statt Kennungen abzutippen.
+      if (g.status === "verbunden" && g.verbindung !== "wartet") {
+        zeilen.push(el("p", { class: "small" }, "Kalender wählst du jetzt aus der Liste von Google aus: ",
+          el("a", { id: `g-${g.konto}-zuordnen`, href: "#/profil/familie" }, "Kalender unter „Familie“ zuordnen"), "."));
+      }
+      if (geladen.einrichten && !geladen.ablage_fehler) {
         const client = el("textarea", { id: `g-${g.konto}-client`, rows: 3, spellcheck: "false", autocomplete: "off" });
         const datei = el("input", { id: `g-${g.konto}-datei`, type: "file", accept: ".json,application/json" });
         datei.addEventListener("change", async () => { if (datei.files[0]) client.value = await datei.files[0].text(); });
         const verbinden = el("button", { type: "button", class: "primary klein" }, g.status === "verbunden" ? "Neu verbinden" : "Mit Google verbinden");
-        const link = el("p", { class: "small" });
-        const linkZeigen = (adresse) => link.replaceChildren(
+        const link = el("div", { class: "small" });
+        const linkZeigen = (adresse) => link.replaceChildren(el("p", {},
           el("a", { id: `g-${g.konto}-link`, href: adresse, target: "_blank", rel: "noopener noreferrer" }, "Google-Anmeldung öffnen"),
-          " – dort beide Leserechte erlauben. Danach hier „Status aktualisieren“.");
+          g.einfuegen ? " – dort beide Leserechte erlauben." : " – dort beide Leserechte erlauben. Danach hier „Status aktualisieren“."),
+          ...(g.einfuegen ? einfuegenTeil(g, rueck) : []));
         if (g.verbindung === "wartet" && g.adresse) linkZeigen(g.adresse);  // Server hält den Link bis zum Abschluss
         verbinden.addEventListener("click", async () => {
           if (!client.value.trim()) { rueck.textContent = "Bitte die Client-Datei von Google auswählen oder ihren Inhalt einfügen."; return datei.focus(); }
           verbinden.disabled = true;
+          eigeneMeldung.delete(g.konto);
           try {
             await api("/api/quellen/google/verbinden", { method: "POST", body: JSON.stringify({ konto: g.konto, client: client.value }) });
             client.value = "";
@@ -4663,6 +4733,7 @@ async function zeichneQuellen() {
         const trennen = el("button", { type: "button", class: "ghost klein", disabled: !["verbunden", "neu_verbinden"].includes(g.status) && g.verbindung !== "wartet" }, "Trennen");
         trennen.addEventListener("click", async () => {
           if (!confirm(`Google-Zugang „${g.konto}“ aus dem Anmeldespeicher entfernen? Termine werden dann nicht mehr gelesen.`)) return;
+          eigeneMeldung.delete(g.konto);
           try {
             await api(`/api/quellen/google/${encodeURIComponent(g.konto)}`, { method: "DELETE" });
             googleListenFuer().delete(g.konto);

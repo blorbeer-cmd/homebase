@@ -1,5 +1,6 @@
 """Familie und Quellen (Profil → Familie, Quellen): Regeln, API, Rechte und Zugänge (nur erfundene Daten)."""
 
+import ipaddress
 import json
 import re
 import tempfile
@@ -111,6 +112,7 @@ class FamilieApi(test_api.ServerTest):
     """Demo-Familie mit Datenordner; Zugänge über eine Ablage im Arbeitsspeicher."""
 
     echt = False
+    zusatz: dict = {}
 
     def setUp(self):
         self.ordner = tempfile.TemporaryDirectory()
@@ -125,7 +127,7 @@ class FamilieApi(test_api.ServerTest):
         self.zustand = server.Zustand(None if self.echt else daten.pruefen(roh), dict(test_api.CODES), JETZT, self.ordner.name,
                                       basis_roh=roh, echt=self.echt, geheim_fabrik=lambda: self.ablage,
                                       google_urls={"auth": self.sim.basis + "/auth", "token": self.sim.basis + "/token",
-                                                   "api": self.sim.basis + "/calendar/v3"})
+                                                   "api": self.sim.basis + "/calendar/v3"}, **self.zusatz)
         self.server = server.erzeugen(self.zustand, "127.0.0.1", 0, protokoll=False)
         self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -334,6 +336,27 @@ class FamilieImLesebetrieb(FamilieApi):
                                                     "ganztaegig": True, "teilnehmer": ["mama"], "vertraulich": False}],
                              JETZT.date() - timedelta(days=3), JETZT.date() + timedelta(days=10))
         self.assertNotIn("Alt", json.dumps(self.anfrage("GET", "/api/tag?datum=2026-12-03", keks=self.eltern)[1]))
+
+
+class GemeinsamerCodeAufDemServer(FamilieApi):
+    """Auf dem Home-Lab-Server richtet nur ein persönlicher Elternzugang Zugänge ein, nicht der gemeinsame Eltern-Code
+    (Entscheidung des Nutzers vom 07.12.2026). Familie ändern darf er im Heimnetz weiter, solange es ihn gibt."""
+
+    echt = True
+    zusatz = {"server_betrieb": True, "proxys": (ipaddress.ip_network("127.0.0.1/32"),)}
+
+    def test_kein_kennwort_mit_gemeinsamem_code(self):
+        https = {"Host": "homebase.example", "X-Forwarded-Proto": "https"}
+        f = self.lesen(kopf=https)
+        self.assertFalse(f["einrichten"])
+        self.assertIn("persönlichen Elternzugang", f["einrichten_hinweis"])
+        self.assertTrue(f["familie_aendern"])
+        antwort, _ = self.anfrage("PUT", "/api/quellen/mensamax/anna", {"kennwort": "erfunden-123", "konto": ANNA}, keks=self.eltern,
+                                  kopf=https)
+        self.assertEqual(antwort.status, 403)
+        self.assertIsNone(self.bereich.lesen(ANNA_KONTO))
+        # Am PC selbst bleibt es wie bisher.
+        self.assertTrue(self.lesen()["einrichten"])
 
 
 if __name__ == "__main__":
@@ -1118,7 +1141,7 @@ class FamilieImBrowser(unittest.TestCase):
         feld = seite.locator("#fd-pw")
         feld.fill("erfunden-123")
         seite.get_by_role("button", name="Kennwort speichern").click()
-        seite.get_by_text("Kennwort im Windows-Anmeldespeicher gespeichert.").wait_for()
+        seite.get_by_text("Kennwort gespeichert. homebase zeigt es nie wieder an.").wait_for()
         self.assertEqual(feld.input_value(), "")
         # Codex-Review PR #1 (Runde 6): Beschriftung und Zeile der Liste daneben zeigen den neuen Stand sofort.
         seite.get_by_label("MensaMax-Kennwort (Kennwort gespeichert)").wait_for()
