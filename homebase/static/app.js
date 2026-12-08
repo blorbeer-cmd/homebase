@@ -733,12 +733,6 @@ async function routeZeichnen({ hintergrund = false } = {}) {
       location.reload();
       return;
     }
-    // Der Server sagt bei jedem Abruf, ob er echt bucht. Nach einem Neustart mit geänderter Einstellung gilt dieser Stand, nicht der
-    // von der Anmeldung (sonst stünde in der Vorschau „Simulation“, obwohl echt gebucht wird).
-    if (typeof daten.lesebetrieb === "boolean" && typeof daten.buchen === "boolean") {
-      zustand.lesebetrieb = daten.lesebetrieb;
-      zustand.buchen = daten.lesebetrieb && daten.buchen;
-    }
     offeneAuftraegeAbgleichen(daten, abrufBeginn);
     if (!istAktuell()) return;
     // Eine Antwort auf einen Abruf, der vor einer Störung (Offline, Serverfehler) begann, kann überholt sein: Sie gibt nichts frei
@@ -746,6 +740,13 @@ async function routeZeichnen({ hintergrund = false } = {}) {
     if (stoerung !== zustand.stoerNummer) {
       if (!zustand.letzteDaten) verbindungsfehlerZeigen(true);
       return;
+    }
+    // Der Server sagt bei jedem Abruf, ob er echt bucht. Nach einem Neustart mit geänderter Einstellung gilt dieser Stand, nicht der
+    // von der Anmeldung (sonst stünde in der Vorschau „Simulation“, obwohl echt gebucht wird). Nur eine aktuelle, ungestörte Antwort
+    // zählt; eine verspätete ältere setzt den Modus nie zurück.
+    if (typeof daten.lesebetrieb === "boolean" && typeof daten.buchen === "boolean") {
+      zustand.lesebetrieb = daten.lesebetrieb;
+      zustand.buchen = daten.lesebetrieb && daten.buchen;
     }
     if (hintergrund && vorschauOffen()) {
       // Läuft gerade ein Auftrag, entscheidet dessen Abschluss.
@@ -2738,7 +2739,7 @@ function zeitraumAnzeige(v, anfrage, abbrechen) {
     el("p", { class: "small muted" }, v.frist_regel
       || `Die ${ab ? "Abbestellfrist" : "Bestellfrist"} der Kita ist nicht hinterlegt (Profil → Einstellungen).`),
     meldung, el("div", { class: "actions links" }, knopf, abbrechenKnopf),
-    el("p", { class: "small muted" }, zustand.buchen ? "Echtes MensaMax: Bestätigen bucht wirklich."
+    el("p", { class: "small muted" }, (typeof v.echt_buchen === "boolean" ? v.echt_buchen : zustand.buchen) ? "Echtes MensaMax: Bestätigen bucht wirklich."
       : "Simulation mit Beispieldaten: Es wird nichts bei MensaMax bestellt."));
 }
 
@@ -2974,7 +2975,7 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
     const rueckmeldung = el("span", { class: "small", role: "status", tabindex: "-1", "data-fokus": `rueckmeldung-${k.id}` });
     if (nachricht?.kind === k.id) { rueckmeldung.textContent = nachricht.text; fokusNachher = rueckmeldung; }
     // Bestellbar auch, wenn noch kein Gericht angezeigt wird; die Vorschau des Servers entscheidet.
-    const fehlt = k.essen.hinweis_art === "essen_fehlt" || (k.essen.status === "kein_angebot" && k.kita);
+    const fehlt = k.essen.hinweis_art === "essen_fehlt" || (k.essen.status === "kein_angebot" && k.kita && !k.essen.keine_ausgabe);
     const bestellt = k.essen.status === "bestellt";
     const aktion = zustand.lesebetrieb && !zustand.buchen ? null : fehlt ? "bestellen" : bestellt ? "abbestellen" : null;
     const knopf = aktion ? el("button", { type: "button", class: `${aktion === "bestellen" ? "primary" : "ghost"} klein essen-aktion`,
@@ -4985,7 +4986,7 @@ function essenDetailsInhalt(kind, tag) {
   const huelle = document.getElementById("essen-dialog");
   const fokus = huelle.contains(document.activeElement) ? document.activeElement.dataset.fokus || null : null;
   // Bestellen oder Abbestellen: öffnet "Tag bearbeiten" und startet dort die Vorschau dieses Kindes (mit Preis und Bestätigung).
-  const fehlt = e.hinweis_art === "essen_fehlt" || (e.status === "kein_angebot" && kind.kita);
+  const fehlt = e.hinweis_art === "essen_fehlt" || (e.status === "kein_angebot" && kind.kita && !e.keine_ausgabe);
   const aktion = !alltagErlaubt() || (zustand.lesebetrieb && !zustand.buchen) || e.in_bearbeitung ? null
     : fehlt ? "bestellen" : e.status === "bestellt" ? "abbestellen" : null;
   const bestellKnopf = aktion ? el("button", { type: "button", class: aktion === "bestellen" ? "primary" : "ghost", "data-fokus": "essen-aktion",

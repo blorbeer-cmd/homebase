@@ -1435,6 +1435,32 @@ class OberflaecheBuchen(BuchenBasis):
         seite.evaluate("offeneAuftraegeKlaeren()")  # sonst nach höchstens 20 Sekunden von selbst
         karte.get_by_text("1 gebucht · 0 nicht gebucht · 0 unklar").wait_for()
 
+    def test_schliesstag_ohne_bestellknopf_und_vorschau_folgt_dem_server(self):
+        # Review PR #32: Schließtag laut MensaMax („Keine Ausgabe“) zeigt den Grund, aber keinen Bestellknopf.
+        a = mensamax.woche_auswerten(woche_geschlossen(MO), MO)
+        self.zustand.speicher.essen_speichern("anna", a["tage"], None, JETZT - timedelta(minutes=5), self.konten["anna"])
+        self.zustand.auffrischen()
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/tag/2026-12-04")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 4. Dezember")
+        anna = dialog.locator(".schnell > li", has_text="Anna:")
+        anna.get_by_text("Keine Ausgabe (Weihnachts-Betriebsferien)").wait_for()
+        self.assertEqual(anna.get_by_role("button", name="Bestellen", exact=True).count(), 0)
+        self.assertEqual(dialog.locator(".schnell > li", has_text="Ben:").get_by_role("button", name="Bestellen", exact=True).count(), 1)
+        dialog.get_by_role("button", name="Schließen").click()
+        # Review PR #32: Der Hinweis der Vorschau folgt dem Server, auch wenn die Seite einen veralteten Modus kennt.
+        ansicht_oeffnen(seite, "#/essen/2026-12-07")
+        seite.get_by_role("heading", name="Für einen Zeitraum bestellen oder abbestellen").wait_for()
+        seite.evaluate("() => { zustand.buchen = false; }")
+        seite.locator("#z-von").fill("2026-12-07")
+        seite.locator("#z-bis").fill("2026-12-08")
+        seite.get_by_role("button", name="Vorschau berechnen").click()
+        box = seite.locator(".zeitraum-ergebnis")
+        box.get_by_text("Anna: 2 zu bestellen", exact=False).wait_for()
+        self.assertIn("Echtes MensaMax", box.inner_text())
+        self.assertNotIn("Simulation", box.inner_text())
+
     def test_tag_bearbeiten_bestellen_am_handy_und_unklarer_ausgang(self):
         seite = self.seite(HANDY)
         ansicht_oeffnen(seite, "#/tag/2026-12-04")
@@ -1531,6 +1557,7 @@ class OberflaecheOhneBuchen(OberflaecheBuchen):
     test_tag_bearbeiten_bestellen_am_handy_und_unklarer_ausgang = None
     test_tipp_auf_das_essens_symbol_bestellt_und_bestellt_ab_am_pc = None
     test_ergebniskarte_zeigt_nach_dem_nachlesen_den_endgueltigen_ausgang = None
+    test_schliesstag_ohne_bestellknopf_und_vorschau_folgt_dem_server = None
 
 
 if __name__ == "__main__":

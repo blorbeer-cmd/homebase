@@ -541,7 +541,7 @@ def woche(*zellen, marker="tdselected", konto="Kontostand: 23,50 €"):
 def woche_geschlossen(start: date, grund="Weihnachts-Betriebsferien", tage=5, je_kopf=1, fremd=0, konto="Kontostand: 23,50 €"):
     """Woche ohne Ausgabe wie bei MensaMax: keine Menüzelle, je Tageskopf eine Meldung "Keine Ausgabe" mit Grund darunter."""
     koepfe = [{"text": f"{'Mo Di Mi Do Fr Sa So'.split()[i]}, {start + timedelta(i):%d.%m.%Y}",
-               "geschlossen": [f"Keine Ausgabe {grund}".strip()] * je_kopf} for i in range(tage)]
+               "geschlossen": [{"text": f"Keine Ausgabe {grund}".strip(), "zeile": mensamax.MENUE}] * je_kopf} for i in range(tage)]
     return {**woche(konto=konto), "koepfe": koepfe, "fremd": fremd}
 
 
@@ -586,7 +586,7 @@ class MensaMaxAuswertung(unittest.TestCase):
                          {regeln.KEIN_ANGEBOT})  # mit Wochenende
         # Verschiedene oder fehlende Gründe: trotzdem kein Angebot, nur ohne Grund im Hinweis.
         gemischt = woche_geschlossen(MO)
-        gemischt["koepfe"][1]["geschlossen"] = ["Keine Ausgabe Brückentag"]
+        gemischt["koepfe"][1]["geschlossen"] = [{"text": "Keine Ausgabe Brückentag", "zeile": mensamax.MENUE}]
         for snap in (gemischt, woche_geschlossen(MO, grund="")):
             with self.subTest(snap=snap["koepfe"][1]["geschlossen"]):
                 tage = mensamax.woche_auswerten(snap, MO)["tage"]
@@ -604,11 +604,18 @@ class MensaMaxAuswertung(unittest.TestCase):
         doppelter_kopf["koepfe"][4]["text"] = doppelter_kopf["koepfe"][3]["text"]
         unlesbar = woche_geschlossen(MO)
         unlesbar["koepfe"][0]["text"] = "Montag"
+        andere_zeile = woche_geschlossen(MO)
+        andere_zeile["koepfe"][2]["geschlossen"] = [{"text": "Keine Ausgabe", "zeile": "Frühstück"}]
+        ohne_zeile = woche_geschlossen(MO)
+        ohne_zeile["koepfe"][2]["geschlossen"] = [{"text": "Keine Ausgabe", "zeile": None}]
+        alte_form = woche_geschlossen(MO)
+        alte_form["koepfe"][2]["geschlossen"] = ["Keine Ausgabe"]
         for name, snap in [("ein Tag ohne Meldung", ein_tag_ohne),
                            ("vier Meldungen und eine fremde", {**ein_tag_ohne, "fremd": 1}),
                            ("zwei Meldungen unter einem Kopf", woche_geschlossen(MO, je_kopf=2)),
                            ("Meldung ohne Tag", woche_geschlossen(MO, fremd=1)),
                            ("nur Montag", woche_geschlossen(MO, tage=1)),
+                           ("andere Menüzeile", andere_zeile), ("ohne Menüzeile", ohne_zeile), ("Text statt Meldung", alte_form),
                            ("Kopf außerhalb", fremder_kopf), ("Kopf doppelt", doppelter_kopf), ("Kopf unlesbar", unlesbar),
                            ("keine Köpfe", {**woche_geschlossen(MO), "koepfe": []}),
                            ("kaputte Werte", {**woche_geschlossen(MO), "koepfe": ["Mo, 30.11.2026"]}),
@@ -1098,9 +1105,10 @@ class LesebetriebImBrowser(unittest.TestCase):
         self.assertEqual(ergebnis["tage"][0]["gericht"], "Reis")  # Zusatzstoffe entfernt
         self.assertEqual((ergebnis["tage"][0]["preis_cent"], ergebnis["guthaben_cent"]), (400, 4000))
 
-    def geschlossene_seite(self, tage=5, zusatz=""):
+    def geschlossene_seite(self, tage=5, zusatz="", feld='Keine Ausgabe<br><br>Weihnachts-Betriebsferien<br><img alt="">',
+                           zeile="Tagesessen Kita", weitere_zeilen=""):
         """Aufbau wie bei MensaMax (Bens Screenshot 12/2026): Tagesköpfe, je Tag "Keine Ausgabe", Grund und Bild, keine Menüzelle."""
-        felder = "".join('<td>Keine Ausgabe<br><br>Weihnachts-Betriebsferien<br><img alt=""></td>' for _ in range(tage))
+        felder = "".join(f"<td>{feld}</td>" for _ in range(tage))
         koepfe = "".join(f"<th>{t}, {MO + timedelta(i):%d.%m.%Y}</th>" for i, t in enumerate("Mo Di Mi Do Fr".split()[:tage]))
         seite = self.browser.new_page()
         self.addCleanup(seite.close)
@@ -1108,7 +1116,7 @@ class LesebetriebImBrowser(unittest.TestCase):
             <span id="lblWoche">30.11.2026 - 06.12.2026</span>
             <span class="tdselected"></span><span>= bereits bestellt</span>
             <span id="lblKontostand">Guthaben 40,00 €</span>
-            <table><tr><th></th>{koepfe}</tr><tr><td class="menueCell">Tagesessen Kita</td>{felder}</tr></table>{zusatz}""")
+            <table><tr><th></th>{koepfe}</tr><tr><td class="menueCell">{zeile}</td>{felder}</tr>{weitere_zeilen}</table>{zusatz}""")
         return seite
 
     def test_liest_woche_ohne_ausgabe(self):
@@ -1117,6 +1125,9 @@ class LesebetriebImBrowser(unittest.TestCase):
         self.assertEqual({t["status"] for t in ergebnis["tage"]}, {regeln.KEIN_ANGEBOT})
         self.assertEqual(ergebnis["tage"][2]["hinweis"], "Keine Ausgabe (Weihnachts-Betriebsferien)")
         self.assertEqual(ergebnis["guthaben_cent"], 4000)
+        # Review PR #32: Grund unter einer formatierten Überschrift gehört dazu.
+        seite = self.geschlossene_seite(feld="<strong>Keine Ausgabe</strong><br>Weihnachts-Betriebsferien")
+        self.assertEqual(LokalesPortal(seite).woche_lesen(MO)["tage"][0]["hinweis"], "Keine Ausgabe (Weihnachts-Betriebsferien)")
         # Ausgeblendete Meldungen zählen nicht (weder als Tag noch als fremd).
         seite = self.geschlossene_seite(zusatz='<div style="display:none">Keine Ausgabe</div>')
         self.assertEqual({t["status"] for t in LokalesPortal(seite).woche_lesen(MO)["tage"]}, {regeln.KEIN_ANGEBOT})
@@ -1132,6 +1143,10 @@ class LesebetriebImBrowser(unittest.TestCase):
             "ausgeblendet": ohne_freitag(self.geschlossene_seite(zusatz='<p style="visibility:hidden">Keine Ausgabe</p>')),
             "nur Montag": self.geschlossene_seite(tage=1),
             "Meldung ohne Tag": self.geschlossene_seite(zusatz="<p>Keine Ausgabe – Hinweis der Küche</p>"),
+            # Review PR #32: Meldungen einer anderen Menüzeile, die Kita-Zeile mit umbenannten Menüzellen.
+            "andere Menüzeile": self.geschlossene_seite(zeile="Frühstück", weitere_zeilen=(
+                '<tr><td class="menueCell">Tagesessen Kita</td>'
+                + "".join(f'<td id="td{MO + timedelta(i):%Y%m%d}_{i + 1}" class="speiseplan-neu">Nudeln</td>' for i in range(5)) + "</tr>")),
         }
         for name, seite in faelle.items():
             with self.subTest(name), self.assertRaisesRegex(mensamax.MensaMaxFehler, "Keine Menüzellen"):

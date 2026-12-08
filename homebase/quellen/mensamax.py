@@ -70,7 +70,14 @@ SNAPSHOT_JS = """(label) => {
             const kr = k.getBoundingClientRect(), tabelle = k.closest('table');
             return tabelle && tabelle.contains(n) && kr.bottom <= r.top + 1 && kr.left <= mitte && mitte <= kr.right;
         });
-        if (passend.length === 1) koepfe[passend[0][1]].geschlossen.push(n.innerText.trim().replace(/\\s+/g, ' '));
+        // Text der ganzen Tageszelle (Grund unter einer formatierten Überschrift) und die Menüzeile, in der die Meldung steht.
+        const zelle = n.closest('td');
+        const text = (zelle && /^Keine Ausgabe\\b/.test((zelle.innerText || '').trim()) ? zelle : n).innerText.trim().replace(/\\s+/g, ' ');
+        let zeile = null;
+        for (let tr = n.closest('tr'); tr && !zeile; tr = tr.parentElement?.closest('tr')) {
+            zeile = tr.querySelector(':scope > td.menueCell')?.innerText.trim().replace(/\\s+/g, ' ') || null;
+        }
+        if (passend.length === 1) koepfe[passend[0][1]].geschlossen.push({text, zeile});
         else fremd += 1;
     }
     return {marker: marker?.previousElementSibling?.className.toLowerCase() || null, items, koepfe, fremd,
@@ -141,10 +148,11 @@ def tag_auswerten(tag: date, items: list[dict], menue: str = MENUE) -> dict:
     return {**ergebnis, "status": None, "hinweis": "Unbekannte Markierung im Speiseplan – Stand unbekannt."}
 
 
-def _ganze_woche_ohne_ausgabe(snapshot: dict, start: date) -> str | None:
+def _ganze_woche_ohne_ausgabe(snapshot: dict, start: date, menue: str = MENUE) -> str | None:
     """Hinweistext, wenn MensaMax für jeden Werktag dieser Woche ausdrücklich "Keine Ausgabe" zeigt (z. B. Betriebsferien);
     sonst None. Nur dann ist eine Woche ohne Menüzellen "kein Angebot": Montag bis Freitag haben je einen sichtbaren Tageskopf
-    dieser Woche, jeder Kopf trägt genau eine "Keine Ausgabe"-Meldung darunter und keine Meldung steht ohne eindeutigen Kopf.
+    dieser Woche, jeder Kopf trägt genau eine "Keine Ausgabe"-Meldung darunter, und zwar in der Menüzeile des Kita-Essens, und
+    keine Meldung steht ohne eindeutigen Kopf.
     Alles andere bleibt "Seitenaufbau unbekannt" (L15)."""
     koepfe, fremd = snapshot.get("koepfe"), snapshot.get("fremd")
     if not isinstance(koepfe, list) or not koepfe or len(koepfe) > 7 or fremd != 0:
@@ -154,13 +162,15 @@ def _ganze_woche_ohne_ausgabe(snapshot: dict, start: date) -> str | None:
         if not isinstance(kopf, dict) or not isinstance(kopf.get("text"), str) or not isinstance(kopf.get("geschlossen"), list):
             return None
         meldungen = kopf["geschlossen"]
-        if len(meldungen) != 1 or not isinstance(meldungen[0], str):
+        if len(meldungen) != 1 or not isinstance(meldungen[0], dict) or not isinstance(meldungen[0].get("text"), str):
+            return None
+        if meldungen[0].get("zeile") != menue:  # Meldung einer anderen Menüzeile sagt nichts über das Kita-Essen
             return None
         try:
             tage.add(datetime.strptime(kopf["text"].split(",", 1)[1].strip(), "%d.%m.%Y").date())
         except (IndexError, ValueError):
             return None
-        gruende.add(re.sub(r"[^\w .,:+/()-]", "", meldungen[0][len("Keine Ausgabe"):]).strip(" :-")[:80])
+        gruende.add(re.sub(r"[^\w .,:+/()-]", "", meldungen[0]["text"][len("Keine Ausgabe"):]).strip(" :-")[:80])
     woche = {start + timedelta(days=i) for i in range(7)}
     if len(tage) != len(koepfe) or not tage <= woche or not {start + timedelta(days=i) for i in range(5)} <= tage:
         return None
@@ -176,7 +186,7 @@ def woche_auswerten(snapshot: dict, start: date, menue: str = MENUE) -> dict:
         raise MensaMaxFehler("Die Bestellmarkierung hat sich geändert.")
     items = snapshot["items"]
     if not items:  # L15: keine Menüzellen heißt nicht "kein Angebot" – außer MensaMax sagt es ausdrücklich für jeden Tag
-        hinweis = _ganze_woche_ohne_ausgabe(snapshot, start)
+        hinweis = _ganze_woche_ohne_ausgabe(snapshot, start, menue)
         if hinweis is None:
             raise MensaMaxFehler("Keine Menüzellen im Speiseplan gefunden – Seitenaufbau unbekannt.")
         konten = snapshot.get("accounts") or [""]

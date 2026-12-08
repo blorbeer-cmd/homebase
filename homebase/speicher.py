@@ -309,8 +309,10 @@ class Speicher:
             else:
                 # Ohne Angebot nennt MensaMax manchmal den Grund ("Keine Ausgabe (Betriebsferien)"); er steht dann an Stelle des
                 # Gerichts, damit ihn jede Ansicht zeigt.
-                if status == regeln.KEIN_ANGEBOT and not gericht and isinstance(hinweis, str) and hinweis.startswith("Keine Ausgabe"):
-                    gericht = hinweis[:200]
+                keine_ausgabe = status == regeln.KEIN_ANGEBOT and isinstance(hinweis, str) and hinweis.startswith("Keine Ausgabe")
+                if keine_ausgabe:
+                    gericht = gericht or hinweis[:200]
+                    eintrag["keine_ausgabe"] = True  # Schließtag laut MensaMax: nicht bestellbar, auch nicht als "noch kein Gericht"
                 eintrag.update(status=status, gericht=gericht)
                 if preis is not None:
                     eintrag["preis_cent"] = preis
