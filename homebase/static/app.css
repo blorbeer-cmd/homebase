@@ -1090,6 +1090,13 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
 .essen-tag-liste { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .essen-tag-liste > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); }
 .essen-tag-liste > li > span:nth-child(2) { display: grid; }
+.essen-tag-knoepfe { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+.essen-ohne-aktion { display: block; }
+/* Schmales Handy: Knöpfe unter Name und Status, damit der Status nicht in schmale Zeilen bricht */
+@media (max-width: 479px) {
+  .essen-tag-liste > li { grid-template-columns: auto minmax(0, 1fr); }
+  .essen-tag-knoepfe { grid-column: 2; justify-content: flex-start; }
+}
 
 /* Automatisch bestellen (Profil → Einstellungen): letzte Ergebnisse je Woche */
 .automatik-ergebnisse { display: grid; gap: var(--space-2); min-width: 0; }
