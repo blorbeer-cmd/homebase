@@ -141,8 +141,9 @@ angegeben. Alle Textpaare erreichen mindestens 5:1 Kontrast (Prüfung 30.11.2026
   Knopfreihe `space-3` bis `space-4`, zwischen Karten `space-4`, zwischen Abschnitten in einem Fenster `space-4`. Ein Knopf klebt nie am Text darüber.
 - **Aufklappbare Aktionen** („Neu verbinden …“) sehen aus wie ein Knopf mit kleinem Pfeil, nicht wie eine Überschrift.
 - **Fenster (Dialoge) sind alle gleich:** Titel links, Kreuz rechts oben (zugänglicher Name „Schließen“ bzw. „Abbrechen“), kein Textknopf
-  „Schließen“. Ein Tipp neben das Fenster oder Esc schließt es. Während ein Auftrag gesendet wird, schließt es nicht (wie bei Esc).
-  Ein Tipp, der im Fenster beginnt (Text markieren), schließt es nicht.
+  „Schließen“. Ein Tipp neben das Fenster oder Esc schließt es, genau wie das Kreuz. Ein Fenster, das gerade etwas speichert (Umplanen), schließt
+  nicht. „Tag bearbeiten“ darf während eines Essensauftrags schließen: Der Auftrag läuft weiter, und das Fenster zeigt beim Öffnen
+  „Wird gesendet …“ bzw. die Rückmeldung. Ein Tipp, der im Fenster beginnt (Text markieren), schließt es nicht.
 - **Zugang** (Profil): „Angemeldet“ und „Code ändern“ stehen links untereinander, „Darstellung“ rechts; keine Lücken im Raster.
 
 **Essenskürzel:** Buchstabe des Kindes plus Zeichen, damit der Status nicht nur an der Farbe

@@ -3132,6 +3132,21 @@ class OberflaecheA6(unittest.TestCase):
         dialog.get_by_text("Unklar:").wait_for()
         self.pruefe_jonas_unbekannt(dialog)
 
+    def test_tipp_neben_den_tagesdialog_waehrend_des_auftrags_verliert_nichts(self):
+        # Review PR #37: Der Auftrag läuft weiter; wie beim Kreuz zeigt der wieder geöffnete Dialog „Wird gesendet …“ und dann die Rückmeldung.
+        seite, dialog = self.tagesdialog_11()
+        angehalten = []
+        seite.route("**/api/essen/bestellen", lambda route: angehalten.append(route))
+        self.jonas_bestellen(dialog)
+        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        seite.mouse.click(2, 2)  # Abdunklung neben dem Fenster (am Handy ist es fast so breit wie die Seite)
+        dialog.wait_for(state="hidden")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        self.assertIn("Jonas: Wird gesendet", dialog.inner_text())
+        angehalten[0].continue_()
+        dialog.get_by_text("Unklar:").wait_for()
+        self.pruefe_jonas_unbekannt(dialog)
+
     def test_verlorene_antwort_im_tagesdialog_zeigt_nachgelesenes_ergebnis(self):
         """Review PR #5: Auch "Tag bearbeiten" ersetzt "unklar" durch das beim Server nachgelesene Ergebnis."""
         seite, dialog = self.tagesdialog_11()
