@@ -2391,6 +2391,8 @@ class OberflaecheA6(unittest.TestCase):
         # Die Woche bleibt Woche, und die Übersicht von heute setzt das gemeinsame Datum zurück.
         seite.get_by_role("link", name="Woche", exact=True).click()
         seite.locator('#inhalt[data-route^="#/woche"]').wait_for(state="attached")
+        # Zurück zu „Tag“ führt zum gewählten Tag, nicht zum Wochenmontag (Codex-Review PR #39).
+        self.assertEqual(seite.get_by_role("link", name="Tag", exact=True).get_attribute("href"), "#/tag/2026-12-03")
         seite.locator("header a[data-nav=organisieren]").click()
         seite.locator('#inhalt[data-route^="#/organisieren/essen"]').wait_for(state="attached")
         seite.locator("header a[data-nav=uebersicht]").click()
