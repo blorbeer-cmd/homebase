@@ -631,6 +631,29 @@ class EinrichtenAufDemServer(unittest.TestCase):
             self.assertNotEqual(self.zustand.google_status.get("standard", {}).get("status"), "wartet")
             self.verbinden(self.papa_fern, True)  # erneut verbinden geht sofort
 
+    def test_abgelehnter_code_ohne_datenbank_sperrt_nicht(self):
+        # Review PR #31: Lehnt Google den Code ab und ist gerade dann die Datenbank nicht erreichbar, endet der Versuch trotzdem.
+        self.sim.token_fehler = "invalid_grant"
+        start = self.verbinden(self.papa_fern, True)
+        echt = self.zustand.speicher.widerruf_stand
+        aufrufe = []
+
+        def einmal_kaputt():
+            aufrufe.append(1)
+            if len(aufrufe) == 1:
+                raise sqlite3.OperationalError("database is locked")
+            return echt()
+        with patch.object(self.zustand.speicher, "widerruf_stand", einmal_kaputt):
+            antwort, inhalt = self.anfrage("POST", "/api/quellen/google/rueckleitung",
+                                           {"adresse": self.rueckleitung_fuer(start)}, kopf=self.papa_fern, extern=True)
+        self.assertEqual(antwort.status, 409, inhalt)
+        self.assertIn("Profil → Quellen", json.loads(inhalt)["fehler"])
+        self.assertEqual(aufrufe, [1])
+        g = self.lesen(self.papa_fern, True)["google"][0]
+        self.assertEqual(g["verbindung"], "fehler")
+        self.sim.token_fehler = None
+        self.verbinden(self.papa_fern, True)  # erneut verbinden geht sofort
+
     def test_wartende_anmeldung_verfaellt(self):
         with patch.object(server, "GOOGLE_EINFUEGEN_FRIST", -1):
             self.verbinden(self.papa_fern, True)
@@ -1174,6 +1197,42 @@ class FernzugangEinrichtenBrowser(unittest.TestCase):
         weiter.set()
         s.get_by_role("heading", name="Zugang „standard“: verbunden").wait_for()
         s.get_by_text("Diese Anmeldung wurde inzwischen abgebrochen", exact=False).wait_for()
+        self.assertEqual(self.fehler, [])
+
+    def test_falsche_adresse_bleibt_nach_statusaktualisierung_stehen(self):
+        # Review PR #31: Zeichnet „Status aktualisieren“ das Formular neu, während die Antwort zur falschen Adresse unterwegs
+        # ist, steht der Hinweis danach am neuen Formular (nicht im entfernten alten).
+        s = self.seite
+        s.goto(self.cf.adresse + "#/profil/quellen")
+        s.get_by_text("Verbinden …").click()
+        s.get_by_label("oder Inhalt einfügen").fill(json.dumps({"installed": {"client_id": "id", "client_secret": "geheim"}}))
+        s.get_by_role("button", name="Mit Google verbinden").click()
+        link = s.locator("#g-standard-link")
+        link.wait_for()
+        state = urllib.parse.parse_qs(urllib.parse.urlsplit(link.get_attribute("href")).query)["state"][0]
+        angehalten = []
+        s.route("**/api/quellen/google/rueckleitung", lambda route: angehalten.append(route))
+        alt = s.locator("#g-standard-rueckleitung").element_handle()
+        s.get_by_label("Adresse der Seite „nicht erreichbar“").fill("http://127.0.0.1:8800/?code=x")
+        s.get_by_role("button", name="Anmeldung abschließen").click()
+        for _ in range(100):
+            if angehalten:
+                break
+            s.wait_for_timeout(50)
+        self.assertTrue(angehalten, "Abschluss unterwegs")
+        with s.expect_response("**/api/familie"):
+            s.locator("#g-standard-status").click()
+        s.wait_for_function("alt => !alt.isConnected", arg=alt)  # Formular wurde neu gezeichnet
+        with s.expect_response("**/api/quellen/google/rueckleitung"):
+            angehalten[0].continue_()
+        s.locator("#g-standard-meldung", has_text="Das ist nicht die erwartete Adresse").wait_for()
+        s.unroute("**/api/quellen/google/rueckleitung")
+        # Die Anmeldung wartet weiter: mit der richtigen Adresse geht es am neuen Formular weiter.
+        s.get_by_label("Adresse der Seite „nicht erreichbar“").fill(
+            "http://127.0.0.1:8799/?" + urllib.parse.urlencode({"code": "guter-code", "state": state}))
+        s.get_by_role("button", name="Anmeldung abschließen").click()
+        s.get_by_role("heading", name="Zugang „standard“: verbunden").wait_for()
+        self.assertNotIn("nicht die erwartete Adresse", s.locator("#g-standard-meldung").inner_text())
         self.assertEqual(self.fehler, [])
 
     def test_kennwort_und_google_am_handy_ueber_den_fernzugang(self):

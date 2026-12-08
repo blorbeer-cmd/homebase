@@ -4632,13 +4632,14 @@ async function zeichneQuellen() {
         await neuLaden(`#g-${g.konto}-titel`);
       } catch (fehler) {
         if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
-        rueck.textContent = fehler.message;
         googleOffen = g.konto;
-        // Falsche Adresse: weiter warten und erneut einfügen. Abgelehnt oder abgelaufen: der neue Stand zeigt „Verbinden“.
-        if (!fehler.daten?.weiter_warten) {
-          eigeneMeldung.set(g.konto, fehler.message);  // bleibt nach dem Neuzeichnen stehen
-          await neuLaden(`#g-${g.konto}-status`);
-        }
+        // Falsche Adresse: weiter warten und erneut einfügen (Meldung nur, solange die Anmeldung wartet). Abgelehnt oder
+        // abgelaufen: der neue Stand zeigt „Verbinden“. Die Meldung überdauert ein Neuzeichnen, das währenddessen lief
+        // (z. B. „Status aktualisieren“), und landet am aktuell gezeigten Formular (Review PR #31).
+        const weiterWarten = Boolean(fehler.daten?.weiter_warten);
+        eigeneMeldung.set(g.konto, { text: fehler.message, nurWartend: weiterWarten });
+        (document.getElementById(`g-${g.konto}-meldung`) ?? rueck).textContent = fehler.message;
+        if (!weiterWarten) await neuLaden(`#g-${g.konto}-status`);
       } finally { fertig.disabled = false; }
     });
     return [el("ol", { class: "small" },
@@ -4659,7 +4660,9 @@ async function zeichneQuellen() {
     if (geladen.ablage_fehler) teile.push(el("p", { class: "small" }, `Ablage für Zugänge nicht verfügbar: ${geladen.ablage_fehler}`));
     if (!geladen.einrichten) teile.push(el("p", { class: "small" }, `Verbinden und Trennen gehen hier nicht. ${geladen.einrichten_hinweis || ""}`));
     for (const g of geladen.google) {
-      const rueck = el("p", { class: "small", role: "status" }, eigeneMeldung.get(g.konto) ?? g.meldung ?? "");
+      const eigen = eigeneMeldung.get(g.konto);
+      const meldung = eigen && (!eigen.nurWartend || g.verbindung === "wartet") ? eigen.text : g.meldung ?? "";
+      const rueck = el("p", { class: "small", role: "status", id: `g-${g.konto}-meldung` }, meldung);
       const text = { verbunden: "verbunden", fehlt: "nicht verbunden", unbekannt: "Stand unbekannt",
         neu_verbinden: "bitte neu verbinden (gehört nicht zu dieser Datenbank)" }[g.status] || g.status;
       // Ziel des Fokus nach „Anmeldung abschließen“: Der Bereich „Verbinden …“ ist danach zu (Review PR #31).

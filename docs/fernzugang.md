@@ -95,6 +95,14 @@ Fehlerhafte Angaben verhindern den Start mit einer Meldung. Die E-Mail-Adressen 
 
 - **Empfänger neu:** Cloudflare (Tunnel und Access) sieht alle Seiten und Antworten des Fernzugangs unverschlüsselt sowie die
   E-Mail-Adressen und Anmeldezeiten der Eltern. Bei Anmeldung mit Google erfährt Google davon.
+- **Einrichten über den Fernzugang** (seit 12/2026, `docs/server-betrieb.md` Abschnitt „Zugänge auf dem Server einrichten“):
+  Wer Familie und Quellen über den Fernzugang einrichtet, schickt zusätzlich diese Felder durch Cloudflare: das
+  **MensaMax-Kennwort** eines Kindes, den Inhalt der **Google-Client-Datei** (mit Client-Geheimnis) und die eingefügte
+  Rückleitungsadresse mit dem **einmaligen Google-Code**. Cloudflare entschlüsselt die Verbindung (TLS endet dort) und könnte
+  diese Werte deshalb lesen; homebase gibt sie nie zurück. Im Heimnetz über Traefik mit HTTPS gehen dieselben Werte direkt vom
+  Gerät an den Server, ohne Cloudflare. Wer Cloudflare die Kennwörter nicht anvertrauen will, richtet im Heimnetz oder per SSH
+  ein. Der Google-Code gilt nur einmal und nur zusammen mit dem Prüfwert, den allein der Server kennt (PKCE). Widerruf: Kennwort
+  bei MensaMax ändern, Client-Geheimnis in der Google Cloud Console neu erzeugen.
 - **In homebase:** Die E-Mail-Adressen stehen nur in der Einstellung `HOMEBASE_ACCESS_PERSONEN` (Server), nicht in der Datenbank
   und nicht in Protokollen. Der Nachweis wird je Anfrage geprüft und nicht gespeichert.
 - **Im Browser:** wie `docs/pwa.md`, am Fernzugang nur nach Einschalten.

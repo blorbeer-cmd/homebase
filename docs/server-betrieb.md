@@ -57,6 +57,8 @@ geprüft vom Server:
   richtig. Die ganze Adresse aus der Adresszeile kopieren, in der App unter „Adresse der Seite ‚nicht erreichbar‘“ einfügen
   und „Anmeldung abschließen“. Eine falsche Adresse speichert nichts, die Anmeldung wartet dann weiter. Nach 15 Minuten
   verfällt eine wartende Anmeldung; „Trennen“ bricht sie sofort ab.
+- **Über den Fernzugang** laufen Kennwort, Client-Datei und Google-Code durch Cloudflare (TLS endet dort), im Heimnetz über
+  Traefik direkt zum Server. Details und Widerruf: Datensteckbrief in [`fernzugang.md`](fernzugang.md).
 
 **Per SSH** auf der VM geht es weiter, im laufenden Container (Befehle mit Pfaden: Home-Lab-Anleitung):
 

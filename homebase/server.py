@@ -2283,18 +2283,21 @@ class Anfrage(BaseHTTPRequestHandler):
                 z.google_status[konto] = {"status": status, "meldung": meldung, "kennung": kennung}
 
         def fertigstellen(holen):
+            ersatz = "Zugang konnte nicht gespeichert werden. Bitte erneut verbinden."
             try:
-                code = holen()
-                zugang = google_kalender.code_einloesen(client_id, client_secret, code, rueckleitung, pruefwert, urls["token"])
-                google_kalender.zugriffstoken(zugang, urls["token"])
-                melden("verbunden", "Verbunden (nur Leserechte).", zugang)
-            except (google_kalender.KalenderFehler, geheim_modul.GeheimFehler) as f:
-                melden("fehler", str(f))
-            except Exception:  # z. B. Datenbank nicht erreichbar: nie dauerhaft „Anmeldung läuft“
+                try:
+                    code = holen()
+                    zugang = google_kalender.code_einloesen(client_id, client_secret, code, rueckleitung, pruefwert,
+                                                            urls["token"])
+                    google_kalender.zugriffstoken(zugang, urls["token"])
+                    melden("verbunden", "Verbunden (nur Leserechte).", zugang)
+                except (google_kalender.KalenderFehler, geheim_modul.GeheimFehler) as f:
+                    ersatz = f"{f} (Bitte erneut verbinden.)"
+                    melden("fehler", str(f))  # kann selbst scheitern (Datenbank), dann greift der Ersatz unten
+            except Exception:  # z. B. Datenbank nicht erreichbar: nie dauerhaft „Anmeldung läuft“ (Review PR #31)
                 with z.google_sperre:  # ohne Datenbank melden, die könnte gerade die Ursache sein
                     if z.google_status.get(konto, {}).get("kennung") == kennung:
-                        z.google_status[konto] = {"status": "fehler", "kennung": kennung,
-                                                  "meldung": "Zugang konnte nicht gespeichert werden. Bitte erneut verbinden."}
+                        z.google_status[konto] = {"status": "fehler", "kennung": kennung, "meldung": ersatz}
 
         with z.google_sperre:
             z.google_ablauf_pruefen(konto)
