@@ -1486,6 +1486,18 @@ class OberflaecheBuchen(BuchenBasis):
         self.assertEqual(self.zustaende(), {("anna", "2026-12-04"): "bestaetigt", ("ben", "2026-12-04"): "unklar"})
         self.ohne_ueberlauf(seite, "Tag bearbeiten unklar (Handy)")
 
+    def test_tagesdialog_vorschau_folgt_dem_server(self):
+        # Review PR #32: Hat die Seite einen veralteten Modus (Simulation), zählt im Tagesdialog die Antwort der Vorschau.
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/tag/2026-12-04")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 4. Dezember")
+        seite.evaluate("() => { zustand.buchen = false; }")
+        zeile = dialog.locator(".schnell > li", has_text="Anna: Nicht bestellt")
+        zeile.get_by_role("button", name="Bestellen", exact=True).click()
+        dialog.get_by_text("Anna · Freitag, 4. Dezember · 3,80 € · bei echtem MensaMax").wait_for()
+        self.assertNotIn("(Simulation)", dialog.inner_text())
+
     def test_tipp_auf_das_essens_symbol_bestellt_und_bestellt_ab_am_pc(self):
         seite = self.seite(PC)
         ansicht_oeffnen(seite, "#/tag/2026-12-04")
@@ -1558,6 +1570,7 @@ class OberflaecheOhneBuchen(OberflaecheBuchen):
     test_tipp_auf_das_essens_symbol_bestellt_und_bestellt_ab_am_pc = None
     test_ergebniskarte_zeigt_nach_dem_nachlesen_den_endgueltigen_ausgang = None
     test_schliesstag_ohne_bestellknopf_und_vorschau_folgt_dem_server = None
+    test_tagesdialog_vorschau_folgt_dem_server = None
 
 
 if __name__ == "__main__":

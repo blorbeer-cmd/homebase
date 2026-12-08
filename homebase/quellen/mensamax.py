@@ -56,7 +56,16 @@ SNAPSHOT_JS = """(label) => {
     // Tage ohne Ausgabe (z. B. Betriebsferien) zeigt MensaMax ohne Menüzelle, nur mit "Keine Ausgabe" und einem Grund. Jede
     // sichtbare Meldung wird über ihre waagerechte Lage dem Tageskopf ("Mo, 28.12.2026") derselben Tabelle zugeordnet, unter dem
     // sie steht; Meldungen ohne eindeutigen Kopf zählen als "fremd". Ausgewertet wird in Python.
-    const sichtbar = n => n.getClientRects().length > 0 && (!n.checkVisibility || n.checkVisibility({visibilityProperty: true}));
+    // Sichtbar heißt: hat eine Fläche, ist nicht ausgeblendet und weder das Element noch ein Vorfahr ist vollständig durchsichtig.
+    const sichtbar = n => {
+        if (n.getClientRects().length === 0) return false;
+        if (n.checkVisibility && !n.checkVisibility({visibilityProperty: true, opacityProperty: true})) return false;
+        for (let e = n; e && e.nodeType === 1; e = e.parentElement) {
+            const stil = getComputedStyle(e);
+            if (parseFloat(stil.opacity) === 0 || stil.visibility === 'hidden' || stil.display === 'none') return false;
+        }
+        return true;
+    };
     const innerste = (pruefen) => {
         const treffer = [...doc.querySelectorAll('body *')].filter(n => sichtbar(n) && pruefen((n.innerText || '').trim()));
         return treffer.filter(n => !treffer.some(t => t !== n && n.contains(t)));
@@ -67,7 +76,8 @@ SNAPSHOT_JS = """(label) => {
     for (const n of innerste(t => /^Keine Ausgabe\\b/.test(t))) {
         const r = n.getBoundingClientRect(), mitte = r.left + r.width / 2;
         const passend = kopfElemente.map((k, i) => [k, i]).filter(([k]) => {
-            const kr = k.getBoundingClientRect(), tabelle = k.closest('table');
+            const kopfzelle = k.closest('th, td') || k;  // die ganze Spalte, nicht nur die Breite des Datumstexts
+            const kr = kopfzelle.getBoundingClientRect(), tabelle = k.closest('table');
             return tabelle && tabelle.contains(n) && kr.bottom <= r.top + 1 && kr.left <= mitte && mitte <= kr.right;
         });
         // Text der ganzen Tageszelle (Grund unter einer formatierten Überschrift) und die Menüzeile, in der die Meldung steht.

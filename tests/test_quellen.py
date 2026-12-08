@@ -1106,10 +1106,10 @@ class LesebetriebImBrowser(unittest.TestCase):
         self.assertEqual((ergebnis["tage"][0]["preis_cent"], ergebnis["guthaben_cent"]), (400, 4000))
 
     def geschlossene_seite(self, tage=5, zusatz="", feld='Keine Ausgabe<br><br>Weihnachts-Betriebsferien<br><img alt="">',
-                           zeile="Tagesessen Kita", weitere_zeilen=""):
+                           zeile="Tagesessen Kita", weitere_zeilen="", kopf="<th>{}</th>"):
         """Aufbau wie bei MensaMax (Bens Screenshot 12/2026): Tagesköpfe, je Tag "Keine Ausgabe", Grund und Bild, keine Menüzelle."""
         felder = "".join(f"<td>{feld}</td>" for _ in range(tage))
-        koepfe = "".join(f"<th>{t}, {MO + timedelta(i):%d.%m.%Y}</th>" for i, t in enumerate("Mo Di Mi Do Fr".split()[:tage]))
+        koepfe = "".join(kopf.format(f"{t}, {MO + timedelta(i):%d.%m.%Y}") for i, t in enumerate("Mo Di Mi Do Fr".split()[:tage]))
         seite = self.browser.new_page()
         self.addCleanup(seite.close)
         seite.set_content(f"""
@@ -1131,6 +1131,10 @@ class LesebetriebImBrowser(unittest.TestCase):
         # Ausgeblendete Meldungen zählen nicht (weder als Tag noch als fremd).
         seite = self.geschlossene_seite(zusatz='<div style="display:none">Keine Ausgabe</div>')
         self.assertEqual({t["status"] for t in LokalesPortal(seite).woche_lesen(MO)["tage"]}, {regeln.KEIN_ANGEBOT})
+        # Review PR #32: Ein formatiertes Datum in einer breiten Kopfzelle zählt mit der ganzen Zelle.
+        seite = self.geschlossene_seite(kopf='<th style="width:220px;text-align:left"><span>{}</span></th>',
+                                        feld='<div style="text-align:center">Keine Ausgabe<br>Weihnachts-Betriebsferien</div>')
+        self.assertEqual({t["status"] for t in LokalesPortal(seite).woche_lesen(MO)["tage"]}, {regeln.KEIN_ANGEBOT})
 
     def test_woche_ohne_ausgabe_unklar_bleibt_unbekannt(self):
         # Review PR #32: Ein Tag ohne Meldung darf nicht durch einen Text außerhalb des Speiseplans "aufgefüllt" werden, ein
@@ -1138,9 +1142,15 @@ class LesebetriebImBrowser(unittest.TestCase):
         def ohne_freitag(seite):
             seite.locator("td", has_text="Keine Ausgabe").nth(4).evaluate("n => n.textContent = ''")
             return seite
+
+        def durchsichtiger_freitag(seite):
+            seite.locator("td", has_text="Keine Ausgabe").nth(4).evaluate("n => n.style.opacity = '0'")
+            return seite
         faelle = {
             "Text außerhalb": ohne_freitag(self.geschlossene_seite(zusatz="<p>Keine Ausgabe</p>")),
             "ausgeblendet": ohne_freitag(self.geschlossene_seite(zusatz='<p style="visibility:hidden">Keine Ausgabe</p>')),
+            # Review PR #32: Eine durchsichtige Meldung (opacity:0) am Freitag zählt nicht.
+            "durchsichtig": durchsichtiger_freitag(self.geschlossene_seite()),
             "nur Montag": self.geschlossene_seite(tage=1),
             "Meldung ohne Tag": self.geschlossene_seite(zusatz="<p>Keine Ausgabe – Hinweis der Küche</p>"),
             # Review PR #32: Meldungen einer anderen Menüzeile, die Kita-Zeile mit umbenannten Menüzellen.

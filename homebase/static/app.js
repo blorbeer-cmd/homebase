@@ -2489,6 +2489,14 @@ function zeichneEssen(daten, offline) {
   if (mensaFokus) document.getElementById(mensaFokus)?.focus({ preventScroll: true });  // Neuzeichnen im Hintergrund
 }
 
+// Echt oder Simulation entscheidet die jeweilige Serverantwort (Vorschau: echt_buchen, Ergebnis: simulation), nicht der Stand der
+// Seite: Der kann nach einem Neustart des Servers mit geänderter Einstellung oder durch eine verspätete Antwort veraltet sein.
+function echtGebucht(antwort) {
+  if (typeof antwort?.echt_buchen === "boolean") return antwort.echt_buchen;
+  if (typeof antwort?.simulation === "boolean") return !antwort.simulation;
+  return zustand.buchen;
+}
+
 const ECHT_BUCHEN_HINWEIS = "Echtes MensaMax: Gesendet wird nur, was die Vorschau zeigt. Als gebucht gilt nur, was MensaMax bestätigt.";
 
 // Bestellung über einen längeren Zeitraum für ein oder mehrere Kinder (nur Vorschau, wie die Serienbestellung in MensaMax).
@@ -2739,7 +2747,7 @@ function zeitraumAnzeige(v, anfrage, abbrechen) {
     el("p", { class: "small muted" }, v.frist_regel
       || `Die ${ab ? "Abbestellfrist" : "Bestellfrist"} der Kita ist nicht hinterlegt (Profil → Einstellungen).`),
     meldung, el("div", { class: "actions links" }, knopf, abbrechenKnopf),
-    el("p", { class: "small muted" }, (typeof v.echt_buchen === "boolean" ? v.echt_buchen : zustand.buchen) ? "Echtes MensaMax: Bestätigen bucht wirklich."
+    el("p", { class: "small muted" }, echtGebucht(v) ? "Echtes MensaMax: Bestätigen bucht wirklich."
       : "Simulation mit Beispieldaten: Es wird nichts bei MensaMax bestellt."));
 }
 
@@ -2849,7 +2857,7 @@ async function bestellungAbsenden(anfrage, knopf, meldung, v, abbrechenKnopf = n
   if (zustand.sitzung !== sitzung || !alltagErlaubt()) return;  // Antwort einer beendeten Sitzung
   essenAuftragBeenden(auftrag);
   if (!ergebnis.erneut) {
-    if (zustand.buchen && ergebnis.unklar.length) {
+    if (echtGebucht(ergebnis) && ergebnis.unklar.length) {
       // Echtes MensaMax: Unklare Tage klärt der Server später. Die Kennung bleibt offen (Stand unbekannt), bis das endgültige
       // Ergebnis da ist; die Karte übernimmt es dann (offeneAuftraegeKlaeren).
       auftragOhneRueckmeldung(anfrage.anfrage_id);
@@ -3044,7 +3052,7 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
         if (sitzung !== zustand.sitzung) return;
         tagDialogLaufend = null;
         essenAuftragBeenden(auftrag);
-        const unklarBleibtOffen = zustand.buchen && e.unklar.length;  // echtes MensaMax: der Server klärt später
+        const unklarBleibtOffen = echtGebucht(e) && e.unklar.length;  // echtes MensaMax: der Server klärt später
         if (unklarBleibtOffen) auftragOhneRueckmeldung(anfrageId);
         else auftragGeklaert(anfrageId);  // lesbare Rückmeldung: der Server-Stand gilt
         const text = einzelRueckmeldung(e, aktion);
@@ -3080,7 +3088,7 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
           nein.addEventListener("click", () => { bestaetigungsPlatz().replaceChildren(); aktionsknopf().hidden = false; aktionsknopf().disabled = zustand.essenAuftragLaeuft; aktionsknopf().focus(); });
           aktionsknopf().hidden = true;
           bestaetigungsPlatz().replaceChildren(...[
-            el("span", { class: "small" }, `${k.name} · ${tag.titel} · ${aktion === "bestellen" ? preis : `Erstattung ${preis}`}${zustand.buchen ? " · bei echtem MensaMax" : " (Simulation)"}`),
+            el("span", { class: "small" }, `${k.name} · ${tag.titel} · ${aktion === "bestellen" ? preis : `Erstattung ${preis}`}${echtGebucht(v) ? " · bei echtem MensaMax" : " (Simulation)"}`),
             t?.frist ? el("span", { class: "small muted" }, t.frist) : null,
             el("span", { class: "actions links" }, ja, nein)].filter(Boolean));
           ja.focus();
@@ -4725,7 +4733,7 @@ async function offeneAuftraegeKlaeren() {
         if (sitzung !== zustand.sitzung) return;
         // "fertig" (Ergebnis gespeichert) oder "unbekannt" (nie angekommen): geklärt; "läuft": weiter offen.
         // Echtes MensaMax: "fertig" mit noch unklaren Tagen heißt, der Ausgang ist weiter offen (der Tag bleibt "Stand unbekannt").
-        const nochUnklar = Boolean(zustand.buchen && stand && stand.status === "fertig" && stand.ergebnis?.unklar?.length);
+        const nochUnklar = Boolean(stand && stand.status === "fertig" && echtGebucht(stand.ergebnis) && stand.ergebnis?.unklar?.length);
         if (stand && stand.status !== "laeuft" && !nochUnklar && zustand.offeneAuftraege.has(id)) { auftragGeklaert(id); geklaert = true; }
         // Ergebniskarte eines gelesenen Ergebnisses mit unklaren Tagen: das endgültige Ergebnis des Servers übernehmen,
         // sobald es sich ändert (kein Neuzeichnen, solange nichts neu ist).
