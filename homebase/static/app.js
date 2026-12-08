@@ -3473,9 +3473,11 @@ function zeichneProfil(r) {
   if (bereich === "quellen") return zeichneQuellen();
   if (bereich === "einstellungen") {
     return inhalt.replaceChildren(...profilKopf("einstellungen", "Einstellungen", "Gelten für beide Eltern und das Küchentablet",
-      "einstellungen-titel"), el("a", { class: "zeilen-link", href: RHYTHMUS_PFAD },
-      el("span", {}, el("strong", {}, "Wochenrhythmus"), el("small", {}, "Kita, Bringen, Abholen, Essen und Arbeitszeiten der üblichen Woche")),
-      icon("rechts")), einstellungenKarte(), ...(zustand.lesebetrieb ? [automatikKarte()] : []));
+      "einstellungen-titel"), el("div", { class: "profil-raster einstellungen-raster" },
+      el("a", { class: "zeilen-link", href: RHYTHMUS_PFAD },
+        el("span", {}, el("strong", {}, "Wochenrhythmus"), el("small", {}, "Kita, Bringen, Abholen, Essen und Arbeitszeiten der üblichen Woche")),
+        icon("rechts")),
+      einstellungenKarte(), ...(zustand.lesebetrieb ? [automatikKarte()] : [])));
   }
   return zeichneZugang();
 }
@@ -3985,8 +3987,10 @@ function kurzzeichen(eintrag, typ) {
   return (eintrag.name || "?").trim().slice(0, 2).toUpperCase();
 }
 
-async function familieLaden(kopf, aktuell) {
-  inhalt.replaceChildren(...kopf, el("p", { class: "state", role: "status" }, "Lädt …"));
+async function familieLaden(kopf, aktuell, stehenLassen = false) {
+  // Steht die Liste schon da (Wechsel zwischen Einträgen), bleibt sie während des Ladens stehen: Sonst schrumpft die Seite auf eine
+  // Zeile und der Browser springt nach oben.
+  if (!stehenLassen) inhalt.replaceChildren(...kopf, el("p", { class: "state", role: "status" }, "Lädt …"));
   try {
     const geladen = await api("/api/familie");
     if (!aktuell()) return null;
@@ -4036,7 +4040,9 @@ async function zeichneFamilie(r) {
   const hash = location.hash;
   const aktuell = () => sitzung === zustand.sitzung && nr === familieNummer && location.hash === hash;
   const kopf = profilKopf("familie", "Familie", "Kinder, Erwachsene und ihre Kalender");
-  const geladen = await familieLaden(kopf, aktuell);
+  const stehtSchon = Boolean(inhalt.querySelector(".familie-layout"));
+  const hoehe = window.scrollY;
+  const geladen = await familieLaden(kopf, aktuell, stehtSchon);
   if (!geladen) return;
   const rueckmeldung = familieRueckmeldung;
   familieRueckmeldung = null;
@@ -4053,7 +4059,10 @@ async function zeichneFamilie(r) {
     !auswahl && rueckmeldung ? el("p", { class: rueckmeldung.hinweis ? "small" : "small ok-text", role: "status" }, rueckmeldung.hinweis || rueckmeldung) : null,
     el("div", { class: `familie-layout${auswahl ? " mit-detail" : ""}` }, familieListe(geladen, auswahl), detail)].filter(Boolean));
   // Geöffneter Eintrag: Tastatur und Vorleseprogramm landen gleich bei ihm, nicht am Anfang des Hauptbereichs.
-  if (auswahl && [inhalt, document.body].includes(document.activeElement)) detail.querySelector("#detail-titel")?.focus();
+  // Am PC stehen Liste und Eintrag nebeneinander: Die Seite bleibt, wo sie war. Auf dem Handy ersetzt der Eintrag die Liste (neue Seite).
+  const listeSichtbar = !stehtSchon ? false : inhalt.querySelector(".familie-liste")?.checkVisibility() === true;
+  if (listeSichtbar) window.scrollTo(0, hoehe);
+  if (auswahl && [inhalt, document.body].includes(document.activeElement)) detail.querySelector("#detail-titel")?.focus({ preventScroll: listeSichtbar });
 }
 
 // Detailseite eines Eintrags mit eigenem „Speichern“. Gespeichert wird die ganze Familie mit genau diesem geänderten Eintrag.

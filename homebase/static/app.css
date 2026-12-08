@@ -43,7 +43,7 @@
 :root[data-theme="dark"] { color-scheme: dark; }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; scrollbar-gutter: stable; }  /* Scrollleiste immer reservieren: kurze und lange Seiten sind gleich breit */
 body {
   margin: 0;
   min-width: 0;
@@ -939,7 +939,9 @@ fieldset.familie-aktionen { border-top: 1px solid var(--edge); padding-top: var(
 .familie-detail .form-meldung:empty, .familie-detail .ok-text:empty { display: none; }
 .gruppe { border: 1px solid var(--edge); border-radius: var(--radius-m); padding: var(--space-3); margin: 0; min-width: 0; display: grid; gap: var(--space-2); }
 .gruppe legend { font-weight: 650; padding: 0 var(--space-1); }
-.einstellungen-panel { max-width: 720px; }
+/* Einstellungen im Raster der Profil-Reiter: gleicher Abstand zwischen den Karten, Platz wird genutzt */
+.einstellungen-raster > .zeilen-link { grid-column: 1 / -1; margin-bottom: 0; }
+.einstellungen-raster .einstellungen-panel { max-width: none; }
 .einstellungen-gruppen { gap: var(--space-3); }
 .fristen { display: grid; gap: var(--space-2) var(--space-3); }
 @media (min-width: 560px) { .fristen { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
