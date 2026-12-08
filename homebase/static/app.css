@@ -257,6 +257,7 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
   gap: var(--space-2); margin-bottom: var(--space-3);
 }
+.tagesablauf-aktionen { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; justify-content: flex-end; }
 .meine-aufgaben { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
 .meine-aufgaben > li {
   display: grid; grid-template-columns: 3.5rem minmax(0, 1fr); gap: var(--space-2);
@@ -525,6 +526,8 @@ input.datum-wahl { width: auto; background: var(--sheet); }
 .timeline > li:only-child .t-achse::before { display: none; }
 .t-karte { margin: var(--space-1) 0 var(--space-2); }
 .timeline > li.offen .t-karte { background: var(--apricot); border-color: var(--alert); }
+/* Offenes steht als Karte nur unter „Zu klären“; im Tagesablauf des Tages bleibt es als farbiger Text ohne zweiten Kasten */
+.panel:not(.tag) .timeline > li.offen .t-karte { background: transparent; border-color: transparent; }
 /* Im Panel liegt der Tagesablauf auf der Fläche selbst: eine Linie je Eintrag statt Kasten im Kasten (offene bleiben amber) */
 .panel:not(.tag) .timeline > li:not(.offen):not(.entfaellt) .t-karte, .panel:not(.tag) .ganztags-karte:not(.offen):not(.entfaellt) { border-color: transparent; background: transparent; }
 /* Wochenkarten: ebenfalls ohne Kasten; der Kalenderstreifen links bleibt, offene und abgesagte Einträge behalten ihre Kennzeichnung */
@@ -562,7 +565,7 @@ input.datum-wahl { width: auto; background: var(--sheet); }
 .kompakt > li.termin { border-left-color: var(--plum); }
 .kompakt > li.kal-persoenlich { border-left-color: var(--muted-ink); }
 .kompakt > li.kal-grosseltern { border-left-color: var(--pine); }
-.kompakt > li.offen { background: var(--apricot); border-left-color: var(--alert); }
+.kompakt > li.offen { border-left-color: var(--alert); }  /* keine zweite Karte: die Aktion steht unter „Zu klären“ */
 .kompakt .k-zeit { font-weight: 650; font-variant-numeric: tabular-nums; padding-top: 2px; }
 .kompakt .t-icon { width: 24px; height: 24px; }
 .kompakt .icon { width: 14px; height: 14px; }

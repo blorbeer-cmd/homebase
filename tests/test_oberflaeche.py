@@ -130,7 +130,7 @@ class OberflaecheA6(unittest.TestCase):
                 elif persoenlich:
                     self.assertFalse(seite.locator("#handy-nav").is_visible())
                     seite.get_by_role("link", name="Nächster Tag").tap()
-                    seite.get_by_text("Dienstag, 1. Dezember", exact=True).wait_for()
+                    seite.wait_for_function("() => document.querySelector('.datum-wahl')?.value === '2026-12-01'")  # Datumsfeld im Kopf
                     self.assertLess(seite.get_by_role("heading", name="Meine Aufgaben").bounding_box()["y"], hoehe)
                 else:
                     self.assertIn("Stand unbekannt", bereich.inner_text())
@@ -138,10 +138,12 @@ class OberflaecheA6(unittest.TestCase):
                     self.assertEqual(seite.get_by_role("button", name="Tag bearbeiten").count(), 1)
                     self.assertEqual(seite.get_by_role("button", name="Dashboard").get_attribute("aria-pressed"), "true")
 
-    def persoenliche_handyseite(self, breite=320, hoehe=640, schema="light", uhr=False):
+    def persoenliche_handyseite(self, breite=320, hoehe=640, schema="light", uhr=False, roh_aendern=None):
         """Eigener Server mit persönlichen Zugängen (Beispieldaten, Datenordner); angemeldet als Mama am Handy."""
         ordner = self.enterContext(tempfile.TemporaryDirectory())
         roh = daten.roh_laden()
+        if roh_aendern:
+            roh_aendern(roh)
         d = daten.pruefen(roh)
         codes = {"mama": "ui-persoenlich-mama", "papa": "ui-persoenlich-papa"}
         z = server.Zustand(d, {FAMILIE: CODES[FAMILIE]}, d["demo_jetzt"], ordner,
@@ -164,6 +166,48 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("button", name="Anmelden").tap()
         seite.get_by_role("heading", name="Mein Tag", exact=True, level=1).wait_for()
         return seite
+
+    def test_uebersicht_zeigt_offene_punkte_einmal_und_beide_kinder_zusammen(self):
+        # Beide Kinder ohne Abholung am selben Tag: „Abholung offen“ steht einmal mit beiden Namen, nicht je Kind und nicht noch einmal
+        # unter „Meine Aufgaben“; der Kopf nennt Datum und Essenssymbole nicht zusätzlich (Wunsch des Nutzers vom 08.12.2026).
+        def ohne_abholung(roh):
+            for kind in roh["wochenrhythmus"][-1]["kinder"].values():
+                for tag in kind.values():
+                    if isinstance(tag, dict) and tag.get("kita"):
+                        tag["holt"] = None
+        for breite in (1366, 390):
+            with self.subTest(breite=breite):
+                seite = self.persoenliche_handyseite(breite=breite, hoehe=1000, roh_aendern=ohne_abholung)
+                seite.evaluate("location.hash = '#/tag/2026-12-01'")
+                seite.locator("#aufgaben-titel").wait_for()
+                aufgaben = seite.locator(".mein-tag")
+                abholung = aufgaben.locator(".hinweis", has_text="Abholung offen")
+                self.assertEqual(abholung.count(), 1)  # nicht je Kind
+                self.assertIn("Mila & Jonas · 15:00 · Abholung offen", abholung.inner_text())
+                self.assertEqual(aufgaben.get_by_role("link", name="Wer übernimmt?").count(), 1)
+                self.assertEqual(aufgaben.locator(".meine-aufgaben").count(), 0)  # nicht noch einmal als eigene Aufgabe
+                if breite > 900:
+                    kopf = seite.locator(".view-head")
+                    self.assertEqual(kopf.locator(".sub").count(), 0)  # Datum steht im Datumsfeld
+                    self.assertEqual(kopf.locator(".kuerzel-reihe").count(), 0)  # kein Essen im „Mein Tag“-Kopf
+                    self.assertEqual(seite.locator(".tagesablauf-kopf .kuerzel-reihe").count(), 1)
+                    # Der offene Eintrag im Tagesablauf bleibt Text ohne zweite Karte.
+                    hintergrund = seite.locator(".timeline > li.offen .t-karte").first.evaluate("e => getComputedStyle(e).backgroundColor")
+                    self.assertIn(hintergrund, ("rgba(0, 0, 0, 0)", "transparent"))
+
+    def test_wer_uebernimmt_traegt_die_angemeldete_person_ein(self):
+        def ohne_abholung(roh):
+            for kind in roh["wochenrhythmus"][-1]["kinder"].values():
+                for tag in kind.values():
+                    if isinstance(tag, dict) and tag.get("kita"):
+                        tag["holt"] = None
+        seite = self.persoenliche_handyseite(breite=1366, hoehe=1000, roh_aendern=ohne_abholung)
+        seite.evaluate("location.hash = '#/tag/2026-12-01'")
+        link = seite.locator(".mein-tag").get_by_role("link", name="Wer übernimmt?")
+        self.assertIn("person=mama", link.get_attribute("href"))
+        link.click()
+        seite.locator("#a-holt").wait_for()
+        self.assertEqual(seite.locator("#a-holt").input_value(), "mama")  # Mama ist eingetragen und kann es ändern
 
     def test_essen_am_handy_wie_die_uebersicht(self):
         for schema in ("light", "dark"):
@@ -265,7 +309,7 @@ class OberflaecheA6(unittest.TestCase):
         for tag in ("2026-11-30", "2026-12-05"):  # Codex-Review PR #8: Tagesknöpfe mindestens 44 px breit
             self.assertGreaterEqual(spalte.locator(f"[data-datum='{tag}']").bounding_box()["width"], 43.9)
         spalte.locator("[data-datum='2026-12-02']").click()
-        seite.get_by_text("Mittwoch, 2. Dezember", exact=True).wait_for()
+        seite.wait_for_function("() => document.querySelector('.datum-wahl')?.value === '2026-12-02'")  # Datumsfeld im Kopf
         self.assertEqual(spalte.locator("[data-ausgewaehlt]").get_attribute("data-datum"), "2026-12-02")
         # Die Woche nutzt dieselbe Spalte.
         seite.get_by_role("navigation", name="Tag oder Woche").get_by_role("link", name="Woche").click()
