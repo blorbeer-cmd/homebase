@@ -622,12 +622,11 @@ class EinrichtenAufDemServer(unittest.TestCase):
             return echt()
         with patch.object(self.zustand.speicher, "widerruf_stand", einmal_kaputt):
             client = json.dumps({"installed": {"client_id": "id", "client_secret": "geheim"}})
-            try:
-                antwort, _ = self.anfrage("POST", "/api/quellen/google/verbinden", {"konto": "standard", "client": client},
-                                          kopf=self.papa_fern, extern=True)
-                self.assertNotEqual(antwort.status, 200)
-            except (http.client.HTTPException, ConnectionError):
-                pass  # abgebrochene Anfrage: Hauptsache, danach ist nichts hängen geblieben
+            antwort, inhalt = self.anfrage("POST", "/api/quellen/google/verbinden", {"konto": "standard", "client": client},
+                                           kopf=self.papa_fern, extern=True)
+            # Verständliche Meldung am Formular statt abgebrochener Anfrage (Review PR #31).
+            self.assertEqual(antwort.status, 409, inhalt)
+            self.assertIn("nicht gestartet", json.loads(inhalt)["fehler"])
             self.assertNotEqual(self.zustand.google_status.get("standard", {}).get("status"), "wartet")
             self.verbinden(self.papa_fern, True)  # erneut verbinden geht sofort
 
@@ -1316,6 +1315,49 @@ class FernzugangEinrichtenBrowser(unittest.TestCase):
         weiter.set()
         s.get_by_role("heading", name="Zugang „standard“: verbunden").wait_for()
         self.assertNotIn("erneut verbinden", s.locator("#g-standard-meldung").inner_text())
+        self.assertEqual(self.fehler, [])
+
+    def test_verspaeteter_statusabruf_bietet_laufenden_abschluss_nicht_erneut_an(self):
+        # Review PR #31: Eine Statusantwort von vor dem Abschluss kommt an, während der Abschluss noch läuft. Das neu gezeichnete
+        # Formular bietet keinen zweiten Abschluss an, und danach steht keine Fehlermeldung neben „verbunden“.
+        echt, unterwegs, weiter = google_kalender.code_einloesen, threading.Event(), threading.Event()
+
+        def angehalten(*args, **kwargs):
+            unterwegs.set()
+            weiter.wait(10)
+            return echt(*args, **kwargs)
+        self.enterContext(patch.object(google_kalender, "code_einloesen", angehalten))
+        self.addCleanup(weiter.set)
+        s = self.seite
+        s.goto(self.cf.adresse + "#/profil/quellen")
+        s.get_by_text("Verbinden …").click()
+        s.get_by_label("oder Inhalt einfügen").fill(json.dumps({"installed": {"client_id": "id", "client_secret": "geheim"}}))
+        s.get_by_role("button", name="Mit Google verbinden").click()
+        link = s.locator("#g-standard-link")
+        link.wait_for()
+        state = urllib.parse.parse_qs(urllib.parse.urlsplit(link.get_attribute("href")).query)["state"][0]
+        # Statusabruf vor dem Abschluss: Antwort vom Server holen (Stand „wartet“ mit Formular), aber noch nicht ausliefern.
+        geholt, zurueck = [], []
+        s.route("**/api/familie", lambda route: (zurueck.append(route), geholt.append(route.fetch())) if not zurueck
+                else route.continue_())
+        s.locator("#g-standard-status").click()
+        for _ in range(100):
+            if geholt:
+                break
+            s.wait_for_timeout(50)
+        self.assertTrue(geholt, "Statusabruf beim Server")
+        s.get_by_label("Adresse der Seite „nicht erreichbar“").fill(
+            "http://127.0.0.1:8799/?" + urllib.parse.urlencode({"code": "guter-code", "state": state}))
+        s.get_by_role("button", name="Anmeldung abschließen").click()
+        self.assertTrue(unterwegs.wait(5))
+        alt = s.locator("#g-standard-abschliessen").element_handle()
+        zurueck[0].fulfill(response=geholt[0])
+        s.wait_for_function("alt => !alt.isConnected", arg=alt)  # mit der alten Antwort neu gezeichnet
+        self.assertTrue(s.locator("#g-standard-abschliessen").is_disabled())
+        self.assertEqual(s.locator("#g-standard-meldung").inner_text(), "Anmeldung wird abgeschlossen …")
+        weiter.set()
+        s.get_by_role("heading", name="Zugang „standard“: verbunden").wait_for()
+        self.assertEqual(s.locator("#g-standard-meldung").inner_text(), "Verbunden (nur Leserechte).")
         self.assertEqual(self.fehler, [])
 
     def test_kennwort_und_google_am_handy_ueber_den_fernzugang(self):

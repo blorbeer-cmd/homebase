@@ -2264,7 +2264,12 @@ class Anfrage(BaseHTTPRequestHandler):
         # Alles, was scheitern kann (Datenbank), vor dem Wartestatus: Ein abgebrochener Start hinterlässt sonst eine Anmeldung,
         # die ohne "abschluss" nie verfällt und neues Verbinden sperrt (Review PR #31). melden/fertigstellen lesen ihre Werte
         # erst beim Aufruf.
-        widerruf = z.speicher.widerruf_stand() if z.speicher is not None else None
+        try:
+            widerruf = z.speicher.widerruf_stand() if z.speicher is not None else None
+        except sqlite3.Error:
+            # 409 statt 5xx: Die App zeigt die Meldung am Formular, nicht „keine Verbindung zum Server“ (Review PR #31).
+            return self._fehler(HTTPStatus.CONFLICT, "Die Anmeldung bei Google wurde nicht gestartet: Die Datenbank ist gerade "
+                                "nicht erreichbar. Bitte gleich noch einmal versuchen.")
 
         def melden(status, meldung, zugang=None):
             """Nur die noch gültige Anmeldung darf melden und speichern: nicht nach "Trennen" (dieser Server) und nicht

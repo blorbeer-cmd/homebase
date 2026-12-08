@@ -4590,6 +4590,10 @@ async function zeichneQuellen() {
   // Meldung zum eigenen Versuch, die das Neuzeichnen überdauert: Ein abgebrochener Abschluss darf nicht hinter dem Stand einer
   // inzwischen neuen Verbindung verschwinden (Review PR #31). Gilt bis zur nächsten eigenen Aktion an diesem Zugang.
   const eigeneMeldung = new Map();
+  // Zugänge, deren „Anmeldung abschließen“ gerade beim Server läuft: Auch ein Formular, das eine verspätete Statusantwort neu
+  // zeichnet, bietet den Abschluss dann nicht ein zweites Mal an (Review PR #31). Eine neu geöffnete Ansicht richtet sich nach
+  // dem Server: Er liefert das Formular nicht mehr, sobald ein Abschluss angekommen ist.
+  const abschlussLaeuft = new Set();
 
   let neuLadenNr = 0;  // nur die Antwort des zuletzt gestarteten Abrufs zeichnet (Review PR #31)
   async function neuLaden(fokus) {
@@ -4618,10 +4622,13 @@ async function zeichneQuellen() {
   function einfuegenTeil(g, rueck) {
     const feld = el("input", { id: `g-${g.konto}-rueckleitung`, type: "url", inputmode: "url", autocomplete: "off",
       autocapitalize: "off", spellcheck: "false", maxlength: 4000, placeholder: "http://127.0.0.1:8799/?…" });
-    const fertig = el("button", { type: "button", class: "primary klein", id: `g-${g.konto}-abschliessen` }, "Anmeldung abschließen");
+    const fertig = el("button", { type: "button", class: "primary klein", id: `g-${g.konto}-abschliessen`,
+      disabled: abschlussLaeuft.has(g.konto) }, "Anmeldung abschließen");
     fertig.addEventListener("click", async () => {
       if (!feld.value.trim()) { rueck.textContent = "Bitte die ganze Adresse aus der Adresszeile einfügen."; return feld.focus(); }
+      if (abschlussLaeuft.has(g.konto)) return;
       fertig.disabled = true;
+      abschlussLaeuft.add(g.konto);
       eigeneMeldung.delete(g.konto);
       rueck.textContent = "Anmeldung wird abgeschlossen …";
       try {
@@ -4641,7 +4648,13 @@ async function zeichneQuellen() {
         eigeneMeldung.set(g.konto, { text: fehler.message, nurWartend: weiterWarten });
         (document.getElementById(`g-${g.konto}-meldung`) ?? rueck).textContent = fehler.message;
         if (!weiterWarten) await neuLaden(`#g-${g.konto}-status`);
-      } finally { fertig.disabled = false; }
+      } finally {
+        abschlussLaeuft.delete(g.konto);
+        fertig.disabled = false;
+        // Wurde das Formular inzwischen neu gezeichnet, den Knopf dort wieder freigeben.
+        const aktuellerKnopf = document.getElementById(`g-${g.konto}-abschliessen`);
+        if (aktuellerKnopf) aktuellerKnopf.disabled = false;
+      }
     });
     return [el("ol", { class: "small" },
       el("li", {}, "Nach der Zustimmung zeigt der Browser „Seite nicht erreichbar“ (127.0.0.1). Das ist richtig."),
@@ -4662,7 +4675,8 @@ async function zeichneQuellen() {
     if (!geladen.einrichten) teile.push(el("p", { class: "small" }, `Verbinden und Trennen gehen hier nicht. ${geladen.einrichten_hinweis || ""}`));
     for (const g of geladen.google) {
       const eigen = eigeneMeldung.get(g.konto);
-      const meldung = eigen && (!eigen.nurWartend || g.verbindung === "wartet") ? eigen.text : g.meldung ?? "";
+      const meldung = abschlussLaeuft.has(g.konto) && g.verbindung === "wartet" ? "Anmeldung wird abgeschlossen …"
+        : eigen && (!eigen.nurWartend || g.verbindung === "wartet") ? eigen.text : g.meldung ?? "";
       const rueck = el("p", { class: "small", role: "status", id: `g-${g.konto}-meldung` }, meldung);
       const text = { verbunden: "verbunden", fehlt: "nicht verbunden", unbekannt: "Stand unbekannt",
         neu_verbinden: "bitte neu verbinden (gehört nicht zu dieser Datenbank)" }[g.status] || g.status;
