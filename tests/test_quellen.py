@@ -1197,6 +1197,9 @@ class LesebetriebImBrowser(unittest.TestCase):
             "vom Container abgeschnitten": freitag_html(
                 '<div style="height:0;overflow:hidden"><span style="display:block;height:18px">Keine Ausgabe</span></div>Reis')(
                 self.geschlossene_seite()),
+            # Review PR #32: Box sichtbar, ihr Text liegt aber unterhalb der eigenen abgeschnittenen Fläche.
+            "Text unter der eigenen Box": freitag_html(
+                '<div style="height:8px;line-height:50px;overflow:hidden">Keine Ausgabe</div>Reis')(self.geschlossene_seite()),
             "Rollbereich ohne Fläche": freitag_html(
                 '<div style="height:0;overflow:auto"><span style="display:block;height:18px">Keine Ausgabe</span></div>Reis')(
                 self.geschlossene_seite()),

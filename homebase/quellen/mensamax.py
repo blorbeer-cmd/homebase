@@ -57,6 +57,20 @@ SNAPSHOT_JS = """(label) => {
     // sichtbare Meldung wird über ihre waagerechte Lage dem Tageskopf ("Mo, 28.12.2026") derselben Tabelle zugeordnet, unter dem
     // sie steht; Meldungen ohne eindeutigen Kopf zählen als "fremd". Ausgewertet wird in Python.
     // Sichtbar heißt: hat eine Fläche, ist nicht ausgeblendet und weder das Element noch ein Vorfahr ist vollständig durchsichtig.
+    // Bleibt von der Fläche r genug (mind. 4×4 px) übrig, wenn jedes Element ab start aufwärts seinen Inhalt abschneidet
+    // (overflow hidden/clip)? Ein Rollbereich (auto/scroll) zählt nur, wenn er selbst keine Fläche hat; sonst kann man hinrollen.
+    const flaecheBleibt = (r, start) => {
+        let [links, oben, rechts, unten] = [r.left, r.top, r.right, r.bottom];
+        for (let e = start; e && e.nodeType === 1 && e !== doc.documentElement && e !== doc.body; e = e.parentElement) {
+            const stil = getComputedStyle(e), ueberlauf = [stil.overflowX, stil.overflowY], er = e.getBoundingClientRect();
+            if (ueberlauf.some(o => o === 'hidden' || o === 'clip')
+                || (ueberlauf.some(o => o === 'auto' || o === 'scroll') && (er.width < 4 || er.height < 4))) {
+                links = Math.max(links, er.left); oben = Math.max(oben, er.top);
+                rechts = Math.min(rechts, er.right); unten = Math.min(unten, er.bottom);
+            }
+        }
+        return rechts - links >= 4 && unten - oben >= 4;
+    };
     const sichtbarGemerkt = new Map();
     const sichtbar = n => {
         if (sichtbarGemerkt.has(n)) return sichtbarGemerkt.get(n);
@@ -67,26 +81,24 @@ SNAPSHOT_JS = """(label) => {
             if (r.width < 4 || r.height < 4 || parseFloat(stil.fontSize) < 6 || /^rgba\\(.*,\\s*0\\)$/.test(stil.color)
                 || stil.color === 'transparent') ja = false;
         }
-        // Sichtbare Fläche: das eigene Rechteck, beschnitten von jedem Vorfahren, der seinen Inhalt abschneidet (overflow
-        // hidden/clip). Ein Rollbereich (auto/scroll) zählt nur, wenn er selbst keine Fläche hat; sonst kann man hinrollen.
-        let [links, oben, rechts, unten] = (() => { const r = n.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })();
         for (let e = n; ja && e && e.nodeType === 1; e = e.parentElement) {
             const stil = getComputedStyle(e);
             if (parseFloat(stil.opacity) === 0 || stil.visibility === 'hidden' || stil.display === 'none'
                 || (stil.clipPath && stil.clipPath !== 'none') || (stil.clip && stil.clip !== 'auto')) ja = false;
-            if (e === n || e === doc.documentElement || e === doc.body) continue;
-            const ueberlauf = [stil.overflowX, stil.overflowY];
-            const er = e.getBoundingClientRect();
-            const schneidet = ueberlauf.some(o => o === 'hidden' || o === 'clip')
-                || (ueberlauf.some(o => o === 'auto' || o === 'scroll') && (er.width < 4 || er.height < 4));
-            if (schneidet) {
-                links = Math.max(links, er.left); oben = Math.max(oben, er.top);
-                rechts = Math.min(rechts, er.right); unten = Math.min(unten, er.bottom);
-                if (rechts - links < 4 || unten - oben < 4) ja = false;
-            }
         }
+        if (ja) ja = flaecheBleibt(n.getBoundingClientRect(), n.parentElement);
         sichtbarGemerkt.set(n, ja);
         return ja;
+    };
+    // Ein Textstück ist sichtbar, wenn sein Element sichtbar ist und mindestens eine seiner Zeilen innerhalb der sichtbaren Fläche
+    // des eigenen Elements und aller abschneidenden Vorfahren liegt (Text kann unter einer kleinen Box mit overflow:hidden liegen).
+    const textSichtbar = t => {
+        const e = t.parentElement;
+        if (!e || !sichtbar(e)) return false;
+        if (!t.nodeValue.trim()) return true;  // Leerraum trennt nur Wörter
+        const bereich = doc.createRange();
+        bereich.selectNodeContents(t);
+        return [...bereich.getClientRects()].some(r => flaecheBleibt(r, e));
     };
     // Nur der sichtbare Text: innerText enthielte auch durchsichtige Kinder (opacity 0) eines sichtbaren Elements.
     const sichtbarerText = n => {
@@ -95,7 +107,7 @@ SNAPSHOT_JS = """(label) => {
         const teile = [];
         const gehen = (e) => {
             for (const t of e.childNodes) {
-                if (t.nodeType === 3) { if (sichtbar(e)) teile.push(t.nodeValue); continue; }
+                if (t.nodeType === 3) { if (textSichtbar(t)) teile.push(t.nodeValue); continue; }
                 if (t.nodeType !== 1) continue;
                 const block = t.tagName === 'BR' || !getComputedStyle(t).display.startsWith('inline');
                 if (block) teile.push(' ');
