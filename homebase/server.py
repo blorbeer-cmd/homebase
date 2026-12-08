@@ -1593,6 +1593,7 @@ class Anfrage(BaseHTTPRequestHandler):
         if z.echt and vorschau["anzahl"] > buchen_modul.MAX_ESSEN:
             return self._fehler(HTTPStatus.BAD_REQUEST, f"{vorschau['anzahl']} Essen auf einmal sind zu viel für MensaMax "
                                 f"(höchstens {buchen_modul.MAX_ESSEN} je Auftrag). Bitte den Zeitraum oder die Auswahl verkleinern.")
+        vorschau["echt_buchen"] = bool(z.echt and z.buchen)  # der Hinweis der Vorschau folgt dem Server, nicht dem Stand der Seite
         return self._json(HTTPStatus.OK, vorschau)
 
     def _auftrag_status(self, abfrage: dict):

@@ -47,8 +47,10 @@ Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, sti
 ## 3. Prüfungen unmittelbar vor dem Klick (je Tag, sonst nichts gesendet)
 
 - Seitenaufbau bekannt (`woche_auswerten`): sonst ist die ganze Woche gestoppt.
-- Genau eine Menüzeile „Tagesessen Kita“ für den Tag, genau ein passender Knopf („Bestellen“ bzw.
-  „Stornieren“), Zelle nicht gesperrt.
+- Genau eine Menüzeile „Tagesessen Kita“ für den Tag, genau ein passender Knopf, Zelle nicht gesperrt. Zum
+  Bestellen „Bestellen“ an einer nicht ausgewählten Zelle; zum Abbestellen „Stornieren“ oder „Bestellen“ an einer als
+  bestellt markierten Zelle (im echten MensaMax trägt auch das bestellte Gericht „Bestellen“, ein Klick storniert,
+  Hinweis des Nutzers 12/2026).
 - Ausgangszustand wie erwartet (zum Bestellen „nicht bestellt“, zum Abbestellen „bestellt“). Ist der
   Zielzustand schon erreicht, wird nichts gesendet; so entsteht keine Doppelbuchung.
 - Preis im Portal gleich dem Preis der bestätigten Vorschau; sonst gestoppt („Preis geändert“). Nach jedem

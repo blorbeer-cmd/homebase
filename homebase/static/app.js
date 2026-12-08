@@ -741,6 +741,13 @@ async function routeZeichnen({ hintergrund = false } = {}) {
       if (!zustand.letzteDaten) verbindungsfehlerZeigen(true);
       return;
     }
+    // Der Server sagt bei jedem Abruf, ob er echt bucht. Nach einem Neustart mit geänderter Einstellung gilt dieser Stand, nicht der
+    // von der Anmeldung (sonst stünde in der Vorschau „Simulation“, obwohl echt gebucht wird). Nur eine aktuelle, ungestörte Antwort
+    // zählt; eine verspätete ältere setzt den Modus nie zurück.
+    if (typeof daten.lesebetrieb === "boolean" && typeof daten.buchen === "boolean") {
+      zustand.lesebetrieb = daten.lesebetrieb;
+      zustand.buchen = daten.lesebetrieb && daten.buchen;
+    }
     if (hintergrund && vorschauOffen()) {
       // Läuft gerade ein Auftrag, entscheidet dessen Abschluss.
       if (zustand.essenAuftragLaeuft) return;
@@ -2482,9 +2489,15 @@ function zeichneEssen(daten, offline) {
   if (mensaFokus) document.getElementById(mensaFokus)?.focus({ preventScroll: true });  // Neuzeichnen im Hintergrund
 }
 
-const ECHT_BUCHEN_HINWEIS = "Echtes MensaMax: Gesendet wird erst nach Ihrer Bestätigung der Vorschau, und nur, was die Vorschau zeigt. "
-  + "Danach liest homebase jeden Tag bei MensaMax erneut und meldet nur bestätigte Buchungen als gebucht; sonst steht der Tag auf „unklar“ "
-  + "und wird nie automatisch wiederholt. Bitte nicht gleichzeitig im Programm Familienmensa für dieselben Tage buchen.";
+// Echt oder Simulation entscheidet die jeweilige Serverantwort (Vorschau: echt_buchen, Ergebnis: simulation), nicht der Stand der
+// Seite: Der kann nach einem Neustart des Servers mit geänderter Einstellung oder durch eine verspätete Antwort veraltet sein.
+function echtGebucht(antwort) {
+  if (typeof antwort?.echt_buchen === "boolean") return antwort.echt_buchen;
+  if (typeof antwort?.simulation === "boolean") return !antwort.simulation;
+  return zustand.buchen;
+}
+
+const ECHT_BUCHEN_HINWEIS = "Echtes MensaMax: Gesendet wird nur, was die Vorschau zeigt. Als gebucht gilt nur, was MensaMax bestätigt.";
 
 // Bestellung über einen längeren Zeitraum für ein oder mehrere Kinder (nur Vorschau, wie die Serienbestellung in MensaMax).
 // Essen auf dem Handy (persönliche Zugänge): gleicher Kopf wie die Übersicht, eine Zeile je Tag, Wischen wechselt die Woche.
@@ -2638,8 +2651,8 @@ function zeitraumBestellen(daten) {
   const aktion = () => aktionen.find((a) => a.feld.checked).wert;
   const erklaeren = () => {
     erklaerung.textContent = aktion() === "bestellen"
-      ? "Für ein oder mehrere Kinder alle Kita-Tage mit Mittagessen in einem Zeitraum. Tage ohne Kita, Krankheit, Schließtage und schon bestellte Essen werden ausgelassen."
-      : "Alle bestellten Essen im Zeitraum abbestellen, z. B. für Urlaub. Tage ohne Bestellung werden ausgelassen, Tage nach Ablauf der Abbestellfrist zum Prüfen gemeldet.";
+      ? "Alle Kita-Tage mit Mittagessen im Zeitraum. Freie, kranke und schon bestellte Tage werden ausgelassen."
+      : "Alle bestellten Essen im Zeitraum abbestellen, z. B. für Urlaub.";
   };
   erklaeren();
   const form = el("form", { class: "einstellungen", novalidate: true, "aria-labelledby": "zeitraum-titel" },
@@ -2734,8 +2747,8 @@ function zeitraumAnzeige(v, anfrage, abbrechen) {
     el("p", { class: "small muted" }, v.frist_regel
       || `Die ${ab ? "Abbestellfrist" : "Bestellfrist"} der Kita ist nicht hinterlegt (Profil → Einstellungen).`),
     meldung, el("div", { class: "actions links" }, knopf, abbrechenKnopf),
-    el("p", { class: "small muted" }, zustand.buchen ? ECHT_BUCHEN_HINWEIS
-      : "Simulation mit Beispieldaten: Es wird nichts bei MensaMax bestellt. Nach dem Senden liest homebase jeden Tag erneut und meldet nur bestätigte Buchungen als gebucht."));
+    el("p", { class: "small muted" }, echtGebucht(v) ? `Echtes MensaMax: Bestätigen ${ab ? "bestellt wirklich ab" : "bestellt wirklich"}.`
+      : `Simulation mit Beispieldaten: Es wird nichts bei MensaMax ${ab ? "abbestellt" : "bestellt"}.`));
 }
 
 // Bestellantwort lesbar? Sonst ist offen, ob gesendet wurde (Stand unbekannt).
@@ -2844,7 +2857,7 @@ async function bestellungAbsenden(anfrage, knopf, meldung, v, abbrechenKnopf = n
   if (zustand.sitzung !== sitzung || !alltagErlaubt()) return;  // Antwort einer beendeten Sitzung
   essenAuftragBeenden(auftrag);
   if (!ergebnis.erneut) {
-    if (zustand.buchen && ergebnis.unklar.length) {
+    if (echtGebucht(ergebnis) && ergebnis.unklar.length) {
       // Echtes MensaMax: Unklare Tage klärt der Server später. Die Kennung bleibt offen (Stand unbekannt), bis das endgültige
       // Ergebnis da ist; die Karte übernimmt es dann (offeneAuftraegeKlaeren).
       auftragOhneRueckmeldung(anfrage.anfrage_id);
@@ -2932,6 +2945,8 @@ function essenAktion(kind) {
   if (e.in_bearbeitung) return { aktion: null, grund: "Ein Auftrag für dieses Essen wird gerade geklärt." };
   if (e.status === "bestellt") return { aktion: "abbestellen", grund: null };
   if (e.hinweis_art === "essen_fehlt") return { aktion: "bestellen", grund: null };
+  // Von MensaMax bestätigter Schließtag („Keine Ausgabe“): nichts zu bestellen, der Status nennt den Grund schon.
+  if (e.keine_ausgabe) return { aktion: null, grund: null };
   if (e.status === "kein_angebot" && kind.kita) {
     return zustand.buchen ? { aktion: null, grund: "MensaMax bietet für diesen Tag noch kein Menü an – Bestellen nicht möglich." }
       : { aktion: "bestellen", grund: null };
@@ -3061,7 +3076,7 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
         if (sitzung !== zustand.sitzung) return;
         tagDialogLaufend = null;
         essenAuftragBeenden(auftrag);
-        const unklarBleibtOffen = zustand.buchen && e.unklar.length;  // echtes MensaMax: der Server klärt später
+        const unklarBleibtOffen = echtGebucht(e) && e.unklar.length;  // echtes MensaMax: der Server klärt später
         if (unklarBleibtOffen) auftragOhneRueckmeldung(anfrageId);
         else auftragGeklaert(anfrageId);  // lesbare Rückmeldung: der Server-Stand gilt
         const text = einzelRueckmeldung(e, aktion);
@@ -3097,7 +3112,7 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
           nein.addEventListener("click", () => { bestaetigungsPlatz().replaceChildren(); aktionsknopf().hidden = false; aktionsknopf().disabled = zustand.essenAuftragLaeuft; aktionsknopf().focus(); });
           aktionsknopf().hidden = true;
           bestaetigungsPlatz().replaceChildren(...[
-            el("span", { class: "small" }, `${k.name} · ${tag.titel} · ${aktion === "bestellen" ? preis : `Erstattung ${preis}`}${zustand.buchen ? " · bei echtem MensaMax" : " (Simulation)"}`),
+            el("span", { class: "small" }, `${k.name} · ${tag.titel} · ${aktion === "bestellen" ? preis : `Erstattung ${preis}`}${echtGebucht(v) ? " · bei echtem MensaMax" : " (Simulation)"}`),
             t?.frist ? el("span", { class: "small muted" }, t.frist) : null,
             el("span", { class: "actions links" }, ja, nein)].filter(Boolean));
           ja.focus();
@@ -3147,7 +3162,7 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
         zustand.essenAuftragLaeuft ? "Ein Essensauftrag wird gesendet … Weitere Essensaktionen sind so lange gesperrt."
           : standVeraltet ? "Der aktuelle Stand konnte nicht geladen werden. Essensaktionen sind gesperrt, bis er geladen ist." : ""),
       el("p", { class: "small muted" }, zustand.buchen ? ECHT_BUCHEN_HINWEIS : zustand.lesebetrieb
-        ? "Bestellen und Abbestellen bitte direkt in MensaMax oder im Programm Familienmensa."
+        ? "Bestellen und Abbestellen bitte direkt in MensaMax."
         : "Bestellen und Abbestellen laufen über den MensaMax-Simulator (Beispieldaten).")),
     terminAbschnitt(tag, standVeraltet)].filter(Boolean));
   if (!dialog.open) {
@@ -4753,7 +4768,7 @@ async function offeneAuftraegeKlaeren() {
         if (sitzung !== zustand.sitzung) return;
         // "fertig" (Ergebnis gespeichert) oder "unbekannt" (nie angekommen): geklärt; "läuft": weiter offen.
         // Echtes MensaMax: "fertig" mit noch unklaren Tagen heißt, der Ausgang ist weiter offen (der Tag bleibt "Stand unbekannt").
-        const nochUnklar = Boolean(zustand.buchen && stand && stand.status === "fertig" && stand.ergebnis?.unklar?.length);
+        const nochUnklar = Boolean(stand && stand.status === "fertig" && echtGebucht(stand.ergebnis) && stand.ergebnis?.unklar?.length);
         if (stand && stand.status !== "laeuft" && !nochUnklar && zustand.offeneAuftraege.has(id)) { auftragGeklaert(id); geklaert = true; }
         // Ergebniskarte eines gelesenen Ergebnisses mit unklaren Tagen: das endgültige Ergebnis des Servers übernehmen,
         // sobald es sich ändert (kein Neuzeichnen, solange nichts neu ist).

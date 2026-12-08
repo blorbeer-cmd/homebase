@@ -5,7 +5,9 @@ describe_day) und härtet ihn (L15). Der Prototyp selbst bleibt unverändert. Hi
 auf "Bestellen" oder "Stornieren": Es werden nur Anmeldung, Wochen-Navigation und Lesen ausgeführt.
 
 Regeln:
-- Findet die Seite keine Menüzellen, keine Bestellmarkierung oder die Menüzeile nicht, oder lässt sich
+- Zeigt MensaMax für jeden Tag der Woche ausdrücklich "Keine Ausgabe" (z. B. Betriebsferien) und gibt es keine Menüzelle,
+  ist die Woche "kein Angebot".
+- Findet die Seite sonst keine Menüzellen, keine Bestellmarkierung oder die Menüzeile nicht, oder lässt sich
   eine Menüzelle keinem Tag der Woche zuordnen, ist die ganze Woche "Stand unbekannt" (nie "kein
   Angebot" und nie "nicht bestellt").
 - "Anderes Menü bestellt" (z. B. eine andere Zeile als das Kita-Mittagessen) ist "Stand unbekannt",
@@ -46,10 +48,109 @@ SNAPSHOT_JS = """(label) => {
             return copy.textContent.trim().replace(/\\s+/g, ' ');
         }).filter(Boolean);
         const aktionen = [...cell.querySelectorAll('td[title="Bestellen"], td[title="Stornieren"]')].map(n => n.getAttribute('title'));
+        // Alle Hinweistexte (title) in der Zelle, nur zur Fehlermeldung: zeigt, wie MensaMax eine unbekannte Aktion benennt.
+        const titel = [...new Set([cell, ...cell.querySelectorAll('[title]')].map(n => (n.getAttribute('title') || '').trim()).filter(Boolean))];
         return {id: cell.id, category, classes: cell.className.toLowerCase().trim().split(/\\s+/),
-                text, price: cell.querySelector('.menue-preis')?.innerText || '', aktionen};
+                text, price: cell.querySelector('.menue-preis')?.innerText || '', aktionen, titel};
     });
-    return {marker: marker?.previousElementSibling?.className.toLowerCase() || null, items,
+    // Tage ohne Ausgabe (z. B. Betriebsferien) zeigt MensaMax ohne Menüzelle, nur mit "Keine Ausgabe" und einem Grund. Jede
+    // sichtbare Meldung wird über ihre waagerechte Lage dem Tageskopf ("Mo, 28.12.2026") derselben Tabelle zugeordnet, unter dem
+    // sie steht; Meldungen ohne eindeutigen Kopf zählen als "fremd". Ausgewertet wird in Python.
+    // Sichtbar heißt: hat eine Fläche, ist nicht ausgeblendet und weder das Element noch ein Vorfahr ist vollständig durchsichtig.
+    // Bleibt von der Fläche r genug (mind. 4×4 px) übrig, wenn jedes Element ab start aufwärts seinen Inhalt abschneidet
+    // (overflow hidden/clip)? Ein Rollbereich (auto/scroll) zählt nur, wenn er selbst keine Fläche hat; sonst kann man hinrollen.
+    const flaecheBleibt = (r, start) => {
+        let [links, oben, rechts, unten] = [r.left, r.top, r.right, r.bottom];
+        for (let e = start; e && e.nodeType === 1 && e !== doc.documentElement && e !== doc.body; e = e.parentElement) {
+            const stil = getComputedStyle(e), ueberlauf = [stil.overflowX, stil.overflowY], er = e.getBoundingClientRect();
+            if (ueberlauf.some(o => o === 'hidden' || o === 'clip')
+                || (ueberlauf.some(o => o === 'auto' || o === 'scroll') && (er.width < 4 || er.height < 4))) {
+                links = Math.max(links, er.left); oben = Math.max(oben, er.top);
+                rechts = Math.min(rechts, er.right); unten = Math.min(unten, er.bottom);
+            }
+        }
+        return rechts - links >= 4 && unten - oben >= 4;
+    };
+    const sichtbarGemerkt = new Map();
+    const sichtbar = n => {
+        if (sichtbarGemerkt.has(n)) return sichtbarGemerkt.get(n);
+        let ja = n.getClientRects().length > 0
+            && !(n.checkVisibility && !n.checkVisibility({visibilityProperty: true, opacityProperty: true}));
+        if (ja) {  // lesbar: weder winzig noch in unsichtbarer Schrift
+            const r = n.getBoundingClientRect(), stil = getComputedStyle(n);
+            if (r.width < 4 || r.height < 4 || parseFloat(stil.fontSize) < 6 || /^rgba\\(.*,\\s*0\\)$/.test(stil.color)
+                || stil.color === 'transparent') ja = false;
+        }
+        for (let e = n; ja && e && e.nodeType === 1; e = e.parentElement) {
+            const stil = getComputedStyle(e);
+            if (parseFloat(stil.opacity) === 0 || stil.visibility === 'hidden' || stil.display === 'none'
+                || (stil.clipPath && stil.clipPath !== 'none') || (stil.clip && stil.clip !== 'auto')) ja = false;
+        }
+        if (ja) ja = flaecheBleibt(n.getBoundingClientRect(), n.parentElement);
+        sichtbarGemerkt.set(n, ja);
+        return ja;
+    };
+    // Ein Textstück ist sichtbar, wenn sein Element sichtbar ist und mindestens eine seiner Zeilen innerhalb der sichtbaren Fläche
+    // des eigenen Elements und aller abschneidenden Vorfahren liegt (Text kann unter einer kleinen Box mit overflow:hidden liegen).
+    const textSichtbar = t => {
+        const e = t.parentElement;
+        if (!e || !sichtbar(e)) return false;
+        if (!t.nodeValue.trim()) return true;  // Leerraum trennt nur Wörter
+        const bereich = doc.createRange();
+        bereich.selectNodeContents(t);
+        return [...bereich.getClientRects()].some(r => flaecheBleibt(r, e));
+    };
+    // Nur der sichtbare Text: innerText enthielte auch durchsichtige Kinder (opacity 0) eines sichtbaren Elements.
+    const sichtbarerText = n => {
+        // Zeilenumbrüche (br) und Blockelemente trennen Wörter wie bei innerText (vor und nach dem Block); Inline-Formatierung
+        // (b, span) nicht.
+        const teile = [];
+        const gehen = (e) => {
+            for (const t of e.childNodes) {
+                if (t.nodeType === 3) { if (textSichtbar(t)) teile.push(t.nodeValue); continue; }
+                if (t.nodeType !== 1) continue;
+                const block = t.tagName === 'BR' || !getComputedStyle(t).display.startsWith('inline');
+                if (block) teile.push(' ');
+                gehen(t);
+                if (block) teile.push(' ');
+            }
+        };
+        gehen(n);
+        return teile.join('').trim().replace(/\\s+/g, ' ');
+    };
+    // vorab: günstiger Grobtest auf innerText (enthält mindestens den sichtbaren Text), danach der genaue auf sichtbarem Text.
+    const innerste = (vorab, pruefen) => {
+        const treffer = [...doc.querySelectorAll('body *')].filter(n => vorab(n.innerText || '') && sichtbar(n) && pruefen(sichtbarerText(n)));
+        return treffer.filter(n => !treffer.some(t => t !== n && n.contains(t)));
+    };
+    // Menüzeilen (Zeilen mit Beschriftung td.menueCell) mit ihrer sichtbaren Beschriftung; unsichtbar beschriftet = null.
+    const menueZeilen = [...doc.querySelectorAll('tr')].filter(tr => tr.querySelector(':scope > td.menueCell'));
+    const zeilen = menueZeilen.map(tr => {
+        const c = tr.querySelector(':scope > td.menueCell');
+        return sichtbar(c) ? sichtbarerText(c) || null : null;
+    });
+    const kopfElemente = innerste(t => /\\d{2}\\.\\d{2}\\.\\d{4}/.test(t), t => /^(Mo|Di|Mi|Do|Fr|Sa|So),\\s*\\d{2}\\.\\d{2}\\.\\d{4}$/.test(t));
+    const koepfe = kopfElemente.map(n => ({text: sichtbarerText(n), geschlossen: []}));
+    let fremd = 0;
+    for (const n of innerste(t => t.includes('Keine Ausgabe'), t => /^Keine Ausgabe\\b/.test(t))) {
+        const r = n.getBoundingClientRect(), mitte = r.left + r.width / 2;
+        const passend = kopfElemente.map((k, i) => [k, i]).filter(([k]) => {
+            const kopfzelle = k.closest('th, td') || k;  // die ganze Spalte, nicht nur die Breite des Datumstexts
+            const kr = kopfzelle.getBoundingClientRect(), tabelle = k.closest('table');
+            return tabelle && tabelle.contains(n) && kr.bottom <= r.top + 1 && kr.left <= mitte && mitte <= kr.right;
+        });
+        // Text der ganzen Tageszelle (Grund unter einer formatierten Überschrift) und die Menüzeile, in der die Meldung steht.
+        const zelle = n.closest('td');
+        const zellText = zelle ? sichtbarerText(zelle) : '';
+        const text = /^Keine Ausgabe\\b/.test(zellText) ? zellText : sichtbarerText(n);
+        let zeile = null;  // Nummer der Menüzeile, in der die Meldung steht
+        for (let tr = n.closest('tr'); tr && zeile === null; tr = tr.parentElement?.closest('tr')) {
+            if (menueZeilen.includes(tr)) zeile = menueZeilen.indexOf(tr);
+        }
+        if (passend.length === 1) koepfe[passend[0][1]].geschlossen.push({text, zeile});
+        else fremd += 1;
+    }
+    return {marker: marker?.previousElementSibling?.className.toLowerCase() || null, items, koepfe, fremd, zeilen,
             accounts: ['lblKontostand', 'lblVorausKontostand'].map(id => doc.getElementById(id)?.innerText || '')};
 }"""
 
@@ -117,6 +218,46 @@ def tag_auswerten(tag: date, items: list[dict], menue: str = MENUE) -> dict:
     return {**ergebnis, "status": None, "hinweis": "Unbekannte Markierung im Speiseplan – Stand unbekannt."}
 
 
+def _ganze_woche_ohne_ausgabe(snapshot: dict, start: date, menue: str = MENUE) -> dict | None:
+    """Hinweistext je Tag ({Datum: "Keine Ausgabe (Grund)"}), wenn MensaMax für jeden Werktag dieser Woche ausdrücklich "Keine Ausgabe" zeigt (z. B. Betriebsferien);
+    sonst None. Nur dann ist eine Woche ohne Menüzellen "kein Angebot": Montag bis Freitag haben je einen sichtbaren Tageskopf
+    dieser Woche, jeder Kopf trägt genau eine "Keine Ausgabe"-Meldung darunter, und zwar in der einzigen sichtbar beschrifteten
+    Menüzeile des Kita-Essens, und keine Meldung steht ohne eindeutigen Kopf.
+    Alles andere bleibt "Seitenaufbau unbekannt" (L15)."""
+    koepfe, fremd, zeilen = snapshot.get("koepfe"), snapshot.get("fremd"), snapshot.get("zeilen")
+    if not isinstance(koepfe, list) or not koepfe or len(koepfe) > 7 or fremd != 0 or not isinstance(zeilen, list):
+        return None
+    # Genau eine sichtbar beschriftete Kita-Menüzeile; an sie (über ihre Nummer) müssen alle Meldungen gebunden sein.
+    kita = [i for i, z in enumerate(zeilen) if z == menue]
+    if len(kita) != 1:
+        return None
+    tage = {}
+    for kopf in koepfe:
+        if not isinstance(kopf, dict) or not isinstance(kopf.get("text"), str) or not isinstance(kopf.get("geschlossen"), list):
+            return None
+        meldungen = kopf["geschlossen"]
+        if len(meldungen) != 1 or not isinstance(meldungen[0], dict) or not isinstance(meldungen[0].get("text"), str):
+            return None
+        zeile = meldungen[0].get("zeile")
+        if type(zeile) is not int or zeile != kita[0]:  # Meldung einer anderen Menüzeile sagt nichts über das Kita-Essen
+            return None
+        try:
+            tag = datetime.strptime(kopf["text"].split(",", 1)[1].strip(), "%d.%m.%Y").date()
+        except (IndexError, ValueError):
+            return None
+        if tag in tage:
+            return None
+        grund = re.sub(r"[^\w .,:+/()-]", "", meldungen[0]["text"][len("Keine Ausgabe"):]).strip(" :-")[:80]
+        tage[tag] = f"Keine Ausgabe ({grund})" if grund else "Keine Ausgabe"
+    woche = {start + timedelta(days=i) for i in range(7)}
+    if not set(tage) <= woche or not {start + timedelta(days=i) for i in range(5)} <= set(tage):
+        return None
+    # Wochenende ohne eigene Meldung: der Grund, wenn alle Werktage denselben haben, sonst der Kurztext.
+    rest = set(tage.values())
+    rest = rest.pop() if len(rest) == 1 else "Keine Ausgabe"
+    return {t: tage.get(t, rest) for t in sorted(woche)}
+
+
 def woche_auswerten(snapshot: dict, start: date, menue: str = MENUE) -> dict:
     """Wertet eine gelesene Woche aus. Unbekannte Seitenstruktur löst MensaMaxFehler aus (ganze Woche unbekannt)."""
     if not isinstance(snapshot, dict) or not isinstance(snapshot.get("items"), list):
@@ -124,8 +265,14 @@ def woche_auswerten(snapshot: dict, start: date, menue: str = MENUE) -> dict:
     if snapshot.get("marker") != "tdselected":
         raise MensaMaxFehler("Die Bestellmarkierung hat sich geändert.")
     items = snapshot["items"]
-    if not items:  # L15: keine Menüzellen heißt nicht "kein Angebot"
-        raise MensaMaxFehler("Keine Menüzellen im Speiseplan gefunden – Seitenaufbau unbekannt.")
+    if not items:  # L15: keine Menüzellen heißt nicht "kein Angebot" – außer MensaMax sagt es ausdrücklich für jeden Tag
+        hinweise = _ganze_woche_ohne_ausgabe(snapshot, start, menue)
+        if hinweise is None:
+            raise MensaMaxFehler("Keine Menüzellen im Speiseplan gefunden – Seitenaufbau unbekannt.")
+        konten = snapshot.get("accounts") or [""]
+        return {"guthaben_cent": _guthaben(konten[0]),
+                "tage": [{"datum": start + timedelta(days=i), "gericht": None, "preis_cent": None,
+                          "status": regeln.KEIN_ANGEBOT, "hinweis": hinweise[start + timedelta(days=i)]} for i in range(7)]}
     if not any(i.get("category") == menue for i in items):
         raise MensaMaxFehler(f"Die Menüzeile „{menue}“ fehlt im Speiseplan.")
     # Jede Menüzelle muss über ihre Kennung genau einem Tag dieser Woche zugeordnet sein. Sonst würde eine Bestellung
@@ -254,6 +401,10 @@ class Portal:
         erwartet = regeln.NICHT_BESTELLT if bestellen else regeln.BESTELLT
         ziel = regeln.BESTELLT if bestellen else regeln.NICHT_BESTELLT
         knopf_titel = "Bestellen" if bestellen else "Stornieren"
+        # Echtes MensaMax (Hinweis des Nutzers 12/2026): Auch ein bestelltes Gericht trägt die Aufschrift „Bestellen“; ein Klick
+        # darauf storniert. Zum Abbestellen gilt deshalb genau einer der beiden Knöpfe, und nur an einer als bestellt markierten
+        # Zelle. Ob storniert wurde, entscheidet wie immer allein das erneute Lesen.
+        erlaubt = ["Bestellen"] if bestellen else ["Stornieren", "Bestellen"]
         schnappschuss, vorher = self._schnappschuss(start)
         je_tag = {t["datum"]: t for t in vorher["tage"]}
         ergebnis: dict[date, dict] = {}
@@ -309,13 +460,15 @@ class Portal:
                 if heute["preis_cent"] != preis:
                     nein(tag, "Der Preis hat sich seit der Vorschau geändert – nichts gesendet. Bitte die Vorschau neu anzeigen.")
                     continue
-                if zelle.get("aktionen") != [knopf_titel]:
-                    nein(tag, f"MensaMax bietet „{knopf_titel}“ für diesen Tag nicht eindeutig an – nichts gesendet.")
+                if len(zelle.get("aktionen") or []) != 1 or zelle["aktionen"][0] not in erlaubt:
+                    gefunden = [re.sub(r"[^\w .,:+/()-]", "", str(t))[:30] for t in (zelle.get("titel") or [])[:5]]
+                    nein(tag, f"MensaMax bietet „{knopf_titel}“ für diesen Tag nicht eindeutig an (gefunden: "
+                              f"{', '.join(f'„{t}“' for t in gefunden) or 'keine Aufschrift'}) – nichts gesendet.")
                     continue
                 auswahl = '[class~="tdSelected" i]' if not bestellen else ':not([class~="tdSelected" i])'
                 feld = self.frame.locator(f'td[id="{zelle["id"]}"].speiseplan-menue{auswahl}')
                 knopf = feld.locator('td[title="Bestellen"], td[title="Stornieren"]')
-                if knopf.count() != 1 or knopf.get_attribute("title") != knopf_titel:
+                if knopf.count() != 1 or knopf.get_attribute("title") not in erlaubt:
                     nein(tag, "Der Bestellstatus hat sich geändert – nichts gesendet. Bitte erneut prüfen.")
                     continue
                 with klick_sperre if klick_sperre is not None else contextlib.nullcontext():
