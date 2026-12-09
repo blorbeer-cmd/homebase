@@ -2635,7 +2635,7 @@ class OberflaecheA6(unittest.TestCase):
         montag = woche.get_by_role("listitem").first.inner_text()
         self.assertIn("Mama 8:00–14:00\narbeitet", montag)  # Arbeitszeiten in derselben Form wie die Kita-Zeiten
         self.assertIn("Papa 8:00–15:00\narbeitet", montag)
-        self.assertEqual(seite.locator("main input[type=time]").count(), 0)
+        self.assertEqual(seite.locator("main input.zeitfeld").count(), 0)
         speichern = seite.get_by_role("button", name="Woche speichern")
         nav = seite.locator("#handy-nav").bounding_box()
         self.assertLessEqual(speichern.bounding_box()["y"] + speichern.bounding_box()["height"], nav["y"] + 1)
@@ -2699,6 +2699,41 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(fenster.locator(".essen-tag-liste > li").count(), 1)
         self.assertIn("Mila", fenster.inner_text())
         self.assertNotIn("Jonas", fenster.inner_text())
+
+    def test_wochenrhythmus_wischen_uebernimmt_die_offene_zeiteingabe(self):
+        # Codex-Review PR #41: Wer eine Uhrzeit tippt und direkt auf dem fokussierten Feld wischt, verliert die Eingabe nicht.
+        seite = self.persoenliche_handyseite(breite=360, hoehe=740)
+        ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
+        seite.get_by_role("button", name="Montag bearbeiten").tap()
+        seite.get_by_role("heading", name="Montag", exact=True).wait_for()
+        feld = seite.locator("#r-mila-abholen")
+        feld.focus()
+        feld.fill("1730")  # ohne Fokusverlust: kein „change“
+        flaeche = seite.locator(".rhythmus-tag")
+        self.wischgeste(seite, flaeche, -150)
+        seite.get_by_role("heading", name="Dienstag", exact=True).wait_for()
+        self.wischgeste(seite, flaeche, 150)
+        seite.get_by_role("heading", name="Montag", exact=True).wait_for()
+        self.assertEqual(seite.locator("#r-mila-abholen").input_value(), "17:30")
+
+    def test_wochenrhythmus_wischen_mit_offener_arbeitszeit_aendert_nur_den_eigenen_tag(self):
+        # Codex-Review PR #41 (Runde 2): Die offene Eingabe gehört zum Tag, auf dem sie getippt wurde, nicht zum Zieltag des Wischens.
+        seite = self.persoenliche_handyseite(breite=360, hoehe=740)
+        ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
+        seite.get_by_role("button", name="Montag bearbeiten").tap()
+        seite.get_by_role("heading", name="Montag", exact=True).wait_for()
+        feld = seite.locator("#r-mama-bis")
+        self.assertNotEqual(feld.input_value(), "15:30")
+        feld.focus()
+        feld.fill("1530")  # ohne Fokusverlust: kein „change“
+        seite.evaluate("window.scrollTo(0, 0)")  # das Feld bleibt fokussiert; die Wischfläche liegt wieder im Bild
+        flaeche = seite.locator(".rhythmus-tag")
+        self.wischgeste(seite, flaeche, -150)
+        seite.get_by_role("heading", name="Dienstag", exact=True).wait_for()
+        self.assertNotEqual(seite.locator("#r-mama-bis").input_value(), "15:30")  # Dienstag bleibt, wie er war
+        self.wischgeste(seite, flaeche, 150)
+        seite.get_by_role("heading", name="Montag", exact=True).wait_for()
+        self.assertEqual(seite.locator("#r-mama-bis").input_value(), "15:30")
 
     def test_wochenrhythmus_tageswechsel_per_tastatur_behaelt_den_fokus(self):
         # Codex-Review PR #30: Enter auf dem Pfeil blättert weiter; am Wochenrand landet der Fokus auf dem Titel.
@@ -2782,6 +2817,91 @@ class OberflaecheA6(unittest.TestCase):
         self.warte_bis(seite, lambda: "Arbeitszeit Papa, Mo" in seite.locator(".rhythmus .form-meldung").inner_text(), "Fehler Arbeitszeit")
         self.assertEqual(seite.evaluate("document.activeElement.id"), "r-papa-bis")
         self.sichtbar_pruefen(seite, seite.locator("#r-papa-bis"), "Arbeitsende")
+
+    def test_wochenrhythmus_uhrzeitfeld_versteht_direkteingabe_und_kopieren(self):
+        # Paket 7: Direkteingabe statt Browser-Zeitfeld, Werte übernehmen, Werktage übertragen, sinnvolle Werte für neue Kita-Tage.
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
+        seite.get_by_role("heading", name="Wochenrhythmus", exact=True).wait_for()
+        seite.get_by_role("button", name="Montag bearbeiten").click()
+        feld = seite.locator("#r-mila-abholen")
+        self.assertEqual(feld.get_attribute("type"), "text")
+        self.assertGreater(seite.locator("datalist#zeit-raster option").count(), 40)
+        # Eingaben werden zur Uhrzeit; Unsinn springt zurück und sagt warum.
+        for eingabe, erwartet in (("1615", "16:15"), ("8", "08:00"), ("7.45", "07:45")):
+            feld.fill(eingabe)
+            feld.dispatch_event("change")
+            self.assertEqual(feld.input_value(), erwartet)
+        feld.fill("25:99")
+        feld.dispatch_event("change")
+        self.assertEqual(feld.input_value(), "07:45")
+        self.assertIn("Uhrzeit", seite.locator(".rhythmus .zeit-fehler").inner_text())
+        self.assertEqual(feld.get_attribute("aria-invalid"), "true")
+        feld.fill("16:15")
+        feld.dispatch_event("change")
+        self.assertEqual(seite.locator(".rhythmus .zeit-fehler").count(), 0)
+        self.assertIsNone(feld.get_attribute("aria-invalid"))
+        # Montag auf gewählte Tage übertragen; gespeichert ist noch nichts.
+        seite.get_by_role("button", name="Übertragen …").click()
+        self.assertTrue(seite.get_by_role("button", name="Übertragen", exact=True).is_disabled())  # erst Tage wählen
+        seite.get_by_role("group", name="Montag übertragen auf").get_by_label("Dienstag").check()
+        seite.get_by_role("group", name="Montag übertragen auf").get_by_label("Freitag").check()
+        seite.get_by_role("button", name="Übertragen", exact=True).click()
+        seite.get_by_text("gilt jetzt auch für Dienstag, Freitag", exact=False).wait_for()
+        seite.get_by_role("button", name="Woche", exact=True).click()
+        seite.get_by_role("button", name="Freitag bearbeiten").click()
+        self.assertEqual(seite.locator("#r-mila-abholen").input_value(), "16:15")
+        # Ein neuer Kita-Tag übernimmt die Werte des Tages davor statt fester Zeiten.
+        seite.get_by_role("button", name="Woche", exact=True).click()
+        seite.get_by_role("button", name="Samstag bearbeiten").click()
+        seite.get_by_label("Betreuung", exact=True).first.check()
+        self.assertEqual(seite.locator("#r-mila-abholen").input_value(), "16:15")
+        # „Dieser Tag wie …“: Sonntag wie Montag (Kinder und Arbeitszeiten in einem Schritt).
+        seite.get_by_role("button", name="Woche", exact=True).click()
+        seite.get_by_role("button", name="Sonntag bearbeiten").click()
+        self.foto(seite, "wochenrhythmus-tag.png")
+        seite.locator("#r-tag-wie").select_option("mo")
+        self.assertEqual(seite.locator("#r-mila-abholen").input_value(), "16:15")
+        self.assertEqual(seite.locator("#r-mama-bis").input_value(), "14:00")
+        seite.get_by_text("Sonntag gilt jetzt wie Montag", exact=False).wait_for()
+        # „Wie Mila“ beim anderen Kind übernimmt den ganzen Tag dieses Kindes.
+        seite.locator("#r-jonas-abholen").fill("14:00")
+        seite.locator("#r-jonas-abholen").dispatch_event("change")
+        seite.get_by_role("button", name="Wie Mila", exact=True).click()
+        self.assertEqual(seite.locator("#r-jonas-abholen").input_value(), "16:15")
+        seite.get_by_role("button", name="Woche speichern").click()
+        seite.get_by_text("Gespeichert. Gilt ab", exact=False).wait_for()
+
+    def test_alle_uhrzeitfelder_sind_dasselbe_textfeld(self):
+        # Wunsch des Nutzers vom 09.12.2026: Einstellungen, Umplanen und Ausnahmen nutzen dasselbe Feld wie der Wochenrhythmus.
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/profil/einstellungen")
+        seite.get_by_label("Bestellen: bis Uhrzeit", exact=True).wait_for()
+        for name in ("erinnerung_vortag", "bestellen_bis", "abbestellen_bis"):
+            feld = seite.locator(f"[name={name}]")
+            self.assertEqual((feld.get_attribute("type"), feld.get_attribute("inputmode"), feld.get_attribute("list")),
+                             ("text", "numeric", "zeit-raster"))
+        seite.get_by_label("Bestellen: bis Uhrzeit", exact=True).fill("730")
+        seite.get_by_label("Bestellen: bis Uhrzeit", exact=True).dispatch_event("change")
+        self.assertEqual(seite.get_by_label("Bestellen: bis Uhrzeit", exact=True).input_value(), "07:30")
+        seite.get_by_label("Abbestellen: bis Uhrzeit", exact=True).fill("abc")
+        seite.get_by_label("Abbestellen: bis Uhrzeit", exact=True).dispatch_event("change")
+        self.assertEqual(seite.get_by_label("Abbestellen: bis Uhrzeit", exact=True).input_value(), "")
+        self.assertIn("Uhrzeit", seite.locator(".zeit-fehler").inner_text())
+        self.assertEqual(seite.locator("input[type=time]").count(), 0)
+        # Ausnahmen: später bringen mit Uhrzeit, ohne Browser-Zeitfeld; „815“ wird beim Vorschauen als 08:15 gesendet.
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        seite.get_by_label("Art", exact=True).select_option("spaeter_bringen")
+        feld = seite.get_by_label("Betreuung ab")
+        self.assertEqual(feld.get_attribute("class"), "zeitfeld")
+        feld.fill("815")
+        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.locator(".vorschau-box").get_by_text("Vorschau:", exact=False).wait_for()
+        self.assertEqual(feld.input_value(), "08:15")
+        self.assertEqual(seite.locator(".zeit-fehler").count(), 0)
+        self.assertEqual(seite.locator("input[type=time]").count(), 0)
 
     def test_alte_rhythmus_adresse_leitet_um(self):
         self.planen_einrichten()
