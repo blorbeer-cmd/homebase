@@ -570,6 +570,11 @@ class Zustand:
                 with self.schreib_sperre:
                     self.daten = self.speicher.daten()
                     self._abruf_version = self.speicher.abruf_version()
+                # Geänderte MensaMax-Seite (Seitencheck, auch aus einem früheren Abruf): nichts automatisch bestellen. Ein späterer Versuch
+                # liest erneut; ist die Seite dann wieder in Ordnung, endet die Pause von selbst (abruf.seite_pruefen).
+                pause = automatik_modul.pause_grund(self.speicher)
+                if pause and not letzter:
+                    return spaeter(pause)
                 if any("Stand unbekannt" in m for m in meldungen) and not letzter:
                     return spaeter("MensaMax war beim Lesen der Zielwoche nicht vollständig lesbar.")
                 # Beim letzten Versuch weiter: Tage ohne lesbaren Stand stehen dann mit Grund unter „Stand unbekannt“.
@@ -590,7 +595,8 @@ class Zustand:
                     vorschau = ansicht.bestell_vorschau(self.daten, automatik_modul.paare(self.daten, kinder, ziel), jetzt,
                                                         self.einstellungen, "bestellen", echt=True)
                     offen = {(b["kind"], b["datum"]) for b in self.speicher.buchungen(nur_offen=True)} | self.laufende_paare()
-                    automatik_modul.vorschau_begrenzen(vorschau, einst.preis_max_cent, offen, self.daten)
+                    automatik_modul.vorschau_begrenzen(vorschau, einst.preis_max_cent, offen, self.daten,
+                                                       automatik_modul.pause_grund(self.speicher))
                     auswahl = ansicht.bestell_auswahl(vorschau)[0]
                 betroffen = sorted((kind, date.fromisoformat(tag)) for kind, tag in auswahl)
                 preise = {(z["kind"], z["datum"]): z["preis_cent"] for z in ansicht.bestell_ergebnis_start(vorschau, "bestellen", auswahl)[1]}
@@ -600,6 +606,9 @@ class Zustand:
                     grund = buchen_modul.frist_grund(self.einstellungen, "bestellen", tag, self.jetzt())
                     if grund:
                         return grund
+                    pause_jetzt = automatik_modul.pause_grund(self.speicher)
+                    if pause_jetzt:
+                        return pause_jetzt
                     jetzt_einst = self.automatik
                     with self._auto_sperre:
                         aus_wartet = self._aus_wartet > 0
@@ -702,9 +711,15 @@ class Zustand:
         einst = self.automatik
         antwort = {**automatik_modul.als_json(einst), "verfuegbar": bool(self.echt and self.buchen and self.speicher is not None),
                    "lesebetrieb": self.echt, "laeuft": False, "laufende_zielwoche": None, "meldung": None, "naechster_lauf": None, "zielwoche": None,
-                   "ergebnisse": []}
+                   "ergebnisse": [], "seitencheck": None, "hinweise": []}
         if self.speicher is None:
             return antwort
+        # Seitencheck und Bestandsvergleich (aus LunchLoop): geänderte MensaMax-Seite pausiert die Automatik; Hinweise, wenn sich bei
+        # MensaMax etwas ohne Zutun von homebase geändert hat. Nur Kinder der Familie, mit Namen.
+        antwort["seitencheck"] = self.speicher.seitencheck_laden() if self.echt else None
+        namen = {k["id"]: k.get("name", k["id"]) for k in self.daten.get("kinder", [])}
+        antwort["hinweise"] = [{"id": h["id"], "name": namen[h["kind"]], "datum": h["datum"], "text": h["text"]}
+                               for h in self.speicher.hinweise() if h["kind"] in namen][:20] if self.echt else []
         jetzt = self.jetzt()
         with self._auto_sperre:
             # Laufende Zielwoche getrennt vom nächsten Termin: Während des Laufs kann der Termin schon die Woche danach nennen.
@@ -1922,6 +1937,10 @@ class Anfrage(BaseHTTPRequestHandler):
             if rolle != ELTERN:
                 return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen Einstellungen ändern.")
             return self._automatik_speichern()
+        if pfad == "/api/essen/hinweis":
+            if rolle != ELTERN:
+                return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen Hinweise als gesehen markieren.")
+            return self._hinweis_quittieren()
         if pfad != "/api/einstellungen":
             return self._fehler(HTTPStatus.NOT_FOUND, "Nicht gefunden.")
         if rolle != ELTERN:
@@ -1948,6 +1967,23 @@ class Anfrage(BaseHTTPRequestHandler):
                 self.zustand.speicher.einstellungen_speichern(einstellungen_als_json(neu))
             self.zustand.einstellungen = neu
         return self._json(HTTPStatus.OK, einstellungen_als_json(neu))
+
+    def _hinweis_quittieren(self):
+        """Hinweis des Bestandsvergleichs als gesehen markieren (nur Eltern). Tritt dasselbe Ereignis später erneut auf, erscheint
+        der Hinweis wieder."""
+        z = self.zustand
+        if not z.echt or z.speicher is None:
+            return self._fehler(HTTPStatus.CONFLICT, "Hinweise gibt es nur im Lesebetrieb mit echtem MensaMax.")
+        try:
+            eingabe = self._koerper()
+            kennung = eingabe.get("id") if isinstance(eingabe, dict) else None
+            if not isinstance(kennung, int) or isinstance(kennung, bool) or not 0 < kennung < 2**63:
+                raise ValueError("Ungültiger Hinweis.")
+        except ValueError as fehler:
+            return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+        if not z.speicher.hinweis_quittieren(kennung):
+            return self._fehler(HTTPStatus.NOT_FOUND, "Diesen Hinweis gibt es nicht (mehr).")
+        return self._json(HTTPStatus.OK, z.automatik_als_json())
 
     def _automatik_speichern(self):
         """Automatisch bestellen ein- oder ausschalten, Wochen im Voraus und Preisgrenze (nur Eltern, nur im Lesebetrieb)."""

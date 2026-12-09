@@ -2,6 +2,17 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Essen automatisch wöchentlich bestellen
+
+**Auftrag vom 07.12.2026** (Nutzer: „einen automatismus einbauen, dass du eben automatisch einmal die Woche für die Woche in
+bspw. 4 Wochen das Essen buchst“; „Erstelle dazu bitte auch eine Konfiguration in den Einstellungen. Also ob der Automatismus
+laufen soll und ggf. wie weit im Voraus“): Einmal je Woche, ab Montag 6:30 Uhr, bestellt homebase die Woche in einigen Wochen
+bei MensaMax, nur an Tagen mit Kita und Essen laut Wochenrhythmus ohne Ausnahme. Nur bestellen, nie abbestellen; derselbe
+geprüfte Buchungsweg wie von Hand; Preisgrenze je Essen; Ergebnis im Profil sichtbar. Einstellung im Profil (an/aus, 1 bis 8
+Wochen im Voraus, Preisgrenze), standardmäßig aus, wirkt nur mit `HOMEBASE_BUCHEN=ein`. Die Dauerbestellung von MensaMax wird
+nicht genutzt. Details: [`docs/mensamax-buchen.md`](mensamax-buchen.md) Abschnitt 7. Nur Simulatoren und erfundene Daten.
+Abschluss als Draft-PR.
+
 ## Umstellung auf Echtbetrieb
 
 **Auftrag vom 07.12.2026** (Nutzer: „Auf dem Mini-Rechner ist alles eingerichtet und auf dem Handy läuft es auch. Ich möchte
