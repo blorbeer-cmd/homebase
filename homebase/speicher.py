@@ -585,7 +585,7 @@ class Speicher:
         with self._verbindung() as db:
             geloescht = sum(db.execute(f"DELETE FROM {tabelle} WHERE julianday({feld}) < julianday(?)", (grenze,)).rowcount
                             for tabelle, feld in (("abruf_essen", "abgerufen"), ("abruf_guthaben", "abgerufen"),
-                                                  ("abruf_protokoll", "zeit")))
+                                                  ("abruf_protokoll", "zeit"), ("hinweise", "zeit")))
             # Aktionsprotokoll der Buchungen (und ihre gespeicherten Ergebnisse) ebenfalls nach einem Jahr; offene nie.
             geloescht += db.execute("DELETE FROM buchungen WHERE zustand NOT IN ('geplant', 'gesendet', 'unklar') "
                                     "AND julianday(geplant) < julianday(?)", (grenze,)).rowcount
@@ -604,8 +604,9 @@ class Speicher:
         with self._verbindung() as db:
             db.execute("INSERT OR REPLACE INTO meta VALUES ('widerruf', ?)", (secrets.token_hex(8),))
             db.execute("DELETE FROM meta WHERE schluessel LIKE 'google_verbindung/%'")
-            for tabelle in ("abruf_essen", "abruf_guthaben", "abruf_kalender", "abruf_protokoll", "buchungen"):
+            for tabelle in ("abruf_essen", "abruf_guthaben", "abruf_kalender", "abruf_protokoll", "buchungen", "hinweise"):
                 db.execute(f"DELETE FROM {tabelle}")
+            db.execute("DELETE FROM meta WHERE schluessel = 'seitencheck'")
             db.execute("DELETE FROM bestellanfragen WHERE ergebnis LIKE '%\"simulation\": false%'")
             self._version_erhoehen(db)
         with closing(sqlite3.connect(self.pfad)) as db:

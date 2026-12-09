@@ -222,6 +222,18 @@ class BestandsvergleichTests(unittest.TestCase):
         self.assertEqual(len(hinweise), 5)
         self.assertIn("3,80 € → 4,20 €", hinweise[0]["text"])
 
+    def test_hinweise_und_pause_werden_nach_einem_jahr_und_beim_widerruf_geloescht(self):
+        self.lesen("anna", woche(bestellt=(0,)), JETZT)
+        self.lesen("anna", woche(), SPAETER)
+        self.speicher.hinweis_quittieren(self.speicher.hinweise()[0]["id"])  # auch gesehene Hinweise
+        self.lesen("ben", woche(preis=380), JETZT)
+        self.lesen("ben", woche(preis=420), SPAETER + timedelta(days=200))
+        self.speicher.aufraeumen(SPAETER + timedelta(days=366))
+        self.assertEqual([h["kind"] for h in self.speicher.hinweise(offen=False)], ["ben"] * 5)  # jünger als ein Jahr
+        self.speicher.seitencheck_setzen(seitencheck.meldung([seitencheck.MARKIERUNG]), JETZT)
+        self.speicher.abrufe_loeschen()
+        self.assertEqual((self.speicher.hinweise(offen=False), self.speicher.seitencheck_laden()), ([], None))
+
     def test_anderes_konto_wird_nicht_mit_dem_alten_verglichen(self):
         self.lesen("anna", woche(bestellt=(0,)), JETZT)
         konto_wechseln(self.speicher, "anna")
