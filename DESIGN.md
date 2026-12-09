@@ -75,7 +75,7 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
   Bestellen nicht möglich ist oder das Kind kein Essen hat) und je anderem Kind „Dieselbe Ausnahme für <Kind>“ (Formular wie die
   gespeicherte Ausnahme vorausgefüllt, mit eigener Vorschau; so deckt eine Krankheit beider Kinder, „Wer übernimmt?“ für beide
   oder dieselbe Bringzeit zwei Schritte statt einer Neueingabe ab). Wird durch die Ausnahme etwas neu zu klären (z. B. „Abholung offen“), steht je Kind und Tag „Wer übernimmt? <Kind> · <Datum>: …“ im Kasten (öffnet das Formular „Wer bringt oder holt“ vorausgefüllt, mit der angemeldeten Person); diese Punkte liefert die Vorschau mit ihrer Aktion. Nach dem Löschen von „Krank“ oder „Isst nicht mit“ bietet
-  der Kasten „Essen wieder bestellen: <Kind>“. Die Ausnahme selbst ist immer schon gespeichert, die Vorschläge sind nur Wege.
+  der Kasten „Essen wieder bestellen: <Kind>“. Nach dem Löschen springt der Fokus zur Rückmeldung („Ausnahme gelöscht.“), die Folge-Aktion folgt direkt in der Tab-Reihenfolge und ist sichtbar. Beim Vorausfüllen zeigt die Übersicht unter dem Kalender die Ausnahmen des ganzen übernommenen Zeitraums. Die Ausnahme selbst ist immer schon gespeichert, die Vorschläge sind nur Wege.
   „Ausnahme eintragen“ öffnen das Formular vorausgefüllt und springen dorthin. Unter dem Feld „Notiz zum Kind“ steht, wer
   sie liest: bei „Krank“ nur die Eltern, sonst auch das Küchentablet.
 - Essenskürzel stehen neben **Tagesablauf**, die Bearbeitung bleibt beim Tagesablauf

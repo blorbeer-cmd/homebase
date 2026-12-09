@@ -5682,6 +5682,7 @@ function ausnahmeFormular(planung, vorgabe) {
       datumBis.value = vorgabe.bis;
       kalender.aktualisieren("Zeitraum", true);
     }
+    imZeitraumZeigen();  // die Ausnahmen der übernommenen Tage (auch des letzten Tages) stehen unter dem Kalender
     if (/^\d{2}:\d{2}$/.test(vorgabe.uhrzeit || "")) uhrzeit.value = vorgabe.uhrzeit;
     // Dieselbe Ausnahme für ein anderes Kind (Folge-Aktion): Personen übernehmen, soweit sie zur Auswahl stehen.
     for (const [feldName, auswahlFeld] of [["person", person], ["bringt", bringt], ["holt", holt]]) {
@@ -5811,8 +5812,13 @@ async function ausnahmenListeAktualisieren(rueckmeldung, folgen = null) {
   const namen = Object.fromEntries([...planung.kinder, ...planung.personen].map((x) => [x.id, x.name]));
   const neu = ausnahmenListe(planung, namen);
   document.querySelector("section[aria-labelledby='ausnahmen-titel']")?.replaceWith(neu);
-  neu.querySelector(".ok-text").textContent = rueckmeldung;
-  if (folgen) neu.querySelector(".ok-text").after(folgen);
+  const meldungOrt = neu.querySelector(".ok-text");
+  meldungOrt.textContent = rueckmeldung;
+  if (folgen) meldungOrt.after(folgen);
+  // Die Liste wurde ersetzt, der Fokus wäre sonst verloren: zur Rückmeldung springen (die Folge-Aktion folgt direkt darauf).
+  meldungOrt.tabIndex = -1;
+  meldungOrt.scrollIntoView({ block: "center" });
+  meldungOrt.focus({ preventScroll: true });
   document.dispatchEvent(new CustomEvent("planung-geaendert", { detail: planung }));
 }
 

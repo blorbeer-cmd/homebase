@@ -1941,10 +1941,21 @@ class OberflaecheA6(unittest.TestCase):
                          ("zustaendigkeit", "jonas", "2026-12-03"))
 
     def test_dieselbe_ausnahme_fuer_das_andere_kind_wird_vorausgefuellt(self):
-        seite = self.persoenliche_handyseite(breite=1200, hoehe=900)
+        for breite, hoehe in ((1200, 900), (320, 640)):
+            with self.subTest(breite=breite):
+                self._dieselbe_ausnahme_pruefen(breite, hoehe)
+
+    def _dieselbe_ausnahme_pruefen(self, breite, hoehe):
+        seite = self.persoenliche_handyseite(breite=breite, hoehe=hoehe)
+        # Für Jonas steht am letzten Tag schon etwas: Es muss nach dem Vorausfüllen unter dem Kalender stehen (Review PR #45).
+        self._krank_speichern(seite, wer="jonas", von="2026-12-10", bis="2026-12-10")
+        seite.reload()
         self._krank_speichern(seite)
         seite.get_by_role("group", name="Nächste Schritte").get_by_role("link", name="Dieselbe Ausnahme für Jonas").click()
         seite.get_by_text("Wie die eben gespeicherte Ausnahme", exact=False).wait_for()
+        im_zeitraum = seite.locator(".ausnahmen-im-zeitraum")
+        im_zeitraum.get_by_role("heading", name="Ausnahmen vom 9.12. bis 10.12.").wait_for()
+        self.assertIn("10.12. · Jonas · Krank", im_zeitraum.inner_text().replace("\n", " "))
         self.assertEqual((seite.locator("#a-art").input_value(), seite.locator("#a-wer").input_value()), ("krank", "jonas"))
         self.assertEqual((seite.locator("#a-datum").input_value(), seite.locator("#a-bis").input_value()), ("2026-12-09", "2026-12-10"))
         self.assertIn("Wie die eben gespeicherte Ausnahme", seite.locator("form[aria-labelledby='ausnahme-titel'] .ok-text").inner_text())
@@ -1967,6 +1978,24 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_text("Wie die eben gespeicherte Ausnahme", exact=False).wait_for()
         self.assertEqual((seite.locator("#a-art").input_value(), seite.locator("#a-wer").input_value(), seite.locator("#a-uhrzeit").input_value()),
                          ("spaeter_bringen", "jonas", "09:15"))
+
+    def test_nach_dem_loeschen_landet_der_fokus_bei_der_rueckmeldung_und_der_vorschlag_ist_sichtbar(self):
+        for breite, hoehe in ((1200, 900), (320, 640)):
+            with self.subTest(breite=breite):
+                seite = self.persoenliche_handyseite(breite=breite, hoehe=hoehe)
+                seite.evaluate("location.hash = '#/organisieren/ausnahmen'")
+                liste = seite.locator("section[aria-labelledby='ausnahmen-titel'] ul.ausnahmen > li")
+                liste.first.wait_for()
+                seite.once("dialog", lambda d: d.accept())
+                liste.filter(has_text="Mila · Krank").get_by_role("button", name="Löschen", exact=False).focus()
+                seite.keyboard.press("Enter")
+                seite.get_by_text("Ausnahme gelöscht.").wait_for()
+                self.assertEqual(seite.evaluate("document.activeElement.textContent"), "Ausnahme gelöscht.")
+                knopf = seite.get_by_role("button", name="Essen wieder bestellen: Mila")
+                kasten = knopf.bounding_box()
+                self.assertTrue(0 <= kasten["y"] and kasten["y"] + kasten["height"] <= hoehe, "Vorschlag im sichtbaren Bereich")
+                seite.keyboard.press("Tab")  # direkt weiter zur Folge-Aktion statt zum Seitenanfang
+                self.assertEqual(seite.evaluate("document.activeElement.textContent"), "Essen wieder bestellen: Mila")
 
     def test_nach_dem_loeschen_von_krank_kann_das_essen_wieder_bestellt_werden(self):
         seite = self.persoenliche_handyseite(breite=1200, hoehe=900)
