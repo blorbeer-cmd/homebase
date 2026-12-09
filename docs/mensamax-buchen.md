@@ -59,14 +59,16 @@ Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, sti
   unmittelbar vor dem Speichern von „gesendet“).
 - **Seitencheck** (`quellen/seitencheck.py`, aus LunchLoop übernommen, 12/2026): Vor dem Anmelden müssen alle Anmeldefelder da
   sein, danach der Menüpunkt „Essen bestellen / stornieren“, die Wochenanzeige mit lesbarem Datum, die Markierung
-  „= bereits bestellt“, die Menüzeile und lesbare Kennungen der Menüzellen; vor dem Bestellen muss mindestens eine nicht
-  gesperrte Zelle „Bestellen“ oder „Stornieren“ anbieten (auch nach jedem Klick erneut). Fehlt etwas, meldet homebase
+  „= bereits bestellt“, die Menüzeile und lesbare Kennungen der Menüzellen; mindestens eine nicht gesperrte Zelle muss
+  „Bestellen“ oder „Stornieren“ anbieten, schon beim Abruf (eine ganz gesperrte Woche sagt darüber nichts) und beim
+  Bestellen auch nach jedem Klick erneut. Fehlt etwas, meldet homebase
   „Seite geändert: …“ mit dem fehlenden Teil, sendet im ganzen Lauf nichts mehr (auch für weitere Wochen und Kinder) und
   pausiert die Automatik (Abschnitt 7).
 - Nur eine **bekannte Einzelfrage** wird bestätigt (Positivliste, `DIALOG_WOERTER` in `mensamax.py`): höchstens ein
   Dialog je Klick, genau ein Aktionswort der gewählten Art, sonst nur erlaubte Wörter. Keine Mengen („10 Essen“),
   höchstens ein Datum und ein ausgeschriebener Wochentag, und beide müssen der gerade geklickte Tag sein. Nach einer
-  unbekannten Frage sendet homebase im ganzen Lauf nichts mehr, auch nicht für die übrigen Kinder (aus LunchLoop, 12/2026). Jeder andere Text (Sammelfragen,
+  unbekannten Frage bricht homebase auch jede weitere Frage desselben Klicks ab und sendet im ganzen Lauf nichts mehr, auch
+  nicht für die übrigen Kinder (aus LunchLoop, 12/2026). Jeder andere Text (Sammelfragen,
   Zusätze wie „einschließlich der Folgetermine“, neue Formulierungen) wird abgebrochen; die Meldung nennt dann den
   Wortlaut der Frage (lokal gespeichert, vor dem Weitergeben Namen entfernen). Der echte Wortlaut von MensaMax ist
   noch unbekannt; die erste echte Buchung zeigt, ob die Liste erweitert werden muss.

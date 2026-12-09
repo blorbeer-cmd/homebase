@@ -429,7 +429,14 @@ class Portal:
         return schnappschuss, auswertung
 
     def woche_lesen(self, start: date) -> dict:
-        return self._schnappschuss(start)[1]
+        """Liest eine Woche für den Abruf. Bietet keine änderbare Menüzelle mehr „Bestellen“ oder „Stornieren“ an, ist das schon
+        hier eine Seitenänderung (Pause der Automatik vor dem ersten Klick, auch für die übrigen Kinder). Wochen ohne änderbare
+        Zelle (aktionen_sichtbar None, z. B. ganz gesperrt) sagen darüber nichts."""
+        schnappschuss, auswertung = self._schnappschuss(start)
+        fehlt = seitencheck.aktionen(schnappschuss, MENUE)
+        if fehlt:
+            raise SeitenFehler(fehlt)
+        return auswertung
 
     def neu_laden(self, start: date) -> None:
         """Lädt die Wochenseite vom Server neu (über eine Nachbarwoche, wie der Prototyp), damit der Stand nicht aus dem Browser kommt."""
@@ -480,7 +487,9 @@ class Portal:
         def dialog_pruefen(dialog) -> None:
             # Nur eine bekannte Einzelfrage wird bestätigt (Positivliste, siehe DIALOG_WOERTER), höchstens eine je Klick. Jeder andere
             # Text (Sammelfragen, Zusätze wie "einschließlich der Folgetermine", neue Formulierungen) wird abgebrochen.
-            passend = dialog.type == "confirm" and not dialoge and dialog_passt(dialog.message, bestellen, klick_tag[0])
+            # Nach einer unbekannten Frage wird auch jede weitere Frage desselben Klicks abgebrochen.
+            passend = (dialog.type == "confirm" and not dialoge and not unbekannte_dialoge
+                       and dialog_passt(dialog.message, bestellen, klick_tag[0]))
             if passend:
                 dialoge.append("bestaetigt")
             else:
