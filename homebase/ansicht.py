@@ -530,6 +530,7 @@ def vorschau(vorher: dict, nachher: dict, tage: list[date], jetzt: datetime, ein
                     zeilen.append(zeile)
         vorher_hinweise = {(h["kind"], h["text"]): h for h in a["hinweise"]}
         namen = {k["id"]: k["name"] for k in b["kinder"]}
+        offen = []  # neu zu klärende Punkte mit ihrer Aktion: Die Oberfläche bietet danach „Wer übernimmt?“ an
         for h in b["hinweise"]:
             frueher = vorher_hinweise.get((h["kind"], h["text"]))
             if frueher is None:
@@ -537,6 +538,10 @@ def vorschau(vorher: dict, nachher: dict, tage: list[date], jetzt: datetime, ein
             elif frueher.get("detail") != h.get("detail"):
                 # Bleibt offen, aber aus neuem Grund (z. B. die gewählte Vertretung ist ebenfalls verhindert).
                 zeilen.append(f"Neu zu klären: {namen[h['kind']]} · {h['text']} – weiterhin offen, jetzt wegen: {h['detail']}")
+            else:
+                continue
+            if h.get("aktion"):
+                offen.append({"kind": h["kind"], "name": namen[h["kind"]], "text": h["text"], "aktion": dict(h["aktion"])})
         nachher_hinweise = {(h["kind"], h["text"]) for h in b["hinweise"]}
         for h in a["hinweise"]:
             if (h["kind"], h["text"]) not in nachher_hinweise:
@@ -564,7 +569,7 @@ def vorschau(vorher: dict, nachher: dict, tage: list[date], jetzt: datetime, ein
                         zeilen.append(f"{_name(nachher, person)} {wort} {kind['name']} um {uhr(zeit)} "
                                       f"während der Arbeitszeit {uhr(von)}–{uhr(bis)}: Abwesenheit mit der Arbeit klären.")
         if zeilen:
-            ergebnis.append({"datum": tag_.isoformat(), "titel": datum_lang(tag_), "aenderungen": zeilen})
+            ergebnis.append({"datum": tag_.isoformat(), "titel": datum_lang(tag_), "aenderungen": zeilen, **({"offen": offen} if offen else {})})
     return {"tage": ergebnis, "anzahl": sum(len(t["aenderungen"]) for t in ergebnis)}
 
 
