@@ -53,6 +53,15 @@ def _zeitpunkt(wert, ort: str) -> datetime:
         raise DatenFehler(f"{ort}: '{wert}' ist kein Zeitpunkt (JJJJ-MM-TTTHH:MM:SS)") from None
 
 
+def _essen_flag(wert, kind: str) -> bool:
+    """Ob das Essen dieses Kindes über MensaMax läuft; fehlt die Angabe, gilt ja."""
+    if wert is None:
+        return True
+    if not isinstance(wert, bool):
+        raise DatenFehler(f"Kind {kind}: 'essen' muss true oder false sein")
+    return wert
+
+
 def _text(wert, ort: str, pflicht: bool = True) -> str | None:
     if wert is None and not pflicht:
         return None
@@ -85,7 +94,9 @@ def pruefen(roh: dict) -> dict:
         raise DatenFehler("Datendatei: Objekt erwartet")
     try:
         personen = {p["id"]: {"id": p["id"], "name": _text(p["name"], "Person"), "art": p["art"]} for p in roh["personen"]}
-        kinder = [{"id": k["id"], "name": _text(k["name"], "Kind"), "kuerzel": _text(k["kuerzel"], "Kürzel")} for k in roh["kinder"]]
+        kinder = [{"id": k["id"], "name": _text(k["name"], "Kind"), "kuerzel": _text(k["kuerzel"], "Kürzel"),
+                   "essen": _essen_flag(k.get("essen"), k["id"])}
+                  for k in roh["kinder"]]
     except (KeyError, TypeError) as fehler:
         raise DatenFehler(f"Personen oder Kinder unvollständig: {fehler}") from None
     kind_ids = {k["id"] for k in kinder}

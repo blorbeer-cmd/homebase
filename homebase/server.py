@@ -1128,7 +1128,7 @@ def planung_als_json(z: "Zustand", person: str | None, rolle: str = ELTERN) -> d
     return {
         "aenderbar": True,
         "heute": heute,
-        "kinder": [{"id": k["id"], "name": k["name"]} for k in roh["kinder"]],
+        "kinder": [{"id": k["id"], "name": k["name"], "essen_aktiv": k.get("essen", True)} for k in roh["kinder"]],
         "personen": [{"id": p["id"], "name": p["name"], "art": p["art"]} for p in roh["personen"]],
         "rhythmus": bearbeiten,
         "rhythmen": versionen,  # alle Versionen: Vorlage passend zum gewählten Gültigkeitsdatum

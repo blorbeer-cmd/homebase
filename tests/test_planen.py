@@ -251,7 +251,7 @@ class PlanenApi(ServerTest):
     def test_fristen_werden_gespeichert_und_in_der_vorschau_genannt(self):
         krank = {"ausnahme": {"art": "krank", "kind": "jonas", "von": "2026-12-02", "bis": "2026-12-02"}}
         zeilen = self.json("POST", "/api/ausnahmen/vorschau", krank)["vorschau"]["tage"][0]["aenderungen"]
-        self.assertTrue(any("Abbestellfrist der Kita ist nicht hinterlegt" in z for z in zeilen))
+        self.assertTrue(any("Abbestellfrist ist nicht hinterlegt" in z for z in zeilen))
         self.json("PUT", "/api/einstellungen", {"abbestellen_tage_vorher": 1, "abbestellen_bis": "08:00"})
         zeilen = self.json("POST", "/api/ausnahmen/vorschau", krank)["vorschau"]["tage"][0]["aenderungen"]
         self.assertTrue(any("Abbestellen möglich bis Dienstag, 1.12. 08:00" in z for z in zeilen), zeilen)
@@ -534,10 +534,10 @@ class PlanenApi(ServerTest):
         self.json("PUT", "/api/einstellungen", {**self.json("GET", "/api/einstellungen"), "bestellen_tage_vorher": 1, "bestellen_bis": "08:14",
                                                 "abbestellen_tage_vorher": 2, "abbestellen_bis": "09:43"})
         v = self.json("POST", "/api/essen/vorschau", {"tage": [{"kind": "jonas", "datum": "2026-12-08"}]})
-        self.assertEqual(v["frist_regel"], "Bestellfrist der Kita: 1 Tag vorher bis 08:14 Uhr.")
+        self.assertEqual(v["frist_regel"], "Bestellfrist: 1 Tag vorher bis 08:14 Uhr.")
         self.assertEqual(v["kinder"][0]["tage"][0]["frist"], "Bestellen möglich bis Montag, 7.12. 08:14.")
         v = self.json("POST", "/api/essen/vorschau", {"aktion": "abbestellen", "tage": [{"kind": "jonas", "datum": "2026-12-08"}]})
-        self.assertEqual(v["frist_regel"], "Abbestellfrist der Kita: 2 Tage vorher bis 09:43 Uhr.")
+        self.assertEqual(v["frist_regel"], "Abbestellfrist: 2 Tage vorher bis 09:43 Uhr.")
 
     def test_planung_liefert_alle_rhythmus_versionen(self):
         planung = self.json("GET", "/api/planung")
@@ -961,7 +961,7 @@ class PlanenApi(ServerTest):
                                                            "bringen": "14:15"}, "anfrage_id": "grund-jonas-01"}, status=201)
         tag = self.json("GET", "/api/tag?datum=2026-12-07")["tag"]
         hinweis = next(h for h in tag["hinweise"] if h["kind"] == "jonas" and h["text"] == "Mittagessen prüfen")
-        self.assertIn("Kita-Zeit geändert", hinweis["detail"])
+        self.assertIn("Betreuungszeit geändert", hinweis["detail"])
 
     def test_umplanen_im_speicher_ohne_termin_ist_ein_datenfehler(self):
         z = self.zustand
@@ -1138,7 +1138,7 @@ class KalenderOhneStand(unittest.TestCase):
         next(k for k in roh["kalender"] if k["id"] == "familie")["abruf_fehler"] = True
         gestoert = daten.pruefen(roh)
         tag = ansicht.tag(gestoert, date(2026, 12, 1), gestoert["demo_jetzt"], Einstellungen(), ELTERN)
-        self.assertNotIn("Termin während der Kita-Zeit", json.dumps(tag["hinweise"], ensure_ascii=False))
+        self.assertNotIn("Termin während der Betreuungszeit", json.dumps(tag["hinweise"], ensure_ascii=False))
 
 
 KALENDER = [
@@ -1199,7 +1199,7 @@ class KinderterminInKitazeit(unittest.TestCase):
     def test_hinweis_mit_vorausgefuellter_ausnahme_fuer_alle_zugaenge(self):
         eltern = ansicht.tag(self.daten(), MO, JETZT, Einstellungen(), ELTERN)
         hinweis = next(h for h in eltern["hinweise"] if h["art"] == regeln.TERMIN_KITAZEIT)
-        self.assertEqual((hinweis["kind"], hinweis["text"]), ("anna", "13:00–14:00 · Termin während der Kita-Zeit"))
+        self.assertEqual((hinweis["kind"], hinweis["text"]), ("anna", "13:00–14:00 · Termin während der Betreuungszeit"))
         self.assertEqual(hinweis["aktion"], {"art": "frueher_abholen", "kind": "anna", "datum": "2026-12-07", "uhrzeit": "13:00"})
         self.assertFalse([h for h in eltern["hinweise"] if h["kind"] == "ben" and h["art"] == regeln.TERMIN_KITAZEIT])
         familie = ansicht.tag(self.daten(), MO, JETZT, Einstellungen(), FAMILIE)  # Küchentablet passt ebenfalls an

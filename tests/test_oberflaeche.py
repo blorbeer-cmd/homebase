@@ -663,7 +663,7 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(zeilen.nth(0).locator(".handy-wochen-termine").inner_text(), "16:30 Bibliothek · 19:00 Chorprobe (Stand veraltet)")
         # Dienstag: offene Punkte einzeln; gleiche Punkte beider Kinder in einer Zeile.
         self.assertIn("Mittagessen prüfen Mila & Jonas", zeile(1))
-        self.assertIn("Termin während der Kita-Zeit Jonas", zeile(1))
+        self.assertIn("Termin während der Betreuungszeit Jonas", zeile(1))
         # Mittwoch: Abweichung mit Uhrzeit und Notiz; Donnerstag: beide offenen Punkte, auffällig gefärbt.
         self.assertEqual(zeile(2), "Papa bringt · 09:00 Jonas · Frühstück zu Hause")
         self.assertEqual(zeilen.nth(3).locator(".handy-wochen-aenderung").count(), 2)
@@ -1719,11 +1719,11 @@ class OberflaecheA6(unittest.TestCase):
         seite.route("**/api/woche*", leerer_sonntag)
         ansicht_oeffnen(seite, "#/woche/2026-12-03")
         seite.locator(".tag .tag-kopf").first.wait_for()
-        self.warte_bis(seite, lambda: seite.get_by_text("Keine Kita, keine Termine").count() > 0, "leere Karte online")
+        self.warte_bis(seite, lambda: seite.get_by_text("Keine Betreuung, keine Termine").count() > 0, "leere Karte online")
         offline.append(True)
         seite.context.set_offline(True)
         seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
-        self.warte_bis(seite, lambda: seite.get_by_text("Keine Kita, keine Termine").count() == 0, "offline keine gesicherte leere Karte")
+        self.warte_bis(seite, lambda: seite.get_by_text("Keine Betreuung, keine Termine").count() == 0, "offline keine gesicherte leere Karte")
         seite.context.set_offline(False)
 
     def test_offener_handykalender_haelt_das_wiederverbinden_nicht_auf(self):
@@ -2111,7 +2111,7 @@ class OberflaecheA6(unittest.TestCase):
         text = seite.locator("main").inner_text()
         self.assertIn("Erinnerung (noch nicht aktiv)", text)
         self.assertNotIn("Erinnerungen werden noch nicht verschickt", text)
-        self.assertNotIn("Kita, Bringen, Abholen, Essen und Arbeitszeiten", text)
+        self.assertNotIn("Betreuung, Bringen, Abholen, Essen und Arbeitszeiten", text)
         self.assertNotIn("Kostet ein Essen mehr", text)  # Preisgrenze: Erklärung hinter dem „i“
 
     def test_datenabruf_trennt_kalender_und_mensamax(self):
@@ -2284,7 +2284,7 @@ class OberflaecheA6(unittest.TestCase):
         ansicht_oeffnen(seite, "#/tag/2026-12-01")
         seite.get_by_role("heading", name="Dienstag", exact=True).wait_for()
         # Nur der Hinweis der Tagesansicht (mit Aktion), nicht der kompakte aus der eben verlassenen Woche.
-        kitazeit = seite.locator("li.hinweis", has_text="Termin während der Kita-Zeit").filter(
+        kitazeit = seite.locator("li.hinweis", has_text="Termin während der Betreuungszeit").filter(
             has=seite.get_by_role("link", name="Ausnahme eintragen"))
         kitazeit.wait_for()
         self.assertIn("vorläufig: Familienkalender ist veraltet", kitazeit.inner_text())
@@ -2361,7 +2361,7 @@ class OberflaecheA6(unittest.TestCase):
         info.wait_for(state="hidden")
         seite.get_by_role("link", name="Vorheriger Tag").click()
         seite.get_by_role("heading", name="Sonntag", exact=True).wait_for()
-        self.assertNotIn("Keine Kita und keine Termine", tagesablauf.inner_text())
+        self.assertNotIn("Keine Betreuung und keine Termine", tagesablauf.inner_text())
         self.assertNotIn("Alles geregelt", tagesablauf.inner_text())
         self.assertIn("Datenstand ist unklar", tagesablauf.inner_text())
         morgen = seite.locator("section[aria-labelledby=morgen-titel]").inner_text()
@@ -2509,7 +2509,7 @@ class OberflaecheA6(unittest.TestCase):
         self.addCleanup(lambda: setattr(self.zustand, "einstellungen", type(self.zustand.einstellungen)()))
         seite.get_by_role("link", name="Profil").click()
         seite.get_by_role("navigation", name="Profil").get_by_role("link", name="Einstellungen").click()
-        seite.get_by_role("group", name="Kita-Fristen fürs Mittagessen").wait_for()  # Einstellungen in Gruppen
+        seite.get_by_role("group", name="Fristen fürs Mittagessen").wait_for()  # Einstellungen in Gruppen
         # Beispielbetrieb: keine Automatik-Karte und kein Rest wie der Text „null“ (Review PR #29)
         self.assertEqual(seite.locator("#automatik").count(), 0)
         self.assertNotIn("null", seite.locator("main").inner_text())
@@ -2684,6 +2684,22 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.get_by_text("Geändert", exact=True).count(), 0)
         self.assertIn("Mila 7:45–16:15", seite.get_by_role("button", name="Dienstag bearbeiten").inner_text())
 
+    def test_handy_essensfenster_listet_nur_kinder_mit_essen(self):
+        # Codex-Review PR #42: Auch das Essensfenster des Tages blendet ein Kind ohne Essen über MensaMax aus.
+        def ohne_essen(roh):
+            next(k for k in roh["kinder"] if k["id"] == "jonas")["essen"] = False
+        seite = self.persoenliche_handyseite(breite=360, hoehe=740, roh_aendern=ohne_essen)
+        ansicht_oeffnen(seite, "#/woche/2026-11-30")
+        donnerstag = seite.locator(".kuerzel-mini[data-datum='2026-12-03']")
+        donnerstag.wait_for()
+        self.assertEqual(donnerstag.locator(".marke").count(), 1)
+        donnerstag.tap()
+        fenster = seite.get_by_role("dialog", name="Essen · Donnerstag, 3. Dezember")
+        fenster.wait_for()
+        self.assertEqual(fenster.locator(".essen-tag-liste > li").count(), 1)
+        self.assertIn("Mila", fenster.inner_text())
+        self.assertNotIn("Jonas", fenster.inner_text())
+
     def test_wochenrhythmus_wischen_uebernimmt_die_offene_zeiteingabe(self):
         # Codex-Review PR #41: Wer eine Uhrzeit tippt und direkt auf dem fokussierten Feld wischt, verliert die Eingabe nicht.
         seite = self.persoenliche_handyseite(breite=360, hoehe=740)
@@ -2839,7 +2855,7 @@ class OberflaecheA6(unittest.TestCase):
         # Ein neuer Kita-Tag übernimmt die Werte des Tages davor statt fester Zeiten.
         seite.get_by_role("button", name="Woche", exact=True).click()
         seite.get_by_role("button", name="Samstag bearbeiten").click()
-        seite.get_by_label("Kita", exact=True).first.check()
+        seite.get_by_label("Betreuung", exact=True).first.check()
         self.assertEqual(seite.locator("#r-mila-abholen").input_value(), "16:15")
         # „Dieser Tag wie …“: Sonntag wie Montag (Kinder und Arbeitszeiten in einem Schritt).
         seite.get_by_role("button", name="Woche", exact=True).click()
@@ -2878,7 +2894,7 @@ class OberflaecheA6(unittest.TestCase):
         # Ausnahmen: später bringen mit Uhrzeit, ohne Browser-Zeitfeld; „815“ wird beim Vorschauen als 08:15 gesendet.
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
         seite.get_by_label("Art", exact=True).select_option("spaeter_bringen")
-        feld = seite.get_by_label("Kita ab")
+        feld = seite.get_by_label("Betreuung ab")
         self.assertEqual(feld.get_attribute("class"), "zeitfeld")
         feld.fill("815")
         seite.get_by_role("button", name="Vorschau anzeigen").click()
@@ -2899,7 +2915,7 @@ class OberflaecheA6(unittest.TestCase):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
         ansicht_oeffnen(seite, "#/tag/2026-12-01")
-        hinweis = seite.locator(".hinweis", has_text="Termin während der Kita-Zeit")
+        hinweis = seite.locator(".hinweis", has_text="Termin während der Betreuungszeit")
         hinweis.wait_for()
         self.assertIn("Kinderarzt (Vorsorge, erfunden)", hinweis.inner_text())
         hinweis.get_by_role("link", name="Ausnahme eintragen").click()
@@ -4251,13 +4267,13 @@ class OberflaecheA6(unittest.TestCase):
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
         liste = seite.locator("section[aria-labelledby='ausnahmen-titel']")
-        eintrag = liste.locator("li", has_text="Kita ab 09:00").filter(has_text="Mila")
+        eintrag = liste.locator("li", has_text="Betreuung ab 09:00").filter(has_text="Mila")
         meldungen = []
         seite.once("dialog", lambda d: (meldungen.append(d.message), d.dismiss()))
         eintrag.get_by_role("button", name="Löschen", exact=False).click()
         seite.wait_for_timeout(200)
         self.assertIn("gelten weiter", meldungen[0])
-        self.assertIn("Kita ab 08:30", meldungen[0].replace("\n", " ") + " ".join(liste.locator("li").all_inner_texts()))
+        self.assertIn("Betreuung ab 08:30", meldungen[0].replace("\n", " ") + " ".join(liste.locator("li").all_inner_texts()))
         self.assertNotIn("Danach gilt an diesen Tagen wieder der Wochenrhythmus", meldungen[0])
 
     def test_alte_antwort_401_beendet_neue_anmeldung_nicht(self):
