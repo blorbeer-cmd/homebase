@@ -717,6 +717,8 @@ dialog dd { margin: 0; font-weight: 600; }
   .kuerzel .marke, .appbar nav a, .profil-link, .tag-link, .stand-knopf { transition: background-color 0.15s, box-shadow 0.15s; }
 }
 .einstellungen .form-meldung, .einstellungen .ok-text { min-height: 0; }
+.automatik-warnungen .hinweis-liste { list-style: none; padding: 0; margin: 0; }
+.automatik-warnungen .hinweis-zeile { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin-block: var(--space-1); }
 .essen-tag .tag-link { align-self: start; }
 
 /* Woche: dieselben Karten wie in "Heute", aber ohne Linie und Punkte (spart Breite) */
@@ -1096,8 +1098,6 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
   .zeitraum-monat .handy-monatstage { touch-action: pan-y pinch-zoom; user-select: none; }
   .zeitraum-monat .handy-datum[data-im-zeitraum] { background: var(--lilac); color: var(--plum); border-radius: 0; }
   .persoenlicher-zugang main > .panel.zeitraum { padding: 0; border: 0; background: transparent; }
-  /* Ausnahmen: Liste zuerst, Formular auf eigener Seite */
-  .handy-neue-ausnahme { display: flex; align-items: center; justify-content: center; margin: var(--space-2) 0; }
   .persoenlicher-zugang main > .panel { padding: 0; border: 0; background: transparent; box-shadow: none; }
   .persoenlicher-zugang .ausnahmen { gap: 0; }
   .persoenlicher-zugang .ausnahmen > li { padding: var(--space-2) 0; border: 0; border-top: 1px solid var(--edge); border-radius: 0; background: transparent; }
@@ -1202,3 +1202,25 @@ input.zeitfeld { font-variant-numeric: tabular-nums; }
 .rhythmus-uebertragen fieldset { justify-self: stretch; }
 .rhythmus-tageliste { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
 .rhythmus-tag > .rhythmus-gruppe { grid-column: 1 / -1; margin: var(--space-2) 0 0; font-size: var(--text-m, 1rem); color: var(--muted-ink); }
+
+/* Ausnahmen (Wunsch des Nutzers vom 09.12.2026): Kalender, Ausnahmen der gewählten Tage und Filter der Liste */
+@media (min-width: 760px) {
+  .zeitraum-monat { margin: 0; padding: 0; border: 0; max-width: 26rem; }
+  .zeitraum-monat .handy-monatskopf h3 { flex: 1; margin: 0; font-size: 0.9375rem; }
+  .zeitraum-anzeige { margin: 0 0 var(--space-1); font-weight: 600; }
+  .zeitraum-monat .handy-datum[data-im-zeitraum] { background: var(--lilac); color: var(--plum); border-radius: 0; }
+}
+.ausnahmen-im-zeitraum { display: grid; gap: var(--space-2); }
+.ausnahmen-im-zeitraum h3 { margin: 0; }
+.ausnahmen-filter { display: grid; gap: var(--space-2) var(--space-3); grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: var(--space-3); }
+.ausnahmen-filter-fuss { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.ausnahmen-filter-fuss p { margin: 0; }
+.ausnahmen-filter .feld > :is(input, select) { min-width: 0; max-width: 100%; }
+@media (max-width: 359px) { .ausnahmen-filter { grid-template-columns: minmax(0, 1fr); } }
+section[aria-labelledby="ausnahmen-titel"] :is(.form-meldung, .ok-text) { min-height: 0; }
+/* Am Handy steht das Formular ohne Rahmen im Seitenrand: nur so bleiben die Kalendertage bei 320 px mindestens 44 px breit. */
+@media (max-width: 759px) {
+  .ausnahmen-seite > .panel:first-child { padding: 0; border: 0; background: transparent; box-shadow: none; }
+}
+.ausnahmen-filter > .problem { grid-column: 1 / -1; margin: 0; color: var(--berry); font-weight: 600; }
+.ausnahmen-filter > .problem:empty { display: none; }

@@ -60,13 +60,19 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
 - **PC und Tablet:** Tag/Woche, Datumsleiste und Titel stehen ab 1360 px Breite in einer Zeile, darunter in allen Ansichten (auch Küchentablet) gleich untereinander. Persönliche Zugänge am PC haben den
   Monatskalender mit Änderungsmarken fest als Spalte links (ab 1000 px Breite); das Küchentablet zeigt ihn nicht
   (gemeinsames Gerät). Im Tagesablauf steht der Kalender als Etikett am Termin und die Endzeit unter der Startzeit.
-- **Ausnahmen** (Organisieren) zeigen auf dem Handy zuerst die Liste der eingetragenen Ausnahmen
-  (flache Zeilen mit „Löschen“) und den Knopf „Neue Ausnahme eintragen“. Das Formular ist eine
-  eigene Seite mit „‹ Ausnahmen“ im Kopf; Tag oder Zeitraum wählt man im Monatskalender
-  (je nach Art ein Tipp oder Anfang und Ende), die Vorschau vor dem Speichern bleibt. Nach dem
-  Speichern landet man wieder in der Liste mit Rückmeldung. Hinweise mit „Ausnahme eintragen“
-  öffnen das Formular vorausgefüllt. Unter dem Feld „Notiz zum Kind“ steht, wer sie liest: bei
-  „Krank“ nur die Eltern, sonst auch das Küchentablet.
+- **Ausnahmen** (Organisieren, Wunsch des Nutzers vom 09.12.2026) sind eine Seite für Handy, Tablet und PC. Am PC steht
+  links das **Formular** („Ausnahme eintragen“) und rechts die **Liste** „Eingetragene Ausnahmen“; am Handy stehen beide
+  untereinander, der Kalender zuerst. Im Formular wählt man Tag oder Zeitraum nur im Monatskalender (je nach Art ein
+  Tipp oder Anfang und Ende; Tage mit einer Ausnahme tragen eine Marke, die Legende „Tag mit Ausnahme“ und denselben Text im zugänglichen Namen des Tages). Direkt
+  darunter zeigt „Ausnahmen am …“ bzw. „Ausnahmen vom … bis …“ nur zur Ansicht, was an den gewählten Tagen schon
+  eingetragen ist (Löschen gibt es nur in der Liste). Danach folgen Art, Person und die übrigen Felder; die Vorschau vor
+  dem Speichern bleibt. Nach dem Speichern bleibt man auf der Seite, die Liste ist aktualisiert und das Ergebnis steht
+  beim Formular. Die Liste lässt sich nach **Von/Bis** (Ausnahmen, die an diesen Tagen gelten), **Grund** und **Person**
+  filtern; liegt das Ende vor dem Beginn, nennen die Felder den Grund und der Zeitraum wird nicht angewendet; „n von m Ausnahmen“ und „Filter zurücksetzen“ erscheinen nur bei aktivem Filter, der Filter bleibt beim
+  Neuzeichnen (Löschen, Speichern) erhalten, ohne Treffer steht „Keine Ausnahme passt zu diesem Filter.“. Am Handy steht
+  das Formular ohne Rahmen im Seitenrand, damit die Kalendertage bei 320 px mindestens 44 px breit sind. Hinweise mit
+  „Ausnahme eintragen“ öffnen das Formular vorausgefüllt und springen dorthin. Unter dem Feld „Notiz zum Kind“ steht, wer
+  sie liest: bei „Krank“ nur die Eltern, sonst auch das Küchentablet.
 - Essenskürzel stehen neben **Tagesablauf**, die Bearbeitung bleibt beim Tagesablauf
   erreichbar. Die Endzeit eines Termins steht bei vorhandener Uhrzeit kleiner unter der
   Startzeit. Der Kalendername ist als farbiges Etikett sichtbar. Die immer gleiche
@@ -166,7 +172,7 @@ angegeben. Alle Textpaare erreichen mindestens 5:1 Kontrast (Prüfung 30.11.2026
 - **Gemeinsames Datum (Wunsch des Nutzers vom 08.12.2026):** Übersicht (Tag und Woche), Essen und Ausnahmen teilen sich das zuletzt gewählte Datum.
   Es steht in der Adresse (`#/tag/<datum>`, `#/woche/<datum>`, `#/organisieren/essen/<datum>`, `#/organisieren/ausnahmen/<datum>`), und die Reiter
   und Menüpunkte (Übersicht, Organisieren, Essen, Ausnahmen) führen mit diesem Datum weiter; Tag oder Woche bleibt, wie zuletzt gewählt.
-  „Heute“ setzt es zurück. Eine neue Ausnahme beginnt an diesem Tag. Ausnahmen haben keinen eigenen Datumswähler (die Liste gilt für alle Tage).
+  „Heute“ setzt es zurück. Eine neue Ausnahme beginnt an diesem Tag. Der Kalender im Ausnahmeformular wählt das Datum; die Filter der Liste sind davon unabhängig.
 - **Wochenansicht:** Der Zeitraum steht im Datumsfeld („30.11. – 6.12.“); rechts daneben steht nur, was offen ist. Das Feld öffnet beim Tippen
   den Kalender. Am PC öffnet die ganze Wochenkarte den Tag (Hover und Fokusrahmen zeigen das); Essenssymbole, Hinweise und Knöpfe in der Karte
   behalten ihre eigene Aktion.
