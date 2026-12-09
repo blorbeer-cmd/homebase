@@ -3493,15 +3493,15 @@ function terminUmplanen(t, ausloeser = null) {
   // Antworten nur für diese Öffnung übernehmen (gleiche Sitzung, Dialog nicht für einen anderen Termin neu geöffnet).
   const aktuell = () => sitzung === zustand.sitzung && dialog.isConnected && oeffnung === terminDialogNummer;
   const datum = el("input", { type: "date", id: "u-datum", value: t.datum, min: ERSTES_DATUM, max: LETZTES_DATUM });
-  const von = el("input", { type: "time", id: "u-von", value: t.start });
-  const bis = el("input", { type: "time", id: "u-bis", value: t.ende });
+  const von = zeitEingabe({ id: "u-von", wert: t.start });
+  const bis = zeitEingabe({ id: "u-bis", wert: t.ende });
   const dauer = el("p", { class: "small muted" });
   const meldung = el("p", { class: "form-meldung", role: "alert" });
   const vorschauBox = el("div", { class: "vorschau-box", "aria-live": "polite" });
   const speichern = el("button", { type: "button", class: "primary", disabled: true }, "Speichern");
   const abbrechen = kreuzKnopf("Abbrechen", { onclick: () => dialog.close() });
   const vorschauKnopf = el("button", { type: "button", class: "ghost", onclick: () => senden(false) }, "Vorschau anzeigen");
-  const werte = () => ({ datum: datum.value, von: von.value, bis: bis.value });
+  const werte = () => ({ datum: datum.value, von: zeitWert(von), bis: zeitWert(bis) });
   let stand = 0;
   let speichertGerade = false;
   // Während des Speicherns: nichts mehr ändern, nicht abbrechen, nicht doppelt speichern.
@@ -3523,8 +3523,8 @@ function terminUmplanen(t, ausloeser = null) {
   });
   let geprueft = null; // Werte der angezeigten Vorschau
   function dauerZeigen() {
-    const [vh, vm] = von.value.split(":").map(Number);
-    const [bh, bm] = bis.value.split(":").map(Number);
+    const [vh, vm] = zeitWert(von).split(":").map(Number);
+    const [bh, bm] = zeitWert(bis).split(":").map(Number);
     const min = bh * 60 + bm - (vh * 60 + vm);
     dauer.textContent = min > 0 ? `Dauer: ${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} min` : "Das Ende muss nach dem Beginn liegen.";
   }
@@ -3989,17 +3989,17 @@ function einstellungenKarte() {
       el("p", { class: "small muted" }, "Mehr Zeitraum = mehr gespeicherte Termine, auch Titel privater Kalender.")) : null,
     gruppe("Erinnerung (noch nicht aktiv)", null,
       el("label", { for: "e-erinnerung" }, "Erinnerung am Vortag um"),
-      feld("e-erinnerung", "erinnerung_vortag", "time", {})),
+      zeitEingabe({ id: "e-erinnerung", name: "erinnerung_vortag", required: true })),
     gruppe("Kita-Fristen fürs Mittagessen", "Leer lassen, solange die Frist nicht bekannt ist. Die Vorschau beim Planen nennt sie dann.",
       el("div", { class: "fristen" },
         el("div", { class: "feld" }, el("label", { for: "e-best-tage" }, "Bestellen: Tage vorher"),
           el("input", { id: "e-best-tage", name: "bestellen_tage_vorher", type: "number", min: 0, max: 14, step: 1, inputmode: "numeric" })),
         el("div", { class: "feld" }, el("label", { for: "e-best-bis" }, "Bestellen: bis Uhrzeit"),
-          el("input", { id: "e-best-bis", name: "bestellen_bis", type: "time" })),
+          zeitEingabe({ id: "e-best-bis", name: "bestellen_bis" })),
         el("div", { class: "feld" }, el("label", { for: "e-abb-tage" }, "Abbestellen: Tage vorher"),
           el("input", { id: "e-abb-tage", name: "abbestellen_tage_vorher", type: "number", min: 0, max: 14, step: 1, inputmode: "numeric" })),
         el("div", { class: "feld" }, el("label", { for: "e-abb-bis" }, "Abbestellen: bis Uhrzeit"),
-          el("input", { id: "e-abb-bis", name: "abbestellen_bis", type: "time" })))),
+          zeitEingabe({ id: "e-abb-bis", name: "abbestellen_bis" })))),
     meldung, status,
     el("div", { class: "actions links" }, el("button", { type: "submit", class: "primary" }, "Speichern"), speicherHilfe.knopf), speicherHilfe.absatz);
   const sitzung = zustand.sitzung;
@@ -4027,11 +4027,11 @@ function einstellungenKarte() {
       mensamax_max_alter_stunden: Number(form.mensamax_max_alter_stunden.value),
       kalender_max_alter_minuten: Number(form.kalender_max_alter_minuten.value),
       ...(form.kalender_zeitraum ? { kalender_zeitraum: form.kalender_zeitraum.value } : {}),
-      erinnerung_vortag: form.erinnerung_vortag.value,
+      erinnerung_vortag: zeitWert(form.erinnerung_vortag),
       bestellen_tage_vorher: form.bestellen_tage_vorher.value === "" ? null : Number(form.bestellen_tage_vorher.value),
-      bestellen_bis: form.bestellen_bis.value || null,
+      bestellen_bis: zeitWert(form.bestellen_bis) || null,
       abbestellen_tage_vorher: form.abbestellen_tage_vorher.value === "" ? null : Number(form.abbestellen_tage_vorher.value),
-      abbestellen_bis: form.abbestellen_bis.value || null,
+      abbestellen_bis: zeitWert(form.abbestellen_bis) || null,
     };
     try {
       const neu = await api("/api/einstellungen", { method: "PUT", body: JSON.stringify(geladen ? { ...werte, basis: geladen } : werte) });
@@ -5413,9 +5413,9 @@ function ausnahmeFormular(planung, vorgabe, { handy = false } = {}) {
   const startDatum = zustand.wahlDatum && erlaubtesDatum(zustand.wahlDatum) ? zustand.wahlDatum : planung.heute;
   const datum = el("input", { type: "date", value: startDatum, min: ERSTES_DATUM, max: LETZTES_DATUM, required: true });
   const datumBis = el("input", { type: "date", value: startDatum, min: ERSTES_DATUM, max: LETZTES_DATUM, required: true });
-  const zeitVon = el("input", { type: "time" });
-  const zeitBis = el("input", { type: "time" });
-  const uhrzeit = el("input", { type: "time" });
+  const zeitVon = zeitEingabe();
+  const zeitBis = zeitEingabe();
+  const uhrzeit = zeitEingabe();
   const bringt = auswahl(personenOptionen(planung, "unverändert"), "");
   const holt = auswahl(personenOptionen(planung, "unverändert"), "");
   const person = auswahl(personenOptionen(planung, "niemand – offen"), "");
@@ -5489,14 +5489,14 @@ function ausnahmeFormular(planung, vorgabe, { handy = false } = {}) {
     const daten = { art: art.value, [a.fuer === "kind" ? "kind" : "person"]: wer.value };
     if (a.zeitraum) Object.assign(daten, { von: datum.value, bis: datumBis.value });
     else daten.datum = datum.value;
-    if (art.value === "spaeter_bringen") Object.assign(daten, { bringen: uhrzeit.value, bringt: person.value || null });
-    if (art.value === "frueher_abholen") Object.assign(daten, { abholen: uhrzeit.value, holt: person.value || null });
+    if (art.value === "spaeter_bringen") Object.assign(daten, { bringen: zeitWert(uhrzeit), bringt: person.value || null });
+    if (art.value === "frueher_abholen") Object.assign(daten, { abholen: zeitWert(uhrzeit), holt: person.value || null });
     if (art.value === "zustaendigkeit") {
       if (bringt.value) daten.bringt = bringt.value;
       if (holt.value) daten.holt = holt.value;
     }
-    if (["nicht_verfuegbar", "laenger_arbeiten"].includes(art.value) && (zeitVon.value || zeitBis.value)) {
-      Object.assign(daten, { von: zeitVon.value, bis: zeitBis.value });
+    if (["nicht_verfuegbar", "laenger_arbeiten"].includes(art.value) && (zeitWert(zeitVon) || zeitWert(zeitBis))) {
+      Object.assign(daten, { von: zeitWert(zeitVon), bis: zeitWert(zeitBis) });
     }
     if (notiz.value.trim()) daten.notiz = notiz.value.trim();
     return daten;
@@ -5506,10 +5506,10 @@ function ausnahmeFormular(planung, vorgabe, { handy = false } = {}) {
     const a = AUSNAHME_ARTEN[art.value];
     if (!datum.value || (a.zeitraum && !datumBis.value)) return "Bitte das Datum angeben.";
     if (a.zeitraum && datumBis.value < datum.value) return "Das Ende liegt vor dem Beginn.";
-    if (!zeilen.uhrzeit.hidden && !uhrzeit.value) return "Bitte die Uhrzeit angeben.";
+    if (!zeilen.uhrzeit.hidden && !zeitWert(uhrzeit)) return "Bitte die Uhrzeit angeben.";
     if (art.value === "zustaendigkeit" && !bringt.value && !holt.value) return "Bitte angeben, wer bringt oder wer abholt.";
-    if (art.value === "laenger_arbeiten" && (!zeitVon.value || !zeitBis.value)) return "Bitte Beginn und Ende der zusätzlichen Arbeitszeit angeben.";
-    if (!zeilen.von.hidden && Boolean(zeitVon.value) !== Boolean(zeitBis.value)) return "Bitte Beginn und Ende angeben oder beides leer lassen.";
+    if (art.value === "laenger_arbeiten" && (!zeitWert(zeitVon) || !zeitWert(zeitBis))) return "Bitte Beginn und Ende der zusätzlichen Arbeitszeit angeben.";
+    if (!zeilen.von.hidden && Boolean(zeitWert(zeitVon)) !== Boolean(zeitWert(zeitBis))) return "Bitte Beginn und Ende angeben oder beides leer lassen.";
     return null;
   }
 
@@ -5746,6 +5746,48 @@ function zeitRaster() {
   return liste;
 }
 
+// Eine Uhrzeit-Eingabe für ganz homebase (statt des Browser-Zeitfelds, das je Gerät anders aussieht, AM/PM zeigen kann und
+// Tippen erschwert): Textfeld, immer 24 Stunden, Zifferntastatur am Handy, Vorschlagsliste im Viertelstundenraster.
+// „8“, „815“, „8:15“, „8.15“, „8 Uhr“ werden zu 08:00 bzw. 08:15. Eine Eingabe, die keine Uhrzeit ist, wird nicht übernommen:
+// Das Feld springt auf den letzten gültigen Wert zurück und nennt direkt darunter den Grund. `.value` ist leer oder „hh:mm“.
+function zeitEingabe({ wert = "", beschriftung = null, id = null, name = null, required = false, bei = null } = {}) {
+  zeitRaster();
+  const f = el("input", { type: "text", inputmode: "numeric", autocomplete: "off", autocapitalize: "off", spellcheck: "false",
+    enterkeyhint: "done", maxlength: "8", placeholder: "hh:mm", class: "zeitfeld", list: ZEIT_LISTE_ID, id, name, required,
+    value: wert || "", "aria-label": beschriftung });
+  let gueltig = wert || "";
+  let fehler = null;
+  const fehlerWeg = () => { fehler?.remove(); fehler = null; f.removeAttribute("aria-invalid"); f.removeAttribute("aria-describedby"); };
+  // Wert wurde von außen gesetzt (geladene Einstellung, Vorgabe): das ist der Wert, auf den ein Fehler zurückspringt.
+  f.addEventListener("focus", () => { gueltig = f.value.trim() === "" ? "" : (uhrzeitLesen(f.value) ?? gueltig); });
+  f.addEventListener("change", () => {
+    const roh = f.value.trim();
+    const zeit = roh === "" ? "" : uhrzeitLesen(roh);
+    if (zeit === null) {
+      f.value = gueltig;
+      if (!fehler) {
+        fehler = el("p", { class: "form-meldung zeit-fehler", role: "alert", id: `${f.id || "zeit"}-fehler-${++zeitFehlerNummer}` });
+        f.after(fehler);
+      }
+      fehler.textContent = "Bitte eine Uhrzeit wie 8:15 eingeben (Stunde 0–23, Minute 0–59).";
+      f.setAttribute("aria-invalid", "true");
+      f.setAttribute("aria-describedby", fehler.id);
+      return;
+    }
+    fehlerWeg();
+    gueltig = zeit;
+    f.value = zeit;
+    bei?.(zeit);
+  });
+  return f;
+}
+let zeitFehlerNummer = 0;
+// Wert eines Zeitfelds für das Senden: auch eine noch nicht bestätigte Eingabe („815“) gilt als 08:15.
+function zeitWert(f) {
+  const roh = f.value.trim();
+  return roh === "" ? "" : (uhrzeitLesen(roh) ?? roh);
+}
+
 function rhythmusKarte(planung) {
   const vorlage = planung.rhythmus || { gueltig_ab: planung.heute, kinder: {}, eltern: {} };
   const eltern = planung.personen.filter((p) => p.art === "elternteil");
@@ -5923,28 +5965,7 @@ function rhythmusKarte(planung) {
   const entwurfGeaendert = () => { geaendert = true; form.dataset.entwurf = ""; };
   const kopiereKindTag = (von, nach) => (von.kita ? { kita: true, ...kopieKita(von) } : { kita: false });
 
-  // Uhrzeit: Direkteingabe („8“, „815“, „8:15“, „8.15“) mit Vorschlagsliste im Viertelstundenraster statt des Browser-Zeitfelds.
-  // Eine Eingabe, die keine Uhrzeit ist, wird nicht übernommen: Das Feld springt auf den letzten gültigen Wert zurück und sagt warum.
-  function zeitFeld(wert, beschriftung, setzen) {
-    const f = el("input", { type: "text", inputmode: "numeric", autocomplete: "off", maxlength: "5", placeholder: "hh:mm", class: "zeitfeld",
-      list: ZEIT_LISTE_ID, value: wert || "", "aria-label": beschriftung || null });
-    let gueltig = wert || "";
-    f.addEventListener("change", () => {
-      const roh = f.value.trim();
-      const zeit = roh === "" ? "" : uhrzeitLesen(roh);
-      if (zeit === null) {
-        f.value = gueltig;
-        f.setCustomValidity?.("");
-        meldung.textContent = "Bitte eine Uhrzeit wie 8:15 eingeben (Stunde 0–23, Minute 0–59).";
-        return;
-      }
-      meldung.textContent = "";
-      gueltig = zeit;
-      f.value = zeit;
-      setzen(zeit);
-    });
-    return f;
-  }
+  const zeitFeld = (wert, beschriftung, setzen) => zeitEingabe({ wert, beschriftung, bei: setzen });
 
   function zeichneTagFelder() {
     const kinderFelder = planung.kinder.map((k) => {

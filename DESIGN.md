@@ -144,6 +144,12 @@ angegeben. Alle Textpaare erreichen mindestens 5:1 Kontrast (Prüfung 30.11.2026
   „Schließen“. Ein Tipp neben das Fenster oder Esc schließt es, genau wie das Kreuz. Ein Fenster, das gerade etwas speichert (Umplanen), schließt
   nicht. „Tag bearbeiten“ darf während eines Essensauftrags schließen: Der Auftrag läuft weiter, und das Fenster zeigt beim Öffnen
   „Wird gesendet …“ bzw. die Rückmeldung. Ein Tipp, der im Fenster beginnt (Text markieren), schließt es nicht.
+- **Uhrzeiten sind überall dasselbe Feld** (Wunsch des Nutzers vom 09.12.2026, `zeitEingabe` in `app.js`): ein Textfeld statt des
+  Browser-Zeitfelds, das je Gerät anders aussieht (12 Stunden mit AM/PM, Rad, Uhr), das Tippen erschwert und nicht einfügen lässt. Immer
+  24 Stunden („07:45“), Zifferntastatur am Handy (`inputmode="numeric"`), Vorschläge im Viertelstundenraster (Liste), Hinweistext „hh:mm“.
+  Eingaben wie „8“, „815“, „8:15“, „8.15“, „8 Uhr“ werden zu „08:00“ bzw. „08:15“. Eine ungültige Eingabe springt auf den letzten
+  gültigen Wert zurück, der Grund steht direkt unter dem Feld (`role="alert"`, `aria-invalid`). Jedes Feld hat ein Label oder einen
+  zugänglichen Namen. Ein neues Zeitfeld nimmt immer `zeitEingabe`, nie `input type="time"`; Datumsfelder bleiben `type="date"`.
 - **Zugang** (Profil): „Angemeldet“ und „Code ändern“ stehen links untereinander, „Darstellung“ rechts; keine Lücken im Raster.
 - **Hinweise hinter „i“ (Wunsch des Nutzers vom 08.12.2026):** Erklärungen stehen nicht als Dauertext in der Oberfläche, sondern hinter
   einem „i“ (Knopf mit Symbol, 44 px Berührungsfläche, `aria-expanded`) neben der Überschrift; der Text klappt darunter auf. **Sichtbar bleiben:**

@@ -2785,10 +2785,12 @@ class OberflaecheA6(unittest.TestCase):
         feld.fill("25:99")
         feld.dispatch_event("change")
         self.assertEqual(feld.input_value(), "07:45")
-        self.assertIn("Uhrzeit", seite.locator(".rhythmus .form-meldung").inner_text())
+        self.assertIn("Uhrzeit", seite.locator(".rhythmus .zeit-fehler").inner_text())
+        self.assertEqual(feld.get_attribute("aria-invalid"), "true")
         feld.fill("16:15")
         feld.dispatch_event("change")
-        self.assertEqual(seite.locator(".rhythmus .form-meldung").inner_text(), "")
+        self.assertEqual(seite.locator(".rhythmus .zeit-fehler").count(), 0)
+        self.assertIsNone(feld.get_attribute("aria-invalid"))
         # Montag auf gewählte Tage übertragen; gespeichert ist noch nichts.
         seite.get_by_role("button", name="Übertragen …").click()
         self.assertTrue(seite.get_by_role("button", name="Übertragen", exact=True).is_disabled())  # erst Tage wählen
@@ -2819,6 +2821,36 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.locator("#r-jonas-abholen").input_value(), "16:15")
         seite.get_by_role("button", name="Woche speichern").click()
         seite.get_by_text("Gespeichert. Gilt ab", exact=False).wait_for()
+
+    def test_alle_uhrzeitfelder_sind_dasselbe_textfeld(self):
+        # Wunsch des Nutzers vom 09.12.2026: Einstellungen, Umplanen und Ausnahmen nutzen dasselbe Feld wie der Wochenrhythmus.
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/profil/einstellungen")
+        seite.get_by_label("Bestellen: bis Uhrzeit", exact=True).wait_for()
+        for name in ("erinnerung_vortag", "bestellen_bis", "abbestellen_bis"):
+            feld = seite.locator(f"[name={name}]")
+            self.assertEqual((feld.get_attribute("type"), feld.get_attribute("inputmode"), feld.get_attribute("list")),
+                             ("text", "numeric", "zeit-raster"))
+        seite.get_by_label("Bestellen: bis Uhrzeit", exact=True).fill("730")
+        seite.get_by_label("Bestellen: bis Uhrzeit", exact=True).dispatch_event("change")
+        self.assertEqual(seite.get_by_label("Bestellen: bis Uhrzeit", exact=True).input_value(), "07:30")
+        seite.get_by_label("Abbestellen: bis Uhrzeit", exact=True).fill("abc")
+        seite.get_by_label("Abbestellen: bis Uhrzeit", exact=True).dispatch_event("change")
+        self.assertEqual(seite.get_by_label("Abbestellen: bis Uhrzeit", exact=True).input_value(), "")
+        self.assertIn("Uhrzeit", seite.locator(".zeit-fehler").inner_text())
+        self.assertEqual(seite.locator("input[type=time]").count(), 0)
+        # Ausnahmen: später bringen mit Uhrzeit, ohne Browser-Zeitfeld; „815“ wird beim Vorschauen als 08:15 gesendet.
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        seite.get_by_label("Art", exact=True).select_option("spaeter_bringen")
+        feld = seite.get_by_label("Kita ab")
+        self.assertEqual(feld.get_attribute("class"), "zeitfeld")
+        feld.fill("815")
+        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.locator(".vorschau-box").get_by_text("Vorschau:", exact=False).wait_for()
+        self.assertEqual(feld.input_value(), "08:15")
+        self.assertEqual(seite.locator(".zeit-fehler").count(), 0)
+        self.assertEqual(seite.locator("input[type=time]").count(), 0)
 
     def test_alte_rhythmus_adresse_leitet_um(self):
         self.planen_einrichten()
