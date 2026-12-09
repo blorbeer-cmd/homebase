@@ -5771,8 +5771,11 @@ function ausnahmeFilterPasst(a, f) {
 function ausnahmenListe(planung, namen) {
   const meldung = el("p", { class: "form-meldung", role: "alert" });
   const filter = zustand.ausnahmenFilter || (zustand.ausnahmenFilter = { ...AUSNAHMEN_FILTER_LEER });
-  const gruende = [...new Set([...Object.entries(AUSNAHME_ARTEN).filter(([, x]) => !x.alt).map(([w]) => w), ...planung.ausnahmen.map((a) => a.art)])];
-  const wer = [...planung.kinder, ...planung.personen].filter((p) => planung.ausnahmen.some((a) => (a.kind || a.person) === p.id));
+  // Der gewählte Grund und die gewählte Person bleiben Auswahl, auch wenn ihre letzte Ausnahme gelöscht wurde; sonst zeigte das Feld
+  // „Alle …“, während die Liste noch danach filtert.
+  const gruende = [...new Set([...Object.entries(AUSNAHME_ARTEN).filter(([, x]) => !x.alt).map(([w]) => w), ...planung.ausnahmen.map((a) => a.art),
+    ...(filter.art ? [filter.art] : [])])];
+  const wer = [...planung.kinder, ...planung.personen].filter((p) => p.id === filter.wer || planung.ausnahmen.some((a) => (a.kind || a.person) === p.id));
   const feldVon = el("input", { type: "date", id: "f-von", value: filter.von, min: ERSTES_DATUM, max: LETZTES_DATUM });
   const feldBis = el("input", { type: "date", id: "f-bis", value: filter.bis, min: ERSTES_DATUM, max: LETZTES_DATUM });
   const feldArt = auswahl([["", "Alle Gründe"], ...gruende.map((w) => [w, AUSNAHME_ARTEN[w]?.text || w])], filter.art, { id: "f-art" });
