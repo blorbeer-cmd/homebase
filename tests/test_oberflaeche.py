@@ -2684,6 +2684,22 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.get_by_text("Geändert", exact=True).count(), 0)
         self.assertIn("Mila 7:45–16:15", seite.get_by_role("button", name="Dienstag bearbeiten").inner_text())
 
+    def test_handy_essensfenster_listet_nur_kinder_mit_essen(self):
+        # Codex-Review PR #42: Auch das Essensfenster des Tages blendet ein Kind ohne Essen über MensaMax aus.
+        def ohne_essen(roh):
+            next(k for k in roh["kinder"] if k["id"] == "jonas")["essen"] = False
+        seite = self.persoenliche_handyseite(breite=360, hoehe=740, roh_aendern=ohne_essen)
+        ansicht_oeffnen(seite, "#/woche/2026-11-30")
+        donnerstag = seite.locator(".kuerzel-mini[data-datum='2026-12-03']")
+        donnerstag.wait_for()
+        self.assertEqual(donnerstag.locator(".marke").count(), 1)
+        donnerstag.tap()
+        fenster = seite.get_by_role("dialog", name="Essen · Donnerstag, 3. Dezember")
+        fenster.wait_for()
+        self.assertEqual(fenster.locator(".essen-tag-liste > li").count(), 1)
+        self.assertIn("Mila", fenster.inner_text())
+        self.assertNotIn("Jonas", fenster.inner_text())
+
     def test_wochenrhythmus_tageswechsel_per_tastatur_behaelt_den_fokus(self):
         # Codex-Review PR #30: Enter auf dem Pfeil blättert weiter; am Wochenrand landet der Fokus auf dem Titel.
         self.planen_einrichten()

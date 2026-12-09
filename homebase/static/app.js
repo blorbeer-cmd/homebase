@@ -1141,7 +1141,7 @@ function datenstand(tage, daten, offline) {
   }
   let letzterEssenAbruf = null, essenZuAlt = 0, essenFehler = 0, essenOhneStand = 0, quelle = "Essen";
   for (const tag of tage) {
-    for (const kind of tag.kinder) {
+    for (const kind of essenKinder(tag)) {
       const e = kind.essen;
       quelle = e.quelle;
       if (e.abgerufen && (!letzterEssenAbruf || e.abgerufen > letzterEssenAbruf)) letzterEssenAbruf = e.abgerufen;
@@ -2533,7 +2533,7 @@ function zeichneEssen(daten, offline) {
   } else if (eltern) {
     const offen = [];
     for (const tag of daten.tage) {
-      for (const k of tag.kinder) {
+      for (const k of essenKinder(tag)) {
         if (k.essen.hinweis_art === "essen_fehlt") offen.push({ tag, kind: k });
       }
     }
@@ -5244,7 +5244,7 @@ function essenTagInhalt(tag) {
   const huelle = document.getElementById("essen-dialog");
   const fokus = huelle.contains(document.activeElement) ? document.activeElement.dataset.fokus || null : null;
   document.getElementById("essen-titel").textContent = `Essen · ${tag.titel}`;
-  document.getElementById("essen-inhalt").replaceChildren(el("ul", { class: "essen-tag-liste" }, tag.kinder.map((kind) =>
+  document.getElementById("essen-inhalt").replaceChildren(el("ul", { class: "essen-tag-liste" }, essenKinder(tag).map((kind) =>
     el("li", {},
       el("span", { class: `marke ${kuerzelKlasse(kind.essen)}`, "aria-hidden": "true" }, kind.kuerzel,
         el("span", { class: "zeichen" }, ESSEN_ZEICHEN[kind.essen.status] || "?")),
