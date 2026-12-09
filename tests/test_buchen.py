@@ -1324,7 +1324,7 @@ class KlickablaufImBrowser(unittest.TestCase):
         portal = self.portal()
         portal.markierung = "neue-klasse"
         portal.zeichnen()
-        with self.assertRaisesRegex(mensamax.MensaMaxFehler, "Bestellmarkierung"):
+        with self.assertRaisesRegex(mensamax.SeitenFehler, "Markierung „= bereits bestellt“"):
             self.buchen(portal, {MONTAG: 380})
         self.assertEqual(portal.klicks, [])
 
