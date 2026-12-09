@@ -26,6 +26,7 @@ from homebase import access, daten, geheim, server, speicher, zugang
 from homebase.ansicht import ELTERN, FAMILIE
 from homebase.quellen import google_kalender
 from tests import test_familie, test_quellen
+from tests.hilfen import beruehrhoehe
 from tests.test_api import CODES
 from tests.test_quellen import JETZT, familie_roh
 
@@ -1177,6 +1178,19 @@ class FernzugangEinrichtenBrowser(unittest.TestCase):
         inhalt = json.loads(antwort.read().decode("utf-8"))
         verbindung.close()
         return antwort.status, inhalt
+
+    def test_verbinden_sieht_aus_wie_ein_knopf(self):
+        # Wunsch des Nutzers vom 08.12.2026: „Neu verbinden …“ war nicht als Knopf erkennbar (nur Überschriftenstil).
+        s = self.seite
+        s.goto(self.cf.adresse + "#/profil/quellen")
+        zeile = s.get_by_text("Verbinden …")
+        zeile.wait_for()
+        stil = zeile.evaluate("""e => { const c = getComputedStyle(e);
+            return { rand: c.borderTopWidth, ecke: c.borderTopLeftRadius, hoehe: c.height, fett: c.fontWeight }; }""")
+        self.assertEqual(stil, {"rand": "1px", "ecke": "8px", "hoehe": "40px", "fett": "600"})
+        self.assertGreaterEqual(beruehrhoehe(s, zeile), 44)
+        zeile.click()  # klappt auf
+        s.get_by_label("oder Inhalt einfügen").wait_for()
 
     def test_abgebrochener_abschluss_bleibt_als_meldung_stehen(self):
         # Review PR #31: Papa trennt und verbindet neu, während Mamas Abschluss bei Google eingelöst wird. Mamas Ansicht zeigt

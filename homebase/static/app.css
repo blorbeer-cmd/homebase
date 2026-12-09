@@ -37,13 +37,17 @@
   --space-5: 24px;
   --radius-s: 8px;
   --radius-m: 14px;
-  --touch: 44px;
+  --touch: 44px;   /* Mindestgröße jeder Berührungsfläche */
+  --knopf: 40px;   /* sichtbare Höhe eines Textknopfs; die Berührungsfläche reicht per ::before bis --touch */
+  --knopf-klein: 36px;
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
 
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
+/* Am PC die Scrollleiste immer reservieren: kurze und lange Seiten sind gleich breit. Schmale Fenster brauchen den Platz selbst. */
+@media (min-width: 760px) { html { scrollbar-gutter: stable; } }
 body {
   margin: 0;
   min-width: 0;
@@ -100,17 +104,19 @@ a { color: var(--plum); }
 .appbar-rechts { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-1); }
 .profil-link { padding: 0 var(--space-3); }
 /* Umschalter „Dashboard“ (große Übersicht für die Küche); gedrückt wie ein aktiver Reiter */
-.dashboard-knopf { min-height: var(--touch); padding: 0 var(--space-3); font-weight: 600; }
+.dashboard-knopf { padding: 0 var(--space-3); }
 .dashboard-knopf[aria-pressed="true"] { background: var(--lilac); color: var(--plum); }
 .profil-symbol { display: inline-flex; }
 .ghost, .primary, .nav-btn {
-  min-height: var(--touch); border-radius: var(--radius-s); padding: 0 var(--space-3);
-  border: 1px solid var(--edge); background: var(--sheet); cursor: pointer;
+  position: relative; min-height: var(--knopf); border-radius: var(--radius-s); padding: 0 var(--space-4);
+  border: 1px solid var(--edge); background: var(--sheet); cursor: pointer; font-weight: 600;
 }
-.nav-btn { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--ink); text-decoration: none; font-weight: 600; }
+/* Unsichtbare Verlängerung nach oben und unten (die 1 px Rand liegt außerhalb der Bezugsfläche): Die Berührungsfläche bleibt mindestens --touch hoch, auch wenn der Knopf selbst niedriger ist. */
+.ghost::before, .primary::before, .nav-btn::before { content: ""; position: absolute; inset: calc((var(--touch) - var(--knopf)) / -2 - 1px) -1px; }
+.nav-btn { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--ink); text-decoration: none; }
 .ghost:hover, .nav-btn:hover { background: var(--lilac); border-color: var(--plum); }
 .ghost:active, .nav-btn:active { background: var(--lilac); border-color: var(--plum); box-shadow: inset 0 2px 4px var(--shadow); }
-.primary { background: var(--plum); color: var(--on-plum); border-color: var(--plum); font-weight: 600; padding: 0 var(--space-5); }
+.primary { background: var(--plum); color: var(--on-plum); border-color: var(--plum); }
 .primary:active:not(:disabled) { box-shadow: inset 0 2px 4px var(--shadow); }
 .primary:disabled { background: var(--edge); border-color: var(--edge); color: var(--muted-ink); cursor: not-allowed; }
 @media (min-width: 760px) {
@@ -163,12 +169,27 @@ a { color: var(--plum); }
 }
 .stand-aktion ul { padding-left: var(--space-4); }
 .stand-aktion .problem { color: var(--berry); font-weight: 600; }
+/* Abrufe: Kalender und MensaMax sind zwei klar getrennte Blöcke; der Zeitraum steht im Block MensaMax. */
+.abruf-block { display: grid; gap: var(--space-2); }
+.abruf-block + .abruf-block { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--edge); }
+.abruf-titel, .stand-gruppe { margin: 0; font-size: var(--text-s); font-weight: 650; color: var(--muted-ink); text-transform: none; }
+.stand-gruppe { margin-top: var(--space-3); }
 .stand-aktion .abruf-gruppe { display: grid; gap: var(--space-2); justify-items: start; width: 100%; }
 .abruf-zeitraum { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .abruf-zeitraum select { min-height: var(--touch); max-width: 100%; }
 .abruf-gruppe .actions { margin: 0; }
 .panel[data-nur-lesen] { position: relative; }
 .panel[data-nur-lesen] > h2 { padding-inline-end: var(--touch); }
+/* „i“ neben einer Überschrift: sichtbar 24 px, 44 px Berührungsfläche, ohne die Zeile höher zu machen */
+.titel-zeile { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
+.titel-zeile > :is(h1, h2, h3, legend, label) { min-width: 0; }
+.info-knopf {
+  flex: none; display: inline-grid; place-items: center; width: var(--touch); height: var(--touch); margin: -10px;
+  padding: 0; border: 0; border-radius: var(--radius-s); background: transparent; color: var(--plum); cursor: pointer;
+}
+.info-knopf:hover, .info-knopf[aria-expanded="true"] { background: var(--lilac); }
+.info-text { margin: var(--space-2) 0 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--edge); border-radius: var(--radius-s); background: var(--paper); color: var(--ink); }
+.info-text[hidden] { display: none; }
 .kurzhilfe summary {
   position: absolute; inset: var(--space-2) var(--space-2) auto auto;
   display: grid; place-items: center; width: var(--touch); height: var(--touch);
@@ -184,6 +205,10 @@ a { color: var(--plum); }
 @keyframes dreht { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .icon-knopf[aria-busy="true"] .icon { animation: none; } }
 .abruf-einzel .problem { color: var(--berry); font-weight: 600; }
+/* Abbestellen: folgenreiche Aktion, deutlich als Knopf erkennbar (Fläche statt nur Rand) */
+.ghost.abbestellen { background: var(--rose); border-color: transparent; color: var(--berry); }
+.ghost.abbestellen:hover { background: var(--rose); border-color: var(--berry); }
+.ghost.abbestellen:disabled { background: var(--paper); border-color: var(--edge); color: var(--muted-ink); cursor: not-allowed; }
 .ghost[aria-disabled="true"] { background: var(--edge); color: var(--muted-ink); cursor: progress; }
 .ghost[aria-disabled="true"]:hover { background: var(--edge); border-color: var(--edge); }
 /* Hover öffnet über dieselbe Klasse "offen" (app.js), damit Escape ein offenes Fenster auch bei Mauszeiger darin schließt. */
@@ -255,6 +280,7 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
   gap: var(--space-2); margin-bottom: var(--space-3);
 }
+.tagesablauf-aktionen { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; justify-content: flex-end; }
 .meine-aufgaben { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
 .meine-aufgaben > li {
   display: grid; grid-template-columns: 3.5rem minmax(0, 1fr); gap: var(--space-2);
@@ -523,6 +549,8 @@ input.datum-wahl { width: auto; background: var(--sheet); }
 .timeline > li:only-child .t-achse::before { display: none; }
 .t-karte { margin: var(--space-1) 0 var(--space-2); }
 .timeline > li.offen .t-karte { background: var(--apricot); border-color: var(--alert); }
+/* Offenes steht als Karte nur unter „Zu klären“; im Tagesablauf des Tages bleibt es als farbiger Text ohne zweiten Kasten */
+.panel:not(.tag) .timeline > li.offen .t-karte { background: transparent; border-color: transparent; }
 /* Im Panel liegt der Tagesablauf auf der Fläche selbst: eine Linie je Eintrag statt Kasten im Kasten (offene bleiben amber) */
 .panel:not(.tag) .timeline > li:not(.offen):not(.entfaellt) .t-karte, .panel:not(.tag) .ganztags-karte:not(.offen):not(.entfaellt) { border-color: transparent; background: transparent; }
 /* Wochenkarten: ebenfalls ohne Kasten; der Kalenderstreifen links bleibt, offene und abgesagte Einträge behalten ihre Kennzeichnung */
@@ -560,7 +588,7 @@ input.datum-wahl { width: auto; background: var(--sheet); }
 .kompakt > li.termin { border-left-color: var(--plum); }
 .kompakt > li.kal-persoenlich { border-left-color: var(--muted-ink); }
 .kompakt > li.kal-grosseltern { border-left-color: var(--pine); }
-.kompakt > li.offen { background: var(--apricot); border-left-color: var(--alert); }
+.kompakt > li.offen { border-left-color: var(--alert); }  /* keine zweite Karte: die Aktion steht unter „Zu klären“ */
 .kompakt .k-zeit { font-weight: 650; font-variant-numeric: tabular-nums; padding-top: 2px; }
 .kompakt .t-icon { width: 24px; height: 24px; }
 .kompakt .icon { width: 14px; height: 14px; }
@@ -643,13 +671,19 @@ a.tag-link:hover { background: var(--lilac); color: var(--plum); }
 .profil-raster { display: grid; gap: var(--space-4); align-items: start; }
 @media (min-width: 760px) { .profil-raster { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .profil-raster .panel { display: grid; gap: var(--space-2); }
-.profil-raster .panel > h2 { margin-bottom: var(--space-1); }
+.profil-raster .panel > h2, .profil-raster .panel > .titel-zeile { margin-bottom: var(--space-1); }
+/* Zugang: „Angemeldet“ und „Code ändern“ untereinander links, „Darstellung“ rechts, ohne Lücken */
+@media (min-width: 760px) {
+  .zugang-raster { grid-template-rows: auto 1fr; }  /* Überhöhe der rechten Karte landet unter der linken Spalte, nicht zwischen den Karten */
+  .zugang-raster > :nth-child(2) { grid-column: 2; grid-row: 1 / span 2; }
+}
 .segment { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .segment legend { font-weight: 600; margin-bottom: var(--space-2); padding: 0; }
 .segment-option { position: relative; display: inline-flex; }
-.segment-option input { position: absolute; opacity: 0; inset: 0; margin: 0; width: 100%; height: 100%; cursor: pointer; }
+/* Das Radiofeld deckt die Auswahl ab und reicht oben und unten 2 px darüber hinaus: 44 px Berührungsfläche bei 40 px sichtbarer Höhe. */
+.segment-option input { position: absolute; opacity: 0; inset: 0; top: calc((var(--touch) - var(--knopf)) / -2); margin: 0; width: 100%; height: calc(100% + var(--touch) - var(--knopf)); cursor: pointer; }
 .segment-option label {
-  display: inline-flex; align-items: center; min-height: var(--touch); padding: 0 var(--space-4);
+  display: inline-flex; align-items: center; min-height: var(--knopf); padding: 0 var(--space-4);
   border: 1px solid var(--edge); border-radius: 999px; background: var(--sheet);
 }
 .segment-option input:checked + label { background: var(--plum); color: var(--on-plum); border-color: var(--plum); }
@@ -667,6 +701,8 @@ dialog::backdrop { background: var(--scrim); }
 dialog dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2) var(--space-4); margin: 0; }
 dialog dt { color: var(--muted-ink); }
 dialog dd { margin: 0; font-weight: 600; }
+/* Inhalt des Essensfensters: gleichmäßiger Abstand zwischen Angaben, Aktion und „Neu abrufen“ */
+#essen-inhalt > * + * { margin-top: var(--space-4); }
 
 @media (prefers-reduced-motion: no-preference) {
   .kuerzel .marke, .appbar nav a, .profil-link, .tag-link, .stand-knopf { transition: background-color 0.15s, box-shadow 0.15s; }
@@ -833,8 +869,9 @@ input[type="text"] {
 .dialog-abschnitt .hinweise { margin: 0; }
 .schnell { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
 .schnell > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
-.schnell-knoepfe { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-.nav-btn.klein, .primary.klein { padding: 0 var(--space-3); font-size: var(--text-s); }
+.schnell-knoepfe { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.klein { min-height: var(--knopf-klein); padding: 0 var(--space-3); font-size: var(--text-s); }
+.klein::before { inset: calc((var(--touch) - var(--knopf-klein)) / -2 - 1px) -1px; }
 
 /* Drei-Punkte-Menü */
 .t-karte.mit-menue { grid-template-columns: 32px minmax(0, 1fr) auto; }
@@ -897,6 +934,8 @@ input.datum-wahl { width: 10rem; }
 .view-nav { align-items: flex-start; }
 .datum-nav { min-height: var(--touch); align-items: center; }
 .datum-nav > * { height: var(--touch); }
+/* Datumszeile und Pfeile bleiben sichtbar 44 px hoch (DESIGN.md), auch wo sie außerhalb von .datum-nav stehen. */
+.nav-btn.pfeil, .nav-btn.jetzt { min-height: var(--touch); }
 
 /* Profil: Familie (Liste und Eintrag), Quellen, Einstellungen */
 .familie-layout { display: grid; gap: var(--space-4); align-items: start; }
@@ -939,12 +978,25 @@ fieldset.familie-aktionen { border-top: 1px solid var(--edge); padding-top: var(
 .familie-detail .form-meldung:empty, .familie-detail .ok-text:empty { display: none; }
 .gruppe { border: 1px solid var(--edge); border-radius: var(--radius-m); padding: var(--space-3); margin: 0; min-width: 0; display: grid; gap: var(--space-2); }
 .gruppe legend { font-weight: 650; padding: 0 var(--space-1); }
-.einstellungen-panel { max-width: 720px; }
+/* Einstellungen im Raster der Profil-Reiter: gleicher Abstand zwischen den Karten, Platz wird genutzt */
+.einstellungen-raster > .zeilen-link { grid-column: 1 / -1; margin-bottom: 0; }
+.einstellungen-raster .einstellungen-panel { max-width: none; }
 .einstellungen-gruppen { gap: var(--space-3); }
 .fristen { display: grid; gap: var(--space-2) var(--space-3); }
 @media (min-width: 560px) { .fristen { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .familie-google { display: grid; gap: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--edge); }
-.familie-details summary { min-height: var(--touch); display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.familie-details > summary {
+  position: relative; justify-self: start; display: inline-flex; align-items: center; gap: var(--space-2);
+  min-height: var(--knopf); padding: 0 var(--space-4); border: 1px solid var(--edge); border-radius: var(--radius-s);
+  background: var(--sheet); cursor: pointer; font-weight: 600; list-style: none;
+}
+.familie-details > summary::-webkit-details-marker { display: none; }
+.familie-details > summary::before { content: ""; position: absolute; inset: calc((var(--touch) - var(--knopf)) / -2 - 1px) -1px; }
+.familie-details > summary::after {
+  content: ""; width: 7px; height: 7px; margin-top: -3px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.familie-details[open] > summary::after { margin-top: 3px; transform: rotate(-135deg); }
+.familie-details > summary:hover, .familie-details[open] > summary { background: var(--lilac); border-color: var(--plum); }
 .familie-details { display: grid; gap: var(--space-2); }
 textarea {
   width: 100%; padding: var(--space-2) var(--space-3); font: inherit; color: inherit;

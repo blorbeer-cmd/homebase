@@ -21,7 +21,7 @@ from unittest import mock
 from homebase import daten, mensamax_sim, server, speicher, zugang
 from homebase.ansicht import ELTERN, FAMILIE
 
-from .hilfen import ansicht_oeffnen
+from .hilfen import ansicht_oeffnen, beruehrhoehe
 
 try:
     from playwright.sync_api import sync_playwright
@@ -130,7 +130,7 @@ class OberflaecheA6(unittest.TestCase):
                 elif persoenlich:
                     self.assertFalse(seite.locator("#handy-nav").is_visible())
                     seite.get_by_role("link", name="Nächster Tag").tap()
-                    seite.get_by_text("Dienstag, 1. Dezember", exact=True).wait_for()
+                    seite.wait_for_function("() => document.querySelector('.datum-wahl')?.value === '2026-12-01'")  # Datumsfeld im Kopf
                     self.assertLess(seite.get_by_role("heading", name="Meine Aufgaben").bounding_box()["y"], hoehe)
                 else:
                     self.assertIn("Stand unbekannt", bereich.inner_text())
@@ -138,10 +138,12 @@ class OberflaecheA6(unittest.TestCase):
                     self.assertEqual(seite.get_by_role("button", name="Tag bearbeiten").count(), 1)
                     self.assertEqual(seite.get_by_role("button", name="Dashboard").get_attribute("aria-pressed"), "true")
 
-    def persoenliche_handyseite(self, breite=320, hoehe=640, schema="light", uhr=False):
+    def persoenliche_handyseite(self, breite=320, hoehe=640, schema="light", uhr=False, roh_aendern=None):
         """Eigener Server mit persönlichen Zugängen (Beispieldaten, Datenordner); angemeldet als Mama am Handy."""
         ordner = self.enterContext(tempfile.TemporaryDirectory())
         roh = daten.roh_laden()
+        if roh_aendern:
+            roh_aendern(roh)
         d = daten.pruefen(roh)
         codes = {"mama": "ui-persoenlich-mama", "papa": "ui-persoenlich-papa"}
         z = server.Zustand(d, {FAMILIE: CODES[FAMILIE]}, d["demo_jetzt"], ordner,
@@ -164,6 +166,48 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("button", name="Anmelden").tap()
         seite.get_by_role("heading", name="Mein Tag", exact=True, level=1).wait_for()
         return seite
+
+    def test_uebersicht_zeigt_offene_punkte_einmal_und_beide_kinder_zusammen(self):
+        # Beide Kinder ohne Abholung am selben Tag: „Abholung offen“ steht einmal mit beiden Namen, nicht je Kind und nicht noch einmal
+        # unter „Meine Aufgaben“; der Kopf nennt Datum und Essenssymbole nicht zusätzlich (Wunsch des Nutzers vom 08.12.2026).
+        def ohne_abholung(roh):
+            for kind in roh["wochenrhythmus"][-1]["kinder"].values():
+                for tag in kind.values():
+                    if isinstance(tag, dict) and tag.get("kita"):
+                        tag["holt"] = None
+        for breite in (1366, 390):
+            with self.subTest(breite=breite):
+                seite = self.persoenliche_handyseite(breite=breite, hoehe=1000, roh_aendern=ohne_abholung)
+                seite.evaluate("location.hash = '#/tag/2026-12-01'")
+                seite.locator("#aufgaben-titel").wait_for()
+                aufgaben = seite.locator(".mein-tag")
+                abholung = aufgaben.locator(".hinweis", has_text="Abholung offen")
+                self.assertEqual(abholung.count(), 1)  # nicht je Kind
+                self.assertIn("Mila & Jonas · 15:00 · Abholung offen", abholung.inner_text())
+                self.assertEqual(aufgaben.get_by_role("link", name="Wer übernimmt?").count(), 1)
+                self.assertEqual(aufgaben.locator(".meine-aufgaben").count(), 0)  # nicht noch einmal als eigene Aufgabe
+                if breite > 900:
+                    kopf = seite.locator(".view-head")
+                    self.assertEqual(kopf.locator(".sub").count(), 0)  # Datum steht im Datumsfeld
+                    self.assertEqual(kopf.locator(".kuerzel-reihe").count(), 0)  # kein Essen im „Mein Tag“-Kopf
+                    self.assertEqual(seite.locator(".tagesablauf-kopf .kuerzel-reihe").count(), 1)
+                    # Der offene Eintrag im Tagesablauf bleibt Text ohne zweite Karte.
+                    hintergrund = seite.locator(".timeline > li.offen .t-karte").first.evaluate("e => getComputedStyle(e).backgroundColor")
+                    self.assertIn(hintergrund, ("rgba(0, 0, 0, 0)", "transparent"))
+
+    def test_wer_uebernimmt_traegt_die_angemeldete_person_ein(self):
+        def ohne_abholung(roh):
+            for kind in roh["wochenrhythmus"][-1]["kinder"].values():
+                for tag in kind.values():
+                    if isinstance(tag, dict) and tag.get("kita"):
+                        tag["holt"] = None
+        seite = self.persoenliche_handyseite(breite=1366, hoehe=1000, roh_aendern=ohne_abholung)
+        seite.evaluate("location.hash = '#/tag/2026-12-01'")
+        link = seite.locator(".mein-tag").get_by_role("link", name="Wer übernimmt?")
+        self.assertIn("person=mama", link.get_attribute("href"))
+        link.click()
+        seite.locator("#a-holt").wait_for()
+        self.assertEqual(seite.locator("#a-holt").input_value(), "mama")  # Mama ist eingetragen und kann es ändern
 
     def test_essen_am_handy_wie_die_uebersicht(self):
         for schema in ("light", "dark"):
@@ -275,7 +319,7 @@ class OberflaecheA6(unittest.TestCase):
         for tag in ("2026-11-30", "2026-12-05"):  # Codex-Review PR #8: Tagesknöpfe mindestens 44 px breit
             self.assertGreaterEqual(spalte.locator(f"[data-datum='{tag}']").bounding_box()["width"], 43.9)
         spalte.locator("[data-datum='2026-12-02']").click()
-        seite.get_by_text("Mittwoch, 2. Dezember", exact=True).wait_for()
+        seite.wait_for_function("() => document.querySelector('.datum-wahl')?.value === '2026-12-02'")  # Datumsfeld im Kopf
         self.assertEqual(spalte.locator("[data-ausgewaehlt]").get_attribute("data-datum"), "2026-12-02")
         # Die Woche nutzt dieselbe Spalte.
         seite.get_by_role("navigation", name="Tag oder Woche").get_by_role("link", name="Woche").click()
@@ -917,6 +961,83 @@ class OberflaecheA6(unittest.TestCase):
         self.warte_bis(seite, lambda: "Nicht bestellt" not in dialog.inner_text(), "Dialog ohne alten Essensstand")
         self.assertNotIn("Essen fehlt", dialog.inner_text())
         seite.context.set_offline(False)
+
+    def test_fenster_haben_kreuz_und_schliessen_beim_tipp_daneben(self):
+        # Alle Fenster gleich (Wunsch des Nutzers vom 08.12.2026): Kreuz statt Textknopf „Schließen“, Tipp neben das Fenster schließt.
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, 1366, 900, "light")
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Donnerstag, 3. Dezember")
+        dialog.wait_for()
+        kreuz = dialog.get_by_role("button", name="Schließen")
+        self.assertEqual(kreuz.inner_text().strip(), "")
+        self.assertEqual(dialog.get_by_role("button", name="Schließen").count(), 1)
+        box = dialog.bounding_box()
+        # Ein Tipp im Fenster schließt es nicht; ein Zug, der im Fenster beginnt und daneben endet, auch nicht (Text markieren).
+        seite.mouse.click(box["x"] + 20, box["y"] + box["height"] - 6)
+        self.assertTrue(dialog.is_visible())
+        seite.mouse.move(box["x"] + 30, box["y"] + box["height"] - 8)
+        seite.mouse.down()
+        seite.mouse.move(box["x"] + box["width"] + 40, box["y"] + box["height"] / 2)
+        seite.mouse.up()
+        self.assertTrue(dialog.is_visible())
+        seite.mouse.click(box["x"] + box["width"] + 40, box["y"] + box["height"] / 2)
+        dialog.wait_for(state="hidden")
+        # Auch das Umplanen-Fenster: Kreuz („Abbrechen“) und Tipp daneben.
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog.wait_for()
+        dialog.get_by_role("button", name="Aktionen für Zahnarzt Praxis Beispiel").click()
+        dialog.get_by_role("menuitem", name="Umplanen …").click()
+        umplanen = seite.get_by_role("dialog", name="Umplanen: Zahnarzt Praxis Beispiel")
+        umplanen.wait_for()
+        self.assertEqual(umplanen.get_by_role("button", name="Abbrechen").inner_text().strip(), "")
+        box = umplanen.bounding_box()
+        seite.mouse.click(box["x"] + box["width"] + 40, box["y"] + box["height"] / 2)
+        umplanen.wait_for(state="hidden")
+
+    def test_knoepfe_sind_40_px_hoch_mit_44_px_beruehrflaeche(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, 1366, 900, "light")
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        for name in ("Vorschau anzeigen", "Zurücksetzen", "Speichern"):
+            knopf = seite.get_by_role("button", name=name, exact=True)
+            self.assertEqual(knopf.bounding_box()["height"], 40, name)
+            self.assertGreaterEqual(beruehrhoehe(seite, knopf), 44, name)
+            self.assertEqual(knopf.evaluate("e => getComputedStyle(e).fontWeight"), "600", name)
+        ansicht_oeffnen(seite, "#/heute")
+        self.assertEqual(seite.get_by_role("button", name="Tag bearbeiten").first.bounding_box()["height"], 40)
+        # Review PR #37: Datumszeile und Pfeile bleiben sichtbar 44 px hoch; Auswahlschalter 40 px sichtbar mit 44 px Radiofläche.
+        for knopf in seite.locator(".datum-nav > .nav-btn").all():
+            self.assertEqual(knopf.bounding_box()["height"], 44)
+        ansicht_oeffnen(seite, "#/profil")
+        hell = seite.get_by_label("Hell", exact=True)
+        self.assertGreaterEqual(hell.bounding_box()["height"], 44)
+        self.assertEqual(seite.locator("label[for='schema-light']").bounding_box()["height"], 40)
+
+    def test_abbestellen_ist_eine_flaeche_mit_abstand_zum_text(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, 1366, 900, "light")
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        seite.locator("button.kuerzel").filter(has_text="M").first.evaluate("e => e.click()")
+        dialog = seite.get_by_role("dialog", name="Mila · Donnerstag, 3. Dezember")
+        dialog.wait_for()
+        knopf = dialog.get_by_role("button", name="Abbestellen …")
+        self.assertNotEqual(knopf.evaluate("e => getComputedStyle(e).backgroundColor"), "rgba(0, 0, 0, 0)")
+        oben = dialog.locator("dl").bounding_box()
+        self.assertGreaterEqual(knopf.bounding_box()["y"] - (oben["y"] + oben["height"]), 16)
+
+    def test_zugang_ordnet_die_karten_ohne_luecke(self):
+        seite = self.seite(ELTERN, 1366, 900, "light")
+        ansicht_oeffnen(seite, "#/profil")
+        seite.locator("section.panel").nth(2).wait_for()
+        angemeldet = seite.locator("section[aria-labelledby='konto-titel']").bounding_box()
+        code = seite.get_by_role("region", name="Persönlichen Code ändern").bounding_box() if seite.get_by_role("region", name="Persönlichen Code ändern").count() else seite.locator("section.panel").nth(2).bounding_box()
+        darstellung = seite.get_by_role("region", name="Darstellung").bounding_box()
+        self.assertEqual(angemeldet["x"], code["x"])
+        self.assertGreater(darstellung["x"], angemeldet["x"] + angemeldet["width"])
+        self.assertEqual(angemeldet["y"], darstellung["y"])
+        self.assertLessEqual(code["y"] - (angemeldet["y"] + angemeldet["height"]), 16)  # nur der Abstand zwischen Karten
 
     def test_tagesdialog_mit_offener_einzelvorschau_offline_gesperrt(self):
         self.planen_einrichten()
@@ -1926,7 +2047,7 @@ class OberflaecheA6(unittest.TestCase):
             with self.subTest(pfad=vorher):
                 ansicht_oeffnen(seite, vorher)
                 knopf = seite.locator(".handy-datumkopf").get_by_role("button", name="Heute", exact=True)
-                self.assertGreaterEqual(knopf.bounding_box()["height"], 44)
+                self.assertGreaterEqual(beruehrhoehe(seite, knopf), 44)
                 knopf.tap()
                 seite.locator(f"main[data-route='{heute}']").wait_for()
                 self.assertEqual(knopf.get_attribute("aria-current"), "date")
@@ -1957,6 +2078,52 @@ class OberflaecheA6(unittest.TestCase):
             self.assertTrue(knopf.is_visible())
             self.assertTrue(knopf.is_disabled())
         self.pruefe_ohne_ueberlauf(seite, "Datenabrufe im Beispielmodus")
+
+    def test_erklaerungen_stehen_hinter_dem_info_knopf(self):
+        seite = self.persoenliche_handyseite()
+        ansicht_oeffnen(seite, "#/profil/einstellungen")
+        knopf = seite.get_by_role("button", name="Hinweis anzeigen").first
+        knopf.wait_for()
+        self.assertEqual(knopf.get_attribute("aria-expanded"), "false")
+        text = seite.locator(f"#{knopf.get_attribute('aria-controls')}")
+        self.assertTrue(text.is_hidden())
+        self.assertGreaterEqual(min(*[knopf.bounding_box()[k] for k in ("width", "height")]), 44)
+        knopf.tap()
+        self.assertEqual(knopf.get_attribute("aria-expanded"), "true")
+        self.assertTrue(text.is_visible())
+        self.assertTrue(text.inner_text().strip())
+        knopf.tap()
+        self.assertTrue(text.is_hidden())
+        self.pruefe_ohne_ueberlauf(seite, "Info-Knopf in den Einstellungen")
+
+    def test_betriebsart_im_datenstand_steht_hinter_dem_info_knopf(self):
+        seite = self.persoenliche_handyseite()
+        seite.locator("#stand-knopf").tap()
+        knopf = seite.get_by_role("button", name="Hinweis zum Datenstand anzeigen")
+        self.assertEqual(knopf.get_attribute("aria-expanded"), "false")
+        self.assertNotIn("Beispieldaten · Uhrzeit der Demo", seite.locator("#stand-liste").inner_text())
+        knopf.tap()
+        self.assertIn("Beispieldaten · Uhrzeit der Demo", seite.locator("#stand-liste").inner_text())
+
+    def test_einstellungen_zeigen_nur_kurze_warnungen_statt_erklaertexte(self):
+        seite = self.persoenliche_handyseite(breite=1366, hoehe=900)
+        ansicht_oeffnen(seite, "#/profil/einstellungen")
+        seite.get_by_role("heading", name="Einstellungen", level=1).wait_for()
+        text = seite.locator("main").inner_text()
+        self.assertIn("Erinnerung (noch nicht aktiv)", text)
+        self.assertNotIn("Erinnerungen werden noch nicht verschickt", text)
+        self.assertNotIn("Kita, Bringen, Abholen, Essen und Arbeitszeiten", text)
+        self.assertNotIn("Kostet ein Essen mehr", text)  # Preisgrenze: Erklärung hinter dem „i“
+
+    def test_datenabruf_trennt_kalender_und_mensamax(self):
+        seite = self.persoenliche_handyseite()
+        seite.locator("#stand-knopf").tap()
+        kalender = seite.locator("#abruf-titel-kalender")
+        mensa = seite.locator("#abruf-titel-mensa")
+        self.assertTrue(kalender.is_visible())
+        self.assertTrue(mensa.is_visible())
+        self.assertLess(kalender.bounding_box()["y"], mensa.bounding_box()["y"])
+        self.assertEqual(seite.locator(".abruf-block").count(), 2)
 
     def pruefe_wochenkopf(self, seite, name, pfeile=None):
         """Der Wochentitel ist nie abgeschnitten oder überlagert; sichtbare Pfeile haben 44 px."""
@@ -2273,6 +2440,8 @@ class OberflaecheA6(unittest.TestCase):
 
         z.datenordner, z.iterationen = Path(ordner.name), 1000
         seite.reload()
+        # Folgen des Änderns stehen sichtbar beim Formular, nicht hinter einem „i“.
+        seite.get_by_text("Nach dem Ändern werden andere Geräte", exact=False).wait_for()
         seite.get_by_label("Bisheriger Code").fill(CODES[ELTERN])
         seite.get_by_label("Neuer Code (mindestens 8 Zeichen)").fill("ui-neuer-code-01")
         seite.get_by_label("Neuen Code wiederholen").fill("ui-anderer-code")
@@ -3022,6 +3191,21 @@ class OberflaecheA6(unittest.TestCase):
         self.assertIn("Jonas: Wird gesendet", dialog.inner_text())
         self.assertIn("Weitere Essensaktionen sind so lange gesperrt", dialog.inner_text())
         dialog.get_by_role("button", name="Schließen").click()
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        self.assertIn("Jonas: Wird gesendet", dialog.inner_text())
+        angehalten[0].continue_()
+        dialog.get_by_text("Unklar:").wait_for()
+        self.pruefe_jonas_unbekannt(dialog)
+
+    def test_tipp_neben_den_tagesdialog_waehrend_des_auftrags_verliert_nichts(self):
+        # Review PR #37: Der Auftrag läuft weiter; wie beim Kreuz zeigt der wieder geöffnete Dialog „Wird gesendet …“ und dann die Rückmeldung.
+        seite, dialog = self.tagesdialog_11()
+        angehalten = []
+        seite.route("**/api/essen/bestellen", lambda route: angehalten.append(route))
+        self.jonas_bestellen(dialog)
+        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        seite.mouse.click(2, 2)  # Abdunklung neben dem Fenster (am Handy ist es fast so breit wie die Seite)
+        dialog.wait_for(state="hidden")
         seite.get_by_role("button", name="Tag bearbeiten").click()
         self.assertIn("Jonas: Wird gesendet", dialog.inner_text())
         angehalten[0].continue_()
@@ -4232,7 +4416,7 @@ class OberflaecheA6(unittest.TestCase):
                 seite.locator("#a-art").wait_for()
                 seite.locator("#a-art").select_option("krank")
                 feld = seite.locator("#a-notiz").locator("xpath=..")
-                self.assertIn("nur für die Eltern", feld.inner_text())
+                self.assertIn("Nur für Eltern sichtbar", feld.inner_text())
                 seite.locator("#a-art").select_option("frueher_abholen")
                 self.assertIn("auf dem Küchentablet", feld.inner_text())
                 seite.locator("#a-notiz").fill("Notiz (erfunden)")

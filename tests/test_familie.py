@@ -416,6 +416,57 @@ class FamilieImBrowser(unittest.TestCase):
     def ohne_waagerechtes_scrollen(self, seite):
         self.assertLessEqual(seite.evaluate("document.documentElement.scrollWidth"), seite.evaluate("window.innerWidth"))
 
+    def test_eintrag_waehlen_laedt_nicht_neu_und_springt_nicht_nach_oben(self):
+        # Am PC stehen Liste und Eintrag nebeneinander: Ein Eintrag zu wählen oder zu wechseln darf weder „Lädt …“ zeigen noch die
+        # Seite nach oben springen lassen (Wunsch des Nutzers vom 08.12.2026).
+        seite = self.seite(1366)
+        seite.set_viewport_size({"width": 1366, "height": 500})
+        seite.get_by_role("heading", name="Familie", exact=True).wait_for()
+        seite.locator(".familie-liste a.familie-zeile").first.wait_for()
+        seite.wait_for_function("() => document.documentElement.scrollHeight > window.innerHeight + 300")
+        seite.evaluate("window.scrollTo(0, 300)")
+        seite.wait_for_function("() => window.scrollY === 300")
+        hoehe = seite.evaluate("window.scrollY")
+        self.assertGreater(hoehe, 0, "die Seite muss für diesen Test länger als das Fenster sein")
+        seite.evaluate("""() => { window.__laedt = 0;
+            new MutationObserver((m) => { if (document.getElementById("inhalt").textContent.includes("Lädt …")) window.__laedt += 1; })
+              .observe(document.getElementById("inhalt"), { childList: true, subtree: true }); }""")
+        for name in ("Anna", "Mama"):
+            # Klick per Skript: Playwright würde ein nicht sichtbares Ziel erst in den Blick scrollen und den Test verfälschen.
+            seite.locator(".familie-liste a.familie-zeile").filter(has_text=name).first.evaluate("e => e.click()")
+            seite.locator("#detail-titel").filter(has_text=name).wait_for()
+            self.assertEqual(seite.evaluate("window.scrollY"), hoehe, f"Seite sprang beim Wählen von {name}")
+        self.assertEqual(seite.evaluate("window.__laedt"), 0, "„Lädt …“ erschien beim Wechsel des Eintrags")
+
+    def test_scrollen_waehrend_des_abrufs_wird_nicht_zurueckgesetzt(self):
+        # Antwort kommt verzögert: Die weiterhin sichtbare Seite darf beim Eintreffen nicht auf die alte Position zurückspringen.
+        seite = self.seite(1366)
+        seite.set_viewport_size({"width": 1366, "height": 400})
+        seite.get_by_role("heading", name="Familie", exact=True).wait_for()
+        seite.locator(".familie-liste a.familie-zeile").first.wait_for()
+        seite.wait_for_function("() => document.documentElement.scrollHeight > window.innerHeight + 500")
+        seite.evaluate("""() => { const f = window.fetch;
+            window.fetch = (...a) => String(a[0]).includes("/api/familie") ? new Promise((r) => setTimeout(r, 700)).then(() => f(...a)) : f(...a);
+            window.scrollTo(0, 200); }""")
+        seite.wait_for_function("() => window.scrollY === 200")
+        seite.locator(".familie-liste a.familie-zeile").filter(has_text="Anna").first.evaluate("e => e.click()")
+        seite.evaluate("window.scrollTo(0, 450)")  # während der Abruf noch läuft
+        seite.wait_for_function("() => window.scrollY === 450")
+        seite.locator("#detail-titel").filter(has_text="Anna").wait_for()
+        self.assertEqual(seite.evaluate("window.scrollY"), 450)
+
+    def test_einstellungen_nutzen_das_raster_der_reiter(self):
+        seite = self.seite(1366, pfad="/#/profil/einstellungen")
+        seite.get_by_role("heading", name="Einstellungen", exact=True).wait_for()
+        karten = seite.locator(".einstellungen-raster > .panel")
+        self.assertEqual(karten.count(), 2)  # Einstellungen und automatische Bestellung (Lesebetrieb)
+        links, rechts = karten.nth(0).bounding_box(), karten.nth(1).bounding_box()
+        self.assertGreaterEqual(rechts["x"] - (links["x"] + links["width"]), 16, "Karten haben Abstand")
+        self.assertAlmostEqual(links["y"], rechts["y"], delta=1)  # nebeneinander statt links gestapelt
+        self.assertGreater(rechts["x"] + rechts["width"], 1000)  # die Breite wird genutzt
+        # Die Seite ist mit und ohne Scrollleiste gleich breit (kein Springen beim Wechsel der Reiter).
+        self.assertEqual(seite.evaluate("getComputedStyle(document.documentElement).scrollbarGutter"), "stable")
+
     def test_reiter_und_liste_mit_status(self):
         for breite in (375, 1366):
             with self.subTest(breite=breite):
@@ -1105,7 +1156,7 @@ class FamilieImBrowser(unittest.TestCase):
         seite.get_by_label("oder Inhalt einfügen").first.fill(json.dumps({"installed": {"client_id": "id", "client_secret": "x"}}))
         seite.get_by_role("button", name="Mit Google verbinden").first.click()
         seite.locator("a:focus", has_text="Google-Anmeldung öffnen").wait_for()  # Fokus auf dem Anmeldelink
-        self.assertIn("Warte auf die Anmeldung", seite.locator("#google-titel").locator("..").inner_text())
+        self.assertIn("Warte auf die Anmeldung", seite.locator("section:has(#google-titel)").inner_text())
         seite.once("dialog", lambda dialog: dialog.accept())
         seite.get_by_role("button", name="Trennen").first.click()
         seite.get_by_role("link", name="Google-Anmeldung öffnen").wait_for(state="detached")

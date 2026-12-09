@@ -13,7 +13,7 @@ from homebase import abruf, regeln, server, speicher as speicher_modul
 from homebase.quellen import konfiguration, mensamax
 
 from . import test_api
-from .hilfen import ansicht_oeffnen
+from .hilfen import ansicht_oeffnen, beruehrhoehe
 from .test_abrufzeitraum import GROESSEN, PFLICHT, AbrufenBasis
 from .test_quellen import JETZT, MO, woche, woche_geschlossen, zelle
 
@@ -1003,7 +1003,7 @@ class MensaMaxImBrowser(MensaMaxBasis):
         kasten = seite.locator("#mensa-abrufen").bounding_box()
         self.assertLessEqual(kasten["x"] + kasten["width"], breite)
         self.assertGreaterEqual(kasten["x"], 0)
-        self.assertGreaterEqual(kasten["height"], 44)  # Berührungsfläche
+        self.assertGreaterEqual(beruehrhoehe(seite, seite.locator("#mensa-abrufen")), 44)  # Berührungsfläche
 
     def test_knopf_ladezustand_ergebnis_und_neue_daten_per_tastatur(self):
         for groesse in ("handy", "pc"):

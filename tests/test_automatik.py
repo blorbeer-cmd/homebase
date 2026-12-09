@@ -1023,6 +1023,7 @@ class OberflaecheAutomatik(AutomatikBasis):
                 seite.get_by_role("button", name="Datenstand", exact=False).click()
                 info = seite.locator("#stand-info")
                 info.wait_for()
+                info.get_by_role("button", name="Hinweis zum Datenstand anzeigen").click()  # Betriebsart steht hinter dem „i“
                 if ein:
                     self.assertIn("bestellt homebase einmal je Woche automatisch", info.inner_text())
                 else:
