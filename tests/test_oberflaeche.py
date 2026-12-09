@@ -2523,7 +2523,7 @@ class OberflaecheA6(unittest.TestCase):
         montag = woche.get_by_role("listitem").first.inner_text()
         self.assertIn("Mama 8:00–14:00\narbeitet", montag)  # Arbeitszeiten in derselben Form wie die Kita-Zeiten
         self.assertIn("Papa 8:00–15:00\narbeitet", montag)
-        self.assertEqual(seite.locator("main input[type=time]").count(), 0)
+        self.assertEqual(seite.locator("main input.zeitfeld").count(), 0)
         speichern = seite.get_by_role("button", name="Woche speichern")
         nav = seite.locator("#handy-nav").bounding_box()
         self.assertLessEqual(speichern.bounding_box()["y"] + speichern.bounding_box()["height"], nav["y"] + 1)
@@ -2654,6 +2654,51 @@ class OberflaecheA6(unittest.TestCase):
         self.warte_bis(seite, lambda: "Arbeitszeit Papa, Mo" in seite.locator(".rhythmus .form-meldung").inner_text(), "Fehler Arbeitszeit")
         self.assertEqual(seite.evaluate("document.activeElement.id"), "r-papa-bis")
         self.sichtbar_pruefen(seite, seite.locator("#r-papa-bis"), "Arbeitsende")
+
+    def test_wochenrhythmus_uhrzeitfeld_versteht_direkteingabe_und_kopieren(self):
+        # Paket 7: Direkteingabe statt Browser-Zeitfeld, Werte übernehmen, Werktage übertragen, sinnvolle Werte für neue Kita-Tage.
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
+        seite.get_by_role("heading", name="Wochenrhythmus", exact=True).wait_for()
+        seite.get_by_role("button", name="Montag bearbeiten").click()
+        feld = seite.locator("#r-mila-abholen")
+        self.assertEqual(feld.get_attribute("type"), "text")
+        self.assertGreater(seite.locator("datalist#zeit-raster option").count(), 40)
+        # Eingaben werden zur Uhrzeit; Unsinn springt zurück und sagt warum.
+        for eingabe, erwartet in (("1615", "16:15"), ("8", "08:00"), ("7.45", "07:45")):
+            feld.fill(eingabe)
+            feld.dispatch_event("change")
+            self.assertEqual(feld.input_value(), erwartet)
+        feld.fill("25:99")
+        feld.dispatch_event("change")
+        self.assertEqual(feld.input_value(), "07:45")
+        self.assertIn("Uhrzeit", seite.locator(".rhythmus .form-meldung").inner_text())
+        feld.fill("16:15")
+        feld.dispatch_event("change")
+        self.assertEqual(seite.locator(".rhythmus .form-meldung").inner_text(), "")
+        # Montag auf Di–Fr übertragen (nach Bestätigung); gespeichert ist noch nichts.
+        seite.once("dialog", lambda d: d.accept())
+        seite.get_by_role("button", name="Auf Mo–Fr übertragen").click()
+        seite.get_by_text("gilt jetzt auch für", exact=False).wait_for()
+        seite.get_by_role("button", name="Woche", exact=True).click()
+        seite.get_by_role("button", name="Freitag bearbeiten").click()
+        self.assertEqual(seite.locator("#r-mila-abholen").input_value(), "16:15")
+        # Ein neuer Kita-Tag übernimmt die Werte des Tages davor statt fester Zeiten.
+        seite.get_by_role("button", name="Woche", exact=True).click()
+        seite.get_by_role("button", name="Samstag bearbeiten").click()
+        seite.get_by_label("Kita", exact=True).first.check()
+        self.assertEqual(seite.locator("#r-mila-abholen").input_value(), "16:15")
+        # „Übernehmen von“ ein anderer Tag: Sonntag von Freitag.
+        seite.get_by_role("button", name="Woche", exact=True).click()
+        seite.get_by_role("button", name="Sonntag bearbeiten").click()
+        seite.get_by_label("Kita", exact=True).first.check()
+        self.foto(seite, "wochenrhythmus-tag.png")
+        seite.locator("#r-mila-quelle").select_option("tag:mo")
+        seite.get_by_role("button", name="Übernehmen").first.click()
+        self.assertEqual(seite.locator("#r-mila-abholen").input_value(), "16:15")
+        seite.get_by_role("button", name="Woche speichern").click()
+        seite.get_by_text("Gespeichert. Gilt ab", exact=False).wait_for()
 
     def test_alte_rhythmus_adresse_leitet_um(self):
         self.planen_einrichten()

@@ -1154,3 +1154,8 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
 .automatik-ergebnisse { display: grid; gap: var(--space-2); min-width: 0; }
 .automatik-ergebnis summary { cursor: pointer; min-height: var(--touch); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
 .automatik-ergebnis ul { margin: 0; padding-left: var(--space-4); overflow-wrap: anywhere; }
+/* Wochenrhythmus: Werte übernehmen und auf Werktage übertragen */
+.rhythmus-uebernehmen { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.rhythmus-uebernehmen select { flex: 1 1 8rem; min-width: 0; }
+.rhythmus-uebertragen { display: flex; }
+input.zeitfeld { font-variant-numeric: tabular-nums; }
