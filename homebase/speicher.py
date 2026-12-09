@@ -15,10 +15,10 @@ import secrets
 import sqlite3
 import threading
 from contextlib import closing, contextmanager, nullcontext
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import daten as daten_modul, familie as familie_modul, regeln
+from . import bestandsvergleich, daten as daten_modul, familie as familie_modul, regeln
 from .quellen import konfiguration
 
 DATEI = "homebase.sqlite3"
@@ -86,6 +86,16 @@ CREATE TABLE IF NOT EXISTS abruf_essen (
     hinweis TEXT,
     konto TEXT,
     PRIMARY KEY (kind, datum, abgerufen)
+);
+CREATE TABLE IF NOT EXISTS hinweise (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    zeit TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    datum TEXT NOT NULL,
+    art TEXT NOT NULL,
+    text TEXT NOT NULL,
+    quittiert INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (kind, datum, art, text)
 );
 CREATE TABLE IF NOT EXISTS abruf_guthaben (
     kind TEXT NOT NULL,
@@ -463,6 +473,7 @@ class Speicher:
         with self.eine_transaktion(), self._verbindung() as db:
             if self._quellen_aus(self.familie())[0].get(kind) != konto:
                 return False
+            self._bestand_vergleichen(db, kind, tage, konto, zeit)
             for t in tage:
                 db.execute("INSERT OR REPLACE INTO abruf_essen VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                            (kind, t["datum"].isoformat(), zeit, t.get("status"), t.get("gericht"), t.get("preis_cent"),
@@ -471,6 +482,67 @@ class Speicher:
                 db.execute("INSERT OR REPLACE INTO abruf_guthaben VALUES (?, ?, ?, ?)", (kind, zeit, guthaben_cent, konto))
             self._version_erhoehen(db)
         return True
+
+    def _bestand_vergleichen(self, db, kind: str, tage: list[dict], konto: str, zeit: str) -> None:
+        """Vergleicht die neu gelesenen Tage mit dem letzten Stand dieses Kontos und merkt sich Hinweise (bestandsvergleich.py)."""
+        alt = {}
+        for datum, abgerufen, status, preis, hinweis in db.execute("""
+                SELECT e.datum, e.abgerufen, e.status, e.preis_cent, e.hinweis FROM abruf_essen e
+                WHERE e.kind = ? AND e.konto = ? AND e.datum BETWEEN ? AND ?
+                  AND e.abgerufen = (SELECT abgerufen FROM abruf_essen WHERE kind = e.kind AND datum = e.datum AND konto = e.konto
+                                     ORDER BY julianday(abgerufen) DESC LIMIT 1)""",
+                (kind, konto, min(t["datum"] for t in tage).isoformat(), max(t["datum"] for t in tage).isoformat())):
+            alt[datum] = {"abgerufen": abgerufen, "status": status, "preis_cent": preis, "hinweis": hinweis}
+        if not alt:
+            return
+        # Nur eigene Abbestellungen seit dem letzten Abruf des Tages erklären verschwundenes Essen (kein Alarm); eine eigene Bestellung nie.
+        eigene = set()
+        for datum, gesendet in db.execute(
+                "SELECT datum, gesendet FROM buchungen WHERE kind = ? AND gesendet IS NOT NULL AND aktion = 'abbestellen'", (kind,)):
+            a = alt.get(datum)
+            if a is not None and datetime.fromisoformat(gesendet).astimezone(timezone.utc) >= \
+                    datetime.fromisoformat(a["abgerufen"]).astimezone(timezone.utc):
+                eigene.add(datum)
+        for h in bestandsvergleich.vergleichen(alt, tage, eigene):
+            # Dasselbe Ereignis nur einmal; tritt es nach der Quittierung erneut auf, wird der Hinweis wieder geöffnet.
+            db.execute("INSERT INTO hinweise (zeit, kind, datum, art, text) VALUES (?, ?, ?, ?, ?) "
+                       "ON CONFLICT (kind, datum, art, text) DO UPDATE SET quittiert = 0, zeit = excluded.zeit WHERE quittiert = 1",
+                       (zeit, kind, h["datum"], h["art"], h["text"]))
+
+    def hinweise(self, offen: bool = True) -> list[dict]:
+        """Hinweise des Bestandsvergleichs, neueste zuerst; offen: nur nicht quittierte."""
+        with self._verbindung() as db:
+            zeilen = db.execute("SELECT id, zeit, kind, datum, art, text, quittiert FROM hinweise"
+                                + (" WHERE quittiert = 0" if offen else "") + " ORDER BY id DESC").fetchall()
+        return [dict(zip(("id", "zeit", "kind", "datum", "art", "text", "quittiert"), z)) for z in zeilen]
+
+    def hinweis_quittieren(self, hinweis_id: int) -> bool:
+        with self.sperre, self._verbindung() as db:
+            return db.execute("UPDATE hinweise SET quittiert = 1 WHERE id = ?", (hinweis_id,)).rowcount == 1
+
+    def seitencheck_laden(self) -> dict | None:
+        """Pause nach geänderter MensaMax-Seite: {"seit", "text"} oder None (Seite in Ordnung)."""
+        with self._verbindung() as db:
+            zeile = db.execute("SELECT wert FROM meta WHERE schluessel = 'seitencheck'").fetchone()
+        try:
+            wert = json.loads(zeile[0]) if zeile else None
+        except ValueError:
+            return {"seit": None, "text": "Der Zustand des Seitenchecks ist unlesbar."}  # im Zweifel pausiert
+        return wert if isinstance(wert, dict) and wert.get("text") else None
+
+    def seitencheck_setzen(self, text: str | None, jetzt: datetime) -> None:
+        """Merkt sich die Pause (text) oder hebt sie auf (None). Eine bestehende Pause behält ihren Beginn."""
+        with self.sperre, self._verbindung() as db:
+            if text is None:
+                db.execute("DELETE FROM meta WHERE schluessel = 'seitencheck'")
+                return
+            zeile = db.execute("SELECT wert FROM meta WHERE schluessel = 'seitencheck'").fetchone()
+            try:
+                alt = json.loads(zeile[0]) if zeile else None
+            except ValueError:
+                alt = None
+            seit = alt["seit"] if isinstance(alt, dict) and alt.get("seit") else jetzt.isoformat(timespec="seconds")
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('seitencheck', ?)", (json.dumps({"seit": seit, "text": text[:400]}),))
 
     def kalender_speichern(self, kalender_id: str, jetzt: datetime, termine: list[dict] | None = None,
                            von=None, bis=None, fehler: str | None = None, quelle: str | None = None,
