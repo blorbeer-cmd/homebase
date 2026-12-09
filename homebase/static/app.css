@@ -1050,12 +1050,23 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
 
 /* Organisieren in der kompakten Handyansicht (persönliche Zugänge): Kopf wie in der Übersicht, flache Zeilen */
 @media (max-width: 759px) {
+  /* Hell wie „Tag / Woche“: Text in normaler Größe, die Auswahl als kleine helle Fläche; die Berührungsfläche bleibt 44 px hoch.
+     Die Leiste ist damit niedriger als der Datumskopf darunter und wirkt nicht wie ein zweiter Kopf. */
   .persoenlicher-zugang main > .unter-reiter {
-    display: flex; width: 100%; margin: 0; padding: var(--space-1) 0; border: 0; border-bottom: 1px solid var(--edge);
+    display: flex; width: 100%; margin: 0; padding: 0; gap: 0; border: 0; border-bottom: 1px solid var(--edge);
     border-radius: 0; background: transparent;
   }
-  .persoenlicher-zugang main > .unter-reiter .umschalter-option { flex: 1 1 auto; padding-inline: var(--space-2); }
-  .persoenlicher-zugang main:has(> .unter-reiter + .handy-kopf) { padding-top: var(--space-1); }
+  .persoenlicher-zugang main > .unter-reiter .umschalter-option {
+    position: relative; isolation: isolate; flex: none; padding-inline: var(--space-2);
+    font-size: var(--text-s); font-weight: 400; background: transparent; box-shadow: none;
+  }
+  .persoenlicher-zugang main > .unter-reiter .umschalter-option::before {
+    content: ""; position: absolute; z-index: -1; inset: 9px var(--space-1); border-radius: 6px;
+  }
+  .persoenlicher-zugang main > .unter-reiter .umschalter-option:hover::before { background: var(--paper); }
+  .persoenlicher-zugang main > .unter-reiter .umschalter-option[aria-current="page"] { color: var(--plum); font-weight: 650; }
+  .persoenlicher-zugang main > .unter-reiter .umschalter-option[aria-current="page"]::before { background: var(--lilac); }
+  .persoenlicher-zugang main:has(> .unter-reiter + .handy-kopf) { padding-top: 0; }
   .handy-seitentitel { flex: 1; margin: 0; font-size: var(--text-xl); }
   /* Neben „Zurück“ bricht der Titel nicht mitten im Wort: passt er nicht daneben, steht er in einer eigenen Zeile */
   .handy-kopf.profil-kopf { flex-wrap: wrap; }
