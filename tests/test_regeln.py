@@ -489,19 +489,19 @@ class ReviewPr5(unittest.TestCase):
 
 
 class BetreuungUndEssenJeKind(unittest.TestCase):
-    """Paket 8: Betreuungsart ist nur Beschriftung; ohne „Essen über MensaMax“ ist für das Kind nie Essen geplant."""
+    """Paket 8: Ohne „Essen über MensaMax“ ist für das Kind nie Essen geplant."""
 
     def kinder(self, **ben):
         roh = roh_mit()
         roh["kinder"] = [dict(k, **(ben if k["id"] == "ben" else {})) for k in roh["kinder"]]
         return roh
 
-    def test_fehlende_angaben_gelten_als_kita_mit_essen(self):
+    def test_fehlende_angabe_gilt_als_essen_ueber_mensamax(self):
         d = daten.pruefen(roh_mit())
-        self.assertTrue(all(k["betreuung"] == "kita" and k["essen"] is True for k in d["kinder"]))
+        self.assertTrue(all(k["essen"] is True for k in d["kinder"]))
 
     def test_ungueltige_angaben_werden_abgelehnt(self):
-        for aenderung, text in (({"betreuung": "uni"}, "betreuung"), ({"essen": "ja"}, "essen")):
+        for aenderung, text in (({"essen": "ja"}, "essen"),):
             with self.subTest(aenderung=aenderung), self.assertRaisesRegex(daten.DatenFehler, text):
                 daten.pruefen(self.kinder(**aenderung))
 
@@ -524,10 +524,10 @@ class BetreuungUndEssenJeKind(unittest.TestCase):
         self.assertEqual(je_kind["ben"]["tage"][0]["art"], "ausgelassen")
         self.assertIn("nicht über MensaMax", je_kind["ben"]["tage"][0]["text"])
 
-    def test_tagesansicht_nennt_betreuungsart_und_ob_essen_aktiv_ist(self):
-        d = daten.pruefen(self.kinder(betreuung="schule", essen=False))
+    def test_tagesansicht_nennt_ob_essen_aktiv_ist(self):
+        d = daten.pruefen(self.kinder(essen=False))
         tag = ansicht.tag(d, MO, JETZT, EINST, ansicht.FAMILIE)
         ben = next(k for k in tag["kinder"] if k["id"] == "ben")
-        self.assertEqual((ben["betreuung"], ben["essen_aktiv"]), ("schule", False))
+        self.assertFalse(ben["essen_aktiv"])
         anna = next(k for k in tag["kinder"] if k["id"] == "anna")
-        self.assertEqual((anna["betreuung"], anna["essen_aktiv"]), ("kita", True))
+        self.assertTrue(anna["essen_aktiv"])

@@ -401,7 +401,7 @@ def essensstatus(plan: TagesPlan, eintrag: dict | None, jetzt: datetime, einstel
     if plan.essen_unklar and anbieter in (BESTELLT, NICHT_BESTELLT, ABBESTELLT, KEIN_ANGEBOT):
         # Geänderte Kita-Zeit: weder "Essen fehlt" noch stillschweigend "bestellt" – die Eltern entscheiden.
         return EssenErgebnis(anbieter, MITTAGESSEN_PRUEFEN, grund=(
-            f"Kita-Zeit geändert: zur Mittagszeit ({MITTAG_VON:%H:%M}–{MITTAG_BIS:%H:%M}) nicht in der Kita. "
+            f"Betreuungszeit geändert: zur Mittagszeit ({MITTAG_VON:%H:%M}–{MITTAG_BIS:%H:%M}) nicht in der Betreuung. "
             "Bitte entscheiden, ob das Kind mitisst."))
     if anbieter == BESTELLT:
         return EssenErgebnis(BESTELLT, None)

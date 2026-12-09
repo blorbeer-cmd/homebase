@@ -5,7 +5,7 @@ liegt im Datenordner (speicher.py, Schlüssel "familie") und ersetzt Personen, K
 Datei. Wochenrhythmus, Ausnahmen und abgerufene Stände bleiben unverändert gespeichert; beim Lesen
 werden sie an die aktuelle Familie angepasst:
 
-- Ein neues Kind hat an allen Tagen "keine Kita", bis der Wochenrhythmus gepflegt ist.
+- Ein neues Kind hat an allen Tagen "keine Betreuung", bis der Wochenrhythmus gepflegt ist.
 - Ein entferntes Kind verschwindet mit seinem Wochenrhythmus, seinen Ausnahmen und seinem Essensstand
   aus allen Ansichten (die Einträge bleiben gespeichert, kommen aber nicht zurück, weil ein neu
   angelegtes Kind eine neue Kennung bekommt).
@@ -20,7 +20,7 @@ import copy
 import re
 import secrets
 
-from .daten import BETREUUNGSARTEN, KALENDER_ARTEN, DatenFehler
+from .daten import KALENDER_ARTEN, DatenFehler
 from .regeln import WOCHENTAGE
 
 PERSONEN_ARTEN = ("elternteil", "grosseltern")
@@ -86,9 +86,8 @@ def familie_aus(roh: dict) -> dict:
     # Die Reihenfolge der Felder entspricht der Prüfung (eingabe_pruefen), damit gespeicherte und geladene Kinder gleich aussehen.
     kinder = []
     for k in copy.deepcopy(roh.get("kinder", [])):
-        k.setdefault("betreuung", "kita")
         k.setdefault("essen", True)
-        reihenfolge = ("id", "name", "kuerzel", "emails", "betreuung", "essen", "mensamax")
+        reihenfolge = ("id", "name", "kuerzel", "emails", "essen", "mensamax")
         kinder.append({**{f: k[f] for f in reihenfolge if f in k}, **{f: v for f, v in k.items() if f not in reihenfolge}})
     return {"personen": copy.deepcopy(roh.get("personen", [])), "kinder": kinder, "kalender": kalender}
 
@@ -123,10 +122,6 @@ def eingabe_pruefen(eingabe, alt: dict) -> dict:
         ort = f"Kind {nummer}"
         kind = {"id": _kennung(k.get("id"), "k", bekannt, vergeben, ort, {}), "name": _text(k.get("name"), ort),
                 "kuerzel": _text(k.get("kuerzel"), f"{ort}: Kürzel", 3), "emails": _emails(k.get("emails"), ort)}
-        betreuung = k.get("betreuung", "kita")
-        if betreuung not in BETREUUNGSARTEN:
-            raise DatenFehler(f"{ort}: Betreuung muss Kita, Schule oder Hort sein")
-        kind["betreuung"] = betreuung
         essen = k.get("essen", True)
         if not isinstance(essen, bool):
             raise DatenFehler(f"{ort}: Essen über MensaMax muss ja oder nein sein")

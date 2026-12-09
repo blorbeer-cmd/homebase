@@ -49,15 +49,14 @@ class Regeln(unittest.TestCase):
         tag = ansicht.tagesansicht(d, DONNERSTAG, JETZT, regeln.Einstellungen(), ansicht.ELTERN)
         self.assertEqual(len(tag["tag"]["kinder"]), 3)
 
-    def test_betreuungsart_und_essen_je_kind_werden_gespeichert_und_wirken(self):
-        # Paket 8: Alt-Daten ohne Angabe gelten als Kita mit Essen; ohne Essen über MensaMax wird das Kind nie abgerufen.
+    def test_essen_je_kind_wird_gespeichert_und_wirkt(self):
+        # Paket 8: Alt-Daten ohne Angabe gelten als Essen über MensaMax; ohne Essen über MensaMax wird das Kind nie abgerufen.
         e = eingabe(self.roh)
-        self.assertEqual((self.alt["kinder"][0]["betreuung"], self.alt["kinder"][0]["essen"]), ("kita", True))  # auch ohne Angabe in der Datei
-        self.assertNotIn("betreuung", self.roh["kinder"][0])
-        e["kinder"][1].update(betreuung="schule", essen=False, mensamax={"projekt": "P1", "einrichtung": "Schule", "benutzer": "ben-test"})
+        self.assertTrue(self.alt["kinder"][0]["essen"])  # auch ohne Angabe in der Datei
+        self.assertNotIn("essen", self.roh["kinder"][0])
+        e["kinder"][1].update(essen=False, mensamax={"projekt": "P1", "einrichtung": "Schule", "benutzer": "ben-test"})
         neu, d = self.speichern(e)
-        self.assertEqual((neu["kinder"][0]["betreuung"], neu["kinder"][0]["essen"]), ("kita", True))
-        self.assertEqual((neu["kinder"][1]["betreuung"], neu["kinder"][1]["essen"]), ("schule", False))
+        self.assertEqual((neu["kinder"][0]["essen"], neu["kinder"][1]["essen"]), (True, False))
         self.assertFalse(regeln.gueltiger_plan(d, "ben", DONNERSTAG).essen_geplant)
         self.assertTrue(regeln.gueltiger_plan(d, "anna", DONNERSTAG).essen_geplant)
         roh = familie.anwenden(self.roh, neu)
@@ -109,7 +108,6 @@ class Regeln(unittest.TestCase):
             (lambda e: e["kinder"][0].update(kuerzel="ABCD"), "Kürzel"),
             (lambda e: e["kinder"][0].update(id="fremd"), "unbekannte Kennung"),
             (lambda e: e["kinder"][0].update(name=" "), "Text fehlt"),
-            (lambda e: e["kinder"][0].update(betreuung="uni"), "Betreuung muss Kita, Schule oder Hort"),
             (lambda e: e["kinder"][0].update(essen="ja"), "Essen über MensaMax muss ja oder nein"),
             (lambda e: e["kinder"][0].update(mensamax={"projekt": "P"}), "Projekt, Einrichtung und Benutzer"),
             (lambda e: e.update(personen=[p for p in e["personen"] if p["art"] != "elternteil"]), "Elternteil"),
@@ -541,29 +539,28 @@ class FamilieImBrowser(unittest.TestCase):
         seite.get_by_text("Ben entfernt.").wait_for()
         self.assertNotIn("Ben", [k["name"] for k in self.api.lesen()["kinder"]])
 
-    def test_schule_ohne_essen_ueber_mensamax_blendet_essen_aus_und_nennt_die_betreuung(self):
+    def test_kind_ohne_essen_ueber_mensamax_blendet_essen_aus(self):
         # Paket 8: Betreuung (Kita, Schule, Hort) ist Beschriftung; ohne „Essen über MensaMax“ keine Essensanzeige für das Kind.
         seite = self.seite(1366)
         self.oeffnen(seite, "Ben")
-        self.assertEqual(seite.locator("#fd-betreuung").input_value(), "kita")
         self.assertTrue(seite.locator("#fd-essen").is_checked())
         self.assertGreater(seite.locator("#fd-projekt").count(), 0)
-        seite.locator("#fd-betreuung").select_option("schule")
+        self.assertEqual(seite.locator("#fd-betreuung").count(), 0)  # keine Auswahl der Betreuungsart (Wunsch vom 09.12.2026)
         seite.locator("#fd-essen").uncheck()
         seite.locator("#fd-projekt").wait_for(state="detached")  # die MensaMax-Felder verschwinden
         self.assertIn("kein Essen", seite.locator("main").inner_text())
         seite.get_by_role("button", name="Speichern", exact=True).click()
         seite.get_by_text("Gespeichert.").wait_for()
         ben = next(k for k in self.api.lesen()["kinder"] if k["name"] == "Ben")
-        self.assertEqual((ben["betreuung"], ben["essen"]), ("schule", False))
-        # Übersicht: nur noch Annas Essenskürzel; der Wochenrhythmus nennt die Schule und fragt kein Mittagessen ab.
+        self.assertFalse(ben["essen"])
+        # Übersicht: nur noch Annas Essenskürzel; der Wochenrhythmus fragt kein Mittagessen ab.
         ansicht_oeffnen(seite, "#/woche/2026-12-03")
         seite.locator("li.tag").nth(3).wait_for()
         self.assertEqual(seite.locator("li.tag").nth(3).locator("button.kuerzel").count(), 1)
         ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
         seite.get_by_role("button", name="Montag bearbeiten").click()
         ben_feld = seite.get_by_role("group", name="Ben")
-        self.assertEqual(ben_feld.get_by_label("Schule", exact=True).count(), 1)
+        self.assertEqual(ben_feld.get_by_label("Betreuung", exact=True).count(), 1)
         self.assertEqual(ben_feld.get_by_label("Isst mittags mit").count(), 0)
         anna_feld = seite.get_by_role("group", name="Anna")
         self.assertEqual(anna_feld.get_by_label("Isst mittags mit").count(), 1)

@@ -1740,12 +1740,8 @@ function ansichtUmschalter(aktiv, datum, heute) {
   ], aktiv);
 }
 
-const BETREUUNG_NAMEN = { kita: "Kita", schule: "Schule", hort: "Hort" };
-const BETREUUNG_OPTIONEN = Object.entries(BETREUUNG_NAMEN);
-// Betreuungsart eines Kindes als Wort (nur Beschriftung; Kinder ohne Angabe gelten als Kita).
-const betreuungName = (kind) => BETREUUNG_NAMEN[kind?.betreuung] || "Kita";
-// Gemeinsames Wort für mehrere Kinder: dieselbe Betreuungsart bei allen, sonst „Betreuung“.
-const betreuungWort = (kinder) => (new Set(kinder.map(betreuungName)).size === 1 ? betreuungName(kinder[0]) : "Betreuung");
+// Kita, Schule und Hort heißen in der Oberfläche einheitlich „Betreuung“ (Wunsch des Nutzers vom 09.12.2026).
+const BETREUUNG = "Betreuung";
 const RHYTHMUS_PFAD = "#/profil/einstellungen/wochenrhythmus";
 function organisierenTabs(aktiv) {
   const reiter = [["essen", "Essen", essenBereichPfad()]];
@@ -2130,7 +2126,7 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
 
 // Eine Tageszeile der Woche: Datum und Änderungen als Link zum Tag, daneben die Essenskürzel (eigene Knöpfe).
 // Ein unklarer Stand steht als „?“ am Datum (wie im Monatskalender) und einmal als Text über der Liste. Eine Zeile ohne
-// bekannte Änderung behauptet dann nicht „Kita wie geplant“, sondern nennt den unklaren Stand.
+// bekannte Änderung behauptet dann nicht „Betreuung wie geplant“, sondern nennt den unklaren Stand.
 // Ausnahmen eines Tages für die Wochenzeile am Handy: offene Punkte zuerst, dann Abwesenheiten, abweichendes Bringen und Abholen
 // und entfallene Termine. Gleiche Angaben mehrerer Kinder stehen in einer Zeile („Mila & Jonas“); die eigene Aufgabe heißt „Du“.
 function wochenAusnahmen(tag) {
@@ -2173,7 +2169,7 @@ function wochenAusnahmen(tag) {
 function handyWochenTag(tag, offline) {
   const ausnahmen = wochenAusnahmen(tag);
   const unklar = offline || tagStandUnklar(tag);
-  const ruhig = unklar ? "Stand unklar" : tag.kinder.some((k) => k.kita) ? `${betreuungWort(tag.kinder)} wie geplant` : `Keine ${betreuungWort(tag.kinder)}`;
+  const ruhig = unklar ? "Stand unklar" : tag.kinder.some((k) => k.kita) ? `${BETREUUNG} wie geplant` : `Keine ${BETREUUNG}`;
   const erreichbar = erlaubtesDatum(tag.datum);
   // Die Termine des Tages als eine leise Zeile (ganztägige zuerst, dann nach Uhrzeit); ein veralteter Termin sagt das am Eintrag.
   const termine = [...tag.termine].sort((x, y) => (x.ganztaegig ? "!" : x.start).localeCompare(y.ganztaegig ? "!" : y.start))
@@ -2222,7 +2218,7 @@ function ablaufEintraege(tag, kompakt, handy = false, etiketten = false) {
     if (b && (b.abweichung || b.offen)) {
       hinzu(`bringen|${b.zeit}|${b.person}|${b.offen}`, {
         art: "bringen", sort: b.zeit, zeit: b.zeit, offen: b.offen,
-        titel: b.offen ? "Bringen offen" : `${b.person} bringt · Kita ab ${b.zeit}`,
+        titel: b.offen ? "Bringen offen" : `${b.person} bringt · Betreuung ab ${b.zeit}`,
         notiz: kind.abweichung_notiz,
       }, kind.name);
     }
@@ -2301,7 +2297,7 @@ function tagesablauf(tag, offline, handy = false) {
   if (!eintraege.length) {
     return offline || tagStandUnklar(tag)
       ? el("p", { class: "muted small" }, "Datenstand ist unklar.")
-      : el("p", { class: "muted" }, `Keine ${betreuungWort(tag.kinder)} und keine Termine.`);
+      : el("p", { class: "muted" }, `Keine ${BETREUUNG} und keine Termine.`);
   }
   return zeitachse(eintraege, false, handy, !handy);
 }
@@ -2321,7 +2317,7 @@ function abholKarte(tag, offline, morgen = false, essensstand = false) {
     el("ul", { class: "kompakt" },
       abholen.map((e) => el("li", { class: zeilenKlasse(e) },
         el("span", { class: "k-zeit" }, e.zeit), eintragInhalt(e))),
-      ohneKita.length ? el("li", {}, el("span", { class: "k-zeit" }), eintragInhalt({ art: "zuhause", titel: `Keine ${betreuungWort(ohneKitaKinder)}`, meta: namenListe(ohneKita) })) : null),
+      ohneKita.length ? el("li", {}, el("span", { class: "k-zeit" }), eintragInhalt({ art: "zuhause", titel: `Keine ${BETREUUNG}`, meta: namenListe(ohneKita) })) : null),
     essensstand && essenKinder(tag).length ? el("div", {},
       el("h3", { class: "small muted abschnitt" }, "Mittagessen"),
       el("ul", { class: "essen-kinder" }, essenKinder(tag).map((kind) =>
@@ -2440,7 +2436,7 @@ function tagKarte(tag) {
     eintraege.length
       ? zeitachse(eintraege, true)
       : zustand.offlineAnzeige ? el("p", { class: "small muted" }, "Stand unbekannt")  // offline nie „keine Termine“
-      : (kalenderstandUnklar(tag) ? null : el("p", { class: "small muted" }, `Keine ${betreuungWort(tag.kinder)}, keine Termine`)),
+      : (kalenderstandUnklar(tag) ? null : el("p", { class: "small muted" }, `Keine ${BETREUUNG}, keine Termine`)),
     alltagErlaubt() && erlaubtesDatum(tag.datum) ? el("button", { type: "button", class: "tag-bearbeiten", onclick: () => tagBearbeiten(tag),
       "aria-label": `${tag.titel} bearbeiten` }, "Bearbeiten") : null);
 }
@@ -2780,7 +2776,7 @@ function zeitraumBestellen(daten) {
   const aktion = () => aktionen.find((a) => a.feld.checked).wert;
   const erklaeren = () => {
     erklaerung.textContent = aktion() === "bestellen"
-      ? "Alle Kita-Tage mit Mittagessen im Zeitraum. Freie, kranke und schon bestellte Tage werden ausgelassen."
+      ? "Alle Betreuungstage mit Mittagessen im Zeitraum. Freie, kranke und schon bestellte Tage werden ausgelassen."
       : "Alle bestellten Essen im Zeitraum abbestellen, z. B. für Urlaub.";
   };
   erklaeren();
@@ -2875,7 +2871,7 @@ function zeitraumAnzeige(v, anfrage, abbrechen) {
       el("details", {}, el("summary", {}, "Tage anzeigen"),
         el("ul", {}, k.tage.map((t) => el("li", { class: t.art === "pruefen" ? "neu-offen" : null }, `${t.titel}: ${t.text}`))))))),
     el("p", { class: "small muted" }, v.frist_regel
-      || `Die ${ab ? "Abbestellfrist" : "Bestellfrist"} der Kita ist nicht hinterlegt (Profil → Einstellungen).`),
+      || `Die ${ab ? "Abbestellfrist" : "Bestellfrist"} ist nicht hinterlegt (Profil → Einstellungen).`),
     meldung, el("div", { class: "actions links" }, knopf, abbrechenKnopf),
     el("p", { class: "small muted" }, echtGebucht(v) ? `Echtes MensaMax: Bestätigen ${ab ? "bestellt wirklich ab" : "bestellt wirklich"}.`
       : `Simulation mit Beispieldaten: Es wird nichts bei MensaMax ${ab ? "abbestellt" : "bestellt"}.`));
@@ -3043,7 +3039,7 @@ function ergebnisKarte(e) {
     gruppe("unklar", "?", `Unklar: ${e.unklar.length}`, e.unklar, (z) => z.grund),
     e.schon_bestellt || e.ohne_essen
       ? el("p", { class: "small muted" }, ab ? `Übersprungen: ${e.schon_bestellt} waren nicht bestellt.`
-        : `Übersprungen: ${e.schon_bestellt} schon bestellt, ${e.ohne_essen} ohne Essen (keine Kita, krank, Schließtag).`)
+        : `Übersprungen: ${e.schon_bestellt} schon bestellt, ${e.ohne_essen} ohne Essen (keine Betreuung, krank, Schließtag).`)
       : null,
     e.unklar.length ? el("p", { class: "small" }, `Unklare Tage nicht erneut ${ab ? "abbestellen" : "bestellen"}, sondern erst in MensaMax prüfen.`
       + (e.simulation === false ? " homebase liest sie bei MensaMax nach; solange stehen sie auf „Stand unbekannt“." : "")) : null,
@@ -3787,7 +3783,7 @@ function automatikKarte() {
   preisInfo.knopf.setAttribute("aria-controls", "a-preis-hinweis");
   const form = el("form", { class: "einstellungen", novalidate: true, "aria-labelledby": "automatik-titel" },
     ...mitInfo(el("h2", { id: "automatik-titel" }, "Essen automatisch bestellen"),
-      "Nur an Tagen mit Kita und Essen laut Wochenrhythmus und ohne Ausnahme (krank, Schließtag, isst nicht mit). "
+      "Nur an Tagen mit Betreuung und Essen laut Wochenrhythmus und ohne Ausnahme (krank, Schließtag, isst nicht mit). "
       + "homebase prüft jeden Tag einzeln und danach in MensaMax."),
     // Wirkung der Einstellung (kostenpflichtig): bleibt sichtbar (DESIGN.md, Hinweise hinter „i“)
     el("p", { class: "small muted" }, "Bestellt jeden Montag ab 6:30 Uhr automatisch, nur bestellen, nie abbestellen."),
@@ -4001,7 +3997,7 @@ function einstellungenKarte() {
     gruppe("Erinnerung (noch nicht aktiv)", null,
       el("label", { for: "e-erinnerung" }, "Erinnerung am Vortag um"),
       feld("e-erinnerung", "erinnerung_vortag", "time", {})),
-    gruppe("Kita-Fristen fürs Mittagessen", "Leer lassen, solange die Frist nicht bekannt ist. Die Vorschau beim Planen nennt sie dann.",
+    gruppe("Fristen fürs Mittagessen", "Leer lassen, solange die Frist nicht bekannt ist. Die Vorschau beim Planen nennt sie dann.",
       el("div", { class: "fristen" },
         el("div", { class: "feld" }, el("label", { for: "e-best-tage" }, "Bestellen: Tage vorher"),
           el("input", { id: "e-best-tage", name: "bestellen_tage_vorher", type: "number", min: 0, max: 14, step: 1, inputmode: "numeric" })),
@@ -4219,7 +4215,7 @@ async function zeichneFamilie(r) {
   if (!auswahl) {
     detail = el("section", { class: "panel familie-detail familie-leer" },
       ...mitInfo(el("p", { class: "muted nur-pc" }, "Wähle ein Kind, eine Person oder einen Kalender, um Angaben zu ändern."),
-        "Neue Kinder haben zunächst an keinem Tag Kita; den Wochenrhythmus unter Profil → Einstellungen pflegen. Termine erscheinen nach „Kalender abrufen“ beim Datenstand, das Essen nach „MensaMax abrufen“."));
+        "Neue Kinder haben zunächst an keinem Tag Betreuung; den Wochenrhythmus unter Profil → Einstellungen pflegen. Termine erscheinen nach „Kalender abrufen“ beim Datenstand, das Essen nach „MensaMax abrufen“."));
   } else {
     detail = familieDetail(geladen, auswahl, aktuell, rueckmeldung);
   }
@@ -4271,7 +4267,7 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
       el("p", { class: "state" }, "Diesen Eintrag gibt es nicht mehr. Er wurde vermutlich an einem anderen Gerät entfernt."));
   }
   const vorlage = () => {
-    if (typ === "kind") return { id: "neu-1", name: "", kuerzel: "", emails: [], betreuung: "kita", essen: true };
+    if (typ === "kind") return { id: "neu-1", name: "", kuerzel: "", emails: [], essen: true };
     if (typ === "person") return { person: { id: "neu-1", name: "", art: "elternteil", emails: [] }, kalender: [] };
     return { id: "neu-1", name: "", art: "familie", person: null, google_id: null };
   };
@@ -4500,8 +4496,6 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
       textFeld("fd-name", "Name", k.name, (v) => { k.name = v; }),
       textFeld("fd-kuerzel", "Kürzel (bis 3 Zeichen)", k.kuerzel, (v) => { k.kuerzel = v; }, { maxlength: 3 }),
       textFeld("fd-emails", "E-Mail-Adressen für Einladungen (optional)", emailsText(k.emails), (v) => { k.emails = emailsListe(v); }),
-      // Die Betreuungsart ist nur die Beschriftung (Kita, Schule, Hort); die Regeln sind gleich.
-      auswahlFeld("fd-betreuung", "Betreuung", BETREUUNG_OPTIONEN, k.betreuung || "kita", (v) => { k.betreuung = v; }),
       el("div", { class: "haken" }, essenKnopf, el("label", { for: "fd-essen" }, "Essen über MensaMax bestellen")),
       ...(k.essen === false
         ? [el("p", { class: "small muted" }, `Für ${k.name || "dieses Kind"} prüft und bestellt homebase kein Essen: kein Abruf, keine Bestellung, keine Automatik.`)]
@@ -5382,7 +5376,7 @@ async function zeichnePlanen(vorgabe = null, bereich = "ausnahmen") {
     ? [unterReiter("Profil", PROFIL_REITER, "einstellungen"), persoenlichesHandy()
       ? el("header", { class: "handy-kopf profil-kopf" }, zurueck, el("h1", { class: "handy-seitentitel" }, "Wochenrhythmus"))
       : el("div", { class: "view-head" }, el("div", {}, ...mitInfo(el("h1", {}, "Wochenrhythmus"),
-        "Die übliche Woche: Kita, Bringen, Abholen, Essen und Arbeitszeiten")), zurueck)]
+        "Die übliche Woche: Betreuung, Bringen, Abholen, Essen und Arbeitszeiten")), zurueck)]
     : handy ? [organisierenTabs(bereich), el("header", { class: "handy-kopf" },
     formularSeite ? el("a", { class: "handy-zurueck", href: ausnahmenBereichPfad() }, icon("links"), "Ausnahmen") : null,
     el("h1", { class: "handy-seitentitel" }, formularSeite ? "Neue Ausnahme" : "Ausnahmen"))]
@@ -5480,7 +5474,7 @@ function ausnahmeFormular(planung, vorgabe, { handy = false } = {}) {
     zeilen.bis.hidden = !a.zeitraum;
     if (kalender) { zeilen.datum.hidden = zeilen.bis.hidden = true; kalender.aktualisieren(a.zeitraum ? "Zeitraum" : "Tag"); }
     zeilen.uhrzeit.hidden = !["spaeter_bringen", "frueher_abholen"].includes(art.value);
-    zeilen.uhrzeit.querySelector("label").textContent = art.value === "spaeter_bringen" ? "Kita ab" : "Abholen um";
+    zeilen.uhrzeit.querySelector("label").textContent = art.value === "spaeter_bringen" ? "Betreuung ab" : "Abholen um";
     zeilen.person.hidden = zeilen.uhrzeit.hidden;
     zeilen.person.querySelector("label").textContent = art.value === "spaeter_bringen" ? "Wer bringt?" : "Wer holt ab?";
     zeilen.bringt.hidden = zeilen.holt.hidden = art.value !== "zustaendigkeit";
@@ -5639,7 +5633,7 @@ function ausnahmeFormular(planung, vorgabe, { handy = false } = {}) {
     }
   });
   anpassen();
-  // Vorausgefüllt aus einem Hinweis ("Termin während der Kita-Zeit"); alles bleibt änderbar.
+  // Vorausgefüllt aus einem Hinweis ("Termin während der Betreuungszeit"); alles bleibt änderbar.
   if (vorgabe && AUSNAHME_ARTEN[vorgabe.art] && !AUSNAHME_ARTEN[vorgabe.art].alt) {
     art.value = vorgabe.art;
     anpassen();
@@ -5668,7 +5662,7 @@ function vorschauAnzeige(vorschau) {
     vorschau.termin.bisher === vorschau.termin.neu ? `bleibt ${vorschau.termin.neu}` : `${vorschau.termin.bisher} → ${vorschau.termin.neu}`) : null;
   if (!vorschau.anzahl) {
     return el("div", {}, ...[termin, el("p", { class: "muted" }, vorschau.termin
-      ? "Auf Kita, Abholung und Essen wirkt sich das nicht aus." : "Vorschau: Am Plan ändert sich nichts.")].filter(Boolean));
+      ? "Auf Betreuung, Abholung und Essen wirkt sich das nicht aus." : "Vorschau: Am Plan ändert sich nichts.")].filter(Boolean));
   }
   return el("div", {}, ...[termin,
     el("h3", { class: "abschnitt" }, "Vorschau – das ändert sich"),
@@ -5683,7 +5677,7 @@ function ausnahmeText(a, namen) {
   const wer = namen[a.kind || a.person] || "";
   const zeitraum = a.datum ? datumKurz(a.datum) : `${datumKurz(a.von)}–${datumKurz(a.bis)}`;
   const details = [
-    a.bringen ? `Kita ab ${a.bringen}` : null, a.abholen ? `abholen ${a.abholen}` : null,
+    a.bringen ? `Betreuung ab ${a.bringen}` : null, a.abholen ? `abholen ${a.abholen}` : null,
     "bringt" in a ? `bringt: ${namen[a.bringt] || "offen"}` : null, "holt" in a ? `holt: ${namen[a.holt] || "offen"}` : null,
     a.datum && a.von ? `${a.von}–${a.bis}` : null,
   ].filter(Boolean).join(" · ");
@@ -5815,13 +5809,13 @@ function rhythmusKarte(planung) {
       const r = woche.kinder[k.id][t];
       // Ohne Essen über MensaMax (Angabe am Kind) steht kein „mit/ohne Essen“, und solche Kinder bilden eine eigene Gruppe.
       const essenWort = k.essen_aktiv === false ? null : (r.essen ? "mit Essen" : "ohne Essen");
-      const schluessel = r.kita ? JSON.stringify([r.bringen, r.bringt || null, r.abholen, r.holt || null, essenWort, betreuungName(k)]) : `frei-${betreuungName(k)}`;
+      const schluessel = r.kita ? JSON.stringify([r.bringen, r.bringt || null, r.abholen, r.holt || null, essenWort]) : "frei";
       if (!gruppen.has(schluessel)) gruppen.set(schluessel, { r, namen: [], kind: k, essenWort });
       gruppen.get(schluessel).namen.push(k.name);
     }
     const zeilen = [...gruppen.values()].map(({ r, namen: wer, kind: gk, essenWort }) => {
       const kopf = el("span", { class: "rhythmus-kinder" }, el("strong", {}, wer.join(" + ")),
-        r.kita ? ` ${uhr(r.bringen)}–${uhr(r.abholen)}` : ` keine ${betreuungName(gk)}`);
+        r.kita ? ` ${uhr(r.bringen)}–${uhr(r.abholen)}` : ` keine ${BETREUUNG}`);
       if (!r.kita) return kopf;
       return el("span", { class: "rhythmus-kindzeile" }, kopf, el("small", {}, [
         r.bringt ? `${namen[r.bringt] || "?"} bringt` : "Bringen offen",
@@ -5937,7 +5931,7 @@ function rhythmusKarte(planung) {
       });
       essen.addEventListener("change", () => { r.essen = essen.checked; });
       return el("fieldset", { class: "rhythmus-kind" }, el("legend", {}, k.name),
-        el("div", { class: "haken" }, kita, el("label", { for: `r-${k.id}-kita` }, betreuungName(k))), details);
+        el("div", { class: "haken" }, kita, el("label", { for: `r-${k.id}-kita` }, BETREUUNG)), details);
     });
     const elternFelder = eltern.map((p) => {
       const bloecke = woche.eltern[p.id][tag] || [];
@@ -5961,7 +5955,7 @@ function rhythmusKarte(planung) {
   const speichern = el("button", { type: "submit", class: "primary" }, "Woche speichern");
   const form = el("form", { class: "einstellungen", novalidate: true, "aria-labelledby": "rhythmus-titel" },
     ...mitInfo(el("h2", { id: "rhythmus-titel" }, "Woche bearbeiten"),
-      `Die übliche Woche: Kita-Zeiten, wer bringt und abholt, Mittagessen und Arbeitszeiten. Gespeicherte Versionen gelten ab: ${planung.versionen.map(datumKurz).join(", ") || "–"}`),
+      `Die übliche Woche: Betreuungszeiten, wer bringt und abholt, Mittagessen und Arbeitszeiten. Gespeicherte Versionen gelten ab: ${planung.versionen.map(datumKurz).join(", ") || "–"}`),
     feldZeile("Gilt ab", "r-ab", ab, "Ab diesem Tag gilt die neue Woche. Frühere Tage bleiben, wie sie waren."),
     vorlageHinweis, ansicht, meldung,
     el("div", { class: "actions links rhythmus-speichern" }, speichern), status);
