@@ -1202,6 +1202,7 @@ class MensaMaxImBrowser(MensaMaxBasis):
         seite = self.seite(test_api.ELTERN, "pc", adresse="#/heute")
         self.datenstand_oeffnen(seite)
         seite.locator("#stand-mensa-zeitraum").select_option("9")
+        seite.locator("#stand-knopf").click()  # Fenster schließen, es würde den Abrufknopf der Wochenansicht überdecken
         ansicht_oeffnen(seite, f"#/organisieren/essen/{letzte}")
         seite.locator("#mensa-zeitraum").wait_for()
         self.assertEqual(seite.locator("#mensa-zeitraum option").all_inner_texts(), ["1 Woche"])
