@@ -81,3 +81,24 @@ def beruehrhoehe(seite, ort):
         return [o, u];
     }""", [ort.element_handle(), mitte, kasten["y"], kasten["y"] + kasten["height"] - 1])
     return kasten["height"] + treffer[0] + treffer[1]
+
+
+def ausnahme_tage_waehlen(seite, von: str, bis: str | None = None) -> None:
+    """Wählt im Monatskalender des Ausnahmeformulars einen Tag (``von``) oder einen Zeitraum (``von`` bis ``bis``).
+
+    Datumsfelder gibt es dort nicht mehr (DESIGN.md, „Ausnahmen“); der Kalender ist der einzige Weg. Der Monat wird
+    bei Bedarf mit „Nächster Monat“ weitergeblättert, genau wie von Hand.
+    """
+    kalender = seite.locator("form .zeitraum-monat")
+
+    def antippen(tag: str) -> None:
+        ziel = kalender.locator(f"[data-datum='{tag}']:not([data-nachbarmonat])")
+        for _ in range(12):
+            if ziel.count():
+                break
+            kalender.get_by_role("button", name="Nächster Monat").click()
+        ziel.click()
+
+    antippen(von)
+    if bis and bis != von:
+        antippen(bis)
