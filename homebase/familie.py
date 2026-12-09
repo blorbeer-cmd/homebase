@@ -5,7 +5,7 @@ liegt im Datenordner (speicher.py, Schlüssel "familie") und ersetzt Personen, K
 Datei. Wochenrhythmus, Ausnahmen und abgerufene Stände bleiben unverändert gespeichert; beim Lesen
 werden sie an die aktuelle Familie angepasst:
 
-- Ein neues Kind hat an allen Tagen "keine Kita", bis der Wochenrhythmus gepflegt ist.
+- Ein neues Kind hat an allen Tagen "keine Betreuung", bis der Wochenrhythmus gepflegt ist.
 - Ein entferntes Kind verschwindet mit seinem Wochenrhythmus, seinen Ausnahmen und seinem Essensstand
   aus allen Ansichten (die Einträge bleiben gespeichert, kommen aber nicht zurück, weil ein neu
   angelegtes Kind eine neue Kennung bekommt).
@@ -81,8 +81,15 @@ def familie_aus(roh: dict) -> dict:
     """Personen, Kinder und Kalender (nur Zuordnung, ohne Abrufstand) aus Rohdaten."""
     kalender = [{k: v for k, v in kal.items() if k in ("id", "name", "art", "person", "google_id", "google_konto")}
                 for kal in roh.get("kalender", [])]
-    return {"personen": copy.deepcopy(roh.get("personen", [])), "kinder": copy.deepcopy(roh.get("kinder", [])),
-            "kalender": kalender}
+    # Betreuung und Essen haben immer einen Wert (ältere Dateien kennen sie nicht): So ändert sich ein Kind beim ersten
+    # Speichern nicht „von allein“, und die Oberfläche zeigt nie ein leeres Feld.
+    # Die Reihenfolge der Felder entspricht der Prüfung (eingabe_pruefen), damit gespeicherte und geladene Kinder gleich aussehen.
+    kinder = []
+    for k in copy.deepcopy(roh.get("kinder", [])):
+        k.setdefault("essen", True)
+        reihenfolge = ("id", "name", "kuerzel", "emails", "essen", "mensamax")
+        kinder.append({**{f: k[f] for f in reihenfolge if f in k}, **{f: v for f, v in k.items() if f not in reihenfolge}})
+    return {"personen": copy.deepcopy(roh.get("personen", [])), "kinder": kinder, "kalender": kalender}
 
 
 def eingabe_pruefen(eingabe, alt: dict) -> dict:
@@ -115,6 +122,10 @@ def eingabe_pruefen(eingabe, alt: dict) -> dict:
         ort = f"Kind {nummer}"
         kind = {"id": _kennung(k.get("id"), "k", bekannt, vergeben, ort, {}), "name": _text(k.get("name"), ort),
                 "kuerzel": _text(k.get("kuerzel"), f"{ort}: Kürzel", 3), "emails": _emails(k.get("emails"), ort)}
+        essen = k.get("essen", True)
+        if not isinstance(essen, bool):
+            raise DatenFehler(f"{ort}: Essen über MensaMax muss ja oder nein sein")
+        kind["essen"] = essen
         mm = k.get("mensamax")
         if mm:
             if not isinstance(mm, dict):

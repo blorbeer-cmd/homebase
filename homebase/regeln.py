@@ -149,6 +149,8 @@ def regelplan(daten: dict, kind: str, tag: date) -> TagesPlan:
         return TagesPlan(kind=kind, datum=tag, plan_bekannt=False)
 
     regel = version["kinder"][kind][wochentag_kuerzel(tag)]
+    # Ohne Essen über MensaMax (Angabe am Kind) ist nie Essen geplant, egal was im Wochenrhythmus steht.
+    mit_essen = next((k.get("essen", True) for k in daten.get("kinder", []) if k["id"] == kind), True)
     return TagesPlan(
         kind=kind,
         datum=tag,
@@ -158,7 +160,7 @@ def regelplan(daten: dict, kind: str, tag: date) -> TagesPlan:
         bringt=regel.get("bringt"),
         abholen=regel.get("abholen"),
         holt=regel.get("holt"),
-        essen_geplant=regel["kita"] and regel.get("essen", False),
+        essen_geplant=regel["kita"] and regel.get("essen", False) and mit_essen,
     )
 
 
@@ -399,7 +401,7 @@ def essensstatus(plan: TagesPlan, eintrag: dict | None, jetzt: datetime, einstel
     if plan.essen_unklar and anbieter in (BESTELLT, NICHT_BESTELLT, ABBESTELLT, KEIN_ANGEBOT):
         # Geänderte Kita-Zeit: weder "Essen fehlt" noch stillschweigend "bestellt" – die Eltern entscheiden.
         return EssenErgebnis(anbieter, MITTAGESSEN_PRUEFEN, grund=(
-            f"Kita-Zeit geändert: zur Mittagszeit ({MITTAG_VON:%H:%M}–{MITTAG_BIS:%H:%M}) nicht in der Kita. "
+            f"Betreuungszeit geändert: zur Mittagszeit ({MITTAG_VON:%H:%M}–{MITTAG_BIS:%H:%M}) nicht in der Betreuung. "
             "Bitte entscheiden, ob das Kind mitisst."))
     if anbieter == BESTELLT:
         return EssenErgebnis(BESTELLT, None)

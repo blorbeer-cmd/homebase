@@ -234,7 +234,7 @@ main { overflow-x: clip; }
 .login { max-width: 420px; margin: 8vh auto 0; display: grid; gap: var(--space-3); }
 .login .panel { display: grid; gap: var(--space-3); }
 label { font-weight: 600; }
-input[type="password"], input[type="number"], input[type="time"], input[type="date"] {
+input[type="password"], input[type="number"], input.zeitfeld, input[type="date"] {
   width: 100%; min-height: var(--touch); padding: 0 var(--space-3);
   border: 1px solid var(--field-edge); border-radius: var(--radius-s); background: var(--paper);
 }
@@ -634,6 +634,15 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   border-radius: var(--radius-s); color: var(--ink); text-decoration: none; line-height: 1.15;
 }
 a.tag-link:hover { background: var(--lilac); color: var(--plum); }
+/* Wochenkarte am PC: Die ganze Karte öffnet den Tag (Wunsch des Nutzers vom 08.12.2026). Der Link spannt sich über die Karte;
+   Essenssymbole, Hinweise und Knöpfe darin behalten ihre eigene Aktion (liegen darüber). */
+.tag { position: relative; }
+.tag:has(a.tag-link) { cursor: pointer; }
+.tag a.tag-link::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-m); }
+.tag a.tag-link:focus-visible { outline: none; }
+.tag a.tag-link:focus-visible::after { outline: 3px solid var(--plum); outline-offset: 2px; }
+.tag:has(a.tag-link:hover) { border-color: var(--plum); background: color-mix(in srgb, var(--lilac) 40%, var(--sheet)); }
+.tag :is(button, a:not(.tag-link), summary, input, select, label) { position: relative; z-index: 1; }
 .nav-btn[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 .tag-link .wt { font-size: var(--text-s); color: var(--muted-ink); font-weight: 600; white-space: nowrap; }
 .tag-link .heute-marke { color: var(--plum); }
@@ -738,7 +747,7 @@ dialog dd { margin: 0; font-weight: 600; }
 }
 
 /* Planen */
-.feld { display: grid; gap: var(--space-1); }
+.feld { display: grid; gap: var(--space-1); align-content: start; }
 select {
   width: 100%; min-height: var(--touch); padding: 0 var(--space-3);
   border: 1px solid var(--field-edge); border-radius: var(--radius-s); background: var(--paper);
@@ -924,13 +933,27 @@ input[type="text"] {
 input.datum-wahl { width: 10rem; }
 @media (max-width: 479px) {
   .nav-btn.jetzt { width: auto; padding-inline: var(--space-2); }
-  .datum-wahl, input.datum-wahl { width: 8.25rem; padding: 0 6px; }
+  .datum-wahl, input.datum-wahl { width: 9.75rem; padding: 0 6px; }
 }
 @media (max-width: 359px) {
   /* Sehr schmale Handys: Heute und Pfeile behalten ihre Breite, das Datum füllt den Rest. */
   .datum-nav { gap: var(--space-1); width: 100%; }
   .datum-wahl, input.datum-wahl { flex: 1 1 0; width: auto; padding: 0 4px; font-size: var(--text-s); }
 }
+/* Datumsfeld der Woche: Zeitraum als Text über dem (unsichtbaren) Datum; Kalender öffnet sich beim Tippen. */
+.datum-huelle { position: relative; display: inline-grid; flex: none; min-width: 10rem; }
+@media (max-width: 479px) { .datum-huelle { min-width: 9.75rem; } }
+/* Feld und Zeitraumtext teilen sich eine Zelle: Der Text bestimmt die Breite, damit nichts abgeschnitten wird. */
+.datum-huelle input.datum-wahl { grid-area: 1 / 1; width: 0; min-width: 100%; color: transparent; }
+.datum-huelle input.datum-wahl::-webkit-datetime-edit { color: transparent; }
+.datum-anzeige { grid-area: 1 / 1; display: flex; align-items: center; padding: 0 2rem 0 var(--space-3); pointer-events: none;
+  color: var(--ink); white-space: nowrap; }
+/* Beim Tippen: das echte Feld sichtbar, der Zeitraumtext ausgeblendet. */
+.datum-huelle.tippt input.datum-wahl, .datum-huelle.tippt input.datum-wahl::-webkit-datetime-edit { color: var(--ink); }
+.datum-huelle.tippt .datum-anzeige { visibility: hidden; }
+@media (max-width: 479px) { .datum-anzeige { padding-left: 6px; } }
+/* Sehr schmal (oder große Schrift): der Zeitraum bricht um, statt abgeschnitten zu werden oder den Rand zu überragen. */
+@media (max-width: 359px) { .datum-huelle { min-width: 0; flex: 1 1 0; } .datum-anzeige { padding: 2px 2rem 2px 4px; font-size: var(--text-s); white-space: normal; line-height: 1.2; } }
 .view-nav { align-items: flex-start; }
 .datum-nav { min-height: var(--touch); align-items: center; }
 .datum-nav > * { height: var(--touch); }
@@ -1165,3 +1188,17 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
 .automatik-ergebnisse { display: grid; gap: var(--space-2); min-width: 0; }
 .automatik-ergebnis summary { cursor: pointer; min-height: var(--touch); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
 .automatik-ergebnis ul { margin: 0; padding-left: var(--space-4); overflow-wrap: anywhere; }
+/* Wochenrhythmus: Werte übernehmen und auf Werktage übertragen */
+.rhythmus-uebernehmen { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.rhythmus-uebernehmen select { flex: 0 1 14rem; min-width: 0; }
+.rhythmus-uebernehmen label { font-weight: 600; }
+.rhythmus-kitazeile { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.rhythmus-uebertragen { display: flex; }
+input.zeitfeld { font-variant-numeric: tabular-nums; }
+.zeit-fehler { margin: 0; font-size: var(--text-s); }
+.rhythmus-tag > .rhythmus-uebernehmen, .rhythmus-tag > .rhythmus-uebertragen { grid-column: 1 / -1; }
+.rhythmus-kind { align-content: start; }
+.rhythmus-uebertragen { display: grid; gap: var(--space-2); justify-items: start; }
+.rhythmus-uebertragen fieldset { justify-self: stretch; }
+.rhythmus-tageliste { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.rhythmus-tag > .rhythmus-gruppe { grid-column: 1 / -1; margin: var(--space-2) 0 0; font-size: var(--text-m, 1rem); color: var(--muted-ink); }

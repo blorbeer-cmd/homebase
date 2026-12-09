@@ -30,7 +30,7 @@ ESSEN_TEXT = {
 HINWEIS_TEXT = {
     regeln.ABHOLUNG_OFFEN: "Abholung offen",
     regeln.BRINGEN_OFFEN: "Bringen offen",
-    regeln.TERMIN_KITAZEIT: "Termin während der Kita-Zeit",
+    regeln.TERMIN_KITAZEIT: "Termin während der Betreuungszeit",
     regeln.ESSEN_FEHLT: "Essen fehlt",
     regeln.MITTAGESSEN_PRUEFEN: "Mittagessen prüfen",
 }
@@ -92,6 +92,10 @@ def _grund_text(daten: dict, grund: dict, rolle: str, viewer: str | None) -> str
     return f"{person} nicht verfügbar{zeit}"
 
 
+# Wort für die Kinderbetreuung in allen Texten (Kita, Schule, Hort heißen für die Oberfläche gleich; Wunsch des Nutzers vom 09.12.2026).
+BETREUUNG = "Betreuung"
+
+
 def _kind_tag(daten, kind, tag, jetzt, einst, rolle, person) -> tuple[dict, list[dict], list[dict]]:
     plan = regeln.gueltiger_plan(daten, kind["id"], tag)
     eintrag = regeln.essen_eintrag(daten, kind["id"], tag)
@@ -118,9 +122,9 @@ def _kind_tag(daten, kind, tag, jetzt, einst, rolle, person) -> tuple[dict, list
     if essen.hinweis:
         grund = {
             regeln.ESSEN_FEHLT: (
-                "Kita und Essen sind geplant, die Bestellung wurde laut Anbieter abbestellt."
+                f"{BETREUUNG} und Essen sind geplant, die Bestellung wurde laut Anbieter abbestellt."
                 if essen.status == regeln.ABBESTELLT
-                else "Kita und Essen sind geplant, laut Anbieter ist nichts bestellt."
+                else f"{BETREUUNG} und Essen sind geplant, laut Anbieter ist nichts bestellt."
             ),
             regeln.MITTAGESSEN_PRUEFEN: (
                 essen.grund if essen.grund
@@ -136,6 +140,7 @@ def _kind_tag(daten, kind, tag, jetzt, einst, rolle, person) -> tuple[dict, list
         "id": kind["id"],
         "name": kind["name"],
         "kuerzel": kind["kuerzel"],
+        "essen_aktiv": kind.get("essen", True),
         "plan_bekannt": plan.plan_bekannt,
         "kita": plan.kita,
         "abwesend": None,
@@ -235,7 +240,7 @@ def _meine_aufgaben(daten, kind, plan, person) -> list[dict]:
             else:
                 zusatz = None
         elif not plan.kita:
-            text, zusatz = f"{aktion} entfällt", "Das Kind geht an diesem Tag nicht in die Kita."
+            text, zusatz = f"{aktion} entfällt", f"Das Kind geht an diesem Tag nicht in die {BETREUUNG}."
         elif jetzt is None:
             text = "Bringen offen" if aktion == "Bringen" else "Abholung offen"
             zusatz = "Bitte die Zuständigkeit klären."
@@ -443,10 +448,10 @@ def _frist_text(tag_: date, aktion: str, jetzt: datetime, einst: Einstellungen) 
     grenze = regeln.frist(tag_, getattr(einst, f"{aktion}_tage_vorher"), getattr(einst, f"{aktion}_bis"))
     wort = "Abbestellen" if aktion == "abbestellen" else "Bestellen"
     if grenze is None:
-        return f"{wort[:-2]}frist der Kita ist nicht hinterlegt (Profil → Einstellungen)."
+        return f"{wort[:-2]}frist ist nicht hinterlegt (Profil → Einstellungen)."
     zeitpunkt = f"{WOCHENTAG_NAMEN[grenze.weekday()]}, {grenze.day}.{grenze.month}. {uhr(grenze.timetz())}"
     if regeln.frist_abgelaufen(jetzt, grenze):
-        return f"{wort[:-2]}frist abgelaufen ({zeitpunkt}); bitte mit der Kita klären."
+        return f"{wort[:-2]}frist abgelaufen ({zeitpunkt}); bitte mit der Betreuung klären."
     return f"{wort} möglich bis {zeitpunkt}."
 
 
@@ -487,12 +492,12 @@ def essen_in_bearbeitung(antwort: dict, laufend: set[tuple[str, str]], unklar: s
 
 
 def frist_regel(aktion: str, einst: Einstellungen) -> str | None:
-    """Die hinterlegte Kita-Frist als Satz, z. B. "Bestellfrist der Kita: 1 Tag vorher bis 08:14 Uhr." """
+    """Die hinterlegte Kita-Frist als Satz, z. B. "Bestellfrist: 1 Tag vorher bis 08:14 Uhr." """
     tage, bis = getattr(einst, f"{aktion}_tage_vorher"), getattr(einst, f"{aktion}_bis")
     if tage is None or bis is None:
         return None
     vorlauf = "am selben Tag" if tage == 0 else "1 Tag vorher" if tage == 1 else f"{tage} Tage vorher"
-    return f"{'Abbestellfrist' if aktion == 'abbestellen' else 'Bestellfrist'} der Kita: {vorlauf} bis {uhr(bis)} Uhr."
+    return f"{'Abbestellfrist' if aktion == 'abbestellen' else 'Bestellfrist'}: {vorlauf} bis {uhr(bis)} Uhr."
 
 
 def vorschau(vorher: dict, nachher: dict, tage: list[date], jetzt: datetime, einst: Einstellungen, betrachter: str | None = None,
@@ -506,7 +511,8 @@ def vorschau(vorher: dict, nachher: dict, tage: list[date], jetzt: datetime, ein
         for ka, kb in zip(a["kinder"], b["kinder"]):
             name = kb["name"]
             if (ka["kita"], ka["abwesend"]) != (kb["kita"], kb["abwesend"]):
-                zeilen.append(f"{name}: {kb['abwesend'] or ('Kita wie geplant' if kb['kita'] else 'keine Kita')}")
+                wort_betreuung = BETREUUNG
+                zeilen.append(f"{name}: {kb['abwesend'] or (f'{wort_betreuung} wie geplant' if kb['kita'] else f'keine {wort_betreuung}')}")
             for feld, wort in (("bringen", "Bringen"), ("abholen", "Abholen")):
                 if kb["kita"] and _aufgabe(ka[feld]) != _aufgabe(kb[feld]):
                     zeilen.append(f"{name}: {wort} {_aufgabe_text(kb[feld])} (bisher {_aufgabe_text(ka[feld])})")
@@ -585,6 +591,8 @@ def bestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime
     for kind_id in [k for k in reihenfolge if any(p[0] == k for p in paare)]:
         tage, summe, ohne_preis = [], 0, 0
         zaehler = {"bestellen": 0, "bestellt": 0, "pruefen": 0, "ausgelassen": 0}
+        kind_daten = next((k for k in daten["kinder"] if k["id"] == kind_id), {})
+        kind_essen = kind_daten.get("essen", True)
         for tag_ in sorted({t for k, t in paare if k == kind_id}):
             plan = regeln.gueltiger_plan(daten, kind_id, tag_)
             eintrag = regeln.essen_eintrag(daten, kind_id, tag_)
@@ -595,7 +603,8 @@ def bestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime
             elif not plan.plan_bekannt:
                 art, text = "pruefen", "kein Wochenrhythmus hinterlegt"
             elif not plan.essen_geplant:
-                grund = plan.schliesstag or ("krank" if plan.krank else "keine Kita" if not plan.kita else "isst nicht mit")
+                grund = plan.schliesstag or ("krank" if plan.krank else f"keine {BETREUUNG}" if not plan.kita
+                                         else "Essen wird für dieses Kind nicht über MensaMax bestellt" if not kind_essen else "isst nicht mit")
                 art, text = "ausgelassen", grund
             elif essen.status == regeln.BESTELLT:
                 art, text = "bestellt", "schon bestellt"
@@ -605,7 +614,7 @@ def bestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime
                 # Schließtag laut MensaMax mit belastbarem Stand (veraltet wäre er oben "Stand unbekannt"): ausgelassen, mit Grund.
                 art, text = "ausgelassen", eintrag["keine_ausgabe"]
             elif plan.essen_unklar:
-                art, text = "pruefen", "Kita-Zeit geändert: zur Mittagszeit nicht in der Kita – bitte entscheiden"
+                art, text = "pruefen", "Betreuungszeit geändert: zur Mittagszeit nicht in der Betreuung – bitte entscheiden"
             elif grenze is not None and regeln.frist_abgelaufen(jetzt, grenze):
                 art, text = "pruefen", "Bestellfrist abgelaufen"
             elif echt and essen.status == regeln.KEIN_ANGEBOT:
