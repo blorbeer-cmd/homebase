@@ -5480,6 +5480,7 @@ function ausnahmeFormular(planung, vorgabe) {
   }
   let gepruefte = null; // Ausnahme, deren Vorschau angezeigt wird
   let geprueftStand = null; // Kennzeichen der angezeigten Folgen (Server speichert nur diese)
+  let geprueftVorschau = null; // die dazu angezeigte Vorschau (für die Folge-Aktionen nach dem Speichern)
   const planungGeaendert = (ereignis) => {
     if (!form.isConnected) { document.removeEventListener("planung-geaendert", planungGeaendert); return; }
     if (ereignis?.detail?.ausnahmen) { stand = ereignis.detail; imZeitraumZeigen(); }  // auch die Anzeige nachziehen
@@ -5603,6 +5604,7 @@ function ausnahmeFormular(planung, vorgabe) {
       if (!form.isConnected || stand !== eingabeStand) return;  // Eingabe inzwischen geändert
       gepruefte = kandidat;
       geprueftStand = antwort.vorschau_stand;
+      geprueftVorschau = antwort.vorschau;
       anfrageId = neueAnfrageId();
       vorschauBox.replaceChildren(vorschauAnzeige(antwort.vorschau));
       speichernKnopf.disabled = false;
@@ -5638,7 +5640,7 @@ function ausnahmeFormular(planung, vorgabe) {
         } catch { /* Liste wird beim nächsten Laden aktualisiert. */ }
         return;
       }
-      const folgen = antwort.angelegt ? ausnahmeFolgen(gesendet, planung) : null;
+      const folgen = antwort.angelegt ? ausnahmeFolgen(gesendet, planung, geprueftVorschau) : null;
       await zeichnePlanen();
       const neuerStatus = document.querySelector("#ausnahme-titel")?.closest("form")?.querySelector(".ok-text");
       if (neuerStatus) {
@@ -5659,6 +5661,7 @@ function ausnahmeFormular(planung, vorgabe) {
       if (e.status === 409 && e.daten?.vorschau) {
         // Folgen haben sich geändert: neue Vorschau zeigen, Speichern bestätigt dann genau diese.
         geprueftStand = e.daten.vorschau_stand;
+        geprueftVorschau = e.daten.vorschau;
         vorschauBox.replaceChildren(vorschauAnzeige(e.daten.vorschau));
         meldung.focus?.();
       }
@@ -5760,11 +5763,20 @@ function folgeKasten(ueberschrift, punkte) {
 }
 
 // Nach dem Speichern: Essen abbestellen (bei Krank und „Isst nicht mit“) und dieselbe Ausnahme für die anderen Kinder.
-function ausnahmeFolgen(a, planung) {
+function ausnahmeFolgen(a, planung, vorschau = null) {
   const kind = planung.kinder.find((k) => k.id === a.kind);
   if (!kind) return null;
   const [von, bis] = ausnahmeTage(a);
   const punkte = [];
+  // Neu zu klärende Punkte aus der Vorschau (z. B. „Abholung offen“): „Wer übernimmt?“ mit der Aktion des Hinweises, je Kind und Tag.
+  const eigene = persoenlicheAnsicht() ? zustand.person?.id : null;
+  for (const t of vorschau?.tage || []) {
+    for (const o of t.offen || []) {
+      const aktion = { ...o.aktion, ...(o.aktion.art === "zustaendigkeit" && eigene ? { person: eigene } : {}) };
+      punkte.push(el("a", { class: "nav-btn ghost", href: `#/organisieren/ausnahmen?${new URLSearchParams(aktion)}` },
+        `${o.aktion.art === "zustaendigkeit" ? "Wer übernimmt?" : "Ausnahme eintragen"} ${o.name} · ${datumKurz(t.datum)}: ${o.text.replace(/^\d{2}:\d{2} · /, "")}`));
+    }
+  }
   if (["krank", "essen_verzicht"].includes(a.art) && kind.essen_aktiv !== false && essenZeitraumMoeglich()) {
     const knopf = el("button", { type: "button", class: "ghost" }, `Essen abbestellen: ${kind.name}`);
     knopf.addEventListener("click", () => essenZeitraumOeffnen("abbestellen", [kind.id], von, bis));

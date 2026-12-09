@@ -1251,6 +1251,17 @@ class Uebernahme(unittest.TestCase):
         familie = ansicht.tag(self.daten(), MO, JETZT, Einstellungen(), FAMILIE)
         self.assertEqual([h["aktion"] for h in familie["hinweise"] if h["art"] == regeln.ABHOLUNG_OFFEN], [h["aktion"] for h in offen])
 
+    def test_vorschau_nennt_neu_offene_punkte_mit_ihrer_aktion(self):
+        # Review PR #45 / Punkt 26: Die Oberfläche bietet nach dem Speichern „Wer übernimmt?“ an, daher trägt die Vorschau die Aktion.
+        papa = {"id": "z", "art": "zustaendigkeit", "kind": "anna", "datum": "2026-12-07", "holt": "papa"}
+        tag = ansicht.vorschau(self.daten(papa), self.daten(), [MO], JETZT, Einstellungen())["tage"][0]
+        self.assertEqual([(o["kind"], o["name"], o["aktion"]["art"], o["aktion"]["feld"], o["aktion"]["datum"]) for o in tag["offen"]],
+                         [("anna", "Anna", "zustaendigkeit", "holt", "2026-12-07")])
+        self.assertTrue(any(z.startswith("Neu zu klären: Anna") for z in tag["aenderungen"]))
+        # Nichts neu offen (hier: erledigt) -> kein Eintrag „offen“.
+        erledigt = ansicht.vorschau(self.daten(), self.daten(papa), [MO], JETZT, Einstellungen())["tage"][0]
+        self.assertNotIn("offen", erledigt)
+
     def test_vorschau_kuendigt_kalendereintrag_fuer_uebernehmende_person_an(self):
         papa = {"id": "z", "art": "zustaendigkeit", "kind": "anna", "datum": "2026-12-07", "holt": "papa"}
         zeilen = ansicht.vorschau(self.daten(), self.daten(papa), [MO], JETZT, Einstellungen())["tage"][0]["aenderungen"]

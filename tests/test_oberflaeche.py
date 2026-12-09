@@ -1919,6 +1919,27 @@ class OberflaecheA6(unittest.TestCase):
         seite.locator("#z-aktion-abbestellen").wait_for()
         self.assertEqual([t for t in ("mo", "di", "mi", "do", "fr", "sa", "so") if seite.locator(f"#z-tag-{t}").is_checked()], ["sa", "so"])
 
+    def test_neu_offene_abholung_bietet_wer_uebernimmt_nach_dem_speichern_an(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        seite.locator("#a-art").select_option("frueher_abholen")
+        seite.locator("#a-wer").select_option("jonas")
+        ausnahme_tage_waehlen(seite, "2026-12-03")
+        seite.locator("#a-uhrzeit").fill("12:00")
+        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        vorschau = seite.locator(".vorschau-box")
+        vorschau.get_by_text("Neu zu klären", exact=False).first.wait_for()
+        speichern = seite.get_by_role("button", name="Speichern", exact=True)
+        self.warte_bis(seite, lambda: not speichern.is_disabled(), "Vorschau da")
+        speichern.click()
+        folgen = seite.get_by_role("group", name="Nächste Schritte")
+        folgen.wait_for()
+        folgen.get_by_role("link", name="Wer übernimmt? Jonas", exact=False).click()
+        seite.get_by_text("Du bist eingetragen", exact=False).or_(seite.get_by_text("Bitte wählen, wer abholt", exact=False)).wait_for()
+        self.assertEqual((seite.locator("#a-art").input_value(), seite.locator("#a-wer").input_value(), seite.locator("#a-datum").input_value()),
+                         ("zustaendigkeit", "jonas", "2026-12-03"))
+
     def test_dieselbe_ausnahme_fuer_das_andere_kind_wird_vorausgefuellt(self):
         seite = self.persoenliche_handyseite(breite=1200, hoehe=900)
         self._krank_speichern(seite)
