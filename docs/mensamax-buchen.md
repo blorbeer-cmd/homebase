@@ -57,8 +57,16 @@ Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, sti
   Klick wird die Woche vor dem nächsten Tag neu gelesen und neu geprüft.
 - Das MensaMax-Konto des Kindes ist seit der Vorschau unverändert (auch während des Browserlaufs, geprüft
   unmittelbar vor dem Speichern von „gesendet“).
+- **Seitencheck** (`quellen/seitencheck.py`, aus LunchLoop übernommen, 12/2026): Vor dem Anmelden müssen alle Anmeldefelder da
+  sein, danach der Menüpunkt „Essen bestellen / stornieren“, die Wochenanzeige mit lesbarem Datum, die Markierung
+  „= bereits bestellt“, die Menüzeile und lesbare Kennungen der Menüzellen; vor dem Bestellen muss mindestens eine nicht
+  gesperrte Zelle „Bestellen“ oder „Stornieren“ anbieten (auch nach jedem Klick erneut). Fehlt etwas, meldet homebase
+  „Seite geändert: …“ mit dem fehlenden Teil, sendet im ganzen Lauf nichts mehr (auch für weitere Wochen und Kinder) und
+  pausiert die Automatik (Abschnitt 7).
 - Nur eine **bekannte Einzelfrage** wird bestätigt (Positivliste, `DIALOG_WOERTER` in `mensamax.py`): höchstens ein
-  Dialog je Klick, genau ein Aktionswort der gewählten Art, sonst nur erlaubte Wörter. Jeder andere Text (Sammelfragen,
+  Dialog je Klick, genau ein Aktionswort der gewählten Art, sonst nur erlaubte Wörter. Keine Mengen („10 Essen“),
+  höchstens ein Datum und ein ausgeschriebener Wochentag, und beide müssen der gerade geklickte Tag sein. Nach einer
+  unbekannten Frage sendet homebase im ganzen Lauf nichts mehr, auch nicht für die übrigen Kinder (aus LunchLoop, 12/2026). Jeder andere Text (Sammelfragen,
   Zusätze wie „einschließlich der Folgetermine“, neue Formulierungen) wird abgebrochen; die Meldung nennt dann den
   Wortlaut der Frage (lokal gespeichert, vor dem Weitergeben Namen entfernen). Der echte Wortlaut von MensaMax ist
   noch unbekannt; die erste echte Buchung zeigt, ob die Liste erweitert werden muss.
@@ -162,6 +170,19 @@ krank an einem Werktag). Am Wochenende bietet MensaMax kein Essen an; dort bleib
 „nicht bestellt“ geschlossen, ohne dass MensaMax das Ergebnis belegt (weitere Tage geändert, MensaMax-Konto nach dem Senden
 gewechselt, oder MensaMax zeigt ihn inzwischen als bestellt), steht er als „Stand unbekannt“ mit Grund da. Ein Tag, den MensaMax beim Bestellen schon als bestellt zeigt, steht als
 „schon bestellt“ da. Das Protokoll nennt geplante, tatsächlich gesendete und bestätigte Tage.
+
+**Geänderte MensaMax-Seite (Pause):** Meldet ein Abruf oder eine Buchung „Seite geändert“ (Abschnitt 3), merkt sich homebase
+die Pause im Datenordner. Solange sie gilt, bestellt die Automatik nichts: Jeder Versuch liest die Zielwoche neu und zählt als
+Fehlversuch; beim letzten Versuch stehen alle Tage als „Stand unbekannt“ mit dem Grund „Automatik pausiert“ im Ergebnis. Die
+Pause endet von selbst mit der nächsten lesbaren Woche; fehlten die Knöpfe „Bestellen“/„Stornieren“, erst wenn sie wieder
+irgendwo angeboten werden. Netz- oder Kennwortfehler ändern die Pause nicht. Bestellen von Hand bleibt möglich, stoppt aber
+an derselben Prüfung.
+
+**Bestandsvergleich:** Jeder gespeicherte Abruf wird mit dem letzten Stand desselben Kontos verglichen. Ein Hinweis entsteht,
+wenn ein bestelltes Essen nicht mehr bestellt ist (ohne Abbestellung durch homebase seit dem letzten Abruf), eine ganze Woche
+„Keine Ausgabe“ zeigt oder sich ein Preis ändert. Unbekannte Stände werden nicht verglichen. Die Hinweise stehen im Profil unter
+„Bei MensaMax geändert“ und lassen sich mit „Gesehen“ ausblenden (nur Eltern); tritt dasselbe später erneut auf, erscheint der
+Hinweis wieder.
 
 **Ergebnis:** Profil → Einstellungen zeigt den nächsten Lauf (nur wenn Buchen auf dem Server eingeschaltet ist; „versucht es
 erneut“ nur, wenn ein Versuch tatsächlich ansteht) und die vier zuletzt gelaufenen Wochen je Kind und Tag als
