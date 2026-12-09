@@ -5968,6 +5968,9 @@ function rhythmusKarte(planung) {
   const zeitFeld = (wert, beschriftung, setzen) => zeitEingabe({ wert, beschriftung, bei: setzen });
 
   function zeichneTagFelder() {
+    // Eine noch offene Eingabe (Handy: Wischen auf dem fokussierten Feld) zuerst übernehmen; das Entfernen des Feldes löst kein „change“ aus.
+    const offen = document.activeElement;
+    if (offen?.classList?.contains("zeitfeld") && form.contains(offen)) offen.blur();
     const kinderFelder = planung.kinder.map((k) => {
       const r = woche.kinder[k.id][tag];
       const kita = el("input", { type: "checkbox", id: `r-${k.id}-kita`, checked: r.kita });

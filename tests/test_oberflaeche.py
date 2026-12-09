@@ -2684,6 +2684,22 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.get_by_text("Geändert", exact=True).count(), 0)
         self.assertIn("Mila 7:45–16:15", seite.get_by_role("button", name="Dienstag bearbeiten").inner_text())
 
+    def test_wochenrhythmus_wischen_uebernimmt_die_offene_zeiteingabe(self):
+        # Codex-Review PR #41: Wer eine Uhrzeit tippt und direkt auf dem fokussierten Feld wischt, verliert die Eingabe nicht.
+        seite = self.persoenliche_handyseite(breite=360, hoehe=740)
+        ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
+        seite.get_by_role("button", name="Montag bearbeiten").tap()
+        seite.get_by_role("heading", name="Montag", exact=True).wait_for()
+        feld = seite.locator("#r-mila-abholen")
+        feld.focus()
+        feld.fill("1730")  # ohne Fokusverlust: kein „change“
+        flaeche = seite.locator(".rhythmus-tag")
+        self.wischgeste(seite, flaeche, -150)
+        seite.get_by_role("heading", name="Dienstag", exact=True).wait_for()
+        self.wischgeste(seite, flaeche, 150)
+        seite.get_by_role("heading", name="Montag", exact=True).wait_for()
+        self.assertEqual(seite.locator("#r-mila-abholen").input_value(), "17:30")
+
     def test_wochenrhythmus_tageswechsel_per_tastatur_behaelt_den_fokus(self):
         # Codex-Review PR #30: Enter auf dem Pfeil blättert weiter; am Wochenrand landet der Fokus auf dem Titel.
         self.planen_einrichten()
