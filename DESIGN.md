@@ -152,6 +152,13 @@ angegeben. Alle Textpaare erreichen mindestens 5:1 Kontrast (Prüfung 30.11.2026
   Code-Ändern, gespeicherte Termine beim Kalenderzeitraum, automatische Bestellung, gelöschter Stand beim Abmelden) und Schrittfolgen genau dort, wo man sie
   gerade braucht. Solche Warnungen sind **eine kurze Zeile** (nicht ein Absatz); das Warum dahinter steht hinter „i“. **Hinter „i“:** Hintergrund („Gilt für dieses Gerät“, „Ab wann ein Stand zu alt gilt“), Einrichtungsanleitungen (Google
   verbinden), Beispiel- und Betriebsarten-Hinweise (auch die Betriebsart im Datenstand-Fenster), Wirkung einer Auswahl, die die Vorschau ohnehin zeigt (Zeitraum bestellen), Preisgrenze der Automatik. **Weg:** Untertitel, die den Reiter oder Titel wiederholen.
+- **Gemeinsames Datum (Wunsch des Nutzers vom 08.12.2026):** Übersicht (Tag und Woche), Essen und Ausnahmen teilen sich das zuletzt gewählte Datum.
+  Es steht in der Adresse (`#/tag/<datum>`, `#/woche/<datum>`, `#/organisieren/essen/<datum>`, `#/organisieren/ausnahmen/<datum>`), und die Reiter
+  und Menüpunkte (Übersicht, Organisieren, Essen, Ausnahmen) führen mit diesem Datum weiter; Tag oder Woche bleibt, wie zuletzt gewählt.
+  „Heute“ setzt es zurück. Eine neue Ausnahme beginnt an diesem Tag. Ausnahmen haben keinen eigenen Datumswähler (die Liste gilt für alle Tage).
+- **Wochenansicht:** Der Zeitraum steht im Datumsfeld („30.11. – 6.12.“); rechts daneben steht nur, was offen ist. Das Feld öffnet beim Tippen
+  den Kalender. Am PC öffnet die ganze Wochenkarte den Tag (Hover und Fokusrahmen zeigen das); Essenssymbole, Hinweise und Knöpfe in der Karte
+  behalten ihre eigene Aktion.
 - **Abrufe (Datenstand-Fenster):** Zwei getrennte Blöcke mit Überschrift, „Kalender“ und „MensaMax“. Der Zeitraum steht im Block MensaMax; der
   Datenstand darunter ist in denselben Gruppen aufgeteilt.
 
