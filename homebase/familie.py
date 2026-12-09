@@ -20,7 +20,7 @@ import copy
 import re
 import secrets
 
-from .daten import KALENDER_ARTEN, DatenFehler
+from .daten import BETREUUNGSARTEN, KALENDER_ARTEN, DatenFehler
 from .regeln import WOCHENTAGE
 
 PERSONEN_ARTEN = ("elternteil", "grosseltern")
@@ -81,8 +81,16 @@ def familie_aus(roh: dict) -> dict:
     """Personen, Kinder und Kalender (nur Zuordnung, ohne Abrufstand) aus Rohdaten."""
     kalender = [{k: v for k, v in kal.items() if k in ("id", "name", "art", "person", "google_id", "google_konto")}
                 for kal in roh.get("kalender", [])]
-    return {"personen": copy.deepcopy(roh.get("personen", [])), "kinder": copy.deepcopy(roh.get("kinder", [])),
-            "kalender": kalender}
+    # Betreuung und Essen haben immer einen Wert (ältere Dateien kennen sie nicht): So ändert sich ein Kind beim ersten
+    # Speichern nicht „von allein“, und die Oberfläche zeigt nie ein leeres Feld.
+    # Die Reihenfolge der Felder entspricht der Prüfung (eingabe_pruefen), damit gespeicherte und geladene Kinder gleich aussehen.
+    kinder = []
+    for k in copy.deepcopy(roh.get("kinder", [])):
+        k.setdefault("betreuung", "kita")
+        k.setdefault("essen", True)
+        reihenfolge = ("id", "name", "kuerzel", "emails", "betreuung", "essen", "mensamax")
+        kinder.append({**{f: k[f] for f in reihenfolge if f in k}, **{f: v for f, v in k.items() if f not in reihenfolge}})
+    return {"personen": copy.deepcopy(roh.get("personen", [])), "kinder": kinder, "kalender": kalender}
 
 
 def eingabe_pruefen(eingabe, alt: dict) -> dict:
@@ -115,6 +123,14 @@ def eingabe_pruefen(eingabe, alt: dict) -> dict:
         ort = f"Kind {nummer}"
         kind = {"id": _kennung(k.get("id"), "k", bekannt, vergeben, ort, {}), "name": _text(k.get("name"), ort),
                 "kuerzel": _text(k.get("kuerzel"), f"{ort}: Kürzel", 3), "emails": _emails(k.get("emails"), ort)}
+        betreuung = k.get("betreuung", "kita")
+        if betreuung not in BETREUUNGSARTEN:
+            raise DatenFehler(f"{ort}: Betreuung muss Kita, Schule oder Hort sein")
+        kind["betreuung"] = betreuung
+        essen = k.get("essen", True)
+        if not isinstance(essen, bool):
+            raise DatenFehler(f"{ort}: Essen über MensaMax muss ja oder nein sein")
+        kind["essen"] = essen
         mm = k.get("mensamax")
         if mm:
             if not isinstance(mm, dict):

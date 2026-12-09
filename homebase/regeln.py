@@ -149,6 +149,8 @@ def regelplan(daten: dict, kind: str, tag: date) -> TagesPlan:
         return TagesPlan(kind=kind, datum=tag, plan_bekannt=False)
 
     regel = version["kinder"][kind][wochentag_kuerzel(tag)]
+    # Ohne Essen über MensaMax (Angabe am Kind) ist nie Essen geplant, egal was im Wochenrhythmus steht.
+    mit_essen = next((k.get("essen", True) for k in daten.get("kinder", []) if k["id"] == kind), True)
     return TagesPlan(
         kind=kind,
         datum=tag,
@@ -158,7 +160,7 @@ def regelplan(daten: dict, kind: str, tag: date) -> TagesPlan:
         bringt=regel.get("bringt"),
         abholen=regel.get("abholen"),
         holt=regel.get("holt"),
-        essen_geplant=regel["kita"] and regel.get("essen", False),
+        essen_geplant=regel["kita"] and regel.get("essen", False) and mit_essen,
     )
 
 

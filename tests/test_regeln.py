@@ -486,3 +486,48 @@ class ReviewPr5(unittest.TestCase):
                 with self.subTest(jetzt=jetzt, kind=h["kind"]):
                     self.assertEqual(h.get("vorlaeufig", False), vorlaeufig)
                     self.assertEqual("vorläufig" in h["detail"], vorlaeufig)
+
+
+class BetreuungUndEssenJeKind(unittest.TestCase):
+    """Paket 8: Betreuungsart ist nur Beschriftung; ohne „Essen über MensaMax“ ist für das Kind nie Essen geplant."""
+
+    def kinder(self, **ben):
+        roh = roh_mit()
+        roh["kinder"] = [dict(k, **(ben if k["id"] == "ben" else {})) for k in roh["kinder"]]
+        return roh
+
+    def test_fehlende_angaben_gelten_als_kita_mit_essen(self):
+        d = daten.pruefen(roh_mit())
+        self.assertTrue(all(k["betreuung"] == "kita" and k["essen"] is True for k in d["kinder"]))
+
+    def test_ungueltige_angaben_werden_abgelehnt(self):
+        for aenderung, text in (({"betreuung": "uni"}, "betreuung"), ({"essen": "ja"}, "essen")):
+            with self.subTest(aenderung=aenderung), self.assertRaisesRegex(daten.DatenFehler, text):
+                daten.pruefen(self.kinder(**aenderung))
+
+    def test_kind_ohne_essen_hat_nie_essen_geplant_auch_nicht_laut_rhythmus(self):
+        d = daten.pruefen(self.kinder(essen=False))
+        self.assertTrue(regeln.gueltiger_plan(d, "anna", MO).essen_geplant)
+        plan = regeln.gueltiger_plan(d, "ben", MO)
+        self.assertTrue(plan.kita)  # der Rhythmus sagt weiter „Essen“, die Angabe am Kind gewinnt
+        self.assertFalse(plan.essen_geplant)
+
+    def test_kind_ohne_essen_bekommt_keinen_hinweis_essen_fehlt_und_wird_nicht_bestellt(self):
+        roh = self.kinder(essen=False)
+        roh["essen"]["eintraege"] = [essen("anna", MO, "nicht_bestellt"), essen("ben", MO, "nicht_bestellt")]
+        d = daten.pruefen(roh)
+        self.assertEqual(ergebnis(d, "anna", MO).hinweis, regeln.ESSEN_FEHLT)
+        self.assertIsNone(ergebnis(d, "ben", MO).hinweis)
+        vorschau = ansicht.bestell_vorschau(d, [("anna", MO), ("ben", MO)], JETZT, EINST)
+        je_kind = {k["kind"]: k for k in vorschau["kinder"]}
+        self.assertEqual(je_kind["anna"]["tage"][0]["art"], "bestellen")
+        self.assertEqual(je_kind["ben"]["tage"][0]["art"], "ausgelassen")
+        self.assertIn("nicht über MensaMax", je_kind["ben"]["tage"][0]["text"])
+
+    def test_tagesansicht_nennt_betreuungsart_und_ob_essen_aktiv_ist(self):
+        d = daten.pruefen(self.kinder(betreuung="schule", essen=False))
+        tag = ansicht.tag(d, MO, JETZT, EINST, ansicht.FAMILIE)
+        ben = next(k for k in tag["kinder"] if k["id"] == "ben")
+        self.assertEqual((ben["betreuung"], ben["essen_aktiv"]), ("schule", False))
+        anna = next(k for k in tag["kinder"] if k["id"] == "anna")
+        self.assertEqual((anna["betreuung"], anna["essen_aktiv"]), ("kita", True))

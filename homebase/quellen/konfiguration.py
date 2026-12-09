@@ -95,8 +95,8 @@ def lesen(roh: dict) -> Quellen:
     konten = []
     for kind in roh.get("kinder", []):
         mm = kind.get("mensamax")
-        if mm is None:
-            continue
+        if mm is None or kind.get("essen") is False:
+            continue  # Kinder ohne Essen über MensaMax werden nie abgerufen oder gebucht
         ort = f"Kind {kind.get('id')}: MensaMax"
         if not isinstance(mm, dict) or set(mm) != {"projekt", "einrichtung", "benutzer"}:
             raise DatenFehler(f"{ort}: genau 'projekt', 'einrichtung' und 'benutzer' angeben")

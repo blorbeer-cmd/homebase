@@ -1607,11 +1607,13 @@ function kuerzelKlasse(e) {
 }
 // Kleine Essenskürzel der Wochenzeile am Handy: ein gemeinsamer Knopf (volle Berührungsfläche) öffnet das Essen des Tages
 // mit dem ausgeschriebenen Status je Kind; von dort geht es zu den Details eines Kindes.
+// Kinder, deren Essen über MensaMax läuft (Profil → Familie); für die anderen gibt es keine Essensanzeige.
+const essenKinder = (tag) => tag.kinder.filter((k) => k.essen_aktiv !== false);
 function kuerzelMini(tag) {
   return el("button", { type: "button", class: "kuerzel-mini", "aria-haspopup": "dialog", "data-datum": tag.datum,
-    "aria-label": `Essen am ${tag.titel}: ${tag.kinder.map((k) => `${k.name} ${k.essen.text}`).join(", ")}. Details öffnen`,
+    "aria-label": `Essen am ${tag.titel}: ${essenKinder(tag).map((k) => `${k.name} ${k.essen.text}`).join(", ")}. Details öffnen`,
     onclick: (ev) => essenTagDetails(tag, ev.currentTarget) },
-  tag.kinder.map((k) => el("span", { class: `marke ${kuerzelKlasse(k.essen)}`, "aria-hidden": "true" },
+  essenKinder(tag).map((k) => el("span", { class: `marke ${kuerzelKlasse(k.essen)}`, "aria-hidden": "true" },
     k.kuerzel, el("span", { class: "zeichen" }, ESSEN_ZEICHEN[k.essen.status] || "?"))));
 }
 function kuerzelKnopf(kind, tag) {
@@ -1626,8 +1628,9 @@ function kuerzelKnopf(kind, tag) {
 }
 
 function kuerzelReihe(tag) {
+  if (!essenKinder(tag).length) return null;
   return el("span", { class: "kuerzel-reihe", role: "group", "aria-label": `Essen am ${tag.titel}` },
-    tag.kinder.map((k) => kuerzelKnopf(k, tag)));
+    essenKinder(tag).map((k) => kuerzelKnopf(k, tag)));
 }
 
 // Ein Hinweis „Mittagessen prüfen“ bietet das erneute Lesen genau dieses Kindes und dieser Woche an (nur Eltern, Lesebetrieb);
@@ -1737,6 +1740,12 @@ function ansichtUmschalter(aktiv, datum, heute) {
   ], aktiv);
 }
 
+const BETREUUNG_NAMEN = { kita: "Kita", schule: "Schule", hort: "Hort" };
+const BETREUUNG_OPTIONEN = Object.entries(BETREUUNG_NAMEN);
+// Betreuungsart eines Kindes als Wort (nur Beschriftung; Kinder ohne Angabe gelten als Kita).
+const betreuungName = (kind) => BETREUUNG_NAMEN[kind?.betreuung] || "Kita";
+// Gemeinsames Wort für mehrere Kinder: dieselbe Betreuungsart bei allen, sonst „Betreuung“.
+const betreuungWort = (kinder) => (new Set(kinder.map(betreuungName)).size === 1 ? betreuungName(kinder[0]) : "Betreuung");
 const RHYTHMUS_PFAD = "#/profil/einstellungen/wochenrhythmus";
 function organisierenTabs(aktiv) {
   const reiter = [["essen", "Essen", essenBereichPfad()]];
@@ -2164,7 +2173,7 @@ function wochenAusnahmen(tag) {
 function handyWochenTag(tag, offline) {
   const ausnahmen = wochenAusnahmen(tag);
   const unklar = offline || tagStandUnklar(tag);
-  const ruhig = unklar ? "Stand unklar" : tag.kinder.some((k) => k.kita) ? "Kita wie geplant" : "Keine Kita";
+  const ruhig = unklar ? "Stand unklar" : tag.kinder.some((k) => k.kita) ? `${betreuungWort(tag.kinder)} wie geplant` : `Keine ${betreuungWort(tag.kinder)}`;
   const erreichbar = erlaubtesDatum(tag.datum);
   // Die Termine des Tages als eine leise Zeile (ganztägige zuerst, dann nach Uhrzeit); ein veralteter Termin sagt das am Eintrag.
   const termine = [...tag.termine].sort((x, y) => (x.ganztaegig ? "!" : x.start).localeCompare(y.ganztaegig ? "!" : y.start))
@@ -2176,7 +2185,7 @@ function handyWochenTag(tag, offline) {
     el("div", { class: "handy-wochenlinks" },
       el(erreichbar ? "a" : "span", { class: "handy-wochendatum", href: erreichbar ? `#/tag/${tag.datum}` : null,
         tabindex: erreichbar ? "-1" : null, "aria-hidden": "true", "data-heute": tag.ist_heute ? "" : null }, datumText),
-      tag.kinder.length ? kuerzelMini(tag) : null),
+      essenKinder(tag).length ? kuerzelMini(tag) : null),
     el(erreichbar ? "a" : "span", { class: "handy-wochentag", href: erreichbar ? `#/tag/${tag.datum}` : null,
       "aria-current": tag.ist_heute ? "date" : null,
       "aria-label": [tag.titel, ...(ausnahmen.length ? ausnahmen.map((a) => [a.text, a.meta].filter(Boolean).join(" · ")) : [ruhig]),
@@ -2292,14 +2301,15 @@ function tagesablauf(tag, offline, handy = false) {
   if (!eintraege.length) {
     return offline || tagStandUnklar(tag)
       ? el("p", { class: "muted small" }, "Datenstand ist unklar.")
-      : el("p", { class: "muted" }, "Keine Kita und keine Termine.");
+      : el("p", { class: "muted" }, `Keine ${betreuungWort(tag.kinder)} und keine Termine.`);
   }
   return zeitachse(eintraege, false, handy, !handy);
 }
 
 function abholKarte(tag, offline, morgen = false, essensstand = false) {
   const abholen = ablaufEintraege(tag, true).filter((e) => e.art === "abholen" || e.art === "zuhause");
-  const ohneKita = tag.kinder.filter((k) => !k.abwesend && !k.kita).map((k) => k.name);
+  const ohneKitaKinder = tag.kinder.filter((k) => !k.abwesend && !k.kita);
+  const ohneKita = ohneKitaKinder.map((k) => k.name);
   const titelId = morgen ? "morgen-titel" : "abholung-titel";
   const titel = morgen ? (tag.ist_morgen ? `Morgen · ${tag.titel}` : tag.titel)
     : tag.ist_heute ? "Abholung und Essen" : `Abholung und Essen · ${tag.titel}`;
@@ -2311,10 +2321,10 @@ function abholKarte(tag, offline, morgen = false, essensstand = false) {
     el("ul", { class: "kompakt" },
       abholen.map((e) => el("li", { class: zeilenKlasse(e) },
         el("span", { class: "k-zeit" }, e.zeit), eintragInhalt(e))),
-      ohneKita.length ? el("li", {}, el("span", { class: "k-zeit" }), eintragInhalt({ art: "zuhause", titel: "Keine Kita", meta: namenListe(ohneKita) })) : null),
-    essensstand ? el("div", {},
+      ohneKita.length ? el("li", {}, el("span", { class: "k-zeit" }), eintragInhalt({ art: "zuhause", titel: `Keine ${betreuungWort(ohneKitaKinder)}`, meta: namenListe(ohneKita) })) : null),
+    essensstand && essenKinder(tag).length ? el("div", {},
       el("h3", { class: "small muted abschnitt" }, "Mittagessen"),
-      el("ul", { class: "essen-kinder" }, tag.kinder.map((kind) =>
+      el("ul", { class: "essen-kinder" }, essenKinder(tag).map((kind) =>
         el("li", {}, kuerzelKnopf(kind, tag), el("span", {}, `${kind.name} · ${kind.essen.text}`))))) : null,
     hinweisListe(tag) || (offline || tagStandUnklar(tag) ? null : el("p", { class: "pill ok" }, "Alles geregelt")));
 }
@@ -2430,7 +2440,7 @@ function tagKarte(tag) {
     eintraege.length
       ? zeitachse(eintraege, true)
       : zustand.offlineAnzeige ? el("p", { class: "small muted" }, "Stand unbekannt")  // offline nie „keine Termine“
-      : (kalenderstandUnklar(tag) ? null : el("p", { class: "small muted" }, "Keine Kita, keine Termine")),
+      : (kalenderstandUnklar(tag) ? null : el("p", { class: "small muted" }, `Keine ${betreuungWort(tag.kinder)}, keine Termine`)),
     alltagErlaubt() && erlaubtesDatum(tag.datum) ? el("button", { type: "button", class: "tag-bearbeiten", onclick: () => tagBearbeiten(tag),
       "aria-label": `${tag.titel} bearbeiten` }, "Bearbeiten") : null);
 }
@@ -2496,10 +2506,10 @@ function zeichneEssen(daten, offline) {
       el("span", { class: "g-betrag" }, euro(g.betrag_cent)),
       el("span", { class: "small muted" }, `Stand ${standText(g.abgerufen)}`))))) : null;
 
-  const kinder = daten.tage[0].kinder.map((k) => ({ id: k.id, name: k.name }));
+  const kinder = essenKinder(daten.tage[0]).map((k) => ({ id: k.id, name: k.name }));
   const zeilen = daten.tage.map((tag) => el("li", { class: `essen-tag${tag.ist_heute ? " heute" : ""}` },
     tagLink(tag),
-    el("ul", { class: "essen-kinder" }, tag.kinder.map((k) => el("li", { class: k.essen.hinweis ? "achtung" : null },
+    el("ul", { class: "essen-kinder" }, essenKinder(tag).map((k) => el("li", { class: k.essen.hinweis ? "achtung" : null },
       kuerzelKnopf(k, tag),
       el("span", { class: "e-text" },
         el("span", { class: "e-status" }, `${k.name}: ${k.essen.text}`),
@@ -2642,18 +2652,19 @@ function essenHandy(daten, offline, { guthaben, bestellen, zeitraum }) {
       bestellen.querySelector("input, button:not(.info-knopf)")?.focus({ preventScroll: true });
     } }, bestellen.matches("[data-nur-lesen]") ? "Hinweis lesen" : "Bestellen …")) : null;
   const liste = el("ol", { class: "handy-woche", "aria-label": "Mittagessen der Woche" }, daten.tage.map((tag) => {
-    const gerichte = [...new Set(tag.kinder.map((k) => k.essen.gericht).filter(Boolean))];
+    const ek = essenKinder(tag);
+    const gerichte = [...new Set(ek.map((k) => k.essen.gericht).filter(Boolean))];
     // Gleiches Gericht für alle Kinder: einmal groß. Sonst steht das Gericht bei jedem Kind, damit die Zuordnung nicht verloren geht.
-    const gemeinsam = gerichte.length === 1 && tag.kinder.every((k) => k.essen.gericht === gerichte[0]);
+    const gemeinsam = gerichte.length === 1 && ek.every((k) => k.essen.gericht === gerichte[0]);
     const kindText = (k) => `${k.name}: ${[gemeinsam ? null : k.essen.gericht, k.essen.text, k.essen.hinweis].filter(Boolean).join(" · ")}`;
-    return el("li", { class: "handy-wochenzeile", "data-stand-unklar": offline || tag.kinder.some((k) => k.essen.status === "unbekannt") ? "" : null },
+    return el("li", { class: "handy-wochenzeile", "data-stand-unklar": offline || ek.some((k) => k.essen.status === "unbekannt") ? "" : null },
       el(erlaubtesDatum(tag.datum) ? "a" : "span", { class: "handy-wochentag", href: erlaubtesDatum(tag.datum) ? `#/tag/${tag.datum}` : null,
         "aria-current": tag.ist_heute ? "date" : null,
-        "aria-label": [tag.titel, gemeinsam ? gerichte[0] : null, ...tag.kinder.map(kindText)].filter(Boolean).join(", ") },
+        "aria-label": [tag.titel, gemeinsam ? gerichte[0] : null, ...ek.map(kindText)].filter(Boolean).join(", ") },
       el("span", { class: "handy-wochendatum" }, wochentagKurz(tag.datum), " ", datumKurz(tag.datum),
         tag.ist_heute ? el("small", {}, "Heute") : null),
       el("span", {}, gemeinsam ? el("strong", { class: "handy-gericht" }, gerichte[0]) : null,
-        tag.kinder.map((k) => el("small", { class: k.essen.hinweis ? "handy-wochen-aenderung" : null }, kindText(k))))),
+        ek.map((k) => el("small", { class: k.essen.hinweis ? "handy-wochen-aenderung" : null }, kindText(k))))),
       kuerzelReihe(tag));
   }));
   const guthabenZeile = guthaben?.length ? el("p", { class: "handy-zeile" }, el("strong", {}, "Guthaben"),
@@ -2743,12 +2754,12 @@ function monatsZeitraum(von, bis, heute, { schluessel = "essen", einzeln = () =>
 const ZEITRAUM_PFAD = "#/organisieren/essen/zeitraum";
 const zeitraumPfad = (herkunft) => herkunft ? `${ZEITRAUM_PFAD}/${herkunft}` : ZEITRAUM_PFAD;
 function zeitraumVorgabe(daten) {
-  return { aktion: "bestellen", kinder: daten.tage[0].kinder.map((k) => k.id), von: daten.heute, bis: plusTage(daten.heute, 27),
+  return { aktion: "bestellen", kinder: essenKinder(daten.tage[0]).map((k) => k.id), von: daten.heute, bis: plusTage(daten.heute, 27),
     wochentage: WOCHENTAGE.slice(0, 5).map(([wert]) => wert) };
 }
 
 function zeitraumBestellen(daten) {
-  const kinder = daten.tage[0].kinder.map((k) => ({ id: k.id, name: k.name }));
+  const kinder = essenKinder(daten.tage[0]).map((k) => ({ id: k.id, name: k.name }));
   const w = zustand.zeitraumWerte;
   const handy = persoenlichesHandy();
   const von = el("input", { type: "date", id: "z-von", value: w ? w.von : daten.heute, min: ERSTES_DATUM, max: LETZTES_DATUM });
@@ -3148,7 +3159,7 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
   const ausnahmeLink = (art, text, kind) => el("a", { class: "nav-btn ghost klein", "data-fokus": `ausnahme-${art}-${kind.id}`,
     href: `#/organisieren/ausnahmen?${new URLSearchParams({ art, kind: kind.id, datum: tag.datum })}` }, text);
   const essenEinstieg = {};  // je Kind: Knopf der Essensaktion (für den Einstieg am Hinweis "Essen fehlt")
-  const essenZeilen = tag.kinder.map((k) => {
+  const essenZeilen = essenKinder(tag).map((k) => {
     const laeuft = tagDialogLaufend?.datum === tag.datum && tagDialogLaufend.kind === k.id;
     const titel = el("span", { class: "t-titel" }, `${k.name}: ${laeuft ? "Wird gesendet …" : k.essen.text}`);
     const rueckmeldung = el("span", { class: "small", role: "status", tabindex: "-1", "data-fokus": `rueckmeldung-${k.id}` });
@@ -4260,7 +4271,7 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
       el("p", { class: "state" }, "Diesen Eintrag gibt es nicht mehr. Er wurde vermutlich an einem anderen Gerät entfernt."));
   }
   const vorlage = () => {
-    if (typ === "kind") return { id: "neu-1", name: "", kuerzel: "", emails: [] };
+    if (typ === "kind") return { id: "neu-1", name: "", kuerzel: "", emails: [], betreuung: "kita", essen: true };
     if (typ === "person") return { person: { id: "neu-1", name: "", art: "elternteil", emails: [] }, kalender: [] };
     return { id: "neu-1", name: "", art: "familie", person: null, google_id: null };
   };
@@ -4483,15 +4494,22 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
     const mmSetzen = (feld) => (wert) => { k.mensamax = { ...mm, ...(k.mensamax || {}), [feld]: wert.trim() }; sperren(); };
     const [kennwort, kennwortSperren] = kennwortTeil(k);
     sperren = kennwortSperren;
+    const essenKnopf = el("input", { type: "checkbox", id: "fd-essen", checked: k.essen !== false });
+    essenKnopf.addEventListener("change", () => { k.essen = essenKnopf.checked; geaendert(); zeichnen("#fd-essen"); });
     return [
       textFeld("fd-name", "Name", k.name, (v) => { k.name = v; }),
       textFeld("fd-kuerzel", "Kürzel (bis 3 Zeichen)", k.kuerzel, (v) => { k.kuerzel = v; }, { maxlength: 3 }),
       textFeld("fd-emails", "E-Mail-Adressen für Einladungen (optional)", emailsText(k.emails), (v) => { k.emails = emailsListe(v); }),
-      ...mitInfo(el("h3", { class: "abschnitt" }, "Essen (MensaMax)"), "Wie bei der Anmeldung in MensaMax."),
-      textFeld("fd-projekt", "Projekt", mm.projekt, mmSetzen("projekt")),
-      textFeld("fd-einrichtung", "Einrichtung", mm.einrichtung, mmSetzen("einrichtung")),
-      textFeld("fd-benutzer", "Benutzer", mm.benutzer, mmSetzen("benutzer"), { autocomplete: "off" }),
-      kennwort];
+      // Die Betreuungsart ist nur die Beschriftung (Kita, Schule, Hort); die Regeln sind gleich.
+      auswahlFeld("fd-betreuung", "Betreuung", BETREUUNG_OPTIONEN, k.betreuung || "kita", (v) => { k.betreuung = v; }),
+      el("div", { class: "haken" }, essenKnopf, el("label", { for: "fd-essen" }, "Essen über MensaMax bestellen")),
+      ...(k.essen === false
+        ? [el("p", { class: "small muted" }, `Für ${k.name || "dieses Kind"} prüft und bestellt homebase kein Essen: kein Abruf, keine Bestellung, keine Automatik.`)]
+        : [...mitInfo(el("h3", { class: "abschnitt" }, "Essen (MensaMax)"), "Wie bei der Anmeldung in MensaMax."),
+          textFeld("fd-projekt", "Projekt", mm.projekt, mmSetzen("projekt")),
+          textFeld("fd-einrichtung", "Einrichtung", mm.einrichtung, mmSetzen("einrichtung")),
+          textFeld("fd-benutzer", "Benutzer", mm.benutzer, mmSetzen("benutzer"), { autocomplete: "off" }),
+          kennwort])];
   }
 
   // „Gehört zu“: Ein Kalender lässt sich einer anderen Person zuordnen oder zum gemeinsamen Kalender machen, ohne ihn zu
@@ -5795,18 +5813,20 @@ function rhythmusKarte(planung) {
     const gruppen = new Map();
     for (const k of planung.kinder) {
       const r = woche.kinder[k.id][t];
-      const schluessel = r.kita ? JSON.stringify([r.bringen, r.bringt || null, r.abholen, r.holt || null, Boolean(r.essen)]) : "frei";
-      if (!gruppen.has(schluessel)) gruppen.set(schluessel, { r, namen: [] });
+      // Ohne Essen über MensaMax (Angabe am Kind) steht kein „mit/ohne Essen“, und solche Kinder bilden eine eigene Gruppe.
+      const essenWort = k.essen_aktiv === false ? null : (r.essen ? "mit Essen" : "ohne Essen");
+      const schluessel = r.kita ? JSON.stringify([r.bringen, r.bringt || null, r.abholen, r.holt || null, essenWort, betreuungName(k)]) : `frei-${betreuungName(k)}`;
+      if (!gruppen.has(schluessel)) gruppen.set(schluessel, { r, namen: [], kind: k, essenWort });
       gruppen.get(schluessel).namen.push(k.name);
     }
-    const zeilen = [...gruppen.values()].map(({ r, namen: wer }) => {
+    const zeilen = [...gruppen.values()].map(({ r, namen: wer, kind: gk, essenWort }) => {
       const kopf = el("span", { class: "rhythmus-kinder" }, el("strong", {}, wer.join(" + ")),
-        r.kita ? ` ${uhr(r.bringen)}–${uhr(r.abholen)}` : " keine Kita");
+        r.kita ? ` ${uhr(r.bringen)}–${uhr(r.abholen)}` : ` keine ${betreuungName(gk)}`);
       if (!r.kita) return kopf;
       return el("span", { class: "rhythmus-kindzeile" }, kopf, el("small", {}, [
         r.bringt ? `${namen[r.bringt] || "?"} bringt` : "Bringen offen",
         r.holt ? `${namen[r.holt] || "?"} holt ab` : "Abholen offen",
-        r.essen ? "mit Essen" : "ohne Essen"].join(" · ")));
+        essenWort].filter(Boolean).join(" · ")));
     });
     // Arbeitszeiten in derselben Form wie die Kita-Zeiten: Name fett, Eltern mit gleichen Zeiten zusammen, darunter „arbeitet“.
     const arbeit = new Map();
@@ -5907,7 +5927,8 @@ function rhythmusKarte(planung) {
           s.addEventListener("change", () => { r.holt = s.value || null; });
           return s;
         })()),
-        el("div", { class: "haken" }, essen, el("label", { for: `r-${k.id}-essen` }, "Isst mittags mit")));
+        // Ohne Essen über MensaMax (Profil → Familie) gibt es hier keine Mittagsangabe.
+        k.essen_aktiv === false ? null : el("div", { class: "haken" }, essen, el("label", { for: `r-${k.id}-essen` }, "Isst mittags mit")));
       kita.addEventListener("change", () => {
         r.kita = kita.checked;
         if (r.kita) Object.assign(r, { bringen: r.bringen || "08:00", abholen: r.abholen || "15:00", essen: r.essen ?? true });
@@ -5916,7 +5937,7 @@ function rhythmusKarte(planung) {
       });
       essen.addEventListener("change", () => { r.essen = essen.checked; });
       return el("fieldset", { class: "rhythmus-kind" }, el("legend", {}, k.name),
-        el("div", { class: "haken" }, kita, el("label", { for: `r-${k.id}-kita` }, "Kita")), details);
+        el("div", { class: "haken" }, kita, el("label", { for: `r-${k.id}-kita` }, betreuungName(k))), details);
     });
     const elternFelder = eltern.map((p) => {
       const bloecke = woche.eltern[p.id][tag] || [];
