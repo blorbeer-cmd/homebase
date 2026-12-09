@@ -5971,8 +5971,10 @@ function rhythmusKarte(planung) {
     // Eine noch offene Eingabe (Handy: Wischen auf dem fokussierten Feld) zuerst übernehmen; das Entfernen des Feldes löst kein „change“ aus.
     const offen = document.activeElement;
     if (offen?.classList?.contains("zeitfeld") && form.contains(offen)) offen.blur();
+    // Die Rückrufe dieser Felder gehören zu dem Tag, der jetzt gezeichnet wird, nicht zu dem, der später in `tag` steht.
+    const tagGezeichnet = tag;
     const kinderFelder = planung.kinder.map((k) => {
-      const r = woche.kinder[k.id][tag];
+      const r = woche.kinder[k.id][tagGezeichnet];
       const kita = el("input", { type: "checkbox", id: `r-${k.id}-kita`, checked: r.kita });
       const essen = el("input", { type: "checkbox", id: `r-${k.id}-essen`, checked: Boolean(r.essen) });
       const details = el("div", { class: "rhythmus-raster", hidden: !r.kita },
@@ -6014,12 +6016,12 @@ function rhythmusKarte(planung) {
         el("div", { class: "rhythmus-kitazeile" }, el("div", { class: "haken" }, kita, el("label", { for: `r-${k.id}-kita` }, "Kita")), ...wieAndere), details);
     });
     const elternFelder = eltern.map((p) => {
-      const bloecke = woche.eltern[p.id][tag] || [];
+      const bloecke = woche.eltern[p.id][tagGezeichnet] || [];
       const erster = bloecke[0] || {};
       const setzen = (feld) => (wert) => {
         const neu = { von: erster.von || "", bis: erster.bis || "", [feld]: wert };
         Object.assign(erster, neu);
-        woche.eltern[p.id][tag] = neu.von || neu.bis ? [neu, ...bloecke.slice(1)] : bloecke.slice(1);
+        woche.eltern[p.id][tagGezeichnet] = neu.von || neu.bis ? [neu, ...bloecke.slice(1)] : bloecke.slice(1);
       };
       return el("fieldset", { class: "rhythmus-kind" }, el("legend", {}, `Arbeitszeit ${p.name}`),
         el("div", { class: "rhythmus-raster" },

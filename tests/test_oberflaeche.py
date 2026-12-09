@@ -2700,6 +2700,25 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("heading", name="Montag", exact=True).wait_for()
         self.assertEqual(seite.locator("#r-mila-abholen").input_value(), "17:30")
 
+    def test_wochenrhythmus_wischen_mit_offener_arbeitszeit_aendert_nur_den_eigenen_tag(self):
+        # Codex-Review PR #41 (Runde 2): Die offene Eingabe gehört zum Tag, auf dem sie getippt wurde, nicht zum Zieltag des Wischens.
+        seite = self.persoenliche_handyseite(breite=360, hoehe=740)
+        ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
+        seite.get_by_role("button", name="Montag bearbeiten").tap()
+        seite.get_by_role("heading", name="Montag", exact=True).wait_for()
+        feld = seite.locator("#r-mama-bis")
+        self.assertNotEqual(feld.input_value(), "15:30")
+        feld.focus()
+        feld.fill("1530")  # ohne Fokusverlust: kein „change“
+        seite.evaluate("window.scrollTo(0, 0)")  # das Feld bleibt fokussiert; die Wischfläche liegt wieder im Bild
+        flaeche = seite.locator(".rhythmus-tag")
+        self.wischgeste(seite, flaeche, -150)
+        seite.get_by_role("heading", name="Dienstag", exact=True).wait_for()
+        self.assertNotEqual(seite.locator("#r-mama-bis").input_value(), "15:30")  # Dienstag bleibt, wie er war
+        self.wischgeste(seite, flaeche, 150)
+        seite.get_by_role("heading", name="Montag", exact=True).wait_for()
+        self.assertEqual(seite.locator("#r-mama-bis").input_value(), "15:30")
+
     def test_wochenrhythmus_tageswechsel_per_tastatur_behaelt_den_fokus(self):
         # Codex-Review PR #30: Enter auf dem Pfeil blättert weiter; am Wochenrand landet der Fokus auf dem Titel.
         self.planen_einrichten()
