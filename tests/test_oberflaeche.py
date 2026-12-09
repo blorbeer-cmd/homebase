@@ -1863,6 +1863,83 @@ class OberflaecheA6(unittest.TestCase):
         im_zeitraum.get_by_role("heading", name="Ausnahmen vom 1.12. bis 3.12.").wait_for()
         self.assertIn("Jonas", im_zeitraum.inner_text())
 
+    def _krank_speichern(self, seite, wer="mila", von="2026-12-09", bis="2026-12-10"):
+        seite.evaluate("location.hash = '#/organisieren/ausnahmen'")
+        seite.locator("#a-art").wait_for()
+        seite.locator("#a-art").select_option("krank")
+        seite.locator("#a-wer").select_option(wer)
+        ausnahme_tage_waehlen(seite, von, bis)
+        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        speichern = seite.get_by_role("button", name="Speichern", exact=True)
+        self.warte_bis(seite, lambda: not speichern.is_disabled(), "Vorschau da")
+        speichern.click()
+        seite.get_by_text("Gespeichert.", exact=False).first.wait_for()
+
+    def test_nach_krank_speichern_werden_naechste_schritte_vorgeschlagen_aber_nichts_automatisch(self):
+        for breite, hoehe in ((1200, 900), (375, 812)):
+            with self.subTest(breite=breite):
+                seite = self.persoenliche_handyseite(breite=breite, hoehe=hoehe)
+                abrufe = []
+                seite.on("request", lambda r: abrufe.append(r.url) if "/api/essen" in r.url or "/api/bestell" in r.url else None)
+                self._krank_speichern(seite)
+                folgen = seite.get_by_role("group", name="Nächste Schritte")
+                folgen.wait_for()
+                self.assertIn("Es passiert nichts", folgen.inner_text())
+                # Weg 1: Essen abbestellen – öffnet nur das Zeitraumformular, vorgewählt und ohne Buchung.
+                folgen.get_by_role("button", name="Essen abbestellen: Mila").click()
+                seite.locator("#z-aktion-abbestellen").wait_for()
+                self.assertTrue(seite.locator("#z-aktion-abbestellen").is_checked())
+                self.assertTrue(seite.locator("#z-kind-mila").is_checked())
+                self.assertFalse(seite.locator("#z-kind-jonas").is_checked())
+                if breite > 400:
+                    self.assertEqual((seite.locator("#z-von").input_value(), seite.locator("#z-bis").input_value()), ("2026-12-09", "2026-12-10"))
+                self.assertEqual(seite.locator(".zeitraum-ergebnis").inner_text().strip(), "")
+                self.assertFalse([u for u in abrufe if "/api/bestell" in u])
+
+    def test_dieselbe_ausnahme_fuer_das_andere_kind_wird_vorausgefuellt(self):
+        seite = self.persoenliche_handyseite(breite=1200, hoehe=900)
+        self._krank_speichern(seite)
+        seite.get_by_role("group", name="Nächste Schritte").get_by_role("link", name="Dieselbe Ausnahme für Jonas").click()
+        seite.get_by_text("Wie die eben gespeicherte Ausnahme", exact=False).wait_for()
+        self.assertEqual((seite.locator("#a-art").input_value(), seite.locator("#a-wer").input_value()), ("krank", "jonas"))
+        self.assertEqual((seite.locator("#a-datum").input_value(), seite.locator("#a-bis").input_value()), ("2026-12-09", "2026-12-10"))
+        self.assertIn("Wie die eben gespeicherte Ausnahme", seite.locator("form[aria-labelledby='ausnahme-titel'] .ok-text").inner_text())
+        self.assertTrue(seite.get_by_role("button", name="Speichern", exact=True).is_disabled())  # erst die Vorschau
+
+    def test_spaeter_bringen_schlaegt_kein_abbestellen_vor_und_uebernimmt_die_uhrzeit(self):
+        seite = self.persoenliche_handyseite(breite=1200, hoehe=900)
+        seite.evaluate("location.hash = '#/organisieren/ausnahmen'")
+        seite.locator("#a-art").select_option("spaeter_bringen")
+        ausnahme_tage_waehlen(seite, "2026-12-09")
+        seite.locator("#a-uhrzeit").fill("9:15")
+        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        speichern = seite.get_by_role("button", name="Speichern", exact=True)
+        self.warte_bis(seite, lambda: not speichern.is_disabled(), "Vorschau da")
+        speichern.click()
+        folgen = seite.get_by_role("group", name="Nächste Schritte")
+        folgen.wait_for()
+        self.assertEqual(folgen.get_by_role("button", name="Essen abbestellen", exact=False).count(), 0)
+        folgen.get_by_role("link", name="Dieselbe Ausnahme für Jonas").click()
+        seite.get_by_text("Wie die eben gespeicherte Ausnahme", exact=False).wait_for()
+        self.assertEqual((seite.locator("#a-art").input_value(), seite.locator("#a-wer").input_value(), seite.locator("#a-uhrzeit").input_value()),
+                         ("spaeter_bringen", "jonas", "09:15"))
+
+    def test_nach_dem_loeschen_von_krank_kann_das_essen_wieder_bestellt_werden(self):
+        seite = self.persoenliche_handyseite(breite=1200, hoehe=900)
+        seite.evaluate("location.hash = '#/organisieren/ausnahmen'")
+        liste = seite.locator("section[aria-labelledby='ausnahmen-titel'] ul.ausnahmen > li")
+        liste.first.wait_for()
+        zeile = liste.filter(has_text="Mila · Krank")
+        seite.once("dialog", lambda d: d.accept())
+        zeile.get_by_role("button", name="Löschen", exact=False).click()
+        seite.get_by_text("Ausnahme gelöscht.").wait_for()
+        seite.get_by_role("group", name="Nächste Schritte").get_by_role("button", name="Essen wieder bestellen: Mila").click()
+        seite.locator("#z-aktion-bestellen").wait_for()
+        self.assertTrue(seite.locator("#z-aktion-bestellen").is_checked())
+        self.assertTrue(seite.locator("#z-kind-mila").is_checked())
+        self.assertFalse(seite.locator("#z-kind-jonas").is_checked())
+        self.assertEqual(seite.locator("#z-von").input_value(), "2026-11-30")
+
     def test_ausnahme_am_handy_vorausgefuellt_speichern_zeigt_liste(self):
         seite = self.persoenliche_handyseite()
         seite.evaluate("location.hash = '#/organisieren/ausnahmen?art=krank&kind=mila&datum=2026-12-08'")

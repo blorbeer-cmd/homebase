@@ -69,6 +69,13 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
   filtern; „n von m Ausnahmen“ und „Filter zurücksetzen“ erscheinen nur bei aktivem Filter, der Filter bleibt beim
   Neuzeichnen (Löschen, Speichern) erhalten, ohne Treffer steht „Keine Ausnahme passt zu diesem Filter.“. Am Handy steht
   das Formular ohne Rahmen im Seitenrand, damit die Kalendertage bei 320 px mindestens 44 px breit sind. Hinweise mit
+  **Nächste Schritte** (Folge-Aktionen) erscheinen nach dem Speichern unter dem Formular, als Kasten mit dem Hinweis, dass nichts
+  von selbst passiert: bei „Krank“ und „Isst nicht mit“ „Essen abbestellen: <Kind>“ (öffnet „Für einen Zeitraum bestellen oder
+  abbestellen“ mit Aktion, Kind und Tagen vorgewählt; gebucht wird erst nach dessen Vorschau und Bestätigung; fehlt, wo das
+  Bestellen nicht möglich ist oder das Kind kein Essen hat) und je anderem Kind „Dieselbe Ausnahme für <Kind>“ (Formular wie die
+  gespeicherte Ausnahme vorausgefüllt, mit eigener Vorschau; so deckt eine Krankheit beider Kinder, „Wer übernimmt?“ für beide
+  oder dieselbe Bringzeit zwei Schritte statt einer Neueingabe ab). Nach dem Löschen von „Krank“ oder „Isst nicht mit“ bietet
+  der Kasten „Essen wieder bestellen: <Kind>“. Die Ausnahme selbst ist immer schon gespeichert, die Vorschläge sind nur Wege.
   „Ausnahme eintragen“ öffnen das Formular vorausgefüllt und springen dorthin. Unter dem Feld „Notiz zum Kind“ steht, wer
   sie liest: bei „Krank“ nur die Eltern, sonst auch das Küchentablet.
 - Essenskürzel stehen neben **Tagesablauf**, die Bearbeitung bleibt beim Tagesablauf

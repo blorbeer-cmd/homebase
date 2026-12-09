@@ -1209,3 +1209,7 @@ section[aria-labelledby="ausnahmen-titel"] :is(.form-meldung, .ok-text) { min-he
 @media (max-width: 759px) {
   .ausnahmen-seite > .panel:first-child { padding: 0; border: 0; background: transparent; box-shadow: none; }
 }
+/* Folge-Aktionen nach dem Speichern oder Löschen einer Ausnahme (nur Vorschläge) */
+.ausnahme-folgen { margin: var(--space-3) 0 0; padding: var(--space-3); border: 1px solid var(--edge); border-radius: var(--radius-s); background: var(--lilac); }
+.ausnahme-folgen h3 { margin: 0 0 var(--space-1); }
+.ausnahme-folgen .actions { flex-wrap: wrap; margin-top: var(--space-2); }
