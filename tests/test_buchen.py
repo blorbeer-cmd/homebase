@@ -1094,7 +1094,6 @@ class LokalerAnbieterPortal(mensamax.Portal):
         self.zeichnen()
 
 
-@unittest.skipIf(sync_playwright is None and not PFLICHT, "Playwright nicht installiert")
 class BestaetigungsfrageTests(unittest.TestCase):
     """Nur die bekannte Frage zur Einzelaktion wird bestätigt: keine Mengen, höchstens ein Tag, und zwar der gewählte."""
 
@@ -1121,6 +1120,7 @@ class BestaetigungsfrageTests(unittest.TestCase):
         self.assertTrue(mensamax.dialog_passt("Möchten Sie das Essen für Montag bestellen?", True, MONTAG))
 
 
+@unittest.skipIf(sync_playwright is None and not PFLICHT, "Playwright nicht installiert")
 class KlickablaufImBrowser(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
