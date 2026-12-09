@@ -44,6 +44,8 @@ nachts und auf Knopfdruck (`DEVELOPMENT_GUIDELINES.md`, Abschnitt 4).
   standardmäßig aus)
 - `homebase/static/sw.js`, `manifest.webmanifest`, `docs/pwa.md`: Installation als App und Start ohne Netz (Oberfläche
   im Service Worker, letzter Stand im Browserspeicher)
+- `docs/google-pruefung.md`, `website/`: Google-Prüfung der Kalender-Anmeldung, öffentliche Startseite und Datenschutzerklärung
+  (statisch, nicht Teil der App)
 - `docs/windows-prototyp.md`: Bedienung des Prototyps (nur für Betriebsaufträge)
 - `docs/manual-pr-review.md`: Ablauf für Review und Merge
 - `scripts/`: Prüfbefehl
