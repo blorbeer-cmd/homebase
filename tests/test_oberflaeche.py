@@ -2789,10 +2789,13 @@ class OberflaecheA6(unittest.TestCase):
         feld.fill("16:15")
         feld.dispatch_event("change")
         self.assertEqual(seite.locator(".rhythmus .form-meldung").inner_text(), "")
-        # Montag auf Di–Fr übertragen (nach Bestätigung); gespeichert ist noch nichts.
-        seite.once("dialog", lambda d: d.accept())
-        seite.get_by_role("button", name="Auf Mo–Fr übertragen").click()
-        seite.get_by_text("gilt jetzt auch für", exact=False).wait_for()
+        # Montag auf gewählte Tage übertragen; gespeichert ist noch nichts.
+        seite.get_by_role("button", name="Übertragen …").click()
+        self.assertTrue(seite.get_by_role("button", name="Übertragen", exact=True).is_disabled())  # erst Tage wählen
+        seite.get_by_role("group", name="Montag übertragen auf").get_by_label("Dienstag").check()
+        seite.get_by_role("group", name="Montag übertragen auf").get_by_label("Freitag").check()
+        seite.get_by_role("button", name="Übertragen", exact=True).click()
+        seite.get_by_text("gilt jetzt auch für Dienstag, Freitag", exact=False).wait_for()
         seite.get_by_role("button", name="Woche", exact=True).click()
         seite.get_by_role("button", name="Freitag bearbeiten").click()
         self.assertEqual(seite.locator("#r-mila-abholen").input_value(), "16:15")
@@ -2801,14 +2804,19 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("button", name="Samstag bearbeiten").click()
         seite.get_by_label("Kita", exact=True).first.check()
         self.assertEqual(seite.locator("#r-mila-abholen").input_value(), "16:15")
-        # „Übernehmen von“ ein anderer Tag: Sonntag von Freitag.
+        # „Dieser Tag wie …“: Sonntag wie Montag (Kinder und Arbeitszeiten in einem Schritt).
         seite.get_by_role("button", name="Woche", exact=True).click()
         seite.get_by_role("button", name="Sonntag bearbeiten").click()
-        seite.get_by_label("Kita", exact=True).first.check()
         self.foto(seite, "wochenrhythmus-tag.png")
-        seite.locator("#r-mila-quelle").select_option("tag:mo")
-        seite.get_by_role("button", name="Übernehmen").first.click()
+        seite.locator("#r-tag-wie").select_option("mo")
         self.assertEqual(seite.locator("#r-mila-abholen").input_value(), "16:15")
+        self.assertEqual(seite.locator("#r-mama-bis").input_value(), "14:00")
+        seite.get_by_text("Sonntag gilt jetzt wie Montag", exact=False).wait_for()
+        # „Wie Mila“ beim anderen Kind übernimmt den ganzen Tag dieses Kindes.
+        seite.locator("#r-jonas-abholen").fill("14:00")
+        seite.locator("#r-jonas-abholen").dispatch_event("change")
+        seite.get_by_role("button", name="Wie Mila", exact=True).click()
+        self.assertEqual(seite.locator("#r-jonas-abholen").input_value(), "16:15")
         seite.get_by_role("button", name="Woche speichern").click()
         seite.get_by_text("Gespeichert. Gilt ab", exact=False).wait_for()
 

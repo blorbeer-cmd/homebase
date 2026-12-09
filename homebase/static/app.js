@@ -5768,6 +5768,7 @@ function rhythmusKarte(planung) {
   zeitRaster();
   let tag = "mo";
   let tagOffen = false;
+  let uebertragenOffen = false;
   // Während des Speicherns steht der gesendete Inhalt fest: kein Tageswechsel (Pfeile, Wischen), der neue, freie Felder zeichnen würde.
   let speichert = false;
   const ab = el("input", { type: "date", min: ERSTES_DATUM, max: LETZTES_DATUM,
@@ -5867,6 +5868,7 @@ function rhythmusKarte(planung) {
     const i = tagIndex() + richtung;
     if (speichert || i < 0 || i >= WOCHENTAGE.length) return;
     tag = WOCHENTAGE[i][0];
+    uebertragenOffen = false;
     const pfeilFokus = vorTag === document.activeElement || nachTag === document.activeElement;
     zeichneAnsicht();
     // Der Kopf bleibt stehen, der Pfeil behält den Fokus; ist er am Wochenrand gesperrt, geht der Fokus auf den Titel.
@@ -5890,6 +5892,7 @@ function rhythmusKarte(planung) {
     if (speichert) return;
     tag = t;
     tagOffen = true;
+    uebertragenOffen = false;
     zeichneAnsicht();
     tagTitel.focus({ preventScroll: true });
     // Der Tag beginnt oben mit Titel und „‹ Woche“, auch wenn er weiter unten in der Woche stand (Review PR #30).
@@ -5916,17 +5919,9 @@ function rhythmusKarte(planung) {
     const treffer = reihenfolge.find(([x]) => woche.kinder[kindId][x].kita);
     return treffer ? woche.kinder[kindId][treffer[0]] : null;
   }
-  // „Werte übernehmen von …“: Auswahl und Knopf; nur der Entwurf ändert sich, gespeichert wird mit „Woche speichern“.
-  function uebernehmenZeile(id, beschriftung, optionen, anwenden) {
-    if (!optionen.length) return null;
-    const wahl = auswahl([["", "wählen …"], ...optionen], "", { id, "aria-label": beschriftung });
-    const knopf = el("button", { type: "button", class: "ghost klein", onclick: () => {
-      if (!wahl.value) { wahl.focus(); return; }
-      anwenden(wahl.value);
-      geaendert = true; form.dataset.entwurf = "";
-    } }, "Übernehmen");
-    return el("div", { class: "rhythmus-uebernehmen" }, el("span", { class: "small muted" }, "Übernehmen von"), wahl, knopf);
-  }
+  // Kopieren ändert nur den Entwurf; gespeichert wird mit „Woche speichern“.
+  const entwurfGeaendert = () => { geaendert = true; form.dataset.entwurf = ""; };
+  const kopiereKindTag = (von, nach) => (von.kita ? { kita: true, ...kopieKita(von) } : { kita: false });
 
   // Uhrzeit: Direkteingabe („8“, „815“, „8:15“, „8.15“) mit Vorschlagsliste im Viertelstundenraster statt des Browser-Zeitfelds.
   // Eine Eingabe, die keine Uhrzeit ist, wird nicht übernommen: Das Feld springt auf den letzten gültigen Wert zurück und sagt warum.
@@ -5983,17 +5978,16 @@ function rhythmusKarte(planung) {
         geaendert = true; form.dataset.entwurf = "";
       });
       essen.addEventListener("change", () => { r.essen = essen.checked; });
-      return el("fieldset", { class: "rhythmus-kind" }, el("legend", {}, k.name),
-        el("div", { class: "haken" }, kita, el("label", { for: `r-${k.id}-kita` }, "Kita")), details,
-        uebernehmenZeile(`r-${k.id}-quelle`, `Werte für ${k.name} übernehmen von`, [
-          ...WOCHENTAGE.filter(([t]) => t !== tag && woche.kinder[k.id][t].kita).map(([t]) => [`tag:${t}`, tagName(t)]),
-          ...planung.kinder.filter((x) => x.id !== k.id && woche.kinder[x.id][tag].kita).map((x) => [`kind:${x.id}`, `${x.name} (gleicher Tag)`]),
-        ], (quelle) => {
-          const von = quelle.startsWith("tag:") ? woche.kinder[k.id][quelle.slice(4)] : woche.kinder[quelle.slice(5)][tag];
-          woche.kinder[k.id][tag] = { kita: true, ...kopieKita(von) };
+      // Bei mehreren Kindern: „Wie Jonas“ übernimmt den ganzen Tag des anderen Kindes.
+      const wieAndere = planung.kinder.filter((x) => x.id !== k.id).map((x) => el("button", { type: "button", class: "ghost klein",
+        id: `r-${k.id}-wie-${x.id}`, onclick: () => {
+          woche.kinder[k.id][tag] = kopiereKindTag(woche.kinder[x.id][tag]);
+          entwurfGeaendert();
           zeichneTagFelder();
-          document.getElementById(`r-${k.id}-kita`)?.focus();
-        }));
+          document.getElementById(`r-${k.id}-wie-${x.id}`)?.focus();
+        } }, `Wie ${x.name}`));
+      return el("fieldset", { class: "rhythmus-kind" }, el("legend", {}, k.name),
+        el("div", { class: "rhythmus-kitazeile" }, el("div", { class: "haken" }, kita, el("label", { for: `r-${k.id}-kita` }, "Kita")), ...wieAndere), details);
     });
     const elternFelder = eltern.map((p) => {
       const bloecke = woche.eltern[p.id][tag] || [];
@@ -6009,31 +6003,60 @@ function rhythmusKarte(planung) {
           feldZeile("Bis", `r-${p.id}-bis`, zeitFeld(erster.bis, "", setzen("bis")))),
         el("p", { class: "small muted" }, bloecke.length > 1
           ? `Weitere Arbeitsblöcke an diesem Tag bleiben unverändert (${bloecke.length - 1}).`
-          : "Leer lassen, wenn an diesem Tag nicht gearbeitet wird."),
-        uebernehmenZeile(`r-${p.id}-quelle`, `Arbeitszeit für ${p.name} übernehmen von`,
-          WOCHENTAGE.filter(([t]) => t !== tag && (woche.eltern[p.id][t] || []).length).map(([t]) => [`tag:${t}`, tagName(t)]),
-          (quelle) => {
-            woche.eltern[p.id][tag] = JSON.parse(JSON.stringify(woche.eltern[p.id][quelle.slice(4)]));
-            zeichneTagFelder();
-            document.getElementById(`r-${p.id}-von`)?.focus();
-          }));
+          : "Leer lassen, wenn an diesem Tag nicht gearbeitet wird."));
     });
-    const werktage = WOCHENTAGE.slice(0, 5).map(([t]) => t);
-    const uebertragen = werktage.includes(tag) ? el("div", { class: "rhythmus-uebertragen" },
-      el("button", { type: "button", class: "ghost", id: "r-uebertragen", onclick: () => {
-        const ziele = werktage.filter((t) => t !== tag);
-        const zielNamen = ziele.map(tagName).join(", ");
-        if (!window.confirm(`${WOCHENTAG_NAMEN[tagIndex()]} auf ${zielNamen} übertragen?\n\nKita-Zeiten, Wer bringt und holt, Essen und Arbeitszeiten dieser Tage werden ersetzt. `
-          + "Gespeichert wird erst mit „Woche speichern“.")) return;
+    // „Übertragen …“: Wochentage ankreuzen, auf die dieser Tag kopiert wird. Das Feld nennt die Wirkung; gespeichert wird erst mit „Woche speichern“.
+    const uebertragen = el("div", { class: "rhythmus-uebertragen" });
+    const uebertragenKnopf = el("button", { type: "button", class: "ghost", id: "r-uebertragen", "aria-expanded": String(uebertragenOffen),
+      "aria-controls": "r-uebertragen-feld", onclick: () => { uebertragenOffen = !uebertragenOffen; zeichneTagFelder(); document.getElementById("r-uebertragen")?.focus(); } }, "Übertragen …");
+    uebertragen.append(uebertragenKnopf);
+    if (uebertragenOffen) {
+      const felder = WOCHENTAGE.filter(([t]) => t !== tag).map(([t]) => ({ t, box: el("input", { type: "checkbox", id: `r-uebertragen-${t}`, value: t }) }));
+      const los = el("button", { type: "button", class: "primary", disabled: true }, "Übertragen");
+      const aktualisieren = () => { los.disabled = !felder.some((f) => f.box.checked); };
+      const werktageKnopf = el("button", { type: "button", class: "ghost klein", onclick: () => {
+        for (const f of felder) f.box.checked = ["mo", "di", "mi", "do", "fr"].includes(f.t);
+        aktualisieren();
+      } }, "Mo–Fr wählen");
+      los.addEventListener("click", () => {
+        const ziele = felder.filter((f) => f.box.checked).map((f) => f.t);
+        if (!ziele.length) return;
         for (const t of ziele) {
-          for (const k of planung.kinder) woche.kinder[k.id][t] = woche.kinder[k.id][tag].kita ? { kita: true, ...kopieKita(woche.kinder[k.id][tag]) } : { kita: false };
+          for (const k of planung.kinder) woche.kinder[k.id][t] = kopiereKindTag(woche.kinder[k.id][tag]);
           for (const p of eltern) woche.eltern[p.id][t] = JSON.parse(JSON.stringify(woche.eltern[p.id][tag] || []));
         }
-        geaendert = true; form.dataset.entwurf = "";
+        entwurfGeaendert();
+        uebertragenOffen = false;
         meldung.textContent = "";
-        status.textContent = `${WOCHENTAG_NAMEN[tagIndex()]} gilt jetzt auch für ${zielNamen}. Noch nicht gespeichert.`;
-      } }, `Auf Mo–Fr übertragen`)) : null;
-    tagBereich.replaceChildren(...kinderFelder, ...elternFelder, ...(uebertragen ? [uebertragen] : []));
+        zeichneTagFelder();
+        status.textContent = `${WOCHENTAG_NAMEN[tagIndex()]} gilt jetzt auch für ${ziele.map(tagName).join(", ")}. Noch nicht gespeichert.`;
+        document.getElementById("r-uebertragen")?.focus();
+      });
+      uebertragen.append(el("fieldset", { class: "rhythmus-kind", id: "r-uebertragen-feld" },
+        el("legend", {}, `${WOCHENTAG_NAMEN[tagIndex()]} übertragen auf`),
+        el("div", { class: "rhythmus-tageliste" }, felder.map((f) => el("div", { class: "haken" }, f.box, el("label", { for: f.box.id }, tagName(f.t))))),
+        el("p", { class: "small muted" }, "Ersetzt Kita-Zeiten, Wer bringt und holt, Essen und Arbeitszeiten dieser Tage. Gespeichert wird erst mit „Woche speichern“."),
+        el("div", { class: "actions links" }, los, werktageKnopf)));
+      uebertragen.addEventListener("change", aktualisieren);
+    }
+    // „Dieser Tag wie …“: übernimmt Kinder und Arbeitszeiten eines anderen Tages in einem Schritt.
+    const wieTag = auswahl([["", "anderer Tag …"], ...WOCHENTAGE.filter(([t]) => t !== tag).map(([t]) => [t, tagName(t)])], "",
+      { id: "r-tag-wie", "aria-label": "Diesen Tag wie einen anderen Tag einstellen" });
+    wieTag.addEventListener("change", () => {
+      const quelle = wieTag.value;
+      if (!quelle) return;
+      for (const k of planung.kinder) woche.kinder[k.id][tag] = kopiereKindTag(woche.kinder[k.id][quelle]);
+      for (const p of eltern) woche.eltern[p.id][tag] = JSON.parse(JSON.stringify(woche.eltern[p.id][quelle] || []));
+      entwurfGeaendert();
+      zeichneTagFelder();
+      status.textContent = `${WOCHENTAG_NAMEN[tagIndex()]} gilt jetzt wie ${tagName(quelle)}. Noch nicht gespeichert.`;
+      document.getElementById("r-tag-wie")?.focus();
+    });
+    const tagWie = el("div", { class: "rhythmus-uebernehmen" }, el("label", { for: "r-tag-wie" }, "Dieser Tag wie"), wieTag);
+    tagBereich.replaceChildren(tagWie,
+      el("h4", { class: "rhythmus-gruppe" }, "Kinder"), ...kinderFelder,
+      ...(elternFelder.length ? [el("h4", { class: "rhythmus-gruppe" }, "Arbeitszeiten"), ...elternFelder] : []),
+      uebertragen);
   }
 
   const speichern = el("button", { type: "submit", class: "primary" }, "Woche speichern");

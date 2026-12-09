@@ -1179,6 +1179,14 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
 .automatik-ergebnis ul { margin: 0; padding-left: var(--space-4); overflow-wrap: anywhere; }
 /* Wochenrhythmus: Werte übernehmen und auf Werktage übertragen */
 .rhythmus-uebernehmen { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.rhythmus-uebernehmen select { flex: 1 1 8rem; min-width: 0; }
+.rhythmus-uebernehmen select { flex: 0 1 14rem; min-width: 0; }
+.rhythmus-uebernehmen label { font-weight: 600; }
+.rhythmus-kitazeile { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .rhythmus-uebertragen { display: flex; }
 input.zeitfeld { font-variant-numeric: tabular-nums; }
+.rhythmus-tag > .rhythmus-uebernehmen, .rhythmus-tag > .rhythmus-uebertragen { grid-column: 1 / -1; }
+.rhythmus-kind { align-content: start; }
+.rhythmus-uebertragen { display: grid; gap: var(--space-2); justify-items: start; }
+.rhythmus-uebertragen fieldset { justify-self: stretch; }
+.rhythmus-tageliste { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.rhythmus-tag > .rhythmus-gruppe { grid-column: 1 / -1; margin: var(--space-2) 0 0; font-size: var(--text-m, 1rem); color: var(--muted-ink); }
