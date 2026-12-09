@@ -1095,6 +1095,32 @@ class LokalerAnbieterPortal(mensamax.Portal):
 
 
 @unittest.skipIf(sync_playwright is None and not PFLICHT, "Playwright nicht installiert")
+class BestaetigungsfrageTests(unittest.TestCase):
+    """Nur die bekannte Frage zur Einzelaktion wird bestätigt: keine Mengen, höchstens ein Tag, und zwar der gewählte."""
+
+    def test_mengenangaben_werden_abgelehnt(self):
+        self.assertFalse(mensamax.dialog_passt("Möchten Sie 10 Essen bestellen?", True))
+        self.assertFalse(mensamax.dialog_passt("Wollen Sie 2 Essen stornieren?", False))
+        self.assertFalse(mensamax.dialog_passt("Wollen Sie wirklich 3 Tage bestellen?", True))
+
+    def test_bekannte_einzelfrage_mit_datum_bleibt_gueltig(self):
+        self.assertTrue(mensamax.dialog_passt("Möchten Sie die Bestellung für Montag, 07.12.2026 wirklich stornieren?", False))
+        self.assertTrue(mensamax.dialog_passt("Wollen Sie wirklich bestellen?", True))
+
+    def test_mehrere_tage_oder_fremdes_datum_werden_abgelehnt(self):
+        self.assertFalse(mensamax.dialog_passt("Möchten Sie die Essen für 07.12.2026, 08.12.2026 bestellen?", True, MONTAG))
+        self.assertFalse(mensamax.dialog_passt("Möchten Sie die Essen für 07.12.2026, 08.12.2026 bestellen?", True))
+        self.assertFalse(mensamax.dialog_passt("Wollen Sie die Bestellung für Dienstag, 08.12.2026 wirklich stornieren?", False, MONTAG))
+        self.assertFalse(mensamax.dialog_passt("Wollen Sie die Bestellung für den 07.12.2025 wirklich stornieren?", False, MONTAG))
+        self.assertTrue(mensamax.dialog_passt("Wollen Sie die Bestellung für Montag, 07.12.2026 wirklich stornieren?", False, MONTAG))
+        self.assertTrue(mensamax.dialog_passt("Wollen Sie die Bestellung für Montag, 07.12.26 wirklich stornieren?", False, MONTAG))
+
+    def test_wochentage_muessen_zum_gewaehlten_tag_passen(self):
+        self.assertFalse(mensamax.dialog_passt("Möchten Sie die Essen für Montag, Dienstag bestellen?", True, MONTAG))
+        self.assertFalse(mensamax.dialog_passt("Möchten Sie das Essen für Dienstag bestellen?", True, MONTAG))
+        self.assertTrue(mensamax.dialog_passt("Möchten Sie das Essen für Montag bestellen?", True, MONTAG))
+
+
 class KlickablaufImBrowser(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -1301,6 +1327,19 @@ class KlickablaufImBrowser(unittest.TestCase):
         with self.assertRaisesRegex(mensamax.MensaMaxFehler, "Bestellmarkierung"):
             self.buchen(portal, {MONTAG: 380})
         self.assertEqual(portal.klicks, [])
+
+    def test_nach_unbekannter_frage_wird_nichts_mehr_gesendet(self):
+        portal = self.portal()
+
+        def vor(tag):
+            portal.dialogtext = "Möchten Sie alle Bestellungen dieser Woche bestellen?" if tag == MONTAG else None
+            portal.zeichnen()
+
+        ergebnis, gesendet = self.buchen(portal, {MONTAG: 380, DIENSTAG: 380}, vor=vor)
+        self.assertEqual([t for t, _ in gesendet], [MONTAG])  # für den Dienstag wird nicht einmal „gesendet“ gespeichert
+        self.assertEqual(portal.bestellt, set())
+        self.assertEqual(ergebnis["tage"][DIENSTAG]["ergebnis"], "nicht_gebucht")
+        self.assertTrue(portal.unbekannte_frage)
 
     def test_unpassender_dialog_wird_abgebrochen_und_nicht_als_bestellt_gemeldet(self):
         portal = self.portal()

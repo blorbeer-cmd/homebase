@@ -288,18 +288,37 @@ def woche_auswerten(snapshot: dict, start: date, menue: str = MENUE) -> dict:
 
 
 # Wörter, aus denen die Bestätigungsfrage einer Einzelaktion bestehen darf (Positivliste). Datumsangaben und Satzzeichen werden vorher
-# entfernt. Jedes andere Wort (Zusätze, Mengen, Serien, Namen) macht die Frage unbekannt: Sie wird nie bestätigt.
+# entfernt. Jedes andere Wort und jede übrige Zahl (Zusätze, Mengen, Serien, Namen) macht die Frage unbekannt: Sie wird nie bestätigt.
 DIALOG_WOERTER = frozenset("""möchten wollen sie wirklich tatsächlich jetzt verbindlich die das dieses diese den dem der ihr ihre ihren ihrem
     essen menü menue bestellung tagesessen mittagessen für am kita montag dienstag mittwoch donnerstag freitag samstag sonntag""".split())
+WOCHENTAGSNAMEN = ("montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag")
 DIALOG_AKTIONEN = {True: frozenset({"bestellen"}), False: frozenset({"stornieren", "abbestellen", "abmelden"})}
 
 
-def dialog_passt(text: str, bestellen: bool) -> bool:
-    """Ist das genau die bekannte Frage zur Einzelaktion (genau ein Aktionswort der gewählten Art, sonst nur erlaubte Wörter)?"""
-    bereinigt = re.sub(r"\b\d{1,2}\.\d{1,2}\.(\d{2,4})?", " ", text.casefold())
+_DATUM = re.compile(r"\b(\d{1,2})\.(\d{1,2})\.(\d{2,4})?")
+
+
+def dialog_passt(text: str, bestellen: bool, tag: date | None = None) -> bool:
+    """Ist das genau die bekannte Frage zur Einzelaktion (genau ein Aktionswort der gewählten Art, höchstens ein Datum, das zum
+    gerade freigegebenen Tag passt, sonst nur erlaubte Wörter)?"""
+    klein = text.casefold()
+    daten = _DATUM.findall(klein)
+    if len(daten) > 1:  # mehrere Tage sind nie die Einzelaktion
+        return False
+    if daten and tag is not None:
+        t, m, j = daten[0]
+        jahr = int(j) + 2000 if j and len(j) == 2 else int(j) if j else tag.year
+        if (int(t), int(m), jahr) != (tag.day, tag.month, tag.year):
+            return False
+    bereinigt = _DATUM.sub(" ", klein)
+    if re.search(r"\d", bereinigt):  # übrig gebliebene Zahlen sind Mengen ("10 Essen") – nie die Einzelaktion
+        return False
     woerter = re.findall(r"[a-zäöüß]+", bereinigt)
     if not woerter or len(woerter) > 14:
         return False
+    namen = [w for w in woerter if w in WOCHENTAGSNAMEN]
+    if len(namen) > 1 or (namen and tag is not None and WOCHENTAGSNAMEN.index(namen[0]) != tag.weekday()):
+        return False  # ausgeschriebene Wochentage zählen wie Daten: höchstens einer, und der gewählte Tag
     aktionen = [w for w in woerter if w in DIALOG_AKTIONEN[bestellen]]
     fremde = [w for w in woerter if w not in DIALOG_WOERTER and w not in DIALOG_AKTIONEN[bestellen]]
     gegenteil = [w for w in woerter if w in DIALOG_AKTIONEN[not bestellen]]
@@ -308,6 +327,8 @@ def dialog_passt(text: str, bestellen: bool) -> bool:
 
 class Portal:
     """Eine angemeldete MensaMax-Sitzung für ein Kind (nur Lesen)."""
+
+    unbekannte_frage = False  # Das Portal hat eine unbekannte Bestätigungsfrage gestellt: danach wird in dieser Sitzung nichts mehr gesendet
 
     def __init__(self, page, konto: MensaMaxKonto, kennwort: str, start_url: str = START_URL):
         from playwright.sync_api import Error as BrowserFehler
@@ -413,13 +434,14 @@ class Portal:
         def nein(tag: date, grund: str) -> None:
             ergebnis[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": grund}
 
+        klick_tag: list[date | None] = [None]  # der Tag, dessen Klick gerade läuft
         dialoge: list[str] = []
         unbekannte_dialoge: list[str] = []
 
         def dialog_pruefen(dialog) -> None:
             # Nur eine bekannte Einzelfrage wird bestätigt (Positivliste, siehe DIALOG_WOERTER), höchstens eine je Klick. Jeder andere
             # Text (Sammelfragen, Zusätze wie "einschließlich der Folgetermine", neue Formulierungen) wird abgebrochen.
-            passend = dialog.type == "confirm" and not dialoge and dialog_passt(dialog.message, bestellen)
+            passend = dialog.type == "confirm" and not dialoge and dialog_passt(dialog.message, bestellen, klick_tag[0])
             if passend:
                 dialoge.append("bestaetigt")
             else:
@@ -430,6 +452,9 @@ class Portal:
         try:
             for tag in sorted(tage):
                 preis = tage[tag]
+                if self.unbekannte_frage or unbekannte_dialoge:
+                    nein(tag, "MensaMax hat eine unbekannte Bestätigungsfrage gestellt – ab dann nichts mehr gesendet. Bitte in MensaMax prüfen.")
+                    continue
                 if gesendet:
                     # Nach einem Klick kann die Seite neu aufgebaut sein und Preise oder Zustände geändert haben: Jeder weitere
                     # Tag wird vor seinem Klick frisch gelesen und gegen die Bestätigung geprüft.
@@ -481,6 +506,7 @@ class Portal:
                         nein(tag, "Der Auftrag konnte nicht gespeichert werden – nichts gesendet.")
                         continue
                     gesendet.append(tag)
+                    klick_tag[0] = tag
                     ergebnis[tag] = {"gesendet": True, "ergebnis": "unklar", "grund": "Nach dem Senden nicht bestätigt."}
                     dialoge.clear()  # höchstens ein Dialog je Klick
                     try:
@@ -495,6 +521,7 @@ class Portal:
             if not gesendet:
                 raise
         finally:
+            self.unbekannte_frage = self.unbekannte_frage or bool(unbekannte_dialoge)
             self.page.remove_listener("dialog", dialog_pruefen)
         for tag in tage:
             if tag not in ergebnis:
@@ -622,12 +649,17 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
     with sync_playwright() as treiber:
         browser = treiber.chromium.launch(channel=kanal or None, headless=True)
         try:
+            gestoppt = False  # eine unbekannte Bestätigungsfrage stoppt den ganzen Lauf, auch für die übrigen Kinder
             for konto in konten:
                 wochen = auftraege.get(konto.kind)
                 if not wochen:
                     continue
                 je_woche: dict[date, dict | str] = {}
                 ergebnis[konto.kind] = {"wochen": je_woche}
+                if gestoppt:
+                    for w in wochen:
+                        je_woche[w] = "MensaMax hat eine unbekannte Bestätigungsfrage gestellt. Nichts gesendet."
+                    continue
                 try:
                     kennwort = geheim.lesen(konto.geheimnis)
                 except GeheimFehler as fehler:
@@ -648,6 +680,9 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
                             je_woche[w] = f"{meldung} Nichts gesendet."
                         continue
                     for w in sorted(wochen):
+                        if sitzung.unbekannte_frage:
+                            je_woche[w] = "MensaMax hat eine unbekannte Bestätigungsfrage gestellt. Nichts gesendet."
+                            continue
                         try:
                             je_woche[w] = sitzung.buchen_woche(w, wochen[w], aktion, lambda tag, kind=konto.kind: vor_senden(kind, tag),
                                                                klick_sperre)
@@ -655,6 +690,7 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
                             je_woche[w] = f"{fehler} Nichts gesendet."
                         except BrowserFehler:
                             je_woche[w] = "MensaMax nicht eindeutig erreichbar. Nichts gesendet."
+                    gestoppt = sitzung.unbekannte_frage
                 finally:
                     _schliessen(kontext)
         finally:
