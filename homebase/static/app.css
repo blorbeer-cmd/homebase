@@ -933,7 +933,7 @@ input[type="text"] {
 input.datum-wahl { width: 10rem; }
 @media (max-width: 479px) {
   .nav-btn.jetzt { width: auto; padding-inline: var(--space-2); }
-  .datum-wahl, input.datum-wahl { width: 9.25rem; padding: 0 6px; }
+  .datum-wahl, input.datum-wahl { width: 9.75rem; padding: 0 6px; }
 }
 @media (max-width: 359px) {
   /* Sehr schmale Handys: Heute und Pfeile behalten ihre Breite, das Datum füllt den Rest. */
@@ -942,11 +942,11 @@ input.datum-wahl { width: 10rem; }
 }
 /* Datumsfeld der Woche: Zeitraum als Text über dem (unsichtbaren) Datum; Kalender öffnet sich beim Tippen. */
 .datum-huelle { position: relative; display: inline-grid; flex: none; min-width: 10rem; }
-@media (max-width: 479px) { .datum-huelle { min-width: 9.25rem; } }
+@media (max-width: 479px) { .datum-huelle { min-width: 9.75rem; } }
 /* Feld und Zeitraumtext teilen sich eine Zelle: Der Text bestimmt die Breite, damit nichts abgeschnitten wird. */
 .datum-huelle input.datum-wahl { grid-area: 1 / 1; width: 0; min-width: 100%; color: transparent; }
 .datum-huelle input.datum-wahl::-webkit-datetime-edit { color: transparent; }
-.datum-anzeige { grid-area: 1 / 1; display: flex; align-items: center; padding: 0 2.25rem 0 var(--space-3); pointer-events: none;
+.datum-anzeige { grid-area: 1 / 1; display: flex; align-items: center; padding: 0 2rem 0 var(--space-3); pointer-events: none;
   color: var(--ink); white-space: nowrap; }
 /* Beim Tippen: das echte Feld sichtbar, der Zeitraumtext ausgeblendet. */
 .datum-huelle.tippt input.datum-wahl, .datum-huelle.tippt input.datum-wahl::-webkit-datetime-edit { color: var(--ink); }
