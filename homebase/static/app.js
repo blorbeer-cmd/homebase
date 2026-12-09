@@ -2710,7 +2710,7 @@ function monatsZeitraum(von, bis, heute, { schluessel = "essen", einzeln = () =>
       const rand = tag === von.value || tag === bis.value;
       tage.push(el("button", { type: "button", class: "handy-datum", "data-datum": tag, disabled: !erlaubtesDatum(tag),
         "aria-pressed": String(tag >= von.value && tag <= bis.value),
-        "aria-label": `${tag === heute ? "Heute, " : ""}${handyDatumFormat.format(datumUTC(tag))}`,
+        "aria-label": `${tag === heute ? "Heute, " : ""}${handyDatumFormat.format(datumUTC(tag))}${markiert?.(tag) ? ", Tag mit Ausnahme" : ""}`,
         "aria-current": tag === heute ? "date" : null, "data-ausgewaehlt": rand ? "" : null,
         "data-aenderung": markiert?.(tag) ? "" : null,
         "data-im-zeitraum": !rand && tag > von.value && tag < bis.value ? "" : null,
@@ -5763,9 +5763,12 @@ function ausnahmeZeile(a, planung, namen, meldung) {
 
 // Filter der Liste (Wunsch des Nutzers vom 09.12.2026): Zeitraum, Grund und Person. Er bleibt beim Neuzeichnen erhalten.
 const AUSNAHMEN_FILTER_LEER = { von: "", bis: "", art: "", wer: "" };
+// Ein Ende vor dem Beginn ist kein Zeitraum: Die Tage werden dann nicht gefiltert (die Felder nennen den Grund).
+const ausnahmeFilterZeitraumFalsch = (f) => Boolean(f.von && f.bis && f.bis < f.von);
 function ausnahmeFilterPasst(a, f) {
   const [von, bis] = ausnahmeTage(a);
-  return (!f.von || bis >= f.von) && (!f.bis || von <= f.bis) && (!f.art || a.art === f.art) && (!f.wer || (a.kind || a.person) === f.wer);
+  const tage = !ausnahmeFilterZeitraumFalsch(f);
+  return (!tage || !f.von || bis >= f.von) && (!tage || !f.bis || von <= f.bis) && (!f.art || a.art === f.art) && (!f.wer || (a.kind || a.person) === f.wer);
 }
 
 function ausnahmenListe(planung, namen) {
@@ -5781,6 +5784,7 @@ function ausnahmenListe(planung, namen) {
   const feldArt = auswahl([["", "Alle Gründe"], ...gruende.map((w) => [w, AUSNAHME_ARTEN[w]?.text || w])], filter.art, { id: "f-art" });
   const feldWer = auswahl([["", "Alle Personen"], ...wer.map((p) => [p.id, p.name])], filter.wer, { id: "f-wer" });
   const zaehler = el("p", { class: "small muted", role: "status" });
+  const zeitraumFehler = el("p", { class: "small problem", role: "alert", id: "f-zeitraum-fehler" });
   const zuruecksetzen = el("button", { type: "button", class: "ghost klein" }, "Filter zurücksetzen");
   const status = el("p", { class: "small ok-text", role: "status" });
   const liste = el("ul", { class: "ausnahmen" });
@@ -5791,6 +5795,12 @@ function ausnahmenListe(planung, namen) {
     liste.hidden = !treffer.length;
     leer.hidden = Boolean(treffer.length);
     leer.textContent = planung.ausnahmen.length ? "Keine Ausnahme passt zu diesem Filter." : "Keine anstehenden Ausnahmen.";
+    const falsch = ausnahmeFilterZeitraumFalsch(filter);
+    zeitraumFehler.textContent = falsch ? "Das Ende liegt vor dem Beginn. Der Zeitraum wird nicht angewendet." : "";
+    for (const f of [feldVon, feldBis]) {
+      if (falsch) { f.setAttribute("aria-invalid", "true"); f.setAttribute("aria-describedby", "f-zeitraum-fehler"); }
+      else { f.removeAttribute("aria-invalid"); f.removeAttribute("aria-describedby"); }
+    }
     const gefiltert = Object.values(filter).some(Boolean);
     zaehler.textContent = gefiltert ? `${treffer.length} von ${planung.ausnahmen.length} Ausnahmen` : "";
     zuruecksetzen.hidden = !gefiltert;
@@ -5812,7 +5822,7 @@ function ausnahmenListe(planung, namen) {
     planung.ausnahmen.length ? el("div", { class: "ausnahmen-filter", role: "group", "aria-label": "Ausnahmen filtern" },
       feldZeile("Von", "f-von", feldVon), feldZeile("Bis", "f-bis", feldBis),
       feldZeile("Grund", "f-art", feldArt), feldZeile("Person", "f-wer", feldWer),
-      el("div", { class: "ausnahmen-filter-fuss" }, zaehler, zuruecksetzen)) : null,
+      el("div", { class: "ausnahmen-filter-fuss" }, zaehler, zuruecksetzen), zeitraumFehler) : null,
     meldung, status, liste, leer);
 }
 

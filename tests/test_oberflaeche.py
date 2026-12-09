@@ -1824,6 +1824,18 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(liste.count(), 1)
         self.assertIn("2.12. · Jonas", liste.first.inner_text())
         seite.get_by_role("button", name="Filter zurücksetzen").click()
+        # Ein Ende vor dem Beginn ist kein Zeitraum (Review PR #44): Meldung an den Feldern, Tage werden nicht gefiltert.
+        seite.locator("#f-von").fill("2026-12-10")
+        seite.locator("#f-bis").fill("2026-12-03")
+        seite.locator("#f-bis").dispatch_event("change")
+        seite.get_by_text("Das Ende liegt vor dem Beginn.", exact=False).wait_for()
+        self.assertEqual(seite.locator("#f-bis").get_attribute("aria-invalid"), "true")
+        self.assertEqual(liste.count(), gesamt)
+        seite.locator("#f-bis").fill("2026-12-12")
+        seite.locator("#f-bis").dispatch_event("change")
+        self.assertEqual(seite.locator("#f-zeitraum-fehler").inner_text(), "")
+        self.assertIsNone(seite.locator("#f-bis").get_attribute("aria-invalid"))
+        seite.get_by_role("button", name="Filter zurücksetzen").click()
         # Die gewählte Person bleibt im Feld, auch wenn ihre letzte Ausnahme gelöscht wird (Codex-Review PR #44).
         seite.locator("#f-wer").select_option("jonas")
         seite.once("dialog", lambda d: d.accept())
@@ -1849,6 +1861,9 @@ class OberflaecheA6(unittest.TestCase):
         kalender.get_by_role("button", name="Nächster Monat").click()
         self.assertEqual(kalender.locator("[data-datum='2026-12-02'][data-aenderung]").count(), 1)
         self.assertEqual(kalender.locator("[data-datum='2026-12-04'][data-aenderung]").count(), 0)
+        # Die Marke steht auch im zugänglichen Namen (Review PR #44), nicht nur als Raute.
+        self.assertIn("Tag mit Ausnahme", kalender.locator("[data-datum='2026-12-02']").get_attribute("aria-label"))
+        self.assertNotIn("Tag mit Ausnahme", kalender.locator("[data-datum='2026-12-04']").get_attribute("aria-label"))
         seite.locator("#a-art").select_option("spaeter_bringen")  # Einzeltag: jeder Tipp wählt genau einen Tag
         ausnahme_tage_waehlen(seite, "2026-12-02")
         im_zeitraum = seite.locator(".ausnahmen-im-zeitraum")

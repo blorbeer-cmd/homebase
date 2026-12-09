@@ -1209,3 +1209,5 @@ section[aria-labelledby="ausnahmen-titel"] :is(.form-meldung, .ok-text) { min-he
 @media (max-width: 759px) {
   .ausnahmen-seite > .panel:first-child { padding: 0; border: 0; background: transparent; box-shadow: none; }
 }
+.ausnahmen-filter > .problem { grid-column: 1 / -1; margin: 0; color: var(--berry); font-weight: 600; }
+.ausnahmen-filter > .problem:empty { display: none; }
