@@ -6,13 +6,13 @@ import unittest
 from unittest.mock import patch
 from datetime import date, datetime, timedelta
 
-from homebase import automatik, buchen, regeln, server
+from homebase import abruf, automatik, buchen, regeln, server
 from homebase.quellen import mensamax
 
 from . import test_api
 from .hilfen import ansicht_oeffnen
 from .test_buchen import HANDY, PC, PFLICHT, BuchenBasis, browser_starten, sync_playwright
-from .test_quellen import JETZT
+from .test_quellen import JETZT, MO
 
 ZIEL = date(2026, 12, 28)  # JETZT ist Donnerstag, 03.12.2026: Woche ab 30.11. plus 4 Wochen
 WOCHE = [ZIEL + timedelta(days=i) for i in range(5)]  # Montag bis Freitag
@@ -838,6 +838,57 @@ class Lauf(AutomatikBasis):
         self.assertEqual(len(self.anbieter.gesendet), 10)
 
 
+class SeitencheckUndHinweise(AutomatikBasis):
+    """Geänderte MensaMax-Seite pausiert die Automatik; Bestandsvergleich meldet Änderungen ohne homebase (aus LunchLoop)."""
+
+    SEITE = "Seite geändert: Bei MensaMax fehlt Markierung „= bereits bestellt“. Es wird nichts gesendet, die Automatik pausiert."
+
+    def test_geaenderte_seite_pausiert_und_eine_lesbare_seite_hebt_die_pause_auf(self):
+        self.anbieter.lesen_fehler = self.SEITE
+        self.einschalten()
+        self.assertEqual(self.zustand.automatik_pruefen(), "spaeter")
+        self.assertEqual(self.anbieter.gesendet, [])
+        antwort = self.api("GET", "/api/essen/automatik")[1]
+        self.assertIn("Markierung", antwort["seitencheck"]["text"])
+        self.assertIn("Automatik pausiert", antwort["meldung"])
+        self.anbieter.lesen_fehler = None  # Seite wieder in Ordnung
+        self.spaeter(31)
+        self.assertEqual(self.zustand.automatik_pruefen(), "fertig")
+        self.assertEqual(len(self.anbieter.gesendet), 10)
+        self.assertIsNone(self.api("GET", "/api/essen/automatik")[1]["seitencheck"])
+
+    def test_pause_aus_frueherem_abruf_bestellt_auch_im_letzten_versuch_nichts(self):
+        self.zustand.speicher.seitencheck_setzen(self.SEITE, JETZT)
+        self.einschalten()
+        with patch.object(abruf, "seite_pruefen", lambda *a, **k: None):  # die Pause bleibt, auch wenn MensaMax lesbar ist
+            for _ in range(automatik.VERSUCHE - 1):
+                self.assertEqual(self.zustand.automatik_pruefen(), "spaeter")
+                self.spaeter(31)
+            self.assertEqual(self.zustand.automatik_pruefen(), "fertig")
+        self.assertEqual(self.anbieter.gesendet, [])
+        ergebnis = self.api("GET", "/api/essen/automatik")[1]["ergebnisse"][0]
+        self.assertEqual((len(ergebnis["gebucht"]), ergebnis["nicht_gebucht"]), (0, []))
+        self.assertTrue(ergebnis["unklar"] and all("Automatik pausiert" in z["grund"] for z in ergebnis["unklar"]), ergebnis)
+
+    def test_hinweis_erscheint_mit_namen_und_nur_eltern_markieren_ihn_als_gesehen(self):
+        self.anbieter.bestellt = {("anna", MO), ("ben", MO)}
+        self.stand_lesen(JETZT - timedelta(minutes=30))
+        self.anbieter.bestellt = {("ben", MO)}  # bei MensaMax verschwunden, ohne Abbestellung durch homebase
+        self.stand_lesen(JETZT - timedelta(minutes=10))
+        hinweise = self.api("GET", "/api/essen/automatik")[1]["hinweise"]
+        name = next(k["name"] for k in self.zustand.daten["kinder"] if k["id"] == "anna")
+        self.assertEqual([(h["name"], h["datum"]) for h in hinweise], [(name, MO.isoformat())])
+        self.assertIn("nicht mehr als bestellt", hinweise[0]["text"])
+        self.assertEqual(self.api("PUT", "/api/essen/hinweis", {"id": hinweise[0]["id"]}, keks=self.anmelden(test_api.FAMILIE))[0], 403)
+        for falsch in ({"id": "1"}, {"id": True}, {"id": 0}, {}):
+            self.assertEqual(self.api("PUT", "/api/essen/hinweis", falsch)[0], 400, falsch)
+        self.assertEqual(self.api("PUT", "/api/essen/hinweis", {"id": 999})[0], 404)
+        status, antwort = self.api("PUT", "/api/essen/hinweis", {"id": hinweise[0]["id"]})
+        self.assertEqual((status, antwort["hinweise"]), (200, []))
+        self.stand_lesen(JETZT)  # derselbe Stand: kein neuer Hinweis
+        self.assertEqual(self.api("GET", "/api/essen/automatik")[1]["hinweise"], [])
+
+
 class Hintergrund(AutomatikBasis):
     def test_laeuft_im_hintergrund_ohne_dass_jemand_die_app_oeffnet(self):
         self.einschalten()
@@ -889,6 +940,27 @@ class OberflaecheAutomatik(AutomatikBasis):
         seite.get_by_role("button", name="Anmelden").click()
         seite.get_by_role("heading", name="Heute").wait_for()
         return seite
+
+    def test_pause_und_hinweis_stehen_in_der_karte_und_gesehen_entfernt_den_hinweis(self):
+        self.zustand.speicher.seitencheck_setzen(SeitencheckUndHinweise.SEITE, JETZT)
+        self.anbieter.bestellt = {("anna", MO)}
+        self.stand_lesen(JETZT - timedelta(minutes=30))
+        self.anbieter.bestellt = set()
+        self.stand_lesen(JETZT - timedelta(minutes=10))
+        for groesse in (HANDY, PC):
+            with self.subTest(groesse=groesse):
+                seite = self.seite(groesse)
+                ansicht_oeffnen(seite, "#/profil/einstellungen")
+                karte = seite.locator("#automatik")
+                karte.get_by_text("Automatik pausiert (seit", exact=False).wait_for()
+                karte.get_by_text("Markierung", exact=False).first.wait_for()
+                karte.get_by_role("heading", name="Bei MensaMax geändert").wait_for()
+                breite = seite.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
+                self.assertLessEqual(breite, 0)  # kein waagerechtes Scrollen
+                if groesse == PC:
+                    karte.get_by_role("button", name="Hinweis zu", exact=False).click()
+                    karte.get_by_role("heading", name="Bei MensaMax geändert").wait_for(state="detached")
+                    self.assertEqual(self.zustand.speicher.hinweise(), [])
 
     def test_speichern_erst_nach_dem_laden(self):
         seite = self.seite(HANDY)

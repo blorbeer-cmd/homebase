@@ -3771,6 +3771,8 @@ function automatikKarte() {
   const status = el("p", { class: "small ok-text", role: "status" });
   const lage = el("p", { class: "small", role: "status" }, "Lädt …");
   const ergebnisse = el("div", { class: "automatik-ergebnisse" });
+  // Seitencheck und Bestandsvergleich: geänderte MensaMax-Seite (Automatik pausiert) und Änderungen bei MensaMax ohne homebase.
+  const warnungen = el("div", { class: "automatik-warnungen", role: "status" });
   const ein = el("input", { type: "checkbox", id: "a-ein", name: "ein" });
   const wochen = el("select", { id: "a-wochen", name: "wochen_voraus" },
     [1, 2, 3, 4, 5, 6, 7, 8].map((n) => el("option", { value: String(n) }, n === 1 ? "1 Woche" : `${n} Wochen`)));
@@ -3793,7 +3795,7 @@ function automatikKarte() {
     el("div", { class: "titel-zeile" }, el("label", { for: "a-preis" }, "Preisgrenze je Essen (€)"), preisInfo.knopf),
     preisInfo.absatz,
     preis,
-    lage, meldung, status,
+    lage, warnungen, meldung, status,
     el("div", { class: "actions links" }, speichern),
     ergebnisse);
   const sitzung = zustand.sitzung;
@@ -3849,6 +3851,7 @@ function automatikKarte() {
     if (a.meldung) teile.push(`Letzter Versuch: ${a.meldung}${a.verfuegbar && a.ein && (a.naechster_lauf || a.laeuft) ? " homebase versucht es erneut." : ""}`);
     lage.textContent = teile.join(" ");
     delete lage.dataset.veraltet;
+    warnungenZeigen(a);
     // Unveränderte Ergebnisse bleiben stehen (geöffnete Details und Fokus bleiben); sonst Zustand und Fokus je Woche übernehmen.
     const signatur = JSON.stringify(a.ergebnisse);
     if (signatur === ergebnisSignatur) return;
@@ -3871,6 +3874,40 @@ function automatikKarte() {
           zeilen.length ? el("ul", { class: "small" }, ...zeilen) : el("p", { class: "small muted" }, "Keine Tage zu bestellen."));
       }));
     if (fokusWoche) ergebnisse.querySelector(`details[data-woche="${fokusWoche}"] summary`)?.focus();
+  };
+  let warnSignatur = null;
+  const warnungenZeigen = (a) => {
+    const signatur = JSON.stringify([a.seitencheck, a.hinweise]);
+    if (signatur === warnSignatur) return;
+    warnSignatur = signatur;
+    const teile = [];
+    if (a.seitencheck) {
+      const seit = a.seitencheck.seit ? ` (seit ${datumLang(a.seitencheck.seit)}, ${uhrzeitAus(a.seitencheck.seit)} Uhr)` : "";
+      teile.push(el("p", { class: "form-meldung" }, `Automatik pausiert${seit}`),
+        el("p", { class: "small" }, a.seitencheck.text,
+          " homebase prüft die Seite bei jedem Abruf und bestellt erst wieder, wenn sie wieder in Ordnung ist."));
+    }
+    if ((a.hinweise || []).length) {
+      teile.push(el("h3", {}, "Bei MensaMax geändert"), el("ul", { class: "small hinweis-liste" }, ...a.hinweise.map((h) => {
+        const gesehen = el("button", { type: "button", class: "ghost klein", "aria-label": `Hinweis zu ${h.name} am ${datumLang(h.datum)} als gesehen markieren` },
+          "Gesehen");
+        gesehen.addEventListener("click", async () => {
+          gesehen.disabled = true;
+          try {
+            const neu = await api("/api/essen/hinweis", { method: "PUT", body: JSON.stringify({ id: h.id }) });
+            if (sitzung !== zustand.sitzung) return;
+            statusZeigen(neu);
+          } catch (fehler) {
+            if (sitzung !== zustand.sitzung) return;
+            if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
+            gesehen.disabled = false;
+            meldung.textContent = `Hinweis nicht als gesehen gespeichert: ${fehler.message}`;
+          }
+        });
+        return el("li", { class: "hinweis-zeile" }, el("span", {}, `${h.name}: ${h.text}`), gesehen);
+      })));
+    }
+    warnungen.replaceChildren(...teile);
   };
   // Bis zum Laden gesperrt: Sonst überschriebe die verspätete Antwort eine schon gemachte Eingabe lautlos.
   [ein, wochen, preis].forEach((f) => { f.disabled = true; });
