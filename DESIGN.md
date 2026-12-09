@@ -61,12 +61,12 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
 - **Ausnahmen** (Organisieren, Wunsch des Nutzers vom 09.12.2026) sind eine Seite für Handy, Tablet und PC. Am PC steht
   links das **Formular** („Ausnahme eintragen“) und rechts die **Liste** „Eingetragene Ausnahmen“; am Handy stehen beide
   untereinander, der Kalender zuerst. Im Formular wählt man Tag oder Zeitraum nur im Monatskalender (je nach Art ein
-  Tipp oder Anfang und Ende; Tage mit einer Ausnahme tragen eine Marke und die Legende „Tag mit Ausnahme“). Direkt
+  Tipp oder Anfang und Ende; Tage mit einer Ausnahme tragen eine Marke, die Legende „Tag mit Ausnahme“ und denselben Text im zugänglichen Namen des Tages). Direkt
   darunter zeigt „Ausnahmen am …“ bzw. „Ausnahmen vom … bis …“ nur zur Ansicht, was an den gewählten Tagen schon
   eingetragen ist (Löschen gibt es nur in der Liste). Danach folgen Art, Person und die übrigen Felder; die Vorschau vor
   dem Speichern bleibt. Nach dem Speichern bleibt man auf der Seite, die Liste ist aktualisiert und das Ergebnis steht
   beim Formular. Die Liste lässt sich nach **Von/Bis** (Ausnahmen, die an diesen Tagen gelten), **Grund** und **Person**
-  filtern; „n von m Ausnahmen“ und „Filter zurücksetzen“ erscheinen nur bei aktivem Filter, der Filter bleibt beim
+  filtern; liegt das Ende vor dem Beginn, nennen die Felder den Grund und der Zeitraum wird nicht angewendet; „n von m Ausnahmen“ und „Filter zurücksetzen“ erscheinen nur bei aktivem Filter, der Filter bleibt beim
   Neuzeichnen (Löschen, Speichern) erhalten, ohne Treffer steht „Keine Ausnahme passt zu diesem Filter.“. Am Handy steht
   das Formular ohne Rahmen im Seitenrand, damit die Kalendertage bei 320 px mindestens 44 px breit sind. Hinweise mit
   **Nächste Schritte** (Folge-Aktionen) erscheinen nach dem Speichern unter dem Formular, als Kasten mit dem Hinweis, dass nichts

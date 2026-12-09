@@ -1824,6 +1824,18 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(liste.count(), 1)
         self.assertIn("2.12. · Jonas", liste.first.inner_text())
         seite.get_by_role("button", name="Filter zurücksetzen").click()
+        # Ein Ende vor dem Beginn ist kein Zeitraum (Review PR #44): Meldung an den Feldern, Tage werden nicht gefiltert.
+        seite.locator("#f-von").fill("2026-12-10")
+        seite.locator("#f-bis").fill("2026-12-03")
+        seite.locator("#f-bis").dispatch_event("change")
+        seite.get_by_text("Das Ende liegt vor dem Beginn.", exact=False).wait_for()
+        self.assertEqual(seite.locator("#f-bis").get_attribute("aria-invalid"), "true")
+        self.assertEqual(liste.count(), gesamt)
+        seite.locator("#f-bis").fill("2026-12-12")
+        seite.locator("#f-bis").dispatch_event("change")
+        self.assertEqual(seite.locator("#f-zeitraum-fehler").inner_text(), "")
+        self.assertIsNone(seite.locator("#f-bis").get_attribute("aria-invalid"))
+        seite.get_by_role("button", name="Filter zurücksetzen").click()
         # Die gewählte Person bleibt im Feld, auch wenn ihre letzte Ausnahme gelöscht wird (Codex-Review PR #44).
         seite.locator("#f-wer").select_option("jonas")
         seite.once("dialog", lambda d: d.accept())
@@ -1849,6 +1861,9 @@ class OberflaecheA6(unittest.TestCase):
         kalender.get_by_role("button", name="Nächster Monat").click()
         self.assertEqual(kalender.locator("[data-datum='2026-12-02'][data-aenderung]").count(), 1)
         self.assertEqual(kalender.locator("[data-datum='2026-12-04'][data-aenderung]").count(), 0)
+        # Die Marke steht auch im zugänglichen Namen (Review PR #44), nicht nur als Raute.
+        self.assertIn("Tag mit Ausnahme", kalender.locator("[data-datum='2026-12-02']").get_attribute("aria-label"))
+        self.assertNotIn("Tag mit Ausnahme", kalender.locator("[data-datum='2026-12-04']").get_attribute("aria-label"))
         seite.locator("#a-art").select_option("spaeter_bringen")  # Einzeltag: jeder Tipp wählt genau einen Tag
         ausnahme_tage_waehlen(seite, "2026-12-02")
         im_zeitraum = seite.locator(".ausnahmen-im-zeitraum")
@@ -1880,7 +1895,7 @@ class OberflaecheA6(unittest.TestCase):
             with self.subTest(breite=breite):
                 seite = self.persoenliche_handyseite(breite=breite, hoehe=hoehe)
                 abrufe = []
-                seite.on("request", lambda r: abrufe.append(r.url) if "/api/essen" in r.url or "/api/bestell" in r.url else None)
+                seite.on("request", lambda r: abrufe.append((r.method, r.url)) if "/api/essen" in r.url else None)
                 self._krank_speichern(seite)
                 folgen = seite.get_by_role("group", name="Nächste Schritte")
                 folgen.wait_for()
@@ -1894,7 +1909,15 @@ class OberflaecheA6(unittest.TestCase):
                 if breite > 400:
                     self.assertEqual((seite.locator("#z-von").input_value(), seite.locator("#z-bis").input_value()), ("2026-12-09", "2026-12-10"))
                 self.assertEqual(seite.locator(".zeitraum-ergebnis").inner_text().strip(), "")
-                self.assertFalse([u for u in abrufe if "/api/bestell" in u])
+                # Weder Vorschau noch Bestellen/Abbestellen wurde ausgelöst (Review PR #45): Der Vorschlag öffnet nur das Formular.
+                self.assertEqual([(m, u) for m, u in abrufe if m == "POST"], [])
+
+    def test_essen_abbestellen_waehlt_auch_wochenendtage_der_ausnahme_vor(self):
+        seite = self.persoenliche_handyseite(breite=1200, hoehe=900)
+        self._krank_speichern(seite, von="2026-12-12", bis="2026-12-13")  # Samstag und Sonntag
+        seite.get_by_role("group", name="Nächste Schritte").get_by_role("button", name="Essen abbestellen: Mila").click()
+        seite.locator("#z-aktion-abbestellen").wait_for()
+        self.assertEqual([t for t in ("mo", "di", "mi", "do", "fr", "sa", "so") if seite.locator(f"#z-tag-{t}").is_checked()], ["sa", "so"])
 
     def test_dieselbe_ausnahme_fuer_das_andere_kind_wird_vorausgefuellt(self):
         seite = self.persoenliche_handyseite(breite=1200, hoehe=900)
