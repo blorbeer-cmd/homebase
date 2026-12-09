@@ -564,6 +564,10 @@ class FamilieImBrowser(unittest.TestCase):
         self.assertEqual(ben_feld.get_by_label("Isst mittags mit").count(), 0)
         anna_feld = seite.get_by_role("group", name="Anna")
         self.assertEqual(anna_feld.get_by_label("Isst mittags mit").count(), 1)
+        # Fehlt bei einem Kind die Mittagszeile, stehen die Felder beider Kinder trotzdem auf gleicher Höhe (Ben, 09.12.2026).
+        for feld in ("bringen", "abholen"):
+            oben = [seite.locator(f"#r-{k}-{feld}").bounding_box()["y"] for k in ("anna", "ben")]
+            self.assertEqual(oben[0], oben[1], feld)
 
     def test_kind_anlegen_und_entfernen(self):
         seite = self.seite(375)
