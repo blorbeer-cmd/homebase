@@ -314,23 +314,30 @@ FRIST_WORTLAUT = ("Die Bestellfrist ist bereits abgelaufen, eine erneute Bestell
                   "Wollen Sie diese Bestellung tatsächlich löschen?")
 
 
-# Markiert das Fenster einer Meldung (siehe Portal.seitenmeldung_schliessen) und seine beiden Knöpfe; False, wenn nicht eindeutig.
+# Bestimmt das Fenster einer Meldung (siehe Portal.seitenmeldung_schliessen): das nächste umgebende Dialogelement (dialog,
+# role=dialog/alertdialog) oder schwebende Element (position fixed/absolute). Darin dürfen nur genau zwei sichtbare Bedienelemente
+# stehen, „Ja“ und „Nein“. Markiert Fenster und Knöpfe und liefert den ganzen sichtbaren Text des Fensters; sonst null (kein Klick).
 _FENSTER_MARKIEREN = """(el) => {
-  const knoepfe = (n, wort) => [...n.querySelectorAll('button, input[type=button], input[type=submit], [role=button], a')]
-    .filter((k) => (k.tagName === 'INPUT' ? k.value : k.textContent).trim() === wort && k.getClientRects().length > 0);
   for (const alt of document.querySelectorAll('[data-homebase-meldung], [data-homebase-wahl]')) {
     alt.removeAttribute('data-homebase-meldung'); alt.removeAttribute('data-homebase-wahl');
   }
-  for (let n = el; n && n !== document.body; n = n.parentElement) {
-    const ja = knoepfe(n, 'Ja'), nein = knoepfe(n, 'Nein');
-    if (!ja.length && !nein.length) continue;
-    if (ja.length !== 1 || nein.length !== 1) return false;
-    n.setAttribute('data-homebase-meldung', '');
-    ja[0].setAttribute('data-homebase-wahl', 'Ja');
-    nein[0].setAttribute('data-homebase-wahl', 'Nein');
-    return true;
+  const grenze = (n) => n.matches('dialog, [role=dialog], [role=alertdialog]')
+    || ['fixed', 'absolute'].includes(getComputedStyle(n).position);
+  let fenster = null;
+  for (let n = el; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+    if (grenze(n)) { fenster = n; break; }
   }
-  return false;
+  if (!fenster) return null;
+  const sichtbar = (k) => k.getClientRects().length > 0;
+  const wort = (k) => (k.tagName === 'INPUT' ? k.value : k.textContent).trim();
+  const bedien = [...fenster.querySelectorAll('button, input:not([type=hidden]), select, textarea, a[href], [role=button]')]
+    .filter(sichtbar);
+  const ja = bedien.filter((k) => wort(k) === 'Ja'), nein = bedien.filter((k) => wort(k) === 'Nein');
+  if (bedien.length !== 2 || ja.length !== 1 || nein.length !== 1) return null;
+  fenster.setAttribute('data-homebase-meldung', '');
+  ja[0].setAttribute('data-homebase-wahl', 'Ja');
+  nein[0].setAttribute('data-homebase-wahl', 'Nein');
+  return fenster.innerText;
 }"""
 
 
@@ -478,30 +485,32 @@ class Portal:
             raise SeitenFehler(fehlt)
         return auswertung
 
-    def seitenmeldung_schliessen(self, trotz_frist: bool = False) -> str | None:
-        """Steht eine Meldung mit Rückfrage im Fenster der Seite, wird sie mit „Nein“ geschlossen und ihr Text (gekürzt) geliefert.
-        Nur mit trotz_frist und nur bei genau dem vollständigen Wortlaut FRIST_WORTLAUT wählt homebase „Ja“: Das hat die Person
-        vorher in homebase ausdrücklich bestätigt („Trotzdem abbestellen“). Geliefert wird der ungekürzte Text (Leerraum vereinheitlicht)."""
+    def seitenmeldung_schliessen(self, trotz_frist: bool = False) -> dict | None:
+        """Steht eine Meldung mit Rückfrage im Fenster der Seite, wird sie beantwortet: „Nein“, außer mit trotz_frist bei genau dem
+        vollständigen Wortlaut FRIST_WORTLAUT („Ja“; das hat die Person vorher in homebase ausdrücklich bestätigt, „Trotzdem
+        abbestellen“). Geprüft wird der ganze Text des eindeutig bestimmten Meldungsfensters (_FENSTER_MARKIEREN), geklickt nur
+        darin. Ist das Fenster nicht eindeutig, wird nichts geklickt.
+
+        Rückgabe: None ohne Meldung, sonst {"text": ungekürzter Text, "eindeutig": bool, "wahl": "Ja" | "Nein" | None,
+        "geklickt": bool}."""
         try:
             meldung = self.frame.get_by_text(SEITENMELDUNG).first
             if not meldung.is_visible():
                 return None
             text = " ".join(meldung.inner_text().split())
-            # Das Fenster der Meldung: das nächste umgebende Element mit Knöpfen „Ja“/„Nein“, und zwar genau je einem. Geprüft wird
-            # sein ganzer sichtbarer Text, geklickt nur darin (nie ein anderer „Ja“-Knopf der Seite). Sonst: unklar, kein Klick.
-            eindeutig = bool(meldung.evaluate(_FENSTER_MARKIEREN))
-            if eindeutig:
-                text = re.sub(r"^Meldung\s+", "", " ".join(self.frame.locator("[data-homebase-meldung]").inner_text().split()))
+            fenster_text = meldung.evaluate(_FENSTER_MARKIEREN)
         except Exception:  # noqa: BLE001 - ohne lesbare Meldung entscheidet allein das erneute Lesen
             return None
-        if not eindeutig:  # nie raten, welcher Knopf gemeint ist; das Neuladen der Woche schließt die Meldung
-            return f"(Meldungsfenster nicht eindeutig) {text}"
+        if fenster_text is None:  # nie raten, welcher Knopf gemeint ist; das Neuladen der Woche schließt die Meldung
+            return {"text": f"(Meldungsfenster nicht eindeutig) {text}", "eindeutig": False, "wahl": None, "geklickt": False}
+        text = re.sub(r"^Meldung\s+", "", " ".join(str(fenster_text).split()))
         wahl = "Ja" if trotz_frist and ist_fristmeldung(text) else "Nein"
         try:
             self.frame.locator(f'[data-homebase-meldung] [data-homebase-wahl="{wahl}"]').click(timeout=2000)
+            geklickt = True
         except Exception:  # noqa: BLE001 - Klick unklar: entscheidet allein das erneute Lesen
-            pass
-        return text
+            geklickt = False
+        return {"text": text, "eindeutig": True, "wahl": wahl, "geklickt": geklickt}
 
     def neu_laden(self, start: date) -> None:
         """Lädt die Wochenseite vom Server neu (über eine Nachbarwoche, wie der Prototyp), damit der Stand nicht aus dem Browser kommt."""
@@ -549,7 +558,7 @@ class Portal:
         klick_tag: list[date | None] = [None]  # der Tag, dessen Klick gerade läuft
         dialoge: list[str] = []
         unbekannte_dialoge: list[str] = []
-        seitenmeldungen: dict[date, str] = {}  # Meldung im Fenster der Seite je Tag (nie bestätigt)
+        seitenmeldungen: dict[date, dict] = {}  # Meldung im Fenster der Seite je Tag (nie bestätigt)
 
         def dialog_pruefen(dialog) -> None:
             # Nur eine bekannte Einzelfrage wird bestätigt (Positivliste, siehe DIALOG_WOERTER), höchstens eine je Klick. Jeder andere
@@ -643,8 +652,8 @@ class Portal:
                 except Exception:  # noqa: BLE001 - Klick unklar: entscheidet allein das erneute Lesen
                     if meldung := self.seitenmeldung_schliessen(trotz_frist and aktion == "abbestellen"):
                         seitenmeldungen[tag] = meldung
-                        if not ist_fristmeldung(meldung):  # unbekannte Rückfrage: wie ein unbekannter Dialog den ganzen Lauf stoppen
-                            unbekannte_dialoge.append(meldung[:300])
+                        if not ist_fristmeldung(meldung["text"]):  # unbekannte Rückfrage: wie ein unbekannter Dialog den ganzen Lauf stoppen
+                            unbekannte_dialoge.append(meldung["text"][:300])
                         try:  # nach „Ja“ verarbeitet MensaMax die Stornierung erst noch
                             feld.wait_for(state="hidden", timeout=2500)
                         except Exception:  # noqa: BLE001 - entscheidet allein das erneute Lesen
@@ -697,11 +706,16 @@ class Portal:
                 ergebnis[tag].update(ergebnis="bestaetigt", grund=None)
             elif stand is None:
                 ergebnis[tag]["grund"] = "Nach dem Senden ist der Stand in MensaMax unklar – bitte dort prüfen."
-            elif ist_fristmeldung(seitenmeldungen.get(tag, "")):
+            elif (m := seitenmeldungen.get(tag)) and ist_fristmeldung(m["text"]) and m["wahl"] == "Nein" and m["geklickt"]:
                 ergebnis[tag].update(ergebnis="nicht_gebucht", grund=FRIST_NEIN)
+            elif m and ist_fristmeldung(m["text"]):  # „Ja“ gewählt oder Klick unklar: nie erneut „Trotzdem abbestellen“ empfehlen
+                tat = f"„{m['wahl']}“ gewählt" if m["geklickt"] else f"„{m['wahl']}“ gewählt, der Klick blieb aber unklar"
+                ergebnis[tag].update(ergebnis="nicht_gebucht",
+                                     grund=f"MensaMax fragte nach Ablauf der Bestellfrist; homebase hat {tat}. MensaMax zeigt danach "
+                                           "weiter „bestellt“ – bitte dort prüfen.")
             else:
                 hinweis = (f" MensaMax fragte: „{unbekannte_dialoge[0]}“ (nicht bestätigt, Wortlaut unbekannt)." if unbekannte_dialoge
-                           else f" MensaMax zeigte: „{seitenmeldungen[tag][:200]}“ (nicht bestätigt)." if tag in seitenmeldungen else "")
+                           else f" MensaMax zeigte: „{seitenmeldungen[tag]['text'][:200]}“ (nicht bestätigt)." if tag in seitenmeldungen else "")
                 ergebnis[tag].update(ergebnis="nicht_gebucht",
                                      grund="MensaMax zeigt nach dem Senden keine Änderung (Frist, Guthaben oder Portalhinweis?) – "
                                            f"bitte dort prüfen.{hinweis}")

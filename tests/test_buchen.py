@@ -1076,6 +1076,8 @@ class LokalerAnbieterPortal(mensamax.Portal):
         self.preise_nach_klick: dict[date, int] = {}  # Preisänderungen, die MensaMax nach dem ersten Klick vornimmt
         self.neu_geladen = False
         self.frist_vorbei: set[date] = set()  # Klick zeigt die Meldung „Bestellfrist ist bereits abgelaufen …“ im Fenster der Seite
+        self.meldung_roh: str | None = None  # eigener Aufbau der Meldung (Knöpfe #ja/#nein), ohne äußeres Dialogelement
+        self.ja_ohne_wirkung = False  # „Ja“ schließt die Meldung, MensaMax ändert aber nichts
         self.fremder_ja = False  # ein weiterer sichtbarer „Ja“-Knopf außerhalb der Meldung (zählt seine Klicks)
         self.meldung_text = ("Die Bestellfrist ist bereits abgelaufen, eine erneute Bestellung für diesen Tag ist nicht mehr möglich."
                              "<br>Wollen Sie diese Bestellung tatsächlich löschen?")
@@ -1120,10 +1122,16 @@ class LokalerAnbieterPortal(mensamax.Portal):
                   // wie MensaMax nach Ablauf der Bestellfrist: Meldung im Fenster der Seite statt confirm()
                   const fenster = document.createElement('div');
                   fenster.id = 'meldung';
-                  fenster.innerHTML = '<span>Meldung</span><div>' + {json.dumps(self.meldung_text)} + '</div><input type="button" value="Ja" id="ja"><input type="button" value="Nein" id="nein">';
+                  const roh = {json.dumps(self.meldung_roh)};
+                  if (roh === null) fenster.setAttribute('role', 'dialog');
+                  fenster.innerHTML = roh ?? ('<span>Meldung</span><div>' + {json.dumps(self.meldung_text)} + '</div><input type="button" value="Ja" id="ja"><input type="button" value="Nein" id="nein">');
                   document.body.append(fenster);
                   fenster.querySelector('#nein').onclick = () => fenster.remove();
-                  fenster.querySelector('#ja').onclick = async () => {{ fenster.remove(); await window.server_klick(zelle.id); zelle.classList.toggle('tdSelected'); }};
+                  fenster.querySelector('#ja').onclick = async () => {{
+                    fenster.remove();
+                    if ({json.dumps(self.ja_ohne_wirkung)}) return;
+                    await window.server_klick(zelle.id); zelle.classList.toggle('tdSelected');
+                  }};
                   return;
                 }}
                 const frage = {json.dumps(text)} || (bestellt ? 'Wollen Sie die Bestellung wirklich stornieren?' : 'Wollen Sie wirklich bestellen?');
@@ -1323,6 +1331,42 @@ class KlickablaufImBrowser(unittest.TestCase):
         self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
         self.assertIn("nicht eindeutig", ergebnis["tage"][MONTAG]["grund"])
         self.assertEqual(portal.bestellt, {MONTAG})
+
+    def test_zusatz_ausserhalb_des_inneren_blocks_bekommt_kein_ja(self):
+        # Review des Nutzers (Codex, P1): Der Zusatz steht im äußeren Dialog, Text und Knöpfe in einem inneren Block.
+        portal = self.portal(bestellt={MONTAG})
+        portal.frist_vorbei = {MONTAG}
+        portal.meldung_roh = ('<div role="dialog"><p>Dies gilt für alle Bestellungen der Woche.</p><div>' + mensamax.FRIST_WORTLAUT
+                              + '<div><button id="ja">Ja</button> <button id="nein">Nein</button></div></div></div>')
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen", trotz_frist=True)
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
+        self.assertIn("alle Bestellungen der Woche", ergebnis["tage"][MONTAG]["grund"])
+        self.assertEqual(portal.bestellt, {MONTAG})
+
+    def test_knoepfe_eines_anderen_dialogs_werden_nie_geklickt(self):
+        # Review des Nutzers (Codex, P1): Text und Knöpfe in zwei benachbarten Dialogen.
+        portal = self.portal(bestellt={MONTAG})
+        portal.frist_vorbei = {MONTAG}
+        portal.meldung_roh = (f'<div role="dialog">{mensamax.FRIST_WORTLAUT}</div>'
+                              '<div role="dialog"><input type="button" value="Ja" id="ja"><input type="button" value="Nein" id="nein"></div>')
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen", trotz_frist=True)
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
+        self.assertIn("nicht eindeutig", ergebnis["tage"][MONTAG]["grund"])
+        self.assertEqual(portal.bestellt, {MONTAG})
+
+    def test_ja_ohne_wirkung_empfiehlt_nicht_noch_einmal_trotzdem(self):
+        # Review des Nutzers (Codex, P2): Nach „Ja“ ohne Änderung nicht erneut „Trotzdem abbestellen“ empfehlen.
+        portal = self.portal(bestellt={MONTAG})
+        portal.frist_vorbei = {MONTAG}
+        portal.ja_ohne_wirkung = True
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen", trotz_frist=True)
+        montag = ergebnis["tage"][MONTAG]
+        self.assertEqual(montag["ergebnis"], "nicht_gebucht")
+        self.assertNotEqual(montag["grund"], mensamax.FRIST_NEIN)
+        self.assertIn("„Ja“ gewählt", montag["grund"])
 
     def test_trotzdem_gilt_nie_beim_bestellen(self):
         portal = self.portal()
