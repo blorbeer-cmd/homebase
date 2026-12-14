@@ -5783,14 +5783,21 @@ function essenZeitraumOeffnen(aktion, kinder, von, bis) {
   const ziel = handy ? zeitraumPfad(begrenzterTag(von)) : `#/organisieren/essen/${begrenzterTag(von)}`;
   location.hash = ziel;
   if (handy) return;
-  // Am Rechner steht das Zeitraumformular unten auf der Essen-Seite: dorthin scrollen, sobald es gezeichnet ist.
-  let versuche = 0;
+  // Am Rechner steht das Zeitraumformular unten auf der Essen-Seite: dorthin scrollen, sobald es gezeichnet ist. Das hängt am Zeichnen
+  // (nicht an einer festen Wartezeit), damit es auch bei langsamer Antwort des Wochenabrufs klappt; ein Wechsel der Seite beendet das Warten.
   const springen = () => {
     const titel = document.getElementById("zeitraum-titel");
-    if (titel) { titel.scrollIntoView({ block: "start" }); document.getElementById(`z-aktion-${aktion}`)?.focus({ preventScroll: true }); }
-    else if (++versuche < 40) setTimeout(springen, 50);
+    if (!titel) return false;
+    titel.scrollIntoView({ block: "start" });
+    document.getElementById(`z-aktion-${aktion}`)?.focus({ preventScroll: true });
+    return true;
   };
-  setTimeout(springen, 50);
+  if (springen()) return;
+  const beobachter = new MutationObserver(() => { if (springen()) beenden(); });
+  const beenden = () => { beobachter.disconnect(); window.removeEventListener("hashchange", abbrechen); };
+  const abbrechen = () => { if (!location.hash.startsWith("#/organisieren/essen")) beenden(); };
+  window.addEventListener("hashchange", abbrechen);
+  beobachter.observe(document.body, { childList: true, subtree: true });
 }
 
 function folgeKasten(ueberschrift, punkte) {

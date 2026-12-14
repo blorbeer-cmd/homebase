@@ -1919,6 +1919,19 @@ class OberflaecheA6(unittest.TestCase):
         seite.locator("#z-aktion-abbestellen").wait_for()
         self.assertEqual([t for t in ("mo", "di", "mi", "do", "fr", "sa", "so") if seite.locator(f"#z-tag-{t}").is_checked()], ["sa", "so"])
 
+    def test_essen_abbestellen_setzt_den_fokus_auch_bei_langsamem_wochenabruf(self):
+        # Review PR #45: Das Formular erscheint erst nach dem Wochenabruf; Scrollen und Fokus hängen am Zeichnen, nicht an einer Wartezeit.
+        seite = self.persoenliche_handyseite(breite=1200, hoehe=900)
+        self._krank_speichern(seite)
+        def verzoegert(route):
+            seite.wait_for_timeout(2500)
+            route.continue_()
+        seite.route("**/api/woche*", verzoegert)
+        seite.get_by_role("group", name="Nächste Schritte").get_by_role("button", name="Essen abbestellen: Mila").click()
+        seite.locator("#z-aktion-abbestellen").wait_for(timeout=15000)
+        self.warte_bis(seite, lambda: seite.evaluate("document.activeElement.id") == "z-aktion-abbestellen", "Fokus auf der Aktion")
+        self.assertTrue(seite.locator("#z-aktion-abbestellen").is_checked())
+
     def test_neu_offene_abholung_bietet_wer_uebernimmt_nach_dem_speichern_an(self):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
