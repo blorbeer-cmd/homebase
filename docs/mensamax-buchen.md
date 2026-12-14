@@ -82,7 +82,8 @@ Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, sti
   schwebende Element der ersten sichtbaren Meldung (ausgeblendete Vorlagen zählen nicht; weitere sichtbare Meldungen müssen im selben Fenster stehen); darin dürfen nur die Knöpfe „Ja“ und „Nein“ stehen. Jedes weitere umgebende Fenster bis zur Seite muss
   denselben Text und dieselben zwei Knöpfe haben, sonst gilt ein Zusatz außen (z. B. „gilt für alle Bestellungen der Woche“)
   als unbekannt. Geprüft wird der ganze Text, geklickt wird nur im Meldungsfenster. Ist das Fenster nicht eindeutig, klickt
-  homebase nichts und stoppt den Lauf. „Trotzdem“ gilt nur für die Tage, für die homebase gewarnt hat: Die Warnung nennt
+  homebase nichts und stoppt den Lauf. Steht vor einem Klick noch eine Rückfrage offen (z. B. eines früheren Tages, die nach „Nein“
+  stehen blieb), sendet homebase ab dann nichts mehr; so gehört jede Meldung nach einem Klick zu genau diesem Tag. „Trotzdem“ gilt nur für die Tage, für die homebase gewarnt hat: Die Warnung nennt
   diese Tage, und der Server nimmt die Freigabe nur für bestätigte Tage beim Abbestellen an (Feld `trotz_frist`, Liste von
   Daten); an jedem anderen Tag wählt homebase weiter „Nein“. Nach „Ja“ ohne Änderung in MensaMax empfiehlt homebase kein weiteres
   „Trotzdem abbestellen“, sondern einen Blick in MensaMax. Ist die Bestellfrist im Profil hinterlegt und für den Tag schon vorbei, steht die Warnung in jedem

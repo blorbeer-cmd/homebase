@@ -357,6 +357,9 @@ def ist_fristmeldung(text: str) -> bool:
 FRIST_NEIN = ("Bestellfrist in MensaMax abgelaufen: Nach dem Abbestellen ist kein erneutes Bestellen für diesen Tag möglich. "
               "homebase hat nichts gelöscht. Trotzdem abbestellen: Essen des Tages antippen → „Abbestellen“ → „Trotzdem abbestellen“.")
 
+# Grund, wenn vor einem Klick noch eine Rückfrage im Fenster der Seite offen war (Lauf gestoppt).
+OFFENE_RUECKFRAGE = "In MensaMax ist noch eine Rückfrage offen – ab dann nichts mehr gesendet. Bitte in MensaMax prüfen."
+
 _DATUM = re.compile(r"\b(\d{1,2})\.(\d{1,2})\.(\d{2,4})?")
 
 
@@ -528,6 +531,13 @@ class Portal:
             geklickt = False
         return {"text": text, "eindeutig": True, "wahl": wahl, "geklickt": geklickt}
 
+    def seitenmeldung_offen(self) -> bool:
+        """Steht noch eine sichtbare Meldung mit Rückfrage im Fenster der Seite? Nicht prüfbar zählt als offen."""
+        try:
+            return any(t.is_visible() for t in self.frame.get_by_text(SEITENMELDUNG).all())
+        except Exception:  # noqa: BLE001 - im Zweifel nichts mehr klicken
+            return True
+
     def neu_laden(self, start: date) -> None:
         """Lädt die Wochenseite vom Server neu (über eine Nachbarwoche, wie der Prototyp), damit der Stand nicht aus dem Browser kommt."""
         for knopf, schritt in (("#btnVor", 7), ("#btnZurueck", -7)):
@@ -575,6 +585,7 @@ class Portal:
         dialoge: list[str] = []
         unbekannte_dialoge: list[str] = []
         seitenmeldungen: dict[date, dict] = {}  # Meldung im Fenster der Seite je Tag (nie bestätigt)
+        rueckfrage_offen = [False]  # eine Rückfrage blieb vor einem Klick offen: ab dann nichts mehr senden
 
         def dialog_pruefen(dialog) -> None:
             # Nur eine bekannte Einzelfrage wird bestätigt (Positivliste, siehe DIALOG_WOERTER), höchstens eine je Klick. Jeder andere
@@ -597,6 +608,9 @@ class Portal:
                     continue
                 if seite_geaendert:
                     nein(tag, "Die Seite hat sich nach dem vorigen Klick geändert – nichts mehr gesendet. Bitte in MensaMax prüfen.")
+                    continue
+                if rueckfrage_offen[0]:
+                    nein(tag, OFFENE_RUECKFRAGE)
                     continue
                 if gesendet:
                     # Nach einem Klick kann die Seite neu aufgebaut sein und Preise oder Zustände geändert haben: Jeder weitere
@@ -645,6 +659,12 @@ class Portal:
                 knopf = feld.locator('td[title="Bestellen"], td[title="Stornieren"]')
                 if knopf.count() != 1 or knopf.get_attribute("title") not in erlaubt:
                     nein(tag, "Der Bestellstatus hat sich geändert – nichts gesendet. Bitte erneut prüfen.")
+                    continue
+                # Eine noch offene Rückfrage (z. B. eines früheren Tages, die nach „Nein“ stehen blieb) könnte den Klick abfangen und
+                # danach für diesen Tag gehalten werden: dann nichts mehr senden. So gehört jede Meldung nach dem Klick zu diesem Tag.
+                if self.seitenmeldung_offen():
+                    rueckfrage_offen[0] = True
+                    nein(tag, OFFENE_RUECKFRAGE)
                     continue
                 with klick_sperre if klick_sperre is not None else contextlib.nullcontext():
                     try:

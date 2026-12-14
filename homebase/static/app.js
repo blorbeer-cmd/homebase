@@ -5645,7 +5645,7 @@ async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, 
         onclick: async (ev) => {
           ev.currentTarget.disabled = true;
           await auffrischen.catch(() => {});
-          nochmal(fristKinder);
+          if (aktuell()) nochmal(fristKinder);  // inzwischen geschlossen oder ersetzt: nichts mehr öffnen
         } }, "Trotzdem abbestellen"));
     }
     abbrechen.disabled = false;

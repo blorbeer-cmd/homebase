@@ -1081,6 +1081,7 @@ class LokalerAnbieterPortal(mensamax.Portal):
         self.ja_ohne_wirkung = False  # „Ja“ schließt die Meldung, MensaMax ändert aber nichts
         self.fremder_ja = False  # ein weiterer sichtbarer „Ja“-Knopf außerhalb der Meldung (zählt seine Klicks)
         self.vorab_html = ""  # zusätzliches HTML vor der Tabelle (z. B. ausgeblendete Meldungsvorlage)
+        self.meldung_bleibt = False  # „Nein“ schließt die Meldung nicht
         self.meldung_text = ("Die Bestellfrist ist bereits abgelaufen, eine erneute Bestellung für diesen Tag ist nicht mehr möglich."
                              "<br>Wollen Sie diese Bestellung tatsächlich löschen?")
         page.expose_function("server_klick", self._klick)
@@ -1128,7 +1129,7 @@ class LokalerAnbieterPortal(mensamax.Portal):
                   if (roh === null) fenster.setAttribute('role', 'dialog');
                   fenster.innerHTML = roh ?? ('<span>Meldung</span><div>' + {json.dumps(self.meldung_text)} + '</div><input type="button" value="Ja" id="ja"><input type="button" value="Nein" id="nein">');
                   document.body.append(fenster);
-                  fenster.querySelector('#nein').onclick = () => fenster.remove();
+                  fenster.querySelector('#nein').onclick = () => {{ if (!{json.dumps(self.meldung_bleibt)}) fenster.remove(); }};
                   fenster.querySelector('#ja').onclick = async () => {{
                     fenster.remove();
                     if ({json.dumps(self.ja_ohne_wirkung)}) return;
@@ -1385,6 +1386,20 @@ class KlickablaufImBrowser(unittest.TestCase):
         self.assertIn("nicht eindeutig", ergebnis["tage"][MONTAG]["grund"])
         self.assertEqual(portal.bestellt, {MONTAG})
 
+    def test_offen_gebliebene_rueckfrage_stoppt_vor_dem_naechsten_klick(self):
+        # Review des Nutzers (Codex, P1): Die Montagsmeldung bleibt nach „Nein“ stehen; freigegeben ist nur Dienstag. Sie darf nie
+        # als Meldung des Dienstags „Ja“ bekommen.
+        portal = self.portal(bestellt={MONTAG, DIENSTAG})
+        portal.frist_vorbei = {MONTAG}
+        portal.meldung_bleibt = True
+        portal.zeichnen()
+        ergebnis, gesendet = self.buchen(portal, {MONTAG: 380, DIENSTAG: 380}, "abbestellen", trotz_frist={DIENSTAG})
+        self.assertEqual([t for t, _ in gesendet], [MONTAG])
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
+        self.assertEqual((ergebnis["tage"][DIENSTAG]["gesendet"], ergebnis["tage"][DIENSTAG]["grund"]),
+                         (False, mensamax.OFFENE_RUECKFRAGE))
+        self.assertEqual(portal.bestellt, {MONTAG, DIENSTAG})
+
     def test_ausgeblendete_vorlage_verdeckt_die_sichtbare_meldung_nicht(self):
         # Review des Nutzers (Codex, P2): Eine versteckte Meldungsvorlage steht vor der sichtbaren Rückfrage.
         portal = self.portal(bestellt={MONTAG})
@@ -1399,7 +1414,9 @@ class KlickablaufImBrowser(unittest.TestCase):
     def test_zweite_sichtbare_rueckfrage_in_anderem_fenster_ist_nicht_eindeutig(self):
         portal = self.portal(bestellt={MONTAG})
         portal.frist_vorbei = {MONTAG}
-        portal.vorab_html = '<div role="dialog">Wollen Sie alle Bestellungen der Woche löschen?</div>'
+        portal.meldung_roh = (f'<div role="dialog">{mensamax.FRIST_WORTLAUT}<input type="button" value="Ja" id="ja">'
+                              '<input type="button" value="Nein" id="nein"></div>'
+                              '<div role="dialog">Wollen Sie alle Bestellungen der Woche löschen?</div>')
         portal.zeichnen()
         ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen", trotz_frist=True)
         self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
@@ -2048,6 +2065,31 @@ class OberflaecheBuchen(BuchenBasis):
         fenster.get_by_role("button", name="Trotzdem abbestellen").click()
         fenster.get_by_text("✓ Anna: Abbestellt").wait_for()
         self.assertEqual((self.anbieter.trotz[-1], self.anbieter.bestellt), ([FREITAG], set()))
+
+    def test_trotzdem_nach_dem_schliessen_oeffnet_nichts_mehr(self):
+        if not self.BUCHEN:
+            self.skipTest("nur mit eingeschaltetem Buchen")
+        # Review des Nutzers (Codex, P2): Langsames Neuladen, „Trotzdem abbestellen“, dann „Fertig“: Das Fenster bleibt zu.
+        self.anbieter.bestellt = {("anna", FREITAG)}
+        self.anbieter.frist_meldung = {("anna", FREITAG)}
+        self.stand_lesen(JETZT - timedelta(hours=1))
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/tag/2026-12-04")
+        seite.evaluate("""() => { const alt = route; window.__freigabe = null;
+            route = (o) => new Promise((fertig) => { window.__freigabe = () => alt(o).then(fertig); }); }""")
+        seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember: Bestellt")).click()
+        seite.get_by_role("dialog", name="Anna · Freitag, 4. Dezember").get_by_role("button", name="Essen für Anna abbestellen").click()
+        fenster = seite.get_by_role("dialog", name="Abbestellen · Freitag, 4. Dezember")
+        fenster.get_by_role("button", name="Abbestellen", exact=True).click()
+        fenster.get_by_text(re.compile(r"✕ Anna: Nicht abbestellt – Bestellfrist in MensaMax abgelaufen")).wait_for()
+        fenster.get_by_role("button", name="Trotzdem abbestellen").click()
+        fenster.get_by_role("button", name="Fertig").click()
+        seite.wait_for_function("() => typeof window.__freigabe === 'function'")
+        seite.evaluate("() => window.__freigabe()")
+        seite.wait_for_function("() => !document.getElementById('essen-dialog').open")
+        seite.wait_for_timeout(500)  # kein Ereignis für „öffnet sich nicht wieder“: kurz abwarten
+        self.assertFalse(seite.evaluate("() => document.getElementById('essen-dialog').open"))
+        self.assertEqual((self.anbieter.trotz, self.anbieter.bestellt), ([[]], {("anna", FREITAG)}))
 
     def test_fremder_abruf_eines_anderen_tabs_gilt_nicht_als_nachgelesen(self):
         if not self.BUCHEN:
