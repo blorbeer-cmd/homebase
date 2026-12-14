@@ -1435,7 +1435,8 @@ class OberflaecheBuchen(BuchenBasis):
         box = seite.locator(".zeitraum-ergebnis")
         box.get_by_text("Anna: 3 zu bestellen", exact=False).wait_for()
         self.assertIn("Ben: 3 zu bestellen", box.inner_text())
-        self.assertIn("Echtes MensaMax: Bestätigen bestellt wirklich.", box.inner_text())
+        self.assertNotIn("Simulation", box.inner_text())
+        self.assertNotIn("frist ist nicht hinterlegt", box.inner_text())  # Wunsch des Nutzers vom 14.12.2026: ohne Frist kein Satz
         self.ohne_ueberlauf(seite, "Zeitraum Vorschau (Handy)")
         seite.get_by_role("button", name="6 Essen bestellen").click()
         karte = seite.locator(".ergebnis")
@@ -1451,8 +1452,7 @@ class OberflaecheBuchen(BuchenBasis):
         seite.locator("#z-bis").fill("2026-12-07")
         seite.get_by_role("button", name="Vorschau berechnen").click()
         seite.locator(".zeitraum-ergebnis").get_by_text("Anna: 1 abzubestellen", exact=False).wait_for()
-        # Review PR #32: Der Hinweis nennt die gewählte Aktion, beim Abbestellen keine Buchung.
-        self.assertIn("Echtes MensaMax: Bestätigen bestellt wirklich ab.", seite.locator(".zeitraum-ergebnis").inner_text())
+        self.assertNotIn("Simulation", seite.locator(".zeitraum-ergebnis").inner_text())
         seite.get_by_role("button", name="1 Essen abbestellen").click()
         seite.locator(".ergebnis").get_by_text("1 abbestellt · 0 nicht abbestellt · 0 unklar").wait_for()
         self.assertEqual(self.anbieter.bestellt, {(k, MONTAG + timedelta(days=d)) for k in ("anna", "ben") for d in range(3)} - {("anna", MONTAG)})
@@ -1509,8 +1509,7 @@ class OberflaecheBuchen(BuchenBasis):
         seite.get_by_role("button", name="Vorschau berechnen").click()
         box = seite.locator(".zeitraum-ergebnis")
         box.get_by_text("Anna: 2 zu bestellen", exact=False).wait_for()
-        self.assertIn("Echtes MensaMax", box.inner_text())
-        self.assertNotIn("Simulation", box.inner_text())
+        self.assertNotIn("Simulation", box.inner_text())  # der Server bucht echt; die Seite hält sich noch für Simulation
 
     def test_tag_bearbeiten_bestellen_am_handy_und_unklarer_ausgang(self):
         seite = self.seite(HANDY)
@@ -1520,7 +1519,7 @@ class OberflaecheBuchen(BuchenBasis):
         self.assertNotIn("liest MensaMax nur", dialog.inner_text())
         zeile = dialog.locator(".schnell > li", has_text="Anna: Nicht bestellt")
         zeile.get_by_role("button", name="Bestellen", exact=True).click()
-        dialog.get_by_text("Anna · Freitag, 4. Dezember · 3,80 € · bei echtem MensaMax").wait_for()
+        dialog.get_by_text("Anna · Freitag, 4. Dezember · 3,80 €", exact=True).wait_for()
         self.ohne_ueberlauf(seite, "Tag bearbeiten Bestätigung (Handy)")
         dialog.get_by_role("button", name="Jetzt bestellen").click()
         dialog.get_by_text("✓ Gebucht (von MensaMax bestätigt)").wait_for()
@@ -1546,7 +1545,7 @@ class OberflaecheBuchen(BuchenBasis):
         seite.evaluate("() => { zustand.buchen = false; }")
         zeile = dialog.locator(".schnell > li", has_text="Anna: Nicht bestellt")
         zeile.get_by_role("button", name="Bestellen", exact=True).click()
-        dialog.get_by_text("Anna · Freitag, 4. Dezember · 3,80 € · bei echtem MensaMax").wait_for()
+        dialog.get_by_text("Anna · Freitag, 4. Dezember · 3,80 €", exact=True).wait_for()
         self.assertNotIn("(Simulation)", dialog.inner_text())
 
     def test_tipp_auf_das_essen_der_handy_woche_bestellt_direkt_und_bestellt_ab(self):
@@ -1558,22 +1557,102 @@ class OberflaecheBuchen(BuchenBasis):
         seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember")).wait_for()
         seite.evaluate("""() => essenTagDetails(zustand.gezeichneteDaten.tage.find((t) => t.datum === "2026-12-04"), document.body)""")
         fenster = seite.get_by_role("dialog", name="Essen · Freitag, 4. Dezember")
-        fenster.get_by_role("button", name="Essen für Ben bestellen …").wait_for()
+        fenster.get_by_role("button", name="Essen für Ben bestellen").wait_for()
         self.ohne_ueberlauf(seite, "Essen des Tages mit Bestellknöpfen (Handy)")
-        fenster.get_by_role("button", name="Essen für Anna bestellen …").click()
-        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 4. Dezember")
-        dialog.get_by_text("Anna · Freitag, 4. Dezember · 3,80 € · bei echtem MensaMax").wait_for()
+        fenster.get_by_role("button", name="Essen für Anna bestellen").click()
+        bestaetigen = seite.get_by_role("dialog", name="Bestellen · Freitag, 4. Dezember")
+        bestaetigen.get_by_text("Anna bestellen · 3,80 €", exact=True).wait_for()
         self.assertEqual(self.anbieter.gesendet, [], "Vor der Bestätigung wird nichts gesendet")
-        dialog.get_by_role("button", name="Jetzt bestellen").click()
-        dialog.get_by_text("✓ Gebucht (von MensaMax bestätigt)").wait_for()
-        dialog.get_by_role("button", name="Schließen").click()
+        bestaetigen.get_by_role("button", name="Bestellen", exact=True).click()
+        bestaetigen.get_by_text("✓ Anna: Bestellt").wait_for()
+        bestaetigen.get_by_role("button", name="Fertig").click()
         seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember: Bestellt")).wait_for()  # Woche zeigt den neuen Stand
         seite.evaluate("""() => essenTagDetails(zustand.gezeichneteDaten.tage.find((t) => t.datum === "2026-12-04"), document.body)""")
-        fenster.get_by_role("button", name="Essen für Anna abbestellen …").click()
-        dialog.get_by_text("Erstattung 3,80 € · bei echtem MensaMax").wait_for()
-        dialog.get_by_role("button", name="Jetzt abbestellen").click()
-        dialog.get_by_text("✓ Abbestellt (von MensaMax bestätigt)").wait_for()
+        fenster.get_by_role("button", name="Essen für Anna abbestellen").click()
+        bestaetigen = seite.get_by_role("dialog", name="Abbestellen · Freitag, 4. Dezember")
+        bestaetigen.get_by_text("Anna abbestellen · Erstattung 3,80 €", exact=True).wait_for()
+        bestaetigen.get_by_role("button", name="Abbestellen", exact=True).click()
+        bestaetigen.get_by_text("✓ Anna: Abbestellt").wait_for()
         self.assertEqual((self.anbieter.bestellt, self.anbieter.gesendet), (set(), [("anna", FREITAG, "bestellen"), ("anna", FREITAG, "abbestellen")]))
+
+    def test_fuer_beide_abbestellen_mit_einer_bestaetigung(self):
+        if not self.BUCHEN:
+            self.skipTest("nur mit eingeschaltetem Buchen")
+        # Wunsch des Nutzers vom 14.12.2026: Essenssymbol, „Abbestellen: beide“, eine Bestätigung – fertig.
+        self.anbieter.bestellt = {("anna", FREITAG), ("ben", FREITAG)}
+        self.stand_lesen(JETZT - timedelta(hours=1))
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/woche/2026-11-30")
+        seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember: Bestellt")).wait_for()
+        seite.evaluate("""() => essenTagDetails(zustand.gezeichneteDaten.tage.find((t) => t.datum === "2026-12-04"), document.body)""")
+        fenster = seite.get_by_role("dialog", name="Essen · Freitag, 4. Dezember")
+        self.assertEqual(fenster.get_by_role("button", name="Für beide bestellen").count(), 0)
+        fenster.get_by_role("button", name="Für beide abbestellen").click()
+        bestaetigen = seite.get_by_role("dialog", name="Abbestellen · Freitag, 4. Dezember")
+        bestaetigen.get_by_text("Anna & Ben abbestellen · Erstattung 7,60 €", exact=True).wait_for()
+        self.ohne_ueberlauf(seite, "Bestätigung für beide (Handy)")
+        self.assertEqual(self.anbieter.gesendet, [])
+        bestaetigen.get_by_role("button", name="Abbestellen", exact=True).click()
+        bestaetigen.get_by_text("✓ Ben: Abbestellt").wait_for()
+        bestaetigen.get_by_text("✓ Anna: Abbestellt").wait_for()
+        self.assertEqual(self.anbieter.bestellt, set())
+        self.assertEqual(sorted(self.anbieter.gesendet), [("anna", FREITAG, "abbestellen"), ("ben", FREITAG, "abbestellen")])
+        # Abbrechen sendet nichts: erneut öffnen, „Bestellen: beide“, dann Abbrechen.
+        bestaetigen.get_by_role("button", name="Fertig").click()
+        seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember: Nicht bestellt")).wait_for()
+        seite.evaluate("""() => essenTagDetails(zustand.gezeichneteDaten.tage.find((t) => t.datum === "2026-12-04"), document.body)""")
+        fenster.get_by_role("button", name="Für beide bestellen").click()
+        seite.get_by_role("dialog", name="Bestellen · Freitag, 4. Dezember").get_by_role("button", name="Abbrechen").click()
+        self.assertEqual(len(self.anbieter.gesendet), 2)
+
+    def zu_alt(self):
+        """Der gespeicherte Stand gilt danach als zu alt (Stand unbekannt), ohne dass der Tag vergeht."""
+        status, _ = self.api("PUT", "/api/einstellungen", {"mensamax_max_alter_stunden": 1})
+        self.assertEqual(status, 200)
+        self.spaeter(minuten=60)
+
+    def test_unklarer_stand_liest_vor_dem_abbestellen_nach(self):
+        if not self.BUCHEN:
+            self.skipTest("nur mit eingeschaltetem Buchen")
+        # Wunsch des Nutzers vom 14.12.2026: Auch bei zu altem Stand gleich abbestellen; homebase liest vorher selbst nach.
+        self.anbieter.bestellt = {("anna", FREITAG), ("ben", FREITAG)}
+        self.stand_lesen(JETZT - timedelta(minutes=30))
+        self.zu_alt()
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/tag/2026-12-04")
+        symbol = seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember: Stand unbekannt"))
+        symbol.click()
+        details = seite.get_by_role("dialog", name="Anna · Freitag, 4. Dezember")
+        details.get_by_role("button", name="Essen für Anna bestellen").wait_for()  # Stand unklar: beide Wege
+        details.get_by_role("button", name="Essen für Anna abbestellen").click()
+        bestaetigen = seite.get_by_role("dialog", name="Abbestellen · Freitag, 4. Dezember")
+        bestaetigen.get_by_text("Anna abbestellen · Erstattung 3,80 €", exact=True).wait_for()
+        self.assertTrue(self.anbieter.lesen_aufrufe, "vorher bei MensaMax gelesen")
+        self.assertEqual(self.anbieter.gesendet, [])
+        bestaetigen.get_by_role("button", name="Abbestellen", exact=True).click()
+        bestaetigen.get_by_text("✓ Anna: Abbestellt").wait_for()
+        self.assertEqual(self.anbieter.bestellt, {("ben", FREITAG)})
+        # Schon im Zielzustand: nichts gesendet, der Grund steht da.
+        bestaetigen.get_by_role("button", name="Fertig").click()
+        seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember: Nicht bestellt")).click()
+        details.get_by_role("button", name="Essen für Anna bestellen").wait_for()
+        self.assertEqual(details.get_by_role("button", name="Essen für Anna abbestellen").count(), 0)
+
+    def test_unklarer_stand_meldet_einen_fehler_beim_nachlesen(self):
+        if not self.BUCHEN:
+            self.skipTest("nur mit eingeschaltetem Buchen")
+        self.anbieter.bestellt = {("anna", FREITAG)}
+        self.stand_lesen(JETZT - timedelta(minutes=30))
+        self.zu_alt()
+        self.anbieter.lesen_fehler = "MensaMax nicht erreichbar."
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/tag/2026-12-04")
+        seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember: Stand unbekannt")).click()
+        seite.get_by_role("dialog", name="Anna · Freitag, 4. Dezember").get_by_role("button", name="Essen für Anna abbestellen").click()
+        bestaetigen = seite.get_by_role("dialog", name="Abbestellen · Freitag, 4. Dezember")
+        bestaetigen.locator(".problem").first.wait_for()
+        self.assertEqual(bestaetigen.get_by_role("button", name="Abbestellen", exact=True).count(), 0)
+        self.assertEqual(self.anbieter.gesendet, [])
 
     def test_ohne_moegliche_aktion_nennt_der_tag_den_grund(self):
         # Kein Menü bei echtem MensaMax: kein Bestellknopf, der sicher scheitert, sondern der Grund.
@@ -1601,19 +1680,18 @@ class OberflaecheBuchen(BuchenBasis):
         symbol = seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember.*Details öffnen"))
         symbol.click()
         details = seite.get_by_role("dialog", name="Anna · Freitag, 4. Dezember")
-        details.get_by_role("button", name="Bestellen …").click()
-        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 4. Dezember")
-        dialog.get_by_text("Anna · Freitag, 4. Dezember · 3,80 € · bei echtem MensaMax").wait_for()
-        dialog.get_by_role("button", name="Jetzt bestellen").click()
-        dialog.get_by_text("✓ Gebucht (von MensaMax bestätigt)").wait_for()
-        dialog.get_by_role("button", name="Schließen").click()
+        details.get_by_role("button", name="Essen für Anna bestellen").click()
+        dialog = seite.get_by_role("dialog", name="Bestellen · Freitag, 4. Dezember")
+        dialog.get_by_text("Anna bestellen · 3,80 €", exact=True).wait_for()
+        dialog.get_by_role("button", name="Bestellen", exact=True).click()
+        dialog.get_by_text("✓ Anna: Bestellt").wait_for()
+        dialog.get_by_role("button", name="Fertig").click()
         symbol = seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember: Bestellt.*Details öffnen"))
         symbol.click()
-        seite.get_by_role("dialog", name="Anna · Freitag, 4. Dezember").get_by_role("button", name="Abbestellen …").click()
-        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 4. Dezember")
-        dialog.get_by_text("Erstattung 3,80 € · bei echtem MensaMax").wait_for()
-        dialog.get_by_role("button", name="Jetzt abbestellen").click()
-        dialog.get_by_text("✓ Abbestellt (von MensaMax bestätigt)").wait_for()
+        seite.get_by_role("dialog", name="Anna · Freitag, 4. Dezember").get_by_role("button", name="Essen für Anna abbestellen").click()
+        dialog = seite.get_by_role("dialog", name="Abbestellen · Freitag, 4. Dezember")
+        dialog.get_by_role("button", name="Abbestellen", exact=True).click()
+        dialog.get_by_text("✓ Anna: Abbestellt").wait_for()
         self.assertEqual((self.anbieter.bestellt, self.anbieter.gesendet), (set(), [("anna", FREITAG, "bestellen"), ("anna", FREITAG, "abbestellen")]))
 
 
@@ -1642,7 +1720,7 @@ class OberflaecheOhneBuchen(OberflaecheBuchen):
         self.assertEqual(dialog.get_by_role("button", name="Bestellen", exact=True).count(), 0)
         dialog.get_by_role("button", name="Schließen").click()
         seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember.*Details öffnen")).click()
-        self.assertEqual(seite.get_by_role("button", name="Bestellen …").count(), 0)
+        self.assertEqual(seite.get_by_role("button", name="Essen für Anna bestellen").count(), 0)
         self.assertEqual(seite.get_by_text("Zum Bestellen erst").count(), 0)  # ohne Buchen auch kein Grund
         seite.keyboard.press("Escape")
         ansicht_oeffnen(seite, "#/woche/2026-11-30")
@@ -1665,8 +1743,7 @@ class OberflaecheOhneBuchen(OberflaecheBuchen):
         seite.get_by_role("button", name="Vorschau berechnen").click()
         box = seite.locator(".zeitraum-ergebnis")
         box.get_by_text("Anna: 2 zu bestellen", exact=False).wait_for()
-        self.assertIn("Echtes MensaMax", box.inner_text())
-        self.assertNotIn("Simulation", box.inner_text())
+        self.assertNotIn("Simulation", box.inner_text())  # der Server bucht echt; die Seite hält sich noch für Simulation
 
     # Die geerbten Tests laufen nur mit eingeschaltetem Buchen.
     test_organisieren_essen_zeitraum_bestellen_und_abbestellen_am_handy = None

@@ -2,6 +2,16 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Familie und Zugänge in der App einrichten
+
+**Auftrag vom 07.12.2026** (Nutzer, beim Einrichten der echten Daten auf dem Mini-PC: „und wieso geht das nun nicht über die
+app? das ist hier doch mega umständlich...“, „das darf man auch über den Fernzugang...“): Familie und Quellen
+(MensaMax-Kennwörter, Google-Verbindung) lassen sich auf dem Home-Lab-Server unter Profil → Familie und Quellen einrichten,
+statt per SSH-Terminal, ausdrücklich auch über den Fernzugang. Grenzen: nur persönliche Elternzugänge, nie Küchentablet oder
+gemeinsamer Eltern-Code; nur verschlüsselt; Kennwörter nur schreiben, nie anzeigen; Google mit dem Kopierschritt der Adresse
+`127.0.0.1` in der App. Der Windows-PC bleibt bei „nur am PC selbst“. Kein Zugriff auf den Server, echte Konten oder
+Zugangsdaten durch Agents. Abschluss als Draft-PR.
+
 ## Essen automatisch wöchentlich bestellen
 
 **Auftrag vom 07.12.2026** (Nutzer: „einen automatismus einbauen, dass du eben automatisch einmal die Woche für die Woche in
