@@ -500,11 +500,16 @@ class Portal:
         Rückgabe: None ohne Meldung, sonst {"text": ungekürzter Text, "eindeutig": bool, "wahl": "Ja" | "Nein" | None,
         "geklickt": bool}."""
         try:
-            meldung = self.frame.get_by_text(SEITENMELDUNG).first
-            if not meldung.is_visible():
+            # Nur sichtbare Treffer zählen: Eine ausgeblendete Vorlage davor darf die offene Rückfrage nicht verdecken.
+            sichtbar = [t for t in self.frame.get_by_text(SEITENMELDUNG).all() if t.is_visible()]
+            if not sichtbar:
                 return None
+            meldung = sichtbar[0]
             text = " ".join(meldung.inner_text().split())
             fenster = meldung.evaluate(_FENSTER_MARKIEREN)
+            # Weitere sichtbare Treffer müssen im selben Meldungsfenster stehen, sonst ist unklar, welche Rückfrage gemeint ist.
+            if fenster is not None and not all(t.evaluate("(el) => !!el.closest('[data-homebase-meldung]')") for t in sichtbar[1:]):
+                fenster = None
         except Exception:  # noqa: BLE001 - ohne lesbare Meldung entscheidet allein das erneute Lesen
             return None
         # Jedes weitere umgebende Dialog- oder schwebende Element darf nichts anderes enthalten als dieses Fenster; sonst ist die

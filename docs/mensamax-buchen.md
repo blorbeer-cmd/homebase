@@ -79,7 +79,7 @@ Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, sti
   an. „Ja“ wählt homebase nur nach dieser eigenen Bestätigung mit der Warnung „Danach ist kein erneutes Bestellen für diesen
   Tag möglich“ (Entscheidung des Nutzers vom 14.12.2026), nur beim Abbestellen und nur bei genau dem vollständigen Wortlaut
   dieser Meldung. Meldungsfenster ist das nächste umgebende Dialogelement (`dialog`, `role=dialog`, `role=alertdialog`) oder
-  schwebende Element; darin dürfen nur die Knöpfe „Ja“ und „Nein“ stehen. Jedes weitere umgebende Fenster bis zur Seite muss
+  schwebende Element der ersten sichtbaren Meldung (ausgeblendete Vorlagen zählen nicht; weitere sichtbare Meldungen müssen im selben Fenster stehen); darin dürfen nur die Knöpfe „Ja“ und „Nein“ stehen. Jedes weitere umgebende Fenster bis zur Seite muss
   denselben Text und dieselben zwei Knöpfe haben, sonst gilt ein Zusatz außen (z. B. „gilt für alle Bestellungen der Woche“)
   als unbekannt. Geprüft wird der ganze Text, geklickt wird nur im Meldungsfenster. Ist das Fenster nicht eindeutig, klickt
   homebase nichts und stoppt den Lauf. „Trotzdem“ gilt nur für die Tage, für die homebase gewarnt hat: Die Warnung nennt

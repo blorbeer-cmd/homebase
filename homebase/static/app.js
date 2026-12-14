@@ -5499,11 +5499,23 @@ async function essenSchnell(tag, kindIds, aktion, ausloeser = null, { trotzTage 
     const woche = montagVon(tag.datum);
     mensaEinzelZiel = null;
     await mensaStarten({ woche, anzahl: 1, kind: kinder.length === 1 ? kinder[0].id : null });
+    // Startete ein anderer Tab gerade einen eigenen Abruf (409), verfolgt mensaStarten dessen Lauf: Er zählt nur, wenn er diese
+    // Woche und alle gewählten Kinder gelesen hat; sonst bleibt der Stand unbekannt.
+    const lauf = mensaStatus?.nr;
     await mensaFertigAbwarten(sitzung);
     if (!aktuell()) return;
+    const deckt = (s) => Boolean(s) && s.nr === lauf && (s.wochen || []).includes(woche)
+      && (!s.kind || (kinder.length === 1 && s.kind === kinder[0].id));
     if (mensaStatus?.zustand !== "fertig") {
       status.className = "small problem";
       status.textContent = mensaStatus?.text || "MensaMax konnte nicht gelesen werden. Es wurde nichts gesendet.";
+      return;
+    }
+    if (!lauf || !deckt(mensaStatus)) {
+      status.className = "small problem";
+      status.textContent = "Stand unbekannt – MensaMax wurde gerade für eine andere Auswahl gelesen. Es wurde nichts gesendet. "
+        + "Bitte gleich noch einmal versuchen.";
+      abbrechen.textContent = "Schließen";
       return;
     }
   }
@@ -5557,7 +5569,10 @@ async function essenSchnell(tag, kindIds, aktion, ausloeser = null, { trotzTage 
   bestaetigungenSperren();
   ja.focus({ preventScroll: true });
   ja.addEventListener("click", () => essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, ab, dialog, trotz,
-    nochmal: (ids) => essenSchnell(tag, ids, "abbestellen", ausloeser, { trotzTage: [tag.datum] }) }));
+    // Folgeaktion mit dem frisch geladenen Tagesstand (nach dem Senden neu geladen), nie mit dem Stand vor dem Nachlesen.
+    nochmal: (ids) => essenSchnell(tagAusDaten(zustand.gezeichneteDaten, tag.datum)
+      || (zustand.gezeichneteDaten?.tage || []).find((t) => t.datum === tag.datum && Array.isArray(t.kinder)) || tag,
+    ids, "abbestellen", ausloeser, { trotzTage: [tag.datum] }) }));
 }
 
 // 3. Senden: dieselben Regeln wie bei der Zeitraum-Vorschau (eine Kennung je Bestätigung, nie zwei Aufträge zugleich,
@@ -5606,6 +5621,8 @@ async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, 
     else auftragGeklaert(anfrageId);
   }
   essenAnzeigenAktualisieren();
+  // Neuer Stand vom Server; „Trotzdem abbestellen“ wartet darauf, damit die Folgevorschau ihn nutzt.
+  const auffrischen = DATENANSICHTEN.has(aktuelleRoute().ansicht) ? route({ hintergrund: true }) : Promise.resolve();
   const ok = ab ? "Abbestellt" : "Bestellt";
   // Ergebnis zeichnen; auch später mit dem beim Server nachgelesenen Ausgang (offeneAuftraegeKlaeren, docs/mensamax-buchen.md
   // Abschnitt 2), solange dieses Fenster offen ist.
@@ -5625,7 +5642,11 @@ async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, 
     status.closest(".essen-schnell")?.querySelector("[data-fokus='schnell-trotz']")?.remove();
     if (fristKinder.length) {
       abbrechen.before(el("button", { type: "button", class: "primary essen-aktion", "data-fokus": "schnell-trotz",
-        onclick: () => nochmal(fristKinder) }, "Trotzdem abbestellen"));
+        onclick: async (ev) => {
+          ev.currentTarget.disabled = true;
+          await auffrischen.catch(() => {});
+          nochmal(fristKinder);
+        } }, "Trotzdem abbestellen"));
     }
     abbrechen.disabled = false;
     abbrechen.textContent = "Fertig";
@@ -5634,7 +5655,7 @@ async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, 
     essenSchnellErgebnis = e.unklar.length ? { id: anfrageId, zeichnen, unklar: e.unklar, gebucht: e.gebucht, nicht_gebucht: e.nicht_gebucht } : (essenSchnellErgebnis?.id === anfrageId ? null : essenSchnellErgebnis);
   };
   zeichnen(e);
-  if (DATENANSICHTEN.has(aktuelleRoute().ansicht)) await route({ hintergrund: true });
+  await auffrischen;
 }
 
 // ---------- Planen (nur Eltern): Ausnahmen und Wochenrhythmus ----------

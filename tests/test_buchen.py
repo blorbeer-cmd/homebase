@@ -1080,6 +1080,7 @@ class LokalerAnbieterPortal(mensamax.Portal):
         self.meldung_roh: str | None = None  # eigener Aufbau der Meldung (Knöpfe #ja/#nein), ohne äußeres Dialogelement
         self.ja_ohne_wirkung = False  # „Ja“ schließt die Meldung, MensaMax ändert aber nichts
         self.fremder_ja = False  # ein weiterer sichtbarer „Ja“-Knopf außerhalb der Meldung (zählt seine Klicks)
+        self.vorab_html = ""  # zusätzliches HTML vor der Tabelle (z. B. ausgeblendete Meldungsvorlage)
         self.meldung_text = ("Die Bestellfrist ist bereits abgelaufen, eine erneute Bestellung für diesen Tag ist nicht mehr möglich."
                              "<br>Wollen Sie diese Bestellung tatsächlich löschen?")
         page.expose_function("server_klick", self._klick)
@@ -1113,7 +1114,7 @@ class LokalerAnbieterPortal(mensamax.Portal):
         self.page.set_content(f"""
             <span id="lblWoche">{self.start:%d.%m.%Y} - {(self.start + timedelta(6)):%d.%m.%Y}</span>
             <span class="{self.markierung}"></span><span>= bereits bestellt</span>
-            <span id="lblKontostand">Guthaben 40,00 €</span>{tabelle}
+            <span id="lblKontostand">Guthaben 40,00 €</span>{self.vorab_html}{tabelle}
             {'<input type="button" value="Ja" id="fremd-ja" onclick="window.fremdeKlicks = (window.fremdeKlicks || 0) + 1">' if self.fremder_ja else ''}
             <script>
               async function klick(knopf) {{
@@ -1378,6 +1379,27 @@ class KlickablaufImBrowser(unittest.TestCase):
         portal.frist_vorbei = {MONTAG}
         portal.meldung_roh = (f'<div role="dialog">{mensamax.FRIST_WORTLAUT}</div>'
                               '<div role="dialog"><input type="button" value="Ja" id="ja"><input type="button" value="Nein" id="nein"></div>')
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen", trotz_frist=True)
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
+        self.assertIn("nicht eindeutig", ergebnis["tage"][MONTAG]["grund"])
+        self.assertEqual(portal.bestellt, {MONTAG})
+
+    def test_ausgeblendete_vorlage_verdeckt_die_sichtbare_meldung_nicht(self):
+        # Review des Nutzers (Codex, P2): Eine versteckte Meldungsvorlage steht vor der sichtbaren Rückfrage.
+        portal = self.portal(bestellt={MONTAG})
+        portal.frist_vorbei = {MONTAG}
+        portal.vorab_html = (f'<div role="dialog" style="display:none">{mensamax.FRIST_WORTLAUT}'
+                             '<input type="button" value="Ja"><input type="button" value="Nein"></div>')
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen", trotz_frist=True)
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "bestaetigt")
+        self.assertEqual(portal.bestellt, set())
+
+    def test_zweite_sichtbare_rueckfrage_in_anderem_fenster_ist_nicht_eindeutig(self):
+        portal = self.portal(bestellt={MONTAG})
+        portal.frist_vorbei = {MONTAG}
+        portal.vorab_html = '<div role="dialog">Wollen Sie alle Bestellungen der Woche löschen?</div>'
         portal.zeichnen()
         ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen", trotz_frist=True)
         self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
@@ -2002,6 +2024,55 @@ class OberflaecheBuchen(BuchenBasis):
         seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember: Nicht bestellt")).click()
         details.get_by_role("button", name="Essen für Anna bestellen").wait_for()
         self.assertEqual(details.get_by_role("button", name="Essen für Anna abbestellen").count(), 0)
+
+    def test_trotzdem_nach_nachlesen_nutzt_den_frischen_stand(self):
+        if not self.BUCHEN:
+            self.skipTest("nur mit eingeschaltetem Buchen")
+        # Review des Nutzers (Codex, P2): Nach dem Nachlesen bei „Stand unbekannt“ und „Nein“ auf die Fristfrage darf der
+        # Folgeknopf nicht erneut abrufen (Abrufpause), sondern zeigt die Warnung mit dem frisch gelesenen Stand.
+        self.anbieter.bestellt = {("anna", FREITAG)}
+        self.anbieter.frist_meldung = {("anna", FREITAG)}
+        self.stand_lesen(JETZT - timedelta(minutes=30))
+        self.zu_alt()
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/tag/2026-12-04")
+        seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember: Stand unbekannt")).click()
+        seite.get_by_role("dialog", name="Anna · Freitag, 4. Dezember").get_by_role("button", name="Essen für Anna abbestellen").click()
+        fenster = seite.get_by_role("dialog", name="Abbestellen · Freitag, 4. Dezember")
+        fenster.get_by_role("button", name="Abbestellen", exact=True).click()
+        fenster.get_by_text(re.compile(r"✕ Anna: Nicht abbestellt – Bestellfrist in MensaMax abgelaufen")).wait_for()
+        aufrufe = len(self.anbieter.lesen_aufrufe)
+        fenster.get_by_role("button", name="Trotzdem abbestellen").click()
+        fenster.get_by_text(re.compile("Bestellfrist vorbei für .*kein erneutes Bestellen")).wait_for()
+        self.assertEqual(len(self.anbieter.lesen_aufrufe), aufrufe, "kein zweiter Abruf")
+        fenster.get_by_role("button", name="Trotzdem abbestellen").click()
+        fenster.get_by_text("✓ Anna: Abbestellt").wait_for()
+        self.assertEqual((self.anbieter.trotz[-1], self.anbieter.bestellt), ([FREITAG], set()))
+
+    def test_fremder_abruf_eines_anderen_tabs_gilt_nicht_als_nachgelesen(self):
+        if not self.BUCHEN:
+            self.skipTest("nur mit eingeschaltetem Buchen")
+        # Review des Nutzers (Codex, P2): Ein anderer Tab liest gerade Ben in der Folgewoche (409). Dessen Abschluss deckt Annas
+        # Freitag nicht ab: Stand unbekannt, keine Vorschau, nichts gesendet.
+        self.anbieter.bestellt = {("anna", FREITAG)}
+        self.stand_lesen(JETZT - timedelta(minutes=30))
+        self.zu_alt()
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/tag/2026-12-04")
+        fremd = {"nr": 999, "woche": "2026-12-07", "wochen": ["2026-12-07"], "kind": "ben", "fortschritt": None,
+                 "abbruch": False, "meldungen": []}
+        seite.route("**/api/quellen/mensamax/abrufen", lambda r: r.fulfill(status=409, content_type="application/json",
+                    body=json.dumps({"fehler": "Ein MensaMax-Abruf läuft gerade.", "abruf": {**fremd, "zustand": "laeuft"}})))
+        seite.route("**/api/quellen/mensamax/abruf", lambda r: r.fulfill(status=200, content_type="application/json",
+                    body=json.dumps({**fremd, "zustand": "fertig", "ok": True, "text": "Fertig."})))
+        vorschauen = []
+        seite.on("request", lambda a: vorschauen.append(a.url) if "/api/essen/vorschau" in a.url else None)
+        seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember: Stand unbekannt")).click()
+        seite.get_by_role("dialog", name="Anna · Freitag, 4. Dezember").get_by_role("button", name="Essen für Anna abbestellen").click()
+        fenster = seite.get_by_role("dialog", name="Abbestellen · Freitag, 4. Dezember")
+        fenster.get_by_text(re.compile("Stand unbekannt – MensaMax wurde gerade für eine andere Auswahl gelesen")).wait_for()
+        self.assertEqual(fenster.get_by_text("Nichts abzubestellen").count(), 0)
+        self.assertEqual((vorschauen, self.anbieter.gesendet), ([], []))
 
     def test_unklarer_stand_meldet_einen_fehler_beim_nachlesen(self):
         if not self.BUCHEN:
