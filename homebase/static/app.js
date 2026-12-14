@@ -5141,6 +5141,15 @@ async function offeneAuftraegeKlaeren() {
             nicht_gebucht: [...e.nicht_gebucht, ...e.unklar.map((z) => ({ ...z, grund: "Nicht angekommen – es wurde nichts gesendet" }))] };
           geklaert = true;
         }
+        // Dasselbe für ein offenes Schnell-Ergebnis (Essenssymbol → Bestätigung).
+        const schnell = essenSchnellErgebnis;
+        if (stand && schnell?.id === id) {
+          if (stand.status === "fertig" && bestellantwortLesbar(stand.ergebnis)) schnell.zeichnen(stand.ergebnis, true);
+          else if (stand.status === "unbekannt") {
+            schnell.zeichnen({ gebucht: schnell.gebucht, unklar: [], nicht_gebucht: [...schnell.nicht_gebucht,
+              ...schnell.unklar.map((z) => ({ ...z, grund: "Nicht angekommen – es wurde nichts gesendet" }))] }, true);
+          }
+        }
         // Dasselbe für die Rückmeldung in "Tag bearbeiten" (gleiche Auftragskennung).
         const dialogNachricht = tagDialogAnsicht?.nachricht;
         if (stand && stand.status === "fertig" && bestellantwortLesbar(stand.ergebnis) && dialogNachricht?.auftrag === id) {
@@ -5448,7 +5457,11 @@ function mensaFertigAbwarten(sitzung) {
 // Grund, den MensaMax nach Ablauf der Bestellfrist beim Stornieren liefert (homebase hat dann „Nein“ gewählt).
 const FRIST_NEIN = /Bestellfrist in MensaMax abgelaufen/;
 
+// Offenes Schnell-Ergebnis mit unklaren Tagen: übernimmt den beim Server nachgelesenen Ausgang (offeneAuftraegeKlaeren).
+let essenSchnellErgebnis = null;
+
 async function essenSchnell(tag, kindIds, aktion, ausloeser = null, { trotzFrist = false } = {}) {
+  essenSchnellErgebnis = null;
   const dialog = document.getElementById("essen-dialog");
   const nr = ++essenSchnellNr;
   const sitzung = zustand.sitzung;
@@ -5588,25 +5601,33 @@ async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, 
   }
   essenAnzeigenAktualisieren();
   const ok = ab ? "Abbestellt" : "Bestellt";
-  const zeilen = [
-    ...e.gebucht.map((z) => el("li", { class: "ok" }, `✓ ${z.name}: ${ok}${e.simulation === false ? "" : e.simulation ? " (Simulation)" : ""}`)),
-    ...e.nicht_gebucht.map((z) => el("li", { class: "problem" }, `✕ ${z.name}: ${ab ? "Nicht abbestellt" : "Nicht bestellt"} – ${z.grund || "–"}`)),
-    ...e.unklar.map((z) => el("li", { class: "problem" }, `? ${z.name}: ${z.grund || "Stand unklar"}`)),
-  ];
-  // Bestellfrist vorbei und homebase hat in MensaMax „Nein“ gewählt: erst nach eigener Bestätigung „Ja“ (nie automatisch).
-  const fristKinder = ab && !trotz && nochmal ? [...new Set(e.nicht_gebucht.filter((z) => FRIST_NEIN.test(z.grund || "")).map((z) => z.kind))] : [];
-  if (aktuell()) {
+  // Ergebnis zeichnen; auch später mit dem beim Server nachgelesenen Ausgang (offeneAuftraegeKlaeren, docs/mensamax-buchen.md
+  // Abschnitt 2), solange dieses Fenster offen ist.
+  const zeichnen = (e, nachgelesen = false) => {
+    if (!aktuell()) { if (essenSchnellErgebnis?.id === anfrageId) essenSchnellErgebnis = null; return; }
+    const zusatz = nachgelesen ? " · beim Server nachgelesen" : "";
+    const zeilen = [
+      ...e.gebucht.map((z) => el("li", { class: "ok" }, `✓ ${z.name}: ${ok}${e.simulation === false ? "" : e.simulation ? " (Simulation)" : ""}${zusatz}`)),
+      ...e.nicht_gebucht.map((z) => el("li", { class: "problem" }, `✕ ${z.name}: ${ab ? "Nicht abbestellt" : "Nicht bestellt"} – ${z.grund || "–"}${zusatz}`)),
+      ...e.unklar.map((z) => el("li", { class: "problem" }, `? ${z.name}: ${z.grund || "Stand unklar"}${zusatz}`)),
+    ];
+    // Bestellfrist vorbei und homebase hat in MensaMax „Nein“ gewählt: erst nach eigener Bestätigung „Ja“ (nie automatisch).
+    const fristKinder = ab && !trotz && nochmal ? [...new Set(e.nicht_gebucht.filter((z) => FRIST_NEIN.test(z.grund || "")).map((z) => z.kind))] : [];
     status.className = "small";
     status.replaceChildren(el("ul", { class: "schnell-liste" }, zeilen));
     ja.remove();
+    status.closest(".essen-schnell")?.querySelector("[data-fokus='schnell-trotz']")?.remove();
     if (fristKinder.length) {
       abbrechen.before(el("button", { type: "button", class: "primary essen-aktion", "data-fokus": "schnell-trotz",
         onclick: () => nochmal(fristKinder) }, "Trotzdem abbestellen"));
     }
     abbrechen.disabled = false;
     abbrechen.textContent = "Fertig";
-    abbrechen.focus({ preventScroll: true });
-  }
+    if (!nachgelesen) abbrechen.focus({ preventScroll: true });
+    // Weiter verfolgen, solange Tage unklar sind; sonst ist der Ausgang endgültig.
+    essenSchnellErgebnis = e.unklar.length ? { id: anfrageId, zeichnen, unklar: e.unklar, gebucht: e.gebucht, nicht_gebucht: e.nicht_gebucht } : (essenSchnellErgebnis?.id === anfrageId ? null : essenSchnellErgebnis);
+  };
+  zeichnen(e);
   if (DATENANSICHTEN.has(aktuelleRoute().ansicht)) await route({ hintergrund: true });
 }
 

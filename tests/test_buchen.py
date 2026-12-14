@@ -1818,6 +1818,23 @@ class OberflaecheBuchen(BuchenBasis):
         seite.context.set_offline(False)
         self.assertEqual(self.anbieter.gesendet, [])
 
+    def test_schnellergebnis_uebernimmt_den_nachgelesenen_ausgang(self):
+        if not self.BUCHEN:
+            self.skipTest("nur mit eingeschaltetem Buchen")
+        # Review-Finding Codex: Geht die Antwort verloren, zeigt das offene Fenster den beim Server nachgelesenen Ausgang.
+        self.anbieter.bestellt = {("anna", FREITAG)}
+        self.stand_lesen(JETZT - timedelta(hours=1))
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/tag/2026-12-04")
+        seite.route("**/api/essen/bestellen", lambda r: (r.fetch(), r.abort()))  # Server führt aus, die Antwort geht verloren
+        seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember: Bestellt")).click()
+        seite.get_by_role("dialog", name="Anna · Freitag, 4. Dezember").get_by_role("button", name="Essen für Anna abbestellen").click()
+        fenster = seite.get_by_role("dialog", name="Abbestellen · Freitag, 4. Dezember")
+        fenster.get_by_role("button", name="Abbestellen", exact=True).click()
+        fenster.get_by_text("✓ Anna: Abbestellt · beim Server nachgelesen").wait_for()
+        self.assertEqual(fenster.get_by_text(re.compile("Keine lesbare Rückmeldung")).count(), 0)
+        self.assertEqual(self.anbieter.bestellt, set())
+
     def zu_alt(self):
         """Der gespeicherte Stand gilt danach als zu alt (Stand unbekannt), ohne dass der Tag vergeht."""
         status, _ = self.api("PUT", "/api/einstellungen", {"mensamax_max_alter_stunden": 1})
