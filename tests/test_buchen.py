@@ -1797,6 +1797,27 @@ class OberflaecheBuchen(BuchenBasis):
         fenster.get_by_text("✓ Anna: Abbestellt").wait_for()
         self.assertEqual((self.anbieter.trotz, self.anbieter.bestellt), ([True], set()))
 
+    def test_schnellbestaetigung_offline_gesperrt(self):
+        if not self.BUCHEN:
+            self.skipTest("nur mit eingeschaltetem Buchen")
+        # Review-Finding Codex: auch die Schnellbestätigung wird bei einer Verbindungsstörung „Stand unbekannt“ und gesperrt.
+        self.anbieter.bestellt = {("anna", FREITAG), ("ben", FREITAG)}
+        self.stand_lesen(JETZT - timedelta(hours=1))
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/woche/2026-11-30")
+        seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember: Bestellt")).wait_for()
+        seite.evaluate("""() => essenTagDetails(zustand.gezeichneteDaten.tage.find((t) => t.datum === "2026-12-04"), document.body)""")
+        seite.get_by_role("dialog", name="Essen · Freitag, 4. Dezember").get_by_role("button", name="Für beide abbestellen").click()
+        fenster = seite.get_by_role("dialog", name="Abbestellen · Freitag, 4. Dezember")
+        ja = fenster.get_by_role("button", name="Abbestellen", exact=True)
+        ja.wait_for()
+        seite.context.set_offline(True)
+        seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
+        seite.wait_for_function("() => document.querySelector('.essen-schnell .actions .primary')?.disabled === true")
+        self.assertIn("Stand unbekannt", fenster.inner_text())
+        seite.context.set_offline(False)
+        self.assertEqual(self.anbieter.gesendet, [])
+
     def zu_alt(self):
         """Der gespeicherte Stand gilt danach als zu alt (Stand unbekannt), ohne dass der Tag vergeht."""
         status, _ = self.api("PUT", "/api/einstellungen", {"mensamax_max_alter_stunden": 1})

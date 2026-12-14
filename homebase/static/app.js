@@ -897,8 +897,9 @@ function bannerSetzen(text) {
 // Gesperrt wird jede Bestätigung einer Bestellvorschau (Liste, Zeitraum, Tagesdialog), solange der Stand ungeprüft ist; auch eine
 // Vorschau, die erst später eintrifft. Frei wird sie erst, wenn ein Abruf erfolgreich war. Nur Essensvorschauen: Vorschauen im Profil,
 // bei Ausnahmen oder beim Umplanen haben keinen Bestellstand und bleiben bedienbar (der Server prüft dort selbst).
-const ESSEN_VORSCHAUEN = ".vorschau-platz .vorschau-box, .einzel-bestaetigung";
-const BESTAETIGUNGEN = ".vorschau-platz .vorschau-box .actions .primary, .einzel-bestaetigung .actions .primary";
+const ESSEN_VORSCHAUEN = ".vorschau-platz .vorschau-box, .einzel-bestaetigung, .essen-schnell[data-bestaetigung]";
+const BESTAETIGUNGEN = ".vorschau-platz .vorschau-box .actions .primary, .einzel-bestaetigung .actions .primary, "
+  + ".essen-schnell[data-bestaetigung] .actions .primary";
 function bestaetigungenSperren() {
   if (!zustand.standUngeprueft) return;
   // Jede Vorschau enthält Aussagen zum Bestellstand, auch eine ohne mögliche Aktion: alle kennzeichnen, nicht nur die mit Knopf.
@@ -907,7 +908,7 @@ function bestaetigungenSperren() {
     if (k.disabled) continue;
     k.disabled = true;
     k.dataset.offlineGesperrt = "";
-    vorschauUngeprueft(k.closest(".vorschau-box, .einzel-bestaetigung"));  // nur Essensvorschauen (BESTAETIGUNGEN)
+    vorschauUngeprueft(k.closest(".vorschau-box, .einzel-bestaetigung, .essen-schnell"));  // nur Essensvorschauen (BESTAETIGUNGEN)
   }
 }
 // Ein erfolgreicher Abruf beendet den ungeprüften Zustand. Vorschauen aus dieser Zeit werden dabei nicht wieder freigegeben, sondern
@@ -920,7 +921,8 @@ function standGeprueft() {
 
 // Eine offene Vorschau stammt aus dem zuletzt geprüften Stand. Solange der Stand ungeprüft ist, steht das auch in ihren Zeilen
 // und Zahlen (nicht nur am gesperrten Knopf); sie zeigt nie „nicht bestellt“ oder „nichts bestellt“ als gesichert.
-const VORSCHAU_ZEILEN = "h3.abschnitt, .vorschau-liste > li > .small, .vorschau-liste details li, .einzel-bestaetigung > .small:first-child";
+const VORSCHAU_ZEILEN = "h3.abschnitt, .vorschau-liste > li > .small, .vorschau-liste details li, .einzel-bestaetigung > .small:first-child, "
+  + ".essen-schnell .schnell-text";
 function vorschauUngeprueft(box) {
   if (!box) return;
   // Kein Merker am Behälter: Der Platz im Tagesdialog bekommt später neuen Inhalt; jede Zeile wird einzeln (einmal) gekennzeichnet.
@@ -930,6 +932,10 @@ function vorschauUngeprueft(box) {
     if (z.dataset.ohneHinweis !== undefined || z.matches(".vorschau-laedt, .einzel-laedt")) continue;
     z.dataset.ohneHinweis = z.textContent;
     z.textContent = `${z.textContent} · Stand unbekannt`;
+  }
+  if (box.matches(".essen-schnell") && !box.querySelector(":scope > .vorschau-ungeprueft")) {
+    box.prepend(el("p", { class: "small problem vorschau-ungeprueft", role: "status" },
+      "Stand unbekannt: Die Verbindung war gestört. Bestätigen ist gesperrt; bitte schließen und nach dem Wiederverbinden neu öffnen."));
   }
   if (box.matches(".vorschau-box") && !box.querySelector(":scope > .vorschau-ungeprueft")) {
     box.prepend(el("p", { class: "small vorschau-ungeprueft", role: "status" },
@@ -5456,7 +5462,8 @@ async function essenSchnell(tag, kindIds, aktion, ausloeser = null, { trotzFrist
   const status = el("p", { class: "small", role: "status", tabindex: "-1" });
   const abbrechen = el("button", { type: "button", class: "ghost", "data-fokus": "schnell-abbrechen", onclick: () => dialog.close() }, "Abbrechen");
   const knoepfe = el("div", { class: "actions links" }, abbrechen);
-  inhaltFenster.replaceChildren(el("div", { class: "essen-schnell" }, status, knoepfe));
+  const bereich = el("div", { class: "essen-schnell" }, status, knoepfe);
+  inhaltFenster.replaceChildren(bereich);
   if (!dialog.open) {
     dialog.addEventListener("close", () => {
       essenDetailsAnsicht = null;
@@ -5485,6 +5492,7 @@ async function essenSchnell(tag, kindIds, aktion, ausloeser = null, { trotzFrist
   status.textContent = `${namen}: wird geprüft …`;
   const anfrage = { aktion, tage: kinder.map((k) => ({ kind: k.id, datum: tag.datum })) };
   let v;
+  const stoerungVorher = zustand.stoerNummer;
   try {
     v = await api("/api/essen/vorschau", { method: "POST", body: JSON.stringify(anfrage) });
   } catch (fehler) {
@@ -5495,6 +5503,13 @@ async function essenSchnell(tag, kindIds, aktion, ausloeser = null, { trotzFrist
     return;
   }
   if (!aktuell()) return;
+  // Kam die Vorschau nach einer Störung an oder ist der Stand ungeprüft, ist sie überholt: nichts zum Bestätigen anbieten.
+  if (zustand.standUngeprueft || stoerungVorher !== zustand.stoerNummer) {
+    status.className = "small problem";
+    status.textContent = "Stand unbekannt – die Verbindung war gestört. Es wurde nichts gesendet. Bitte nach dem Wiederverbinden neu öffnen.";
+    abbrechen.textContent = "Schließen";
+    return;
+  }
   const tageVon = (k) => k.tage[0] || {};
   const passend = v.kinder.filter((k) => tageVon(k).art === aktion);
   const andere = v.kinder.filter((k) => tageVon(k).art !== aktion);
@@ -5511,7 +5526,7 @@ async function essenSchnell(tag, kindIds, aktion, ausloeser = null, { trotzFrist
   const trotz = ab && echtGebucht(v) && (trotzFrist || fristTrotz(v));
   status.className = "";
   status.replaceChildren(...[
-    el("span", {}, `${namenListe(passend.map((k) => k.name))} ${ab ? "abbestellen" : "bestellen"} · ${ab ? `Erstattung ${preis}` : preis}`
+    el("span", { class: "schnell-text" }, `${namenListe(passend.map((k) => k.name))} ${ab ? "abbestellen" : "bestellen"} · ${ab ? `Erstattung ${preis}` : preis}`
       + (echtGebucht(v) ? "" : " (Simulation)")),
     ...frist.map((f) => el("span", { class: "muted" }, ` ${f}`)),
     trotz ? fristWarnung() : null,
@@ -5519,6 +5534,8 @@ async function essenSchnell(tag, kindIds, aktion, ausloeser = null, { trotzFrist
   const ja = el("button", { type: "button", class: `primary essen-aktion`, "data-fokus": "schnell-ja",
     disabled: Boolean(zustand.essenAuftragLaeuft) }, trotz ? "Trotzdem abbestellen" : ab ? "Abbestellen" : "Bestellen");
   knoepfe.replaceChildren(ja, abbrechen);
+  bereich.dataset.bestaetigung = "";  // Schutz bei Verbindungsstörung (bestaetigungenSperren), bis gesendet wird
+  bestaetigungenSperren();
   ja.focus({ preventScroll: true });
   ja.addEventListener("click", () => essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, ab, dialog, trotz,
     nochmal: (ids) => essenSchnell(tag, ids, "abbestellen", ausloeser, { trotzFrist: true }) }));
@@ -5527,6 +5544,7 @@ async function essenSchnell(tag, kindIds, aktion, ausloeser = null, { trotzFrist
 // 3. Senden: dieselben Regeln wie bei der Zeitraum-Vorschau (eine Kennung je Bestätigung, nie zwei Aufträge zugleich,
 // unklare Rückmeldung bleibt „Stand unbekannt“, bis der Server sie klärt).
 async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, ab, dialog, trotz = false, nochmal = null }) {
+  if (ja.disabled || zustand.standUngeprueft) return;  // gesperrt (z. B. Verbindung gestört): nie senden
   const auftrag = essenAuftragBeginnen();
   if (!auftrag) {
     status.textContent = "Es wird gerade ein anderer Essensauftrag gesendet. Bitte die Rückmeldung abwarten.";
@@ -5538,6 +5556,7 @@ async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, 
   ja.disabled = true;
   ja.textContent = "Wird gesendet …";
   abbrechen.disabled = true;
+  status.closest(".essen-schnell")?.removeAttribute("data-bestaetigung");  // gesendet: keine offene Bestätigung mehr
   auftragOffen(anfrageId, paare);
   let e;
   let gelesen = false;
