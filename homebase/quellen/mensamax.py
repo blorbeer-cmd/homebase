@@ -308,7 +308,18 @@ DIALOG_AKTIONEN = {True: frozenset({"bestellen"}), False: frozenset({"stornieren
 # „Die Bestellfrist ist bereits abgelaufen, eine erneute Bestellung für diesen Tag ist nicht mehr möglich. Wollen Sie diese
 # Bestellung tatsächlich löschen?“ mit „Ja“ / „Nein“. homebase bestätigt sie nie selbst, sondern schließt sie mit „Nein“.
 SEITENMELDUNG = re.compile(r"Bestellfrist ist bereits abgelaufen|Wollen Sie\b", re.IGNORECASE)
-FRIST_MELDUNG = re.compile(r"Bestellfrist ist bereits abgelaufen", re.IGNORECASE)
+# Vollständiger Wortlaut der Einzelstorno-Rückfrage nach Ablauf der Bestellfrist (Screenshot des Nutzers vom 14.12.2026). Nur genau
+# diese Meldung darf homebase mit „Ja“ beantworten; jeder Zusatz oder abweichende Text (z. B. eine Sammelfrage) bleibt „Nein“.
+FRIST_WORTLAUT = ("Die Bestellfrist ist bereits abgelaufen, eine erneute Bestellung für diesen Tag ist nicht mehr möglich. "
+                  "Wollen Sie diese Bestellung tatsächlich löschen?")
+
+
+def ist_fristmeldung(text: str) -> bool:
+    """True nur für genau FRIST_WORTLAUT (Leerraum vereinheitlicht; Fenstertitel „Meldung“ und Knöpfe „Ja“/„Nein“ dürfen dabeistehen)."""
+    t = " ".join((text or "").split())
+    t = re.sub(r"^Meldung\s+", "", t)
+    t = re.sub(r"\s+Ja\s+Nein$", "", t)
+    return t == FRIST_WORTLAUT
 # Grund, wenn homebase diese Meldung mit „Nein“ geschlossen hat; die Oberfläche bietet daran „Trotzdem abbestellen“ an.
 FRIST_NEIN = ("Bestellfrist in MensaMax abgelaufen: Nach dem Abbestellen ist kein erneutes Bestellen für diesen Tag möglich. "
               "homebase hat nichts gelöscht; dafür „Trotzdem abbestellen“ wählen.")
@@ -449,16 +460,20 @@ class Portal:
 
     def seitenmeldung_schliessen(self, trotz_frist: bool = False) -> str | None:
         """Steht eine Meldung mit Rückfrage im Fenster der Seite, wird sie mit „Nein“ geschlossen und ihr Text (gekürzt) geliefert.
-        Nur mit trotz_frist und nur bei genau der Meldung „Bestellfrist ist bereits abgelaufen“ (FRIST_MELDUNG) wählt homebase „Ja“:
-        Das hat die Person vorher in homebase ausdrücklich bestätigt („Trotzdem abbestellen“)."""
+        Nur mit trotz_frist und nur bei genau dem vollständigen Wortlaut FRIST_WORTLAUT wählt homebase „Ja“: Das hat die Person
+        vorher in homebase ausdrücklich bestätigt („Trotzdem abbestellen“). Geliefert wird der ungekürzte Text (Leerraum vereinheitlicht)."""
         try:
             meldung = self.frame.get_by_text(SEITENMELDUNG).first
             if not meldung.is_visible():
                 return None
-            text = " ".join(meldung.inner_text().split())[:200]
+            text = " ".join(meldung.inner_text().split())
+            if not ist_fristmeldung(text):  # Sätze in eigenen Elementen: dann zählt der ganze Inhalt des Fensters
+                ganz = " ".join(meldung.locator("xpath=..").inner_text().split())
+                if ist_fristmeldung(ganz):
+                    text = ganz
         except Exception:  # noqa: BLE001 - ohne lesbare Meldung entscheidet allein das erneute Lesen
             return None
-        wahl = "Ja" if trotz_frist and FRIST_MELDUNG.search(text) else "Nein"
+        wahl = "Ja" if trotz_frist and ist_fristmeldung(text) else "Nein"
         for knopf in (self.frame.get_by_role("button", name=wahl, exact=True), self.frame.get_by_text(wahl, exact=True)):
             try:
                 if knopf.count():
@@ -660,11 +675,11 @@ class Portal:
                 ergebnis[tag].update(ergebnis="bestaetigt", grund=None)
             elif stand is None:
                 ergebnis[tag]["grund"] = "Nach dem Senden ist der Stand in MensaMax unklar – bitte dort prüfen."
-            elif FRIST_MELDUNG.search(seitenmeldungen.get(tag, "")):
+            elif ist_fristmeldung(seitenmeldungen.get(tag, "")):
                 ergebnis[tag].update(ergebnis="nicht_gebucht", grund=FRIST_NEIN)
             else:
                 hinweis = (f" MensaMax fragte: „{unbekannte_dialoge[0]}“ (nicht bestätigt, Wortlaut unbekannt)." if unbekannte_dialoge
-                           else f" MensaMax zeigte: „{seitenmeldungen[tag]}“ (nicht bestätigt)." if tag in seitenmeldungen else "")
+                           else f" MensaMax zeigte: „{seitenmeldungen[tag][:200]}“ (nicht bestätigt)." if tag in seitenmeldungen else "")
                 ergebnis[tag].update(ergebnis="nicht_gebucht",
                                      grund="MensaMax zeigt nach dem Senden keine Änderung (Frist, Guthaben oder Portalhinweis?) – "
                                            f"bitte dort prüfen.{hinweis}")

@@ -1169,6 +1169,16 @@ class BestaetigungsfrageTests(unittest.TestCase):
 
 
 @unittest.skipIf(sync_playwright is None and not PFLICHT, "Playwright nicht installiert")
+class Fristmeldung(unittest.TestCase):
+    def test_nur_der_vollstaendige_wortlaut_zaehlt(self):
+        self.assertTrue(mensamax.ist_fristmeldung(mensamax.FRIST_WORTLAUT))
+        self.assertTrue(mensamax.ist_fristmeldung("Meldung\n Die Bestellfrist ist bereits abgelaufen, eine erneute Bestellung für "
+                                                  "diesen Tag ist nicht mehr möglich.\nWollen Sie diese Bestellung tatsächlich löschen?\nJa Nein"))
+        for anders in ("Die Bestellfrist ist bereits abgelaufen. Wollen Sie alle Bestellungen dieser Woche löschen?",
+                       mensamax.FRIST_WORTLAUT + " Auch alle weiteren Tage?", "Wollen Sie diese Bestellung tatsächlich löschen?", ""):
+            self.assertFalse(mensamax.ist_fristmeldung(anders), anders)
+
+
 class KlickablaufImBrowser(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -1254,6 +1264,17 @@ class KlickablaufImBrowser(unittest.TestCase):
         self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
         self.assertIn("MensaMax zeigte", ergebnis["tage"][MONTAG]["grund"])
         self.assertEqual(portal.bestellt, {MONTAG})  # nie „Ja“ ohne genau die Fristmeldung
+
+    def test_trotzdem_abbestellen_sagt_bei_fristmeldung_mit_zusatz_nein(self):
+        # Review-Finding Codex: dieselbe Fristangabe mit einer Sammelfrage darf nie „Ja“ bekommen.
+        portal = self.portal(bestellt={MONTAG, DIENSTAG})
+        portal.frist_vorbei = {MONTAG}
+        portal.meldung_text = "Die Bestellfrist ist bereits abgelaufen. Wollen Sie alle Bestellungen dieser Woche löschen?"
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen", trotz_frist=True)
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
+        self.assertNotEqual(ergebnis["tage"][MONTAG]["grund"], mensamax.FRIST_NEIN)  # kein „Trotzdem abbestellen“ dafür
+        self.assertEqual(portal.bestellt, {MONTAG, DIENSTAG})
 
     def test_trotzdem_gilt_nie_beim_bestellen(self):
         portal = self.portal()
