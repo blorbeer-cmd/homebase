@@ -2888,13 +2888,18 @@ function bestaetigungAus(v) {
 
 // Abbestellen nach Ablauf der Bestellfrist (Entscheidung des Nutzers vom 14.12.2026): MensaMax löscht dann nur nach Rückfrage, und
 // danach geht kein erneutes Bestellen. Jeder Abbestellweg nennt das vor der Bestätigung und sendet erst dann trotz_frist.
-const FRIST_WARNUNG = "Bestellfrist vorbei: Danach ist kein erneutes Bestellen für diesen Tag möglich.";
-function fristTrotz(v) {
-  return v?.aktion === "abbestellen" && echtGebucht(v)
-    && v.kinder.some((k) => k.tage.some((t) => t.art === "abbestellen" && t.bestellfrist_vorbei));
+// Liefert die abzubestellenden Tage (Datum), deren Bestellfrist laut Vorschau vorbei ist; nur für diese gilt „Trotzdem abbestellen“.
+function fristTrotz(v, zusaetzlich = []) {
+  if (v?.aktion !== "abbestellen" || !echtGebucht(v)) return [];
+  const abzubestellen = new Set(v.kinder.flatMap((k) => k.tage.filter((t) => t.art === "abbestellen").map((t) => t.datum)));
+  const vorbei = v.kinder.flatMap((k) => k.tage.filter((t) => t.art === "abbestellen" && t.bestellfrist_vorbei).map((t) => t.datum));
+  return [...new Set([...vorbei, ...zusaetzlich.filter((d) => abzubestellen.has(d))])].sort();
 }
-function fristWarnung(cls = "") {
-  return el("span", { class: `problem warnung-frist ${cls}`.trim() }, FRIST_WARNUNG);
+// Warnung mit den betroffenen Tagen: Nur für sie ist das Abbestellen endgültig.
+function fristWarnung(v, tage, cls = "") {
+  const titel = (d) => v.kinder.flatMap((k) => k.tage).find((t) => t.datum === d)?.titel || d;
+  return el("span", { class: `problem warnung-frist ${cls}`.trim() },
+    `Bestellfrist vorbei für ${tage.map(titel).join(", ")}: Danach ist kein erneutes Bestellen für ${tage.length > 1 ? "diese Tage" : "diesen Tag"} möglich.`);
 }
 
 function zeitraumAnzeige(v, anfrage, abbrechen) {
@@ -2902,11 +2907,11 @@ function zeitraumAnzeige(v, anfrage, abbrechen) {
   const ab = v.aktion === "abbestellen";
   const trotz = fristTrotz(v);
   const knopf = el("button", { type: "button", class: "primary", disabled: !v.anzahl },
-    `${v.anzahl} Essen ${trotz ? "trotzdem abbestellen" : ab ? "abbestellen" : "bestellen"}`);
+    `${v.anzahl} Essen ${trotz.length ? "trotzdem abbestellen" : ab ? "abbestellen" : "bestellen"}`);
   const anfrageId = neueAnfrageId();
   const abbrechenKnopf = el("button", { type: "button", class: "ghost", onclick: abbrechen }, "Abbrechen");
   knopf.addEventListener("click", () => bestellungAbsenden({ ...anfrage, anfrage_id: anfrageId, bestaetigt: bestaetigungAus(v),
-    ...(trotz ? { trotz_frist: true } : {}) }, knopf, meldung, v, abbrechenKnopf));
+    ...(trotz.length ? { trotz_frist: trotz } : {}) }, knopf, meldung, v, abbrechenKnopf));
   const preis = (cent, ohne) => `${euro(cent)}${ohne ? ` + ${ohne} ${ohne === 1 ? "Preis" : "Preise"} noch unbekannt` : ""}`;
   return el("div", { class: "vorschau-box" },
     el("h3", { class: "abschnitt" }, `Vorschau: ${v.anzahl} Essen ${ab ? "abbestellen · Erstattung" : "·"} ${preis(v.summe_cent, v.ohne_preis)}`),
@@ -2916,9 +2921,10 @@ function zeitraumAnzeige(v, anfrage, abbrechen) {
       el("span", { class: "small muted" }, ab ? ` (${k.ausgelassen} nicht bestellt, ${k.pruefen} zu prüfen)`
         : ` (${k.bestellt} schon bestellt, ${k.ausgelassen} ohne Essen, ${k.pruefen} zu prüfen)`),
       el("details", {}, el("summary", {}, "Tage anzeigen"),
-        el("ul", {}, k.tage.map((t) => el("li", { class: t.art === "pruefen" ? "neu-offen" : null }, `${t.titel}: ${t.text}`))))))),
+        el("ul", {}, k.tage.map((t) => el("li", { class: t.art === "pruefen" ? "neu-offen" : null },
+          `${t.titel}: ${t.text}${trotz.includes(t.datum) && t.art === "abbestellen" ? " · Bestellfrist vorbei, danach kein erneutes Bestellen" : ""}`))))))),
     v.frist_regel ? el("p", { class: "small muted" }, v.frist_regel) : null,
-    trotz ? el("p", { class: "small" }, fristWarnung()) : null,
+    trotz.length ? el("p", { class: "small" }, fristWarnung(v, trotz)) : null,
     meldung, el("div", { class: "actions links" }, knopf, abbrechenKnopf),
     echtGebucht(v) ? null : el("p", { class: "small muted" }, `Simulation mit Beispieldaten: Es wird nichts bei MensaMax ${ab ? "abbestellt" : "bestellt"}.`));
 }
@@ -3250,7 +3256,7 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
         try {
           e = await api("/api/essen/bestellen", { method: "POST",
             body: JSON.stringify({ ...anfrage, anfrage_id: anfrageId, bestaetigt: bestaetigungAus(v),
-              ...(fristTrotz(v) ? { trotz_frist: true } : {}) }) });
+              ...(fristTrotz(v).length ? { trotz_frist: fristTrotz(v) } : {}) }) });
           if (!bestellantwortLesbar(e)) throw new Verbindungsfehler("Rückmeldung nicht lesbar.");
         } catch (fehler) {
           if (sitzung !== zustand.sitzung) return;  // erst die Sitzung prüfen, dann die eigene Sperre freigeben
@@ -3305,7 +3311,7 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
           const preis = v.ohne_preis ? "Preis unbekannt" : euro(v.summe_cent);
           const trotz = fristTrotz(v);
           const ja = el("button", { type: "button", class: "primary klein essen-aktion", disabled: zustand.essenAuftragLaeuft },
-            trotz ? "Trotzdem abbestellen" : `Jetzt ${wort}`);
+            trotz.length ? "Trotzdem abbestellen" : `Jetzt ${wort}`);
           const nein = el("button", { type: "button", class: "ghost klein essen-aktion", disabled: zustand.essenAuftragLaeuft }, "Abbrechen");
           const anfrageId = neueAnfrageId();  // ein Auftrag je bestätigter Vorschau
           ja.addEventListener("click", () => senden(v, ja, anfrageId));
@@ -3314,7 +3320,7 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
           bestaetigungsPlatz().replaceChildren(...[
             el("span", { class: "small" }, `${k.name} · ${tag.titel} · ${aktion === "bestellen" ? preis : `Erstattung ${preis}`}${echtGebucht(v) ? "" : " (Simulation)"}`),
             t?.frist ? el("span", { class: "small muted" }, t.frist) : null,
-            trotz ? fristWarnung("small") : null,
+            trotz.length ? fristWarnung(v, trotz, "small") : null,
             el("span", { class: "actions links" }, ja, nein)].filter(Boolean));
           ja.focus();
         } catch (fehler) {
@@ -5460,7 +5466,7 @@ const FRIST_NEIN = /Bestellfrist in MensaMax abgelaufen/;
 // Offenes Schnell-Ergebnis mit unklaren Tagen: übernimmt den beim Server nachgelesenen Ausgang (offeneAuftraegeKlaeren).
 let essenSchnellErgebnis = null;
 
-async function essenSchnell(tag, kindIds, aktion, ausloeser = null, { trotzFrist = false } = {}) {
+async function essenSchnell(tag, kindIds, aktion, ausloeser = null, { trotzTage = [] } = {}) {
   essenSchnellErgebnis = null;
   const dialog = document.getElementById("essen-dialog");
   const nr = ++essenSchnellNr;
@@ -5536,27 +5542,27 @@ async function essenSchnell(tag, kindIds, aktion, ausloeser = null, { trotzFrist
   const preis = v.ohne_preis ? (v.summe_cent ? `${euro(v.summe_cent)} + ${v.ohne_preis} Preis unbekannt` : "Preis unbekannt") : euro(v.summe_cent);
   const frist = [...new Set(passend.map((k) => tageVon(k).frist).filter(Boolean))];
   // Nach Ablauf der Bestellfrist löscht MensaMax nur nach Rückfrage, und danach geht kein erneutes Bestellen: vorher sagen.
-  const trotz = ab && echtGebucht(v) && (trotzFrist || fristTrotz(v));
+  const trotz = ab ? fristTrotz(v, trotzTage) : [];
   status.className = "";
   status.replaceChildren(...[
     el("span", { class: "schnell-text" }, `${namenListe(passend.map((k) => k.name))} ${ab ? "abbestellen" : "bestellen"} · ${ab ? `Erstattung ${preis}` : preis}`
       + (echtGebucht(v) ? "" : " (Simulation)")),
     ...frist.map((f) => el("span", { class: "muted" }, ` ${f}`)),
-    trotz ? fristWarnung() : null,
+    trotz.length ? fristWarnung(v, trotz) : null,
     nicht.length ? el("ul", { class: "schnell-liste muted" }, nicht) : null].filter(Boolean));
   const ja = el("button", { type: "button", class: `primary essen-aktion`, "data-fokus": "schnell-ja",
-    disabled: Boolean(zustand.essenAuftragLaeuft) }, trotz ? "Trotzdem abbestellen" : ab ? "Abbestellen" : "Bestellen");
+    disabled: Boolean(zustand.essenAuftragLaeuft) }, trotz.length ? "Trotzdem abbestellen" : ab ? "Abbestellen" : "Bestellen");
   knoepfe.replaceChildren(ja, abbrechen);
   bereich.dataset.bestaetigung = "";  // Schutz bei Verbindungsstörung (bestaetigungenSperren), bis gesendet wird
   bestaetigungenSperren();
   ja.focus({ preventScroll: true });
   ja.addEventListener("click", () => essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, ab, dialog, trotz,
-    nochmal: (ids) => essenSchnell(tag, ids, "abbestellen", ausloeser, { trotzFrist: true }) }));
+    nochmal: (ids) => essenSchnell(tag, ids, "abbestellen", ausloeser, { trotzTage: [tag.datum] }) }));
 }
 
 // 3. Senden: dieselben Regeln wie bei der Zeitraum-Vorschau (eine Kennung je Bestätigung, nie zwei Aufträge zugleich,
 // unklare Rückmeldung bleibt „Stand unbekannt“, bis der Server sie klärt).
-async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, ab, dialog, trotz = false, nochmal = null }) {
+async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, ab, dialog, trotz = [], nochmal = null }) {
   if (ja.disabled || zustand.standUngeprueft) return;  // gesperrt (z. B. Verbindung gestört): nie senden
   const auftrag = essenAuftragBeginnen();
   if (!auftrag) {
@@ -5575,7 +5581,7 @@ async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, 
   let gelesen = false;
   try {
     e = await api("/api/essen/bestellen", { method: "POST",
-      body: JSON.stringify({ ...anfrage, anfrage_id: anfrageId, bestaetigt: bestaetigungAus(v), ...(trotz ? { trotz_frist: true } : {}) }) });
+      body: JSON.stringify({ ...anfrage, anfrage_id: anfrageId, bestaetigt: bestaetigungAus(v), ...(trotz.length ? { trotz_frist: trotz } : {}) }) });
     if (!bestellantwortLesbar(e)) throw new Verbindungsfehler("Rückmeldung nicht lesbar.");
     gelesen = true;
   } catch (fehler) {
@@ -5612,7 +5618,7 @@ async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, 
       ...e.unklar.map((z) => el("li", { class: "problem" }, `? ${z.name}: ${z.grund || "Stand unklar"}${zusatz}`)),
     ];
     // Bestellfrist vorbei und homebase hat in MensaMax „Nein“ gewählt: erst nach eigener Bestätigung „Ja“ (nie automatisch).
-    const fristKinder = ab && !trotz && nochmal ? [...new Set(e.nicht_gebucht.filter((z) => FRIST_NEIN.test(z.grund || "")).map((z) => z.kind))] : [];
+    const fristKinder = ab && !trotz.length && nochmal ? [...new Set(e.nicht_gebucht.filter((z) => FRIST_NEIN.test(z.grund || "")).map((z) => z.kind))] : [];
     status.className = "small";
     status.replaceChildren(el("ul", { class: "schnell-liste" }, zeilen));
     ja.remove();

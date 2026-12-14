@@ -1160,6 +1160,23 @@ def bestell_aktion(eingabe) -> str:
     return aktion
 
 
+def trotz_frist_eingabe(eingabe, aktion: str, bestaetigt: frozenset) -> frozenset[date]:
+    """Tage, für die die Person „Trotzdem abbestellen“ nach Ablauf der Bestellfrist bestätigt hat (Liste von Daten, nur beim
+    Abbestellen, nur bestätigte Tage). Nur für diese Tage darf das Portal die Fristmeldung mit „Ja“ beantworten."""
+    roh = eingabe.get("trotz_frist", [])
+    if not isinstance(roh, list) or len(roh) > 62 or not all(isinstance(d, str) and len(d) == 10 for d in roh):
+        raise ValueError("Ungültige Angabe zu „Trotzdem abbestellen“.")
+    if roh and aktion != "abbestellen":
+        raise ValueError("„Trotzdem abbestellen“ gilt nur beim Abbestellen.")
+    try:
+        tage = frozenset(date.fromisoformat(d) for d in roh)
+    except ValueError:
+        raise ValueError("Ungültige Angabe zu „Trotzdem abbestellen“.") from None
+    if not {d.isoformat() for d in tage} <= {datum for _, datum in bestaetigt}:
+        raise ValueError("„Trotzdem abbestellen“ nennt einen Tag, der nicht bestätigt ist.")
+    return tage
+
+
 def bestaetigung_eingabe(eingabe) -> tuple[frozenset, int]:
     """Die in der Vorschau bestätigten Kind-Tag-Paare und die angezeigte Summe."""
     b = eingabe.get("bestaetigt") if isinstance(eingabe, dict) else None
@@ -1663,9 +1680,7 @@ class Anfrage(BaseHTTPRequestHandler):
             konto = eingabe["bestaetigt"].get("konto_stand")
             if z.echt and (preise is None or konto is None):  # bei echtem Geld bindet die Bestätigung Einzelpreise und Konto
                 raise ValueError("Bitte die Vorschau neu anzeigen und bestätigen (Einzelpreise oder Konto fehlen).")
-            trotz_frist = eingabe.get("trotz_frist", False)
-            if not isinstance(trotz_frist, bool) or (trotz_frist and aktion != "abbestellen"):
-                raise ValueError("„Trotzdem abbestellen“ gilt nur beim Abbestellen.")
+            trotz_frist = trotz_frist_eingabe(eingabe, aktion, bestaetigt[0])
             paare = self._bestell_paare(eingabe, extra={"anfrage_id", "aktion", "bestaetigt", "trotz_frist"})
         except ValueError as fehler:
             return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
@@ -1693,7 +1708,7 @@ class Anfrage(BaseHTTPRequestHandler):
             return self._json_senden(status, inhalt, extra)
         return None
 
-    def _bestellen_echt(self, anfrage_id, aktion, bestaetigt, paare, preise, konto, trotz_frist=False):
+    def _bestellen_echt(self, anfrage_id, aktion, bestaetigt, paare, preise, konto, trotz_frist=frozenset()):
         """Bestellt oder bestellt ab bei echtem MensaMax (siehe docs/mensamax-buchen.md). Die Anfrage läuft, bis das Ergebnis
         gespeichert ist; geht die Antwort verloren, klärt die Oberfläche über die Kennung. Keine Schreibsperre während des
         Browserlaufs."""

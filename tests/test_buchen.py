@@ -67,11 +67,11 @@ class Anbieter:
         self.vor_hook = None  # optional: wird unmittelbar vor dem Speichern von "gesendet" gerufen (Kind, Tag)
         self.beim_klick = None  # optional: nach dem Speichern von "gesendet", unmittelbar vor dem Klick (Kind, Tag)
         self.frist_meldung: set[tuple[str, date]] = set()  # Stornieren nur nach „Ja“ auf die Fristmeldung (trotz_frist)
-        self.trotz: list[bool] = []  # trotz_frist je Aufruf
+        self.trotz: list[list[date]] = []  # trotz_frist (Tage) je Aufruf
 
-    def __call__(self, konten, geheim_, auftraege, aktion, vor_senden, kanal=None, klick_sperre=None, trotz_frist=False):
+    def __call__(self, konten, geheim_, auftraege, aktion, vor_senden, kanal=None, klick_sperre=None, trotz_frist=frozenset()):
         self.aufrufe.append({"aktion": aktion, "auftraege": auftraege})
-        self.trotz.append(trotz_frist)
+        self.trotz.append(sorted(trotz_frist))
         frist_nein: set[tuple[str, date]] = set()
         ergebnis = {}
         for konto in konten:
@@ -112,7 +112,7 @@ class Anbieter:
                             gesendet.append(tag)
                             if self.absturz_nach_senden:
                                 raise ConnectionResetError("Verbindung abgebrochen")
-                            if schluessel in self.frist_meldung and not (trotz_frist and aktion == "abbestellen"):
+                            if schluessel in self.frist_meldung and not (tag in trotz_frist and aktion == "abbestellen"):
                                 frist_nein.add(schluessel)  # wie das Portal: Meldung mit „Nein“ geschlossen
                             elif schluessel not in self.ablehnen:
                                 (self.bestellt.add if ziel_bestellt else self.bestellt.discard)(schluessel)
@@ -348,15 +348,16 @@ class Vorschau(BuchenBasis):
         status, e = self.senden(("anna", FREITAG), aktion="abbestellen")
         self.assertEqual(status, 201, e)
         self.assertEqual(e["nicht_gebucht"][0]["grund"], mensamax.FRIST_NEIN)
-        self.assertEqual((self.anbieter.trotz, self.anbieter.bestellt), ([False], {("anna", FREITAG)}))
-        for zusatz, aktion in (({"trotz_frist": "ja"}, "abbestellen"), ({"trotz_frist": True}, "bestellen")):
+        self.assertEqual((self.anbieter.trotz, self.anbieter.bestellt), ([[]], {("anna", FREITAG)}))
+        for zusatz, aktion in (({"trotz_frist": "ja"}, "abbestellen"), ({"trotz_frist": True}, "abbestellen"),
+                               ({"trotz_frist": ["2026-12-07"]}, "abbestellen"), ({"trotz_frist": ["2026-12-04"]}, "bestellen")):
             status, e = self.senden(("anna", FREITAG), aktion=aktion, anfrage_id=f"auftrag-{aktion}-x", zusatz=zusatz)
             self.assertEqual(status, 400, e)
-        self.assertEqual(self.anbieter.trotz, [False])  # nichts gesendet
-        status, e = self.senden(("anna", FREITAG), aktion="abbestellen", anfrage_id="auftrag-0002", zusatz={"trotz_frist": True})
+        self.assertEqual(self.anbieter.trotz, [[]])  # nichts gesendet
+        status, e = self.senden(("anna", FREITAG), aktion="abbestellen", anfrage_id="auftrag-0002", zusatz={"trotz_frist": ["2026-12-04"]})
         self.assertEqual(status, 201, e)
         self.assertEqual([g["kind"] for g in e["gebucht"]], ["anna"])
-        self.assertEqual((self.anbieter.trotz, self.anbieter.bestellt), ([False, True], set()))
+        self.assertEqual((self.anbieter.trotz, self.anbieter.bestellt), ([[], [FREITAG]], set()))
 
     def test_vorschau_kennzeichnet_abgelaufene_bestellfrist_beim_abbestellen(self):
         self.zustand.einstellungen = server.einstellungen_pruefen(self.zustand.einstellungen, {
@@ -1224,7 +1225,9 @@ class KlickablaufImBrowser(unittest.TestCase):
             if vor:
                 vor(tag)
 
-        ergebnis = portal.buchen_woche(MO + timedelta(weeks=1), tage, aktion, vor_senden, trotz_frist=trotz_frist)
+        if trotz_frist is True:
+            trotz_frist = frozenset(tage)
+        ergebnis = portal.buchen_woche(MO + timedelta(weeks=1), tage, aktion, vor_senden, trotz_frist=frozenset(trotz_frist or ()))
         return ergebnis, gesendet
 
     def test_bestellen_klickt_nach_dem_speichern_und_bestaetigt_nach_dem_neuladen(self):
@@ -1343,6 +1346,31 @@ class KlickablaufImBrowser(unittest.TestCase):
         self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
         self.assertIn("alle Bestellungen der Woche", ergebnis["tage"][MONTAG]["grund"])
         self.assertEqual(portal.bestellt, {MONTAG})
+
+    def test_positionierter_innenblock_im_dialog_mit_zusatz_bekommt_kein_ja(self):
+        # Review des Nutzers (Codex, P1): Der Innenblock ist absolut positioniert, der Zusatz steht im äußeren Dialog.
+        portal = self.portal(bestellt={MONTAG, DIENSTAG})
+        portal.frist_vorbei = {MONTAG}
+        portal.meldung_roh = ('<div role="dialog"><p>Dies gilt für alle Bestellungen der Woche.</p><div style="position:absolute">'
+                              + mensamax.FRIST_WORTLAUT + '<input type="button" value="Ja" id="ja"><input type="button" value="Nein" id="nein">'
+                              '</div></div>')
+        portal.zeichnen()
+        ergebnis, gesendet = self.buchen(portal, {MONTAG: 380, DIENSTAG: 380}, "abbestellen", trotz_frist=True)
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
+        self.assertIn("nicht eindeutig", ergebnis["tage"][MONTAG]["grund"])
+        self.assertEqual([t for t, _ in gesendet], [MONTAG])  # kein weiterer Versand
+        self.assertEqual(portal.bestellt, {MONTAG, DIENSTAG})
+
+    def test_trotzdem_gilt_nur_fuer_die_freigegebenen_tage(self):
+        # Review des Nutzers (Codex, P2): Fragt MensaMax unerwartet auch für einen nicht gewarnten Tag nach, bekommt er „Nein“.
+        portal = self.portal(bestellt={MONTAG, DIENSTAG})
+        portal.frist_vorbei = {MONTAG, DIENSTAG}
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380, DIENSTAG: 380}, "abbestellen", trotz_frist={MONTAG})
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "bestaetigt")
+        self.assertEqual(ergebnis["tage"][DIENSTAG]["ergebnis"], "nicht_gebucht")
+        self.assertEqual(ergebnis["tage"][DIENSTAG]["grund"], mensamax.FRIST_NEIN)
+        self.assertEqual(portal.bestellt, {DIENSTAG})
 
     def test_knoepfe_eines_anderen_dialogs_werden_nie_geklickt(self):
         # Review des Nutzers (Codex, P1): Text und Knöpfe in zwei benachbarten Dialogen.
@@ -1680,11 +1708,39 @@ class OberflaecheBuchen(BuchenBasis):
         seite.locator("#z-bis").fill("2026-12-04")
         seite.get_by_role("button", name="Vorschau berechnen").click()
         box = seite.locator(".zeitraum-ergebnis")
-        box.get_by_text(re.compile("Bestellfrist vorbei: Danach ist kein erneutes Bestellen")).wait_for()
+        box.get_by_text(re.compile("Bestellfrist vorbei für .*kein erneutes Bestellen")).wait_for()
         self.assertEqual(self.anbieter.trotz, [])
         seite.get_by_role("button", name="1 Essen trotzdem abbestellen").click()
         seite.locator(".ergebnis").get_by_text("1 abbestellt · 0 nicht abbestellt · 0 unklar").wait_for()
-        self.assertEqual((self.anbieter.trotz, self.anbieter.bestellt), ([True], set()))
+        self.assertEqual((self.anbieter.trotz, self.anbieter.bestellt), ([[FREITAG]], set()))
+
+    def test_zeitraum_warnt_nur_fuer_die_tage_mit_abgelaufener_bestellfrist(self):
+        if not self.BUCHEN:
+            self.skipTest("nur mit eingeschaltetem Buchen")
+        # Review des Nutzers (Codex, P2): Freitag ist vorbei, Montag nicht. Die Warnung nennt nur Freitag, und nur dafür gilt „Ja“.
+        status, _ = self.api("PUT", "/api/einstellungen", {
+            "bestellen_tage_vorher": 1, "bestellen_bis": "06:00", "abbestellen_tage_vorher": 0, "abbestellen_bis": "08:00"})
+        self.assertEqual(status, 200)
+        self.anbieter.bestellt = {("anna", FREITAG), ("anna", MONTAG)}
+        self.anbieter.frist_meldung = {("anna", FREITAG), ("anna", MONTAG)}  # Montag fragt MensaMax unerwartet ebenfalls
+        self.stand_lesen(JETZT - timedelta(hours=1))
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/essen/2026-11-30")
+        seite.get_by_role("heading", name="Für einen Zeitraum bestellen oder abbestellen").wait_for()
+        seite.locator("#z-aktion-abbestellen").check()
+        seite.get_by_label("Ben", exact=True).uncheck()
+        seite.locator("#z-von").fill("2026-12-04")
+        seite.locator("#z-bis").fill("2026-12-07")
+        seite.get_by_role("button", name="Vorschau berechnen").click()
+        warnung = seite.locator(".zeitraum-ergebnis .warnung-frist")
+        warnung.wait_for()
+        self.assertIn("Freitag, 4. Dezember", warnung.inner_text())
+        self.assertNotIn("Montag", warnung.inner_text())
+        self.assertIn("für diesen Tag", warnung.inner_text())
+        seite.get_by_role("button", name="2 Essen trotzdem abbestellen").click()
+        seite.locator(".ergebnis").get_by_text("1 abbestellt · 1 nicht abbestellt · 0 unklar").wait_for()
+        self.assertEqual(self.anbieter.trotz, [[FREITAG]])
+        self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG)})
 
     def test_ergebniskarte_zeigt_nach_dem_nachlesen_den_endgueltigen_ausgang(self):
         seite = self.seite(HANDY)
@@ -1849,11 +1905,11 @@ class OberflaecheBuchen(BuchenBasis):
         fenster.get_by_text(re.compile(r"✕ Anna: Nicht abbestellt – Bestellfrist in MensaMax abgelaufen")).wait_for()
         self.assertEqual(self.anbieter.bestellt, {("anna", FREITAG)})
         fenster.get_by_role("button", name="Trotzdem abbestellen").click()
-        fenster.get_by_text(re.compile("Bestellfrist vorbei: Danach ist kein erneutes Bestellen")).wait_for()
-        self.assertEqual(self.anbieter.trotz, [False])  # erst die Warnung, dann senden
+        fenster.get_by_text(re.compile("Bestellfrist vorbei für .*kein erneutes Bestellen")).wait_for()
+        self.assertEqual(self.anbieter.trotz, [[]])  # erst die Warnung, dann senden
         fenster.get_by_role("button", name="Trotzdem abbestellen").click()
         fenster.get_by_text("✓ Anna: Abbestellt").wait_for()
-        self.assertEqual((self.anbieter.trotz, self.anbieter.bestellt), ([False, True], set()))
+        self.assertEqual((self.anbieter.trotz, self.anbieter.bestellt), ([[], [FREITAG]], set()))
         self.assertEqual(fenster.get_by_role("button", name="Trotzdem abbestellen").count(), 0)
 
     def test_bekannte_bestellfrist_warnt_schon_in_der_bestaetigung(self):
@@ -1870,11 +1926,11 @@ class OberflaecheBuchen(BuchenBasis):
         seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember: Bestellt")).click()
         seite.get_by_role("dialog", name="Anna · Freitag, 4. Dezember").get_by_role("button", name="Essen für Anna abbestellen").click()
         fenster = seite.get_by_role("dialog", name="Abbestellen · Freitag, 4. Dezember")
-        fenster.get_by_text(re.compile("Bestellfrist vorbei: Danach ist kein erneutes Bestellen")).wait_for()
+        fenster.get_by_text(re.compile("Bestellfrist vorbei für .*kein erneutes Bestellen")).wait_for()
         self.ohne_ueberlauf(seite, "Warnung Bestellfrist (Handy)")
         fenster.get_by_role("button", name="Trotzdem abbestellen").click()
         fenster.get_by_text("✓ Anna: Abbestellt").wait_for()
-        self.assertEqual((self.anbieter.trotz, self.anbieter.bestellt), ([True], set()))
+        self.assertEqual((self.anbieter.trotz, self.anbieter.bestellt), ([[FREITAG]], set()))
 
     def test_schnellbestaetigung_offline_gesperrt(self):
         if not self.BUCHEN:

@@ -316,37 +316,43 @@ FRIST_WORTLAUT = ("Die Bestellfrist ist bereits abgelaufen, eine erneute Bestell
 
 # Bestimmt das Fenster einer Meldung (siehe Portal.seitenmeldung_schliessen): das nächste umgebende Dialogelement (dialog,
 # role=dialog/alertdialog) oder schwebende Element (position fixed/absolute). Darin dürfen nur genau zwei sichtbare Bedienelemente
-# stehen, „Ja“ und „Nein“. Markiert Fenster und Knöpfe und liefert den ganzen sichtbaren Text des Fensters; sonst null (kein Klick).
+# stehen, „Ja“ und „Nein“. Markiert Fenster und Knöpfe und liefert {fenster: ganzer sichtbarer Text, aussen: [{text, bedien}] für
+# jedes weitere umgebende Dialog- oder schwebende Element}; null, wenn kein solches Fenster eindeutig ist (kein Klick).
 _FENSTER_MARKIEREN = """(el) => {
   for (const alt of document.querySelectorAll('[data-homebase-meldung], [data-homebase-wahl]')) {
     alt.removeAttribute('data-homebase-meldung'); alt.removeAttribute('data-homebase-wahl');
   }
   const grenze = (n) => n.matches('dialog, [role=dialog], [role=alertdialog]')
     || ['fixed', 'absolute'].includes(getComputedStyle(n).position);
-  let fenster = null;
-  for (let n = el; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
-    if (grenze(n)) { fenster = n; break; }
-  }
-  if (!fenster) return null;
   const sichtbar = (k) => k.getClientRects().length > 0;
-  const wort = (k) => (k.tagName === 'INPUT' ? k.value : k.textContent).trim();
-  const bedien = [...fenster.querySelectorAll('button, input:not([type=hidden]), select, textarea, a[href], [role=button]')]
+  const bedienelemente = (n) => [...n.querySelectorAll('button, input:not([type=hidden]), select, textarea, a[href], [role=button]')]
     .filter(sichtbar);
+  const grenzen = [];
+  for (let n = el; n && n !== document.body && n !== document.documentElement; n = n.parentElement) if (grenze(n)) grenzen.push(n);
+  if (!grenzen.length) return null;
+  const fenster = grenzen[0];
+  const wort = (k) => (k.tagName === 'INPUT' ? k.value : k.textContent).trim();
+  const bedien = bedienelemente(fenster);
   const ja = bedien.filter((k) => wort(k) === 'Ja'), nein = bedien.filter((k) => wort(k) === 'Nein');
   if (bedien.length !== 2 || ja.length !== 1 || nein.length !== 1) return null;
   fenster.setAttribute('data-homebase-meldung', '');
   ja[0].setAttribute('data-homebase-wahl', 'Ja');
   nein[0].setAttribute('data-homebase-wahl', 'Nein');
-  return fenster.innerText;
+  return { fenster: fenster.innerText,
+           aussen: grenzen.slice(1).map((n) => ({ text: n.innerText, bedien: bedienelemente(n).length })) };
 }"""
+
+
+def _meldungskern(text: str) -> str:
+    """Text einer Meldung ohne Leerraumunterschiede, Fenstertitel „Meldung“ und Knopfbeschriftungen „Ja“/„Nein“ am Ende."""
+    t = " ".join((text or "").split())
+    t = re.sub(r"^Meldung\s+", "", t)
+    return re.sub(r"\s*\bJa\s+Nein$", "", t)
 
 
 def ist_fristmeldung(text: str) -> bool:
     """True nur für genau FRIST_WORTLAUT (Leerraum vereinheitlicht; Fenstertitel „Meldung“ und Knöpfe „Ja“/„Nein“ dürfen dabeistehen)."""
-    t = " ".join((text or "").split())
-    t = re.sub(r"^Meldung\s+", "", t)
-    t = re.sub(r"\s+Ja\s+Nein$", "", t)
-    return t == FRIST_WORTLAUT
+    return _meldungskern(text) == FRIST_WORTLAUT
 # Grund, wenn homebase diese Meldung mit „Nein“ geschlossen hat; die Oberfläche bietet daran „Trotzdem abbestellen“ an.
 FRIST_NEIN = ("Bestellfrist in MensaMax abgelaufen: Nach dem Abbestellen ist kein erneutes Bestellen für diesen Tag möglich. "
               "homebase hat nichts gelöscht. Trotzdem abbestellen: Essen des Tages antippen → „Abbestellen“ → „Trotzdem abbestellen“.")
@@ -498,12 +504,17 @@ class Portal:
             if not meldung.is_visible():
                 return None
             text = " ".join(meldung.inner_text().split())
-            fenster_text = meldung.evaluate(_FENSTER_MARKIEREN)
+            fenster = meldung.evaluate(_FENSTER_MARKIEREN)
         except Exception:  # noqa: BLE001 - ohne lesbare Meldung entscheidet allein das erneute Lesen
             return None
-        if fenster_text is None:  # nie raten, welcher Knopf gemeint ist; das Neuladen der Woche schließt die Meldung
+        # Jedes weitere umgebende Dialog- oder schwebende Element darf nichts anderes enthalten als dieses Fenster; sonst ist die
+        # Grenze der Meldung unklar (z. B. ein Zusatz zur ganzen Woche außerhalb eines positionierten Innenblocks).
+        if fenster is not None and not all(a["bedien"] == 2 and _meldungskern(a["text"]) == _meldungskern(fenster["fenster"])
+                                           for a in fenster.get("aussen", [])):
+            fenster = None
+        if fenster is None:  # nie raten, welcher Knopf gemeint ist; das Neuladen der Woche schließt die Meldung
             return {"text": f"(Meldungsfenster nicht eindeutig) {text}", "eindeutig": False, "wahl": None, "geklickt": False}
-        text = re.sub(r"^Meldung\s+", "", " ".join(str(fenster_text).split()))
+        text = re.sub(r"^Meldung\s+", "", " ".join(str(fenster["fenster"]).split()))
         wahl = "Ja" if trotz_frist and ist_fristmeldung(text) else "Nein"
         try:
             self.frame.locator(f'[data-homebase-meldung] [data-homebase-wahl="{wahl}"]').click(timeout=2000)
@@ -522,7 +533,7 @@ class Portal:
         self.oeffnen()
 
     def buchen_woche(self, start: date, tage: dict[date, int | None], aktion: str, vor_senden, klick_sperre=None,
-                     trotz_frist: bool = False) -> dict:
+                     trotz_frist: frozenset = frozenset()) -> dict:
         """Bestellt ("bestellen") oder storniert ("abbestellen") die angegebenen Tage einer Woche (Tag -> bestätigter Preis in Cent).
 
         Gesendet wird je Tag nur, wenn unmittelbar vorher alles zur bestätigten Vorschau passt (siehe docs/mensamax-buchen.md,
@@ -650,7 +661,7 @@ class Portal:
                 try:
                     feld.wait_for(state="hidden", timeout=2500)
                 except Exception:  # noqa: BLE001 - Klick unklar: entscheidet allein das erneute Lesen
-                    if meldung := self.seitenmeldung_schliessen(trotz_frist and aktion == "abbestellen"):
+                    if meldung := self.seitenmeldung_schliessen(tag in trotz_frist and aktion == "abbestellen"):
                         seitenmeldungen[tag] = meldung
                         if not ist_fristmeldung(meldung["text"]):  # unbekannte Rückfrage: wie ein unbekannter Dialog den ganzen Lauf stoppen
                             unbekannte_dialoge.append(meldung["text"][:300])
@@ -792,7 +803,7 @@ def lesen(konten, geheim, wochen: list[date], kanal: str | None = "msedge", star
 
 
 def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None]]], aktion: str, vor_senden, kanal: str | None = "msedge",
-           start_url: str = START_URL, portal=Portal, klick_sperre=None, trotz_frist: bool = False) -> dict:
+           start_url: str = START_URL, portal=Portal, klick_sperre=None, trotz_frist: frozenset = frozenset()) -> dict:
     """Bucht je Kind die Tage der Aufträge (Kind -> Wochenmontag -> Tag -> bestätigter Preis).
 
     Ergebnis je Kind: {"wochen": {Montag: Ergebnis von Portal.buchen_woche | Fehlertext}}. Ein Fehlertext heißt: In dieser Woche
@@ -851,7 +862,7 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
                             continue
                         try:
                             je_woche[w] = sitzung.buchen_woche(w, wochen[w], aktion, lambda tag, kind=konto.kind: vor_senden(kind, tag),
-                                                               klick_sperre, **({"trotz_frist": True} if trotz_frist else {}))
+                                                               klick_sperre, **({"trotz_frist": frozenset(trotz_frist)} if trotz_frist else {}))
                             if isinstance(je_woche[w], dict) and seitencheck.ist_seitenfehler(je_woche[w].get("woche")):
                                 seitenstopp = je_woche[w]["woche"]  # nach den Klicks erkannt: auch übrige Wochen und Kinder stoppen
                         except MensaMaxFehler as fehler:

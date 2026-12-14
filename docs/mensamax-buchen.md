@@ -78,9 +78,13 @@ Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, sti
   meldet „Bestellfrist in MensaMax abgelaufen“; der Tag bleibt bestellt, und das Essensfenster bietet „Trotzdem abbestellen“
   an. „Ja“ wählt homebase nur nach dieser eigenen Bestätigung mit der Warnung „Danach ist kein erneutes Bestellen für diesen
   Tag möglich“ (Entscheidung des Nutzers vom 14.12.2026), nur beim Abbestellen und nur bei genau dem vollständigen Wortlaut
-  dieser Meldung. Meldungsfenster ist das nächste umgebende Dialogelement (`dialog`, `role=dialog`) oder schwebende Element; darin
-  dürfen nur die Knöpfe „Ja“ und „Nein“ stehen. Geprüft wird sein ganzer Text, geklickt wird nur dort. Ist das Fenster nicht
-  eindeutig, klickt homebase nichts und stoppt den Lauf. Nach „Ja“ ohne Änderung in MensaMax empfiehlt homebase kein weiteres
+  dieser Meldung. Meldungsfenster ist das nächste umgebende Dialogelement (`dialog`, `role=dialog`, `role=alertdialog`) oder
+  schwebende Element; darin dürfen nur die Knöpfe „Ja“ und „Nein“ stehen. Jedes weitere umgebende Fenster bis zur Seite muss
+  denselben Text und dieselben zwei Knöpfe haben, sonst gilt ein Zusatz außen (z. B. „gilt für alle Bestellungen der Woche“)
+  als unbekannt. Geprüft wird der ganze Text, geklickt wird nur im Meldungsfenster. Ist das Fenster nicht eindeutig, klickt
+  homebase nichts und stoppt den Lauf. „Trotzdem“ gilt nur für die Tage, für die homebase gewarnt hat: Die Warnung nennt
+  diese Tage, und der Server nimmt die Freigabe nur für bestätigte Tage beim Abbestellen an (Feld `trotz_frist`, Liste von
+  Daten); an jedem anderen Tag wählt homebase weiter „Nein“. Nach „Ja“ ohne Änderung in MensaMax empfiehlt homebase kein weiteres
   „Trotzdem abbestellen“, sondern einen Blick in MensaMax. Ist die Bestellfrist im Profil hinterlegt und für den Tag schon vorbei, steht die Warnung in jedem
   Abbestellweg (Essenssymbol, „Tag bearbeiten“, Zeitraum) gleich in der ersten Bestätigung. Dafür muss
   die Abbestellfrist später liegen als die Bestellfrist, sonst sendet homebase gar nicht erst. Andere Meldungen mit

@@ -87,7 +87,7 @@ def frist_grund(einst, aktion: str, tag: date, jetzt: datetime) -> str | None:
 
 
 def ausfuehren(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, senden: list[dict], jetzt_fn,
-               kanal: str | None, buchen_fn=mensamax.buchen, frist_fn=None, sperre=None, trotz_frist: bool = False) -> dict:
+               kanal: str | None, buchen_fn=mensamax.buchen, frist_fn=None, sperre=None, trotz_frist: frozenset = frozenset()) -> dict:
     """Sendet die geplanten Tage, liest nach und speichert Zustand, Ergebnis und gelesenen Stand. Es gibt immer ein
     Ergebnis, auch nach Fehlern: gesendet ohne Lesen heißt "unklar", nie "gebucht"."""
     from . import abruf as abruf_modul  # spät: abruf importiert den Lesedienst
@@ -126,8 +126,8 @@ def ausfuehren(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, s
     if auftraege:
         try:
             zusatz = {"klick_sperre": sperre} if sperre is not None else {}
-            if trotz_frist and aktion == "abbestellen":  # nur dann darf das Portal die Fristmeldung mit „Ja“ bestätigen
-                zusatz["trotz_frist"] = True
+            if trotz_frist and aktion == "abbestellen":  # nur für diese Tage darf das Portal die Fristmeldung mit „Ja“ bestätigen
+                zusatz["trotz_frist"] = frozenset(trotz_frist)
             ergebnisse = buchen_fn([konten[k] for k in auftraege], geheim, auftraege, aktion, vor_senden, kanal, **zusatz)
         except ImportError:
             fehler_text = f"Playwright fehlt. {abruf_modul.INSTALLIEREN}"
