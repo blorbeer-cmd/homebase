@@ -1168,7 +1168,6 @@ class BestaetigungsfrageTests(unittest.TestCase):
         self.assertTrue(mensamax.dialog_passt("Möchten Sie das Essen für Montag bestellen?", True, MONTAG))
 
 
-@unittest.skipIf(sync_playwright is None and not PFLICHT, "Playwright nicht installiert")
 class Fristmeldung(unittest.TestCase):
     def test_nur_der_vollstaendige_wortlaut_zaehlt(self):
         self.assertTrue(mensamax.ist_fristmeldung(mensamax.FRIST_WORTLAUT))
@@ -1179,6 +1178,7 @@ class Fristmeldung(unittest.TestCase):
             self.assertFalse(mensamax.ist_fristmeldung(anders), anders)
 
 
+@unittest.skipIf(sync_playwright is None and not PFLICHT, "Playwright nicht installiert")
 class KlickablaufImBrowser(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
