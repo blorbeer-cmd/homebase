@@ -360,6 +360,13 @@ FRIST_NEIN = ("Bestellfrist in MensaMax abgelaufen: Nach dem Abbestellen ist kei
 # Grund, wenn vor einem Klick noch eine Rückfrage im Fenster der Seite offen war (Lauf gestoppt).
 OFFENE_RUECKFRAGE = "In MensaMax ist noch eine Rückfrage offen – ab dann nichts mehr gesendet. Bitte in MensaMax prüfen."
 
+def _stopp_text(sitzung) -> str:
+    """Meldung für Wochen und Kinder, die nach einem Stopp des Laufs nicht mehr angefasst werden."""
+    if getattr(sitzung, "stopp_grund", None) == OFFENE_RUECKFRAGE:
+        return "In MensaMax blieb eine Rückfrage offen. Nichts gesendet."
+    return "MensaMax hat eine unbekannte Bestätigungsfrage gestellt. Nichts gesendet."
+
+
 _DATUM = re.compile(r"\b(\d{1,2})\.(\d{1,2})\.(\d{2,4})?")
 
 
@@ -394,6 +401,7 @@ class Portal:
     """Eine angemeldete MensaMax-Sitzung für ein Kind (nur Lesen)."""
 
     unbekannte_frage = False  # Das Portal hat eine unbekannte Bestätigungsfrage gestellt: danach wird in dieser Sitzung nichts mehr gesendet
+    stopp_grund: str | None = None  # Grund dieses Stopps, falls es keine unbekannte Frage war (z. B. offen gebliebene Rückfrage)
 
     def __init__(self, page, konto: MensaMaxKonto, kennwort: str, start_url: str = START_URL):
         from playwright.sync_api import Error as BrowserFehler
@@ -604,7 +612,8 @@ class Portal:
             for tag in sorted(tage):
                 preis = tage[tag]
                 if self.unbekannte_frage or unbekannte_dialoge:
-                    nein(tag, "MensaMax hat eine unbekannte Bestätigungsfrage gestellt – ab dann nichts mehr gesendet. Bitte in MensaMax prüfen.")
+                    nein(tag, self.stopp_grund or "MensaMax hat eine unbekannte Bestätigungsfrage gestellt – ab dann nichts mehr gesendet. "
+                              "Bitte in MensaMax prüfen.")
                     continue
                 if seite_geaendert:
                     nein(tag, "Die Seite hat sich nach dem vorigen Klick geändert – nichts mehr gesendet. Bitte in MensaMax prüfen.")
@@ -699,6 +708,8 @@ class Portal:
                 raise
         finally:
             self.unbekannte_frage = self.unbekannte_frage or bool(unbekannte_dialoge)
+            if rueckfrage_offen[0] and not self.unbekannte_frage:  # gilt ebenso für übrige Wochen und Kinder des Laufs
+                self.unbekannte_frage, self.stopp_grund = True, OFFENE_RUECKFRAGE
             self.page.remove_listener("dialog", dialog_pruefen)
         for tag in tage:
             if tag not in ergebnis:
@@ -841,7 +852,7 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
     with sync_playwright() as treiber:
         browser = treiber.chromium.launch(channel=kanal or None, headless=True)
         try:
-            gestoppt = False  # eine unbekannte Bestätigungsfrage stoppt den ganzen Lauf, auch für die übrigen Kinder
+            gestoppt: str | None = None  # eine unbekannte Bestätigungsfrage (oder offene Rückfrage) stoppt den ganzen Lauf, auch für die übrigen Kinder
             seitenstopp = None  # Meldung nach einer erkannten Seitenänderung: stoppt ebenso den ganzen Lauf
             for konto in konten:
                 wochen = auftraege.get(konto.kind)
@@ -855,7 +866,7 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
                     continue
                 if gestoppt:
                     for w in wochen:
-                        je_woche[w] = "MensaMax hat eine unbekannte Bestätigungsfrage gestellt. Nichts gesendet."
+                        je_woche[w] = gestoppt
                     continue
                 try:
                     kennwort = geheim.lesen(konto.geheimnis)
@@ -883,7 +894,7 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
                             je_woche[w] = seitenstopp
                             continue
                         if sitzung.unbekannte_frage:
-                            je_woche[w] = "MensaMax hat eine unbekannte Bestätigungsfrage gestellt. Nichts gesendet."
+                            je_woche[w] = _stopp_text(sitzung)
                             continue
                         try:
                             je_woche[w] = sitzung.buchen_woche(w, wochen[w], aktion, lambda tag, kind=konto.kind: vor_senden(kind, tag),
@@ -896,7 +907,7 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
                                 seitenstopp = je_woche[w]  # geänderte Seite: auch die übrigen Wochen und Kinder nicht mehr anfassen
                         except BrowserFehler:
                             je_woche[w] = "MensaMax nicht eindeutig erreichbar. Nichts gesendet."
-                    gestoppt = sitzung.unbekannte_frage
+                    gestoppt = _stopp_text(sitzung) if sitzung.unbekannte_frage else None
                 finally:
                     _schliessen(kontext)
         finally:

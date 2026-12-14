@@ -1399,6 +1399,15 @@ class KlickablaufImBrowser(unittest.TestCase):
         self.assertEqual((ergebnis["tage"][DIENSTAG]["gesendet"], ergebnis["tage"][DIENSTAG]["grund"]),
                          (False, mensamax.OFFENE_RUECKFRAGE))
         self.assertEqual(portal.bestellt, {MONTAG, DIENSTAG})
+        # Codex-Review (P2): Der Stopp gilt für den ganzen Lauf, auch wenn die Meldung danach verschwindet (andere Woche, Kind).
+        self.assertTrue(portal.unbekannte_frage)
+        self.assertIn("Rückfrage offen", mensamax._stopp_text(portal))
+        portal.meldung_bleibt = False
+        portal.frist_vorbei = set()
+        portal.zeichnen()
+        ergebnis, gesendet = self.buchen(portal, {DIENSTAG: 380}, "abbestellen")
+        self.assertEqual((gesendet, ergebnis["tage"][DIENSTAG]["grund"]), ([], mensamax.OFFENE_RUECKFRAGE))
+        self.assertEqual(portal.bestellt, {MONTAG, DIENSTAG})
 
     def test_ausgeblendete_vorlage_verdeckt_die_sichtbare_meldung_nicht(self):
         # Review des Nutzers (Codex, P2): Eine versteckte Meldungsvorlage steht vor der sichtbaren Rückfrage.
@@ -2085,10 +2094,15 @@ class OberflaecheBuchen(BuchenBasis):
         fenster.get_by_role("button", name="Trotzdem abbestellen").click()
         fenster.get_by_role("button", name="Fertig").click()
         seite.wait_for_function("() => typeof window.__freigabe === 'function'")
+        # Codex-Review (P2): Inzwischen sind die Essensdetails des Tages wieder offen; die alte Folgeaktion ersetzt sie nicht.
+        seite.evaluate("""() => essenTagDetails(zustand.gezeichneteDaten.tag, document.body)""")
+        details = seite.get_by_role("dialog", name="Essen · Freitag, 4. Dezember")
+        details.wait_for()
         seite.evaluate("() => window.__freigabe()")
-        seite.wait_for_function("() => !document.getElementById('essen-dialog').open")
-        seite.wait_for_timeout(500)  # kein Ereignis für „öffnet sich nicht wieder“: kurz abwarten
-        self.assertFalse(seite.evaluate("() => document.getElementById('essen-dialog').open"))
+        seite.wait_for_function("() => typeof route === 'function'")
+        seite.wait_for_timeout(500)  # kein Ereignis für „ersetzt nichts“: kurz abwarten
+        details.wait_for()
+        self.assertEqual(seite.get_by_role("dialog", name="Abbestellen · Freitag, 4. Dezember").count(), 0)
         self.assertEqual((self.anbieter.trotz, self.anbieter.bestellt), ([[]], {("anna", FREITAG)}))
 
     def test_fremder_abruf_eines_anderen_tabs_gilt_nicht_als_nachgelesen(self):

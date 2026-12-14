@@ -5474,7 +5474,8 @@ async function essenSchnell(tag, kindIds, aktion, ausloeser = null, { trotzTage 
   const ab = aktion === "abbestellen";
   const kinder = kindIds.map((id) => tag.kinder.find((k) => k.id === id)).filter(Boolean);
   const namen = namenListe(kinder.map((k) => k.name));
-  const aktuell = () => nr === essenSchnellNr && sitzung === zustand.sitzung && dialog.open;
+  // Aktuell nur, solange genau diese Ansicht im Fenster steht: Nach Schließen und Öffnen anderer Essensdetails ist sie ersetzt.
+  const aktuell = () => nr === essenSchnellNr && sitzung === zustand.sitzung && dialog.open && bereich.isConnected;
   essenDetailsAnsicht = { kind: null, datum: tag.datum, schnell: true };
   document.getElementById("essen-titel").textContent = `${ab ? "Abbestellen" : "Bestellen"} · ${tag.titel}`;
   const inhaltFenster = document.getElementById("essen-inhalt");
