@@ -78,7 +78,8 @@ Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, sti
   meldet „Bestellfrist in MensaMax abgelaufen“; der Tag bleibt bestellt, und das Essensfenster bietet „Trotzdem abbestellen“
   an. „Ja“ wählt homebase nur nach dieser eigenen Bestätigung mit der Warnung „Danach ist kein erneutes Bestellen für diesen
   Tag möglich“ (Entscheidung des Nutzers vom 14.12.2026), nur beim Abbestellen und nur bei genau dem vollständigen Wortlaut
-  dieser Meldung. Ist die Bestellfrist im Profil hinterlegt und für den Tag schon vorbei, steht die Warnung in jedem
+  dieser Meldung. Geprüft wird der ganze Text des Meldungsfensters (das nächste Element mit genau einem „Ja“ und einem „Nein“);
+  geklickt wird nur dort. Ist das Fenster nicht eindeutig, klickt homebase nichts und stoppt den Lauf. Ist die Bestellfrist im Profil hinterlegt und für den Tag schon vorbei, steht die Warnung in jedem
   Abbestellweg (Essenssymbol, „Tag bearbeiten“, Zeitraum) gleich in der ersten Bestätigung. Dafür muss
   die Abbestellfrist später liegen als die Bestellfrist, sonst sendet homebase gar nicht erst. Andere Meldungen mit
   „Wollen Sie …“ schließt homebase immer mit „Nein“, nennt ihren Wortlaut und sendet danach im ganzen Lauf nichts mehr (wie

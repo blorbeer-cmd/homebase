@@ -314,6 +314,26 @@ FRIST_WORTLAUT = ("Die Bestellfrist ist bereits abgelaufen, eine erneute Bestell
                   "Wollen Sie diese Bestellung tatsächlich löschen?")
 
 
+# Markiert das Fenster einer Meldung (siehe Portal.seitenmeldung_schliessen) und seine beiden Knöpfe; False, wenn nicht eindeutig.
+_FENSTER_MARKIEREN = """(el) => {
+  const knoepfe = (n, wort) => [...n.querySelectorAll('button, input[type=button], input[type=submit], [role=button], a')]
+    .filter((k) => (k.tagName === 'INPUT' ? k.value : k.textContent).trim() === wort && k.getClientRects().length > 0);
+  for (const alt of document.querySelectorAll('[data-homebase-meldung], [data-homebase-wahl]')) {
+    alt.removeAttribute('data-homebase-meldung'); alt.removeAttribute('data-homebase-wahl');
+  }
+  for (let n = el; n && n !== document.body; n = n.parentElement) {
+    const ja = knoepfe(n, 'Ja'), nein = knoepfe(n, 'Nein');
+    if (!ja.length && !nein.length) continue;
+    if (ja.length !== 1 || nein.length !== 1) return false;
+    n.setAttribute('data-homebase-meldung', '');
+    ja[0].setAttribute('data-homebase-wahl', 'Ja');
+    nein[0].setAttribute('data-homebase-wahl', 'Nein');
+    return true;
+  }
+  return false;
+}"""
+
+
 def ist_fristmeldung(text: str) -> bool:
     """True nur für genau FRIST_WORTLAUT (Leerraum vereinheitlicht; Fenstertitel „Meldung“ und Knöpfe „Ja“/„Nein“ dürfen dabeistehen)."""
     t = " ".join((text or "").split())
@@ -467,20 +487,20 @@ class Portal:
             if not meldung.is_visible():
                 return None
             text = " ".join(meldung.inner_text().split())
-            if not ist_fristmeldung(text):  # Sätze in eigenen Elementen: dann zählt der ganze Inhalt des Fensters
-                ganz = " ".join(meldung.locator("xpath=..").inner_text().split())
-                if ist_fristmeldung(ganz):
-                    text = ganz
+            # Das Fenster der Meldung: das nächste umgebende Element mit Knöpfen „Ja“/„Nein“, und zwar genau je einem. Geprüft wird
+            # sein ganzer sichtbarer Text, geklickt nur darin (nie ein anderer „Ja“-Knopf der Seite). Sonst: unklar, kein Klick.
+            eindeutig = bool(meldung.evaluate(_FENSTER_MARKIEREN))
+            if eindeutig:
+                text = re.sub(r"^Meldung\s+", "", " ".join(self.frame.locator("[data-homebase-meldung]").inner_text().split()))
         except Exception:  # noqa: BLE001 - ohne lesbare Meldung entscheidet allein das erneute Lesen
             return None
+        if not eindeutig:  # nie raten, welcher Knopf gemeint ist; das Neuladen der Woche schließt die Meldung
+            return f"(Meldungsfenster nicht eindeutig) {text}"
         wahl = "Ja" if trotz_frist and ist_fristmeldung(text) else "Nein"
-        for knopf in (self.frame.get_by_role("button", name=wahl, exact=True), self.frame.get_by_text(wahl, exact=True)):
-            try:
-                if knopf.count():
-                    knopf.first.click(timeout=2000)
-                    break
-            except Exception:  # noqa: BLE001 - das Neuladen der Woche schließt die Meldung ohnehin
-                continue
+        try:
+            self.frame.locator(f'[data-homebase-meldung] [data-homebase-wahl="{wahl}"]').click(timeout=2000)
+        except Exception:  # noqa: BLE001 - Klick unklar: entscheidet allein das erneute Lesen
+            pass
         return text
 
     def neu_laden(self, start: date) -> None:
@@ -624,7 +644,7 @@ class Portal:
                     if meldung := self.seitenmeldung_schliessen(trotz_frist and aktion == "abbestellen"):
                         seitenmeldungen[tag] = meldung
                         if not ist_fristmeldung(meldung):  # unbekannte Rückfrage: wie ein unbekannter Dialog den ganzen Lauf stoppen
-                            unbekannte_dialoge.append(meldung[:120])
+                            unbekannte_dialoge.append(meldung[:300])
                         try:  # nach „Ja“ verarbeitet MensaMax die Stornierung erst noch
                             feld.wait_for(state="hidden", timeout=2500)
                         except Exception:  # noqa: BLE001 - entscheidet allein das erneute Lesen

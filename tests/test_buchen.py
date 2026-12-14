@@ -1076,6 +1076,7 @@ class LokalerAnbieterPortal(mensamax.Portal):
         self.preise_nach_klick: dict[date, int] = {}  # Preisänderungen, die MensaMax nach dem ersten Klick vornimmt
         self.neu_geladen = False
         self.frist_vorbei: set[date] = set()  # Klick zeigt die Meldung „Bestellfrist ist bereits abgelaufen …“ im Fenster der Seite
+        self.fremder_ja = False  # ein weiterer sichtbarer „Ja“-Knopf außerhalb der Meldung (zählt seine Klicks)
         self.meldung_text = ("Die Bestellfrist ist bereits abgelaufen, eine erneute Bestellung für diesen Tag ist nicht mehr möglich."
                              "<br>Wollen Sie diese Bestellung tatsächlich löschen?")
         page.expose_function("server_klick", self._klick)
@@ -1110,6 +1111,7 @@ class LokalerAnbieterPortal(mensamax.Portal):
             <span id="lblWoche">{self.start:%d.%m.%Y} - {(self.start + timedelta(6)):%d.%m.%Y}</span>
             <span class="{self.markierung}"></span><span>= bereits bestellt</span>
             <span id="lblKontostand">Guthaben 40,00 €</span>{tabelle}
+            {'<input type="button" value="Ja" id="fremd-ja" onclick="window.fremdeKlicks = (window.fremdeKlicks || 0) + 1">' if self.fremder_ja else ''}
             <script>
               async function klick(knopf) {{
                 const zelle = knopf.closest('.speiseplan-menue');
@@ -1288,6 +1290,39 @@ class KlickablaufImBrowser(unittest.TestCase):
         self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
         self.assertNotEqual(ergebnis["tage"][MONTAG]["grund"], mensamax.FRIST_NEIN)  # kein „Trotzdem abbestellen“ dafür
         self.assertEqual(portal.bestellt, {MONTAG, DIENSTAG})
+
+    def test_fristmeldung_mit_weiterem_absatz_bekommt_nein_und_stoppt(self):
+        # Review des Nutzers (Codex, P1): der erste Absatz passt genau, das Fenster enthält aber noch eine Sammelfrage.
+        portal = self.portal(bestellt={MONTAG, DIENSTAG})
+        portal.frist_vorbei = {MONTAG}
+        portal.meldung_text = f"<p>{mensamax.FRIST_WORTLAUT}</p><p>Auch alle weiteren Tage?</p>"
+        portal.zeichnen()
+        ergebnis, gesendet = self.buchen(portal, {MONTAG: 380, DIENSTAG: 380}, "abbestellen", trotz_frist=True)
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
+        self.assertIn("Auch alle weiteren Tage", ergebnis["tage"][MONTAG]["grund"])
+        self.assertEqual([t for t, _ in gesendet], [MONTAG])  # unbekannte Rückfrage: danach nichts mehr gesendet
+        self.assertEqual(portal.bestellt, {MONTAG, DIENSTAG})
+
+    def test_trotzdem_klickt_nur_den_ja_knopf_der_meldung(self):
+        # Review des Nutzers (Codex, P1): ein weiterer sichtbarer „Ja“-Knopf auf der Seite wird nie ausgelöst.
+        portal = self.portal(bestellt={MONTAG})
+        portal.frist_vorbei = {MONTAG}
+        portal.fremder_ja = True
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen", trotz_frist=True)
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "bestaetigt")
+        self.assertEqual(portal.bestellt, set())  # der Knopf in der Meldung wurde geklickt
+        self.assertIsNone(portal.page.evaluate("() => window.fremdeKlicks"))
+
+    def test_mehrdeutiges_meldungsfenster_bekommt_keinen_klick(self):
+        portal = self.portal(bestellt={MONTAG})
+        portal.frist_vorbei = {MONTAG}
+        portal.meldung_text = f"{mensamax.FRIST_WORTLAUT}<input type='button' value='Ja'>"  # zwei „Ja“ im selben Fenster
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen", trotz_frist=True)
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
+        self.assertIn("nicht eindeutig", ergebnis["tage"][MONTAG]["grund"])
+        self.assertEqual(portal.bestellt, {MONTAG})
 
     def test_trotzdem_gilt_nie_beim_bestellen(self):
         portal = self.portal()
