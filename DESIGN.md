@@ -69,6 +69,13 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
   filtern; liegt das Ende vor dem Beginn, nennen die Felder den Grund und der Zeitraum wird nicht angewendet; „n von m Ausnahmen“ und „Filter zurücksetzen“ erscheinen nur bei aktivem Filter, der Filter bleibt beim
   Neuzeichnen (Löschen, Speichern) erhalten, ohne Treffer steht „Keine Ausnahme passt zu diesem Filter.“. Am Handy steht
   das Formular ohne Rahmen im Seitenrand, damit die Kalendertage bei 320 px mindestens 44 px breit sind. Hinweise mit
+  **Nächste Schritte** (Folge-Aktionen) erscheinen nach dem Speichern unter dem Formular, als Kasten mit dem Hinweis, dass nichts
+  von selbst passiert: bei „Krank“ und „Isst nicht mit“ „Essen abbestellen: <Kind>“ (öffnet „Für einen Zeitraum bestellen oder
+  abbestellen“ mit Aktion, Kind und Tagen vorgewählt; gebucht wird erst nach dessen Vorschau und Bestätigung; fehlt, wo das
+  Bestellen nicht möglich ist oder das Kind kein Essen hat) und je anderem Kind „Dieselbe Ausnahme für <Kind>“ (Formular wie die
+  gespeicherte Ausnahme vorausgefüllt, mit eigener Vorschau; so deckt eine Krankheit beider Kinder, „Wer übernimmt?“ für beide
+  oder dieselbe Bringzeit zwei Schritte statt einer Neueingabe ab). Wird durch die Ausnahme etwas neu zu klären (z. B. „Abholung offen“), steht je Kind und Tag „Wer übernimmt? <Kind> · <Datum>: …“ im Kasten (öffnet das Formular „Wer bringt oder holt“ vorausgefüllt, mit der angemeldeten Person); diese Punkte liefert die Vorschau mit ihrer Aktion. Nach dem Löschen von „Krank“ oder „Isst nicht mit“ bietet
+  der Kasten „Essen wieder bestellen: <Kind>“. Nach dem Löschen springt der Fokus zur Rückmeldung („Ausnahme gelöscht.“), die Folge-Aktion folgt direkt in der Tab-Reihenfolge und ist sichtbar. Beim Vorausfüllen zeigt die Übersicht unter dem Kalender die Ausnahmen des ganzen übernommenen Zeitraums. Die Ausnahme selbst ist immer schon gespeichert, die Vorschläge sind nur Wege.
   „Ausnahme eintragen“ öffnen das Formular vorausgefüllt und springen dorthin. Unter dem Feld „Notiz zum Kind“ steht, wer
   sie liest: bei „Krank“ nur die Eltern, sonst auch das Küchentablet.
 - Essenskürzel stehen neben **Tagesablauf**, die Bearbeitung bleibt beim Tagesablauf
