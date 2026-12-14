@@ -304,6 +304,15 @@ WOCHENTAGSNAMEN = ("montag", "dienstag", "mittwoch", "donnerstag", "freitag", "s
 DIALOG_AKTIONEN = {True: frozenset({"bestellen"}), False: frozenset({"stornieren", "abbestellen", "abmelden"})}
 
 
+# Meldung im Fenster der Seite (kein Browserdialog), z. B. nach Ablauf der Bestellfrist (Screenshot des Nutzers vom 14.12.2026):
+# „Die Bestellfrist ist bereits abgelaufen, eine erneute Bestellung für diesen Tag ist nicht mehr möglich. Wollen Sie diese
+# Bestellung tatsächlich löschen?“ mit „Ja“ / „Nein“. homebase bestätigt sie nie selbst, sondern schließt sie mit „Nein“.
+SEITENMELDUNG = re.compile(r"Bestellfrist ist bereits abgelaufen|Wollen Sie\b", re.IGNORECASE)
+FRIST_MELDUNG = re.compile(r"Bestellfrist ist bereits abgelaufen", re.IGNORECASE)
+# Grund, wenn homebase diese Meldung mit „Nein“ geschlossen hat; die Oberfläche bietet daran „Trotzdem abbestellen“ an.
+FRIST_NEIN = ("Bestellfrist in MensaMax abgelaufen: Nach dem Abbestellen ist kein erneutes Bestellen für diesen Tag möglich. "
+              "homebase hat nichts gelöscht; dafür „Trotzdem abbestellen“ wählen.")
+
 _DATUM = re.compile(r"\b(\d{1,2})\.(\d{1,2})\.(\d{2,4})?")
 
 
@@ -438,6 +447,27 @@ class Portal:
             raise SeitenFehler(fehlt)
         return auswertung
 
+    def seitenmeldung_schliessen(self, trotz_frist: bool = False) -> str | None:
+        """Steht eine Meldung mit Rückfrage im Fenster der Seite, wird sie mit „Nein“ geschlossen und ihr Text (gekürzt) geliefert.
+        Nur mit trotz_frist und nur bei genau der Meldung „Bestellfrist ist bereits abgelaufen“ (FRIST_MELDUNG) wählt homebase „Ja“:
+        Das hat die Person vorher in homebase ausdrücklich bestätigt („Trotzdem abbestellen“)."""
+        try:
+            meldung = self.frame.get_by_text(SEITENMELDUNG).first
+            if not meldung.is_visible():
+                return None
+            text = " ".join(meldung.inner_text().split())[:200]
+        except Exception:  # noqa: BLE001 - ohne lesbare Meldung entscheidet allein das erneute Lesen
+            return None
+        wahl = "Ja" if trotz_frist and FRIST_MELDUNG.search(text) else "Nein"
+        for knopf in (self.frame.get_by_role("button", name=wahl, exact=True), self.frame.get_by_text(wahl, exact=True)):
+            try:
+                if knopf.count():
+                    knopf.first.click(timeout=2000)
+                    break
+            except Exception:  # noqa: BLE001 - das Neuladen der Woche schließt die Meldung ohnehin
+                continue
+        return text
+
     def neu_laden(self, start: date) -> None:
         """Lädt die Wochenseite vom Server neu (über eine Nachbarwoche, wie der Prototyp), damit der Stand nicht aus dem Browser kommt."""
         for knopf, schritt in (("#btnVor", 7), ("#btnZurueck", -7)):
@@ -447,7 +477,8 @@ class Portal:
                 return
         self.oeffnen()
 
-    def buchen_woche(self, start: date, tage: dict[date, int | None], aktion: str, vor_senden, klick_sperre=None) -> dict:
+    def buchen_woche(self, start: date, tage: dict[date, int | None], aktion: str, vor_senden, klick_sperre=None,
+                     trotz_frist: bool = False) -> dict:
         """Bestellt ("bestellen") oder storniert ("abbestellen") die angegebenen Tage einer Woche (Tag -> bestätigter Preis in Cent).
 
         Gesendet wird je Tag nur, wenn unmittelbar vorher alles zur bestätigten Vorschau passt (siehe docs/mensamax-buchen.md,
@@ -483,6 +514,7 @@ class Portal:
         klick_tag: list[date | None] = [None]  # der Tag, dessen Klick gerade läuft
         dialoge: list[str] = []
         unbekannte_dialoge: list[str] = []
+        seitenmeldungen: dict[date, str] = {}  # Meldung im Fenster der Seite je Tag (nie bestätigt)
 
         def dialog_pruefen(dialog) -> None:
             # Nur eine bekannte Einzelfrage wird bestätigt (Positivliste, siehe DIALOG_WOERTER), höchstens eine je Klick. Jeder andere
@@ -574,7 +606,12 @@ class Portal:
                 try:
                     feld.wait_for(state="hidden", timeout=2500)
                 except Exception:  # noqa: BLE001 - Klick unklar: entscheidet allein das erneute Lesen
-                    pass
+                    if meldung := self.seitenmeldung_schliessen(trotz_frist and aktion == "abbestellen"):
+                        seitenmeldungen[tag] = meldung
+                        try:  # nach „Ja“ verarbeitet MensaMax die Stornierung erst noch
+                            feld.wait_for(state="hidden", timeout=2500)
+                        except Exception:  # noqa: BLE001 - entscheidet allein das erneute Lesen
+                            pass
         except Exception:  # noqa: BLE001 - nach einem Fehler mitten in der Woche entscheidet allein das erneute Lesen
             if not gesendet:
                 raise
@@ -623,8 +660,11 @@ class Portal:
                 ergebnis[tag].update(ergebnis="bestaetigt", grund=None)
             elif stand is None:
                 ergebnis[tag]["grund"] = "Nach dem Senden ist der Stand in MensaMax unklar – bitte dort prüfen."
+            elif FRIST_MELDUNG.search(seitenmeldungen.get(tag, "")):
+                ergebnis[tag].update(ergebnis="nicht_gebucht", grund=FRIST_NEIN)
             else:
-                hinweis = (f" MensaMax fragte: „{unbekannte_dialoge[0]}“ (nicht bestätigt, Wortlaut unbekannt)." if unbekannte_dialoge else "")
+                hinweis = (f" MensaMax fragte: „{unbekannte_dialoge[0]}“ (nicht bestätigt, Wortlaut unbekannt)." if unbekannte_dialoge
+                           else f" MensaMax zeigte: „{seitenmeldungen[tag]}“ (nicht bestätigt)." if tag in seitenmeldungen else "")
                 ergebnis[tag].update(ergebnis="nicht_gebucht",
                                      grund="MensaMax zeigt nach dem Senden keine Änderung (Frist, Guthaben oder Portalhinweis?) – "
                                            f"bitte dort prüfen.{hinweis}")
@@ -701,7 +741,7 @@ def lesen(konten, geheim, wochen: list[date], kanal: str | None = "msedge", star
 
 
 def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None]]], aktion: str, vor_senden, kanal: str | None = "msedge",
-           start_url: str = START_URL, portal=Portal, klick_sperre=None) -> dict:
+           start_url: str = START_URL, portal=Portal, klick_sperre=None, trotz_frist: bool = False) -> dict:
     """Bucht je Kind die Tage der Aufträge (Kind -> Wochenmontag -> Tag -> bestätigter Preis).
 
     Ergebnis je Kind: {"wochen": {Montag: Ergebnis von Portal.buchen_woche | Fehlertext}}. Ein Fehlertext heißt: In dieser Woche
@@ -760,7 +800,7 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
                             continue
                         try:
                             je_woche[w] = sitzung.buchen_woche(w, wochen[w], aktion, lambda tag, kind=konto.kind: vor_senden(kind, tag),
-                                                               klick_sperre)
+                                                               klick_sperre, **({"trotz_frist": True} if trotz_frist else {}))
                             if isinstance(je_woche[w], dict) and seitencheck.ist_seitenfehler(je_woche[w].get("woche")):
                                 seitenstopp = je_woche[w]["woche"]  # nach den Klicks erkannt: auch übrige Wochen und Kinder stoppen
                         except MensaMaxFehler as fehler:

@@ -1663,7 +1663,10 @@ class Anfrage(BaseHTTPRequestHandler):
             konto = eingabe["bestaetigt"].get("konto_stand")
             if z.echt and (preise is None or konto is None):  # bei echtem Geld bindet die Bestätigung Einzelpreise und Konto
                 raise ValueError("Bitte die Vorschau neu anzeigen und bestätigen (Einzelpreise oder Konto fehlen).")
-            paare = self._bestell_paare(eingabe, extra={"anfrage_id", "aktion", "bestaetigt"})
+            trotz_frist = eingabe.get("trotz_frist", False)
+            if not isinstance(trotz_frist, bool) or (trotz_frist and aktion != "abbestellen"):
+                raise ValueError("„Trotzdem abbestellen“ gilt nur beim Abbestellen.")
+            paare = self._bestell_paare(eingabe, extra={"anfrage_id", "aktion", "bestaetigt", "trotz_frist"})
         except ValueError as fehler:
             return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
         # Ab hier gilt der Auftrag als laufend: Jeder Abruf zeigt die betroffenen Tage als "Stand unbekannt",
@@ -1677,7 +1680,7 @@ class Anfrage(BaseHTTPRequestHandler):
         try:
             with z.auftrag_laufend(anfrage_id, betroffen):
                 if z.echt:
-                    self._bestellen_echt(anfrage_id, aktion, bestaetigt, paare, preise, konto)
+                    self._bestellen_echt(anfrage_id, aktion, bestaetigt, paare, preise, konto, trotz_frist)
                 else:
                     self._bestellen_ausfuehren(anfrage_id, aktion, bestaetigt, paare)
         except AuftragVerworfen:
@@ -1690,7 +1693,7 @@ class Anfrage(BaseHTTPRequestHandler):
             return self._json_senden(status, inhalt, extra)
         return None
 
-    def _bestellen_echt(self, anfrage_id, aktion, bestaetigt, paare, preise, konto):
+    def _bestellen_echt(self, anfrage_id, aktion, bestaetigt, paare, preise, konto, trotz_frist=False):
         """Bestellt oder bestellt ab bei echtem MensaMax (siehe docs/mensamax-buchen.md). Die Anfrage läuft, bis das Ergebnis
         gespeichert ist; geht die Antwort verloren, klärt die Oberfläche über die Kennung. Keine Schreibsperre während des
         Browserlaufs."""
@@ -1724,7 +1727,8 @@ class Anfrage(BaseHTTPRequestHandler):
                     kanal = os.environ.get("HOMEBASE_BROWSER_KANAL", "msedge") or None
                     ergebnis = buchen_modul.ausfuehren(z.speicher, geheim, anfrage_id, aktion, ergebnis, senden, z.jetzt, kanal,
                                                        z.buchen_fn or buchen_modul.mensamax.buchen,
-                                                       lambda kind, tag: buchen_modul.frist_grund(z.einstellungen, aktion, tag, z.jetzt()))
+                                                       lambda kind, tag: buchen_modul.frist_grund(z.einstellungen, aktion, tag, z.jetzt()),
+                                                       trotz_frist=trotz_frist)
         except buchen_modul.BuchungAbgelehnt as fehler:
             return self._fehler(HTTPStatus.CONFLICT, f"{fehler} Es wurde nichts gesendet.")
         except (abruf_modul.AbrufFehler, geheim_modul.GeheimFehler) as fehler:

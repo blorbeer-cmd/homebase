@@ -5421,7 +5421,10 @@ function mensaFertigAbwarten(sitzung) {
   });
 }
 
-async function essenSchnell(tag, kindIds, aktion, ausloeser = null) {
+// Grund, den MensaMax nach Ablauf der Bestellfrist beim Stornieren liefert (homebase hat dann „Nein“ gewählt).
+const FRIST_NEIN = /Bestellfrist in MensaMax abgelaufen/;
+
+async function essenSchnell(tag, kindIds, aktion, ausloeser = null, { trotzFrist = false } = {}) {
   const dialog = document.getElementById("essen-dialog");
   const nr = ++essenSchnellNr;
   const sitzung = zustand.sitzung;
@@ -5486,22 +5489,26 @@ async function essenSchnell(tag, kindIds, aktion, ausloeser = null) {
   }
   const preis = v.ohne_preis ? (v.summe_cent ? `${euro(v.summe_cent)} + ${v.ohne_preis} Preis unbekannt` : "Preis unbekannt") : euro(v.summe_cent);
   const frist = [...new Set(passend.map((k) => tageVon(k).frist).filter(Boolean))];
+  // Nach Ablauf der Bestellfrist löscht MensaMax nur nach Rückfrage, und danach geht kein erneutes Bestellen: vorher sagen.
+  const trotz = ab && echtGebucht(v) && (trotzFrist || passend.some((k) => tageVon(k).bestellfrist_vorbei));
   status.className = "";
   status.replaceChildren(...[
     el("span", {}, `${namenListe(passend.map((k) => k.name))} ${ab ? "abbestellen" : "bestellen"} · ${ab ? `Erstattung ${preis}` : preis}`
       + (echtGebucht(v) ? "" : " (Simulation)")),
     ...frist.map((f) => el("span", { class: "muted" }, ` ${f}`)),
+    trotz ? el("span", { class: "problem warnung-frist" }, " Bestellfrist vorbei: Danach ist kein erneutes Bestellen für diesen Tag möglich.") : null,
     nicht.length ? el("ul", { class: "schnell-liste muted" }, nicht) : null].filter(Boolean));
   const ja = el("button", { type: "button", class: `primary essen-aktion`, "data-fokus": "schnell-ja",
-    disabled: Boolean(zustand.essenAuftragLaeuft) }, ab ? "Abbestellen" : "Bestellen");
+    disabled: Boolean(zustand.essenAuftragLaeuft) }, trotz ? "Trotzdem abbestellen" : ab ? "Abbestellen" : "Bestellen");
   knoepfe.replaceChildren(ja, abbrechen);
   ja.focus({ preventScroll: true });
-  ja.addEventListener("click", () => essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, ab, dialog }));
+  ja.addEventListener("click", () => essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, ab, dialog, trotz,
+    nochmal: (ids) => essenSchnell(tag, ids, "abbestellen", ausloeser, { trotzFrist: true }) }));
 }
 
 // 3. Senden: dieselben Regeln wie bei der Zeitraum-Vorschau (eine Kennung je Bestätigung, nie zwei Aufträge zugleich,
 // unklare Rückmeldung bleibt „Stand unbekannt“, bis der Server sie klärt).
-async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, ab, dialog }) {
+async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, ab, dialog, trotz = false, nochmal = null }) {
   const auftrag = essenAuftragBeginnen();
   if (!auftrag) {
     status.textContent = "Es wird gerade ein anderer Essensauftrag gesendet. Bitte die Rückmeldung abwarten.";
@@ -5518,7 +5525,7 @@ async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, 
   let gelesen = false;
   try {
     e = await api("/api/essen/bestellen", { method: "POST",
-      body: JSON.stringify({ ...anfrage, anfrage_id: anfrageId, bestaetigt: bestaetigungAus(v) }) });
+      body: JSON.stringify({ ...anfrage, anfrage_id: anfrageId, bestaetigt: bestaetigungAus(v), ...(trotz ? { trotz_frist: true } : {}) }) });
     if (!bestellantwortLesbar(e)) throw new Verbindungsfehler("Rückmeldung nicht lesbar.");
     gelesen = true;
   } catch (fehler) {
@@ -5549,10 +5556,16 @@ async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, 
     ...e.nicht_gebucht.map((z) => el("li", { class: "problem" }, `✕ ${z.name}: ${ab ? "Nicht abbestellt" : "Nicht bestellt"} – ${z.grund || "–"}`)),
     ...e.unklar.map((z) => el("li", { class: "problem" }, `? ${z.name}: ${z.grund || "Stand unklar"}`)),
   ];
+  // Bestellfrist vorbei und homebase hat in MensaMax „Nein“ gewählt: erst nach eigener Bestätigung „Ja“ (nie automatisch).
+  const fristKinder = ab && !trotz && nochmal ? [...new Set(e.nicht_gebucht.filter((z) => FRIST_NEIN.test(z.grund || "")).map((z) => z.kind))] : [];
   if (aktuell()) {
     status.className = "small";
     status.replaceChildren(el("ul", { class: "schnell-liste" }, zeilen));
     ja.remove();
+    if (fristKinder.length) {
+      abbrechen.before(el("button", { type: "button", class: "primary essen-aktion", "data-fokus": "schnell-trotz",
+        onclick: () => nochmal(fristKinder) }, "Trotzdem abbestellen"));
+    }
     abbrechen.disabled = false;
     abbrechen.textContent = "Fertig";
     abbrechen.focus({ preventScroll: true });
