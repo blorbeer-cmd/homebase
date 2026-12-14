@@ -322,7 +322,7 @@ def ist_fristmeldung(text: str) -> bool:
     return t == FRIST_WORTLAUT
 # Grund, wenn homebase diese Meldung mit „Nein“ geschlossen hat; die Oberfläche bietet daran „Trotzdem abbestellen“ an.
 FRIST_NEIN = ("Bestellfrist in MensaMax abgelaufen: Nach dem Abbestellen ist kein erneutes Bestellen für diesen Tag möglich. "
-              "homebase hat nichts gelöscht; dafür „Trotzdem abbestellen“ wählen.")
+              "homebase hat nichts gelöscht. Trotzdem abbestellen: Essen des Tages antippen → „Abbestellen“ → „Trotzdem abbestellen“.")
 
 _DATUM = re.compile(r"\b(\d{1,2})\.(\d{1,2})\.(\d{2,4})?")
 
@@ -623,6 +623,8 @@ class Portal:
                 except Exception:  # noqa: BLE001 - Klick unklar: entscheidet allein das erneute Lesen
                     if meldung := self.seitenmeldung_schliessen(trotz_frist and aktion == "abbestellen"):
                         seitenmeldungen[tag] = meldung
+                        if not ist_fristmeldung(meldung):  # unbekannte Rückfrage: wie ein unbekannter Dialog den ganzen Lauf stoppen
+                            unbekannte_dialoge.append(meldung[:120])
                         try:  # nach „Ja“ verarbeitet MensaMax die Stornierung erst noch
                             feld.wait_for(state="hidden", timeout=2500)
                         except Exception:  # noqa: BLE001 - entscheidet allein das erneute Lesen

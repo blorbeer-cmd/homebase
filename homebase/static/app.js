@@ -2880,14 +2880,27 @@ function bestaetigungAus(v) {
   };
 }
 
+// Abbestellen nach Ablauf der Bestellfrist (Entscheidung des Nutzers vom 14.12.2026): MensaMax löscht dann nur nach Rückfrage, und
+// danach geht kein erneutes Bestellen. Jeder Abbestellweg nennt das vor der Bestätigung und sendet erst dann trotz_frist.
+const FRIST_WARNUNG = "Bestellfrist vorbei: Danach ist kein erneutes Bestellen für diesen Tag möglich.";
+function fristTrotz(v) {
+  return v?.aktion === "abbestellen" && echtGebucht(v)
+    && v.kinder.some((k) => k.tage.some((t) => t.art === "abbestellen" && t.bestellfrist_vorbei));
+}
+function fristWarnung(cls = "") {
+  return el("span", { class: `problem warnung-frist ${cls}`.trim() }, FRIST_WARNUNG);
+}
+
 function zeitraumAnzeige(v, anfrage, abbrechen) {
   const meldung = el("p", { class: "form-meldung", role: "alert" });
   const ab = v.aktion === "abbestellen";
-  const knopf = el("button", { type: "button", class: "primary", disabled: !v.anzahl }, `${v.anzahl} Essen ${ab ? "abbestellen" : "bestellen"}`);
+  const trotz = fristTrotz(v);
+  const knopf = el("button", { type: "button", class: "primary", disabled: !v.anzahl },
+    `${v.anzahl} Essen ${trotz ? "trotzdem abbestellen" : ab ? "abbestellen" : "bestellen"}`);
   const anfrageId = neueAnfrageId();
   const abbrechenKnopf = el("button", { type: "button", class: "ghost", onclick: abbrechen }, "Abbrechen");
-  knopf.addEventListener("click", () => bestellungAbsenden({ ...anfrage, anfrage_id: anfrageId, bestaetigt: bestaetigungAus(v) },
-    knopf, meldung, v, abbrechenKnopf));
+  knopf.addEventListener("click", () => bestellungAbsenden({ ...anfrage, anfrage_id: anfrageId, bestaetigt: bestaetigungAus(v),
+    ...(trotz ? { trotz_frist: true } : {}) }, knopf, meldung, v, abbrechenKnopf));
   const preis = (cent, ohne) => `${euro(cent)}${ohne ? ` + ${ohne} ${ohne === 1 ? "Preis" : "Preise"} noch unbekannt` : ""}`;
   return el("div", { class: "vorschau-box" },
     el("h3", { class: "abschnitt" }, `Vorschau: ${v.anzahl} Essen ${ab ? "abbestellen · Erstattung" : "·"} ${preis(v.summe_cent, v.ohne_preis)}`),
@@ -2899,6 +2912,7 @@ function zeitraumAnzeige(v, anfrage, abbrechen) {
       el("details", {}, el("summary", {}, "Tage anzeigen"),
         el("ul", {}, k.tage.map((t) => el("li", { class: t.art === "pruefen" ? "neu-offen" : null }, `${t.titel}: ${t.text}`))))))),
     v.frist_regel ? el("p", { class: "small muted" }, v.frist_regel) : null,
+    trotz ? el("p", { class: "small" }, fristWarnung()) : null,
     meldung, el("div", { class: "actions links" }, knopf, abbrechenKnopf),
     echtGebucht(v) ? null : el("p", { class: "small muted" }, `Simulation mit Beispieldaten: Es wird nichts bei MensaMax ${ab ? "abbestellt" : "bestellt"}.`));
 }
@@ -3229,7 +3243,8 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
         let e;
         try {
           e = await api("/api/essen/bestellen", { method: "POST",
-            body: JSON.stringify({ ...anfrage, anfrage_id: anfrageId, bestaetigt: bestaetigungAus(v) }) });
+            body: JSON.stringify({ ...anfrage, anfrage_id: anfrageId, bestaetigt: bestaetigungAus(v),
+              ...(fristTrotz(v) ? { trotz_frist: true } : {}) }) });
           if (!bestellantwortLesbar(e)) throw new Verbindungsfehler("Rückmeldung nicht lesbar.");
         } catch (fehler) {
           if (sitzung !== zustand.sitzung) return;  // erst die Sitzung prüfen, dann die eigene Sperre freigeben
@@ -3282,7 +3297,9 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
             return;
           }
           const preis = v.ohne_preis ? "Preis unbekannt" : euro(v.summe_cent);
-          const ja = el("button", { type: "button", class: "primary klein essen-aktion", disabled: zustand.essenAuftragLaeuft }, `Jetzt ${wort}`);
+          const trotz = fristTrotz(v);
+          const ja = el("button", { type: "button", class: "primary klein essen-aktion", disabled: zustand.essenAuftragLaeuft },
+            trotz ? "Trotzdem abbestellen" : `Jetzt ${wort}`);
           const nein = el("button", { type: "button", class: "ghost klein essen-aktion", disabled: zustand.essenAuftragLaeuft }, "Abbrechen");
           const anfrageId = neueAnfrageId();  // ein Auftrag je bestätigter Vorschau
           ja.addEventListener("click", () => senden(v, ja, anfrageId));
@@ -3291,6 +3308,7 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
           bestaetigungsPlatz().replaceChildren(...[
             el("span", { class: "small" }, `${k.name} · ${tag.titel} · ${aktion === "bestellen" ? preis : `Erstattung ${preis}`}${echtGebucht(v) ? "" : " (Simulation)"}`),
             t?.frist ? el("span", { class: "small muted" }, t.frist) : null,
+            trotz ? fristWarnung("small") : null,
             el("span", { class: "actions links" }, ja, nein)].filter(Boolean));
           ja.focus();
         } catch (fehler) {
@@ -5490,13 +5508,13 @@ async function essenSchnell(tag, kindIds, aktion, ausloeser = null, { trotzFrist
   const preis = v.ohne_preis ? (v.summe_cent ? `${euro(v.summe_cent)} + ${v.ohne_preis} Preis unbekannt` : "Preis unbekannt") : euro(v.summe_cent);
   const frist = [...new Set(passend.map((k) => tageVon(k).frist).filter(Boolean))];
   // Nach Ablauf der Bestellfrist löscht MensaMax nur nach Rückfrage, und danach geht kein erneutes Bestellen: vorher sagen.
-  const trotz = ab && echtGebucht(v) && (trotzFrist || passend.some((k) => tageVon(k).bestellfrist_vorbei));
+  const trotz = ab && echtGebucht(v) && (trotzFrist || fristTrotz(v));
   status.className = "";
   status.replaceChildren(...[
     el("span", {}, `${namenListe(passend.map((k) => k.name))} ${ab ? "abbestellen" : "bestellen"} · ${ab ? `Erstattung ${preis}` : preis}`
       + (echtGebucht(v) ? "" : " (Simulation)")),
     ...frist.map((f) => el("span", { class: "muted" }, ` ${f}`)),
-    trotz ? el("span", { class: "problem warnung-frist" }, " Bestellfrist vorbei: Danach ist kein erneutes Bestellen für diesen Tag möglich.") : null,
+    trotz ? fristWarnung() : null,
     nicht.length ? el("ul", { class: "schnell-liste muted" }, nicht) : null].filter(Boolean));
   const ja = el("button", { type: "button", class: `primary essen-aktion`, "data-fokus": "schnell-ja",
     disabled: Boolean(zustand.essenAuftragLaeuft) }, trotz ? "Trotzdem abbestellen" : ab ? "Abbestellen" : "Bestellen");

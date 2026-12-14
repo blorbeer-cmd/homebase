@@ -1262,8 +1262,21 @@ class KlickablaufImBrowser(unittest.TestCase):
         portal.zeichnen()
         ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen", trotz_frist=True)
         self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
-        self.assertIn("MensaMax zeigte", ergebnis["tage"][MONTAG]["grund"])
+        self.assertIn("MensaMax fragte: „Wollen Sie wirklich alle", ergebnis["tage"][MONTAG]["grund"])
         self.assertEqual(portal.bestellt, {MONTAG})  # nie „Ja“ ohne genau die Fristmeldung
+
+    def test_unbekannte_rueckfrage_in_der_seite_stoppt_die_uebrigen_tage(self):
+        # Review-Finding Codex: wie ein unbekannter Browserdialog stoppt sie den ganzen Lauf (docs/mensamax-buchen.md, Abschnitt 3).
+        portal = self.portal(bestellt={MONTAG, DIENSTAG})
+        portal.frist_vorbei = {MONTAG}
+        portal.meldung_text = "Wollen Sie wirklich alle Bestellungen der Woche löschen?"
+        portal.zeichnen()
+        ergebnis, gesendet = self.buchen(portal, {MONTAG: 380, DIENSTAG: 380}, "abbestellen")
+        self.assertEqual([t for t, _ in gesendet], [MONTAG])
+        self.assertEqual(ergebnis["tage"][DIENSTAG]["gesendet"], False)
+        self.assertIn("unbekannte Bestätigungsfrage", ergebnis["tage"][DIENSTAG]["grund"])
+        self.assertTrue(portal.unbekannte_frage)  # buchen() stoppt damit auch weitere Wochen und Kinder
+        self.assertEqual(portal.bestellt, {MONTAG, DIENSTAG})
 
     def test_trotzdem_abbestellen_sagt_bei_fristmeldung_mit_zusatz_nein(self):
         # Review-Finding Codex: dieselbe Fristangabe mit einer Sammelfrage darf nie „Ja“ bekommen.
@@ -1568,6 +1581,31 @@ class OberflaecheBuchen(BuchenBasis):
         self.assertEqual(self.anbieter.bestellt, {(k, MONTAG + timedelta(days=d)) for k in ("anna", "ben") for d in range(3)} - {("anna", MONTAG)})
         liste = seite.locator(".essen-liste")
         liste.get_by_text("Anna: Nicht bestellt").first.wait_for()
+
+    def test_zeitraum_abbestellen_warnt_bei_abgelaufener_bestellfrist(self):
+        if not self.BUCHEN:
+            self.skipTest("nur mit eingeschaltetem Buchen")
+        # Review-Finding Codex: jeder Abbestellweg nennt die Warnung und sendet erst danach trotz_frist.
+        status, _ = self.api("PUT", "/api/einstellungen", {
+            "bestellen_tage_vorher": 1, "bestellen_bis": "06:00", "abbestellen_tage_vorher": 0, "abbestellen_bis": "08:00"})
+        self.assertEqual(status, 200)
+        self.anbieter.bestellt = {("anna", FREITAG)}
+        self.anbieter.frist_meldung = {("anna", FREITAG)}
+        self.stand_lesen(JETZT - timedelta(hours=1))
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/essen/2026-11-30")
+        seite.get_by_role("heading", name="Für einen Zeitraum bestellen oder abbestellen").wait_for()
+        seite.locator("#z-aktion-abbestellen").check()
+        seite.get_by_label("Ben", exact=True).uncheck()
+        seite.locator("#z-von").fill("2026-12-04")
+        seite.locator("#z-bis").fill("2026-12-04")
+        seite.get_by_role("button", name="Vorschau berechnen").click()
+        box = seite.locator(".zeitraum-ergebnis")
+        box.get_by_text(re.compile("Bestellfrist vorbei: Danach ist kein erneutes Bestellen")).wait_for()
+        self.assertEqual(self.anbieter.trotz, [])
+        seite.get_by_role("button", name="1 Essen trotzdem abbestellen").click()
+        seite.locator(".ergebnis").get_by_text("1 abbestellt · 0 nicht abbestellt · 0 unklar").wait_for()
+        self.assertEqual((self.anbieter.trotz, self.anbieter.bestellt), ([True], set()))
 
     def test_ergebniskarte_zeigt_nach_dem_nachlesen_den_endgueltigen_ausgang(self):
         seite = self.seite(HANDY)
