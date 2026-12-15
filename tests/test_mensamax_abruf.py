@@ -1053,7 +1053,7 @@ class MensaMaxImBrowser(MensaMaxBasis):
 
     def test_zu_weit_entfernte_woche_zeigt_die_meldung_des_servers(self):
         seite = self.seite(test_api.ELTERN, "pc", adresse="#/organisieren/essen/2027-06-02")
-        seite.get_by_text("Diese Woche kann nicht abgerufen werden").wait_for()  # als Text, nicht nur ein inaktiver Knopf
+        seite.locator("#inhalt").get_by_text("Diese Woche kann nicht abgerufen werden").wait_for()  # als Text, nicht nur ein inaktiver Knopf
         self.assertEqual(seite.locator("#mensa-abrufen").get_attribute("aria-disabled"), "true")
         seite.locator("#mensa-abrufen").click(force=True)
         self.assertEqual(self.lesen.aufrufe, [])  # nichts wird gelesen; der Server lehnt solche Wochen ebenfalls ab
@@ -1093,6 +1093,21 @@ class MensaMaxImBrowser(MensaMaxBasis):
                 optionen = seite.locator("#stand-mensa-zeitraum option").all_inner_texts()
                 self.assertEqual(optionen, ["1 Woche", "2 Wochen", "4 Wochen", "9 Wochen (alles Abrufbare)"])
                 self.assertEqual(self.fehler, [])
+
+    def test_datenstand_ruft_ab_der_angezeigten_woche_ab_und_zeigt_kein_null(self):
+        # Meldung des Nutzers vom 14.12.2026: Abruf beim Datenstand lief ab der laufenden Woche, angesehen war eine spätere;
+        # unter „MensaMax“ stand außerdem „null“.
+        seite = self.seite(test_api.ELTERN, "handy", adresse=f"#/woche/{NAECHSTE + timedelta(days=2)}")
+        self.datenstand_oeffnen(seite)
+        self.assertIn(f"Ab {NAECHSTE:%d.%m.%Y}", seite.locator("#stand-mensa-abruf").inner_text())
+        self.assertNotIn("null", seite.locator("#stand-info").inner_text())
+        seite.locator("#stand-mensa-abrufen").click()
+        seite.locator("#stand-mensa-abruf-status").get_by_text(f"abgerufen für die Woche ab {NAECHSTE:%d.%m.%Y}").wait_for()
+        self.assertEqual(self.lesen.aufrufe, [[NAECHSTE]])
+        # Eine vergangene Woche ruft ab der laufenden Woche ab (frühere Wochen sind nicht abrufbar).
+        ansicht_oeffnen(seite, "#/woche/2026-11-25")
+        seite.locator("#stand-knopf").click()
+        self.assertIn(f"Ab {ERSTE_WOCHE:%d.%m.%Y}", seite.locator("#stand-mensa-abruf").inner_text())
 
     def test_kuechentablet_sieht_beim_datenstand_beide_abrufe(self):
         seite = self.seite(test_api.FAMILIE, "pc", adresse="#/heute")
@@ -1146,7 +1161,8 @@ class MensaMaxImBrowser(MensaMaxBasis):
         self.assertEqual(seite.locator("#mensa-zeitraum option").all_inner_texts(), ["1 Woche", "2 Wochen", "4 Wochen"])
 
     # ---- einzelnen Wert neu abrufen
-    def test_mittagessen_pruefen_ruft_nur_dieses_kind_und_diese_woche_neu_ab(self):
+    def test_mittagessen_pruefen_ruft_diese_woche_neu_ab(self):
+        # Wunsch des Nutzers vom 14.12.2026: Ein gemeinsamer Hinweis beider Kinder hat einen Knopf (für beide), nicht zwei.
         # Je Größe eine andere Woche, damit der zweite Durchlauf nicht schon bekannte Werte vorfindet.
         for groesse, woche_ab, tag in (("handy", NAECHSTE, "2026-12-08"), ("pc", NAECHSTE + timedelta(weeks=1), "2026-12-15")):
             with self.subTest(groesse=groesse):
@@ -1155,20 +1171,18 @@ class MensaMaxImBrowser(MensaMaxBasis):
                 self.lesen.konten.clear()
                 datum = f"{tag[8:]}.{tag[5:7]}.{tag[:4]}"
                 seite = self.seite(test_api.ELTERN, groesse, adresse=f"#/woche/{woche_ab + timedelta(days=2)}")
-                knopf = seite.get_by_role("button", name=f"Essen von Anna am {datum} neu abrufen")
+                knopf = seite.get_by_role("button", name=f"Essen von Anna & Ben am {datum} neu abrufen")
                 knopf.wait_for()
-                self.assertEqual(seite.get_by_role("button", name=f"Essen von Ben am {datum} neu abrufen").count(), 1)
+                self.assertEqual(seite.get_by_role("button", name=re.compile(f"Essen von (Anna|Ben) am {re.escape(datum)}")).count(), 0)
                 self.assertGreaterEqual(knopf.bounding_box()["height"], 40)
                 knopf.click()
                 # Das Ergebnis steht beim Datenstand (geteilter Zustand); die Hinweise des Kindes verschwinden, weil der Wert
                 # nun bekannt ist (die Ansicht zeigt den neuen Stand). Ein Fehler bliebe am Knopf stehen (nächster Test).
                 seite.locator("#stand-mensa-abruf-status").get_by_text(
-                    f"abgerufen für die Woche ab {woche_ab:%d.%m.%Y} (Kinder: 1)").wait_for(state="attached")
-                self.assertEqual((self.lesen.konten, self.lesen.aufrufe), ([["anna"]], [[woche_ab]]))
-                seite.get_by_role("button", name=f"Essen von Anna am {datum} neu abrufen").wait_for(state="detached")
-                self.assertEqual(seite.get_by_role("button", name=f"Essen von Ben am {datum} neu abrufen").count(), 1)
-                # Ben ist unverändert (Stand unbekannt), Anna zeigt den neuen Stand.
-                self.assertEqual(self.essen("ben", tag, tag)["status"], "unbekannt")
+                    f"abgerufen für die Woche ab {woche_ab:%d.%m.%Y} (Kinder: 2)").wait_for(state="attached")
+                self.assertEqual((self.lesen.konten, self.lesen.aufrufe), ([["anna", "ben"]], [[woche_ab]]))  # nur diese Woche
+                knopf.wait_for(state="detached")
+                self.assertEqual(self.essen("ben", tag, tag)["status"], "nicht_bestellt")
                 self.assertEqual(self.essen("anna", tag, tag)["status"], "nicht_bestellt")
                 self.assertLessEqual(seite.evaluate("document.documentElement.scrollWidth"), GROESSEN[groesse][0])
                 self.assertEqual(self.fehler, [])
@@ -1176,7 +1190,7 @@ class MensaMaxImBrowser(MensaMaxBasis):
     def test_fehler_beim_einzelabruf_bleibt_stand_unbekannt_mit_text(self):
         self.lesen.fehler[("anna", NAECHSTE)] = "MensaMax nicht eindeutig erreichbar."
         seite = self.seite(test_api.ELTERN, "handy", adresse="#/woche/2026-12-09")
-        seite.get_by_role("button", name="Essen von Anna am 08.12.2026 neu abrufen").click()
+        seite.get_by_role("button", name="Essen von Anna & Ben am 08.12.2026 neu abrufen").click()
         seite.locator("main").get_by_text("mit Problemen").first.wait_for()  # Text am Knopf, nicht nur Farbe
         self.assertIn("Stand unbekannt", seite.locator("main").inner_text())
         self.assertEqual(self.essen("anna", "2026-12-08", "2026-12-07")["status"], "unbekannt")  # nie "nicht bestellt"
@@ -1234,12 +1248,12 @@ class MensaMaxImBrowser(MensaMaxBasis):
     def test_ergebnis_des_einzelabrufs_bleibt_in_der_uebersicht_beim_kind_sichtbar(self):
         # Review PR #14 (Codex-Skill): Auch wenn der Hinweis verschwindet, steht die Rückmeldung am selben Ort.
         seite = self.seite(test_api.ELTERN, "handy", adresse="#/woche/2026-12-09")
-        seite.get_by_role("button", name="Essen von Anna am 08.12.2026 neu abrufen").click()
-        seite.get_by_role("button", name="Essen von Anna am 08.12.2026 neu abrufen").wait_for(state="detached")
-        ergebnis = seite.locator("#inhalt").get_by_text("abgerufen für die Woche ab 07.12.2026 (Kinder: 1)")
+        seite.get_by_role("button", name="Essen von Anna & Ben am 08.12.2026 neu abrufen").click()
+        seite.get_by_role("button", name="Essen von Anna & Ben am 08.12.2026 neu abrufen").wait_for(state="detached")
+        ergebnis = seite.locator("#inhalt").get_by_text("abgerufen für die Woche ab 07.12.2026 (Kinder: 2)")
         ergebnis.first.wait_for()
         self.assertEqual(ergebnis.count(), 1)  # nur am angeklickten Tag, nicht an allen Tagen der Woche
-        self.assertIn("Anna", seite.locator("#inhalt .hinweis", has_text="abgerufen für die Woche").inner_text())
+        self.assertIn("Anna & Ben", seite.locator("#inhalt .hinweis", has_text="abgerufen für die Woche").inner_text())
         self.assertLessEqual(seite.evaluate("document.documentElement.scrollWidth"), GROESSEN["handy"][0])
 
     def test_ergebnis_des_kalenderabrufs_bleibt_am_ausgangspunkt_sichtbar(self):
@@ -1320,7 +1334,7 @@ class MensaMaxImBrowser(MensaMaxBasis):
     def test_fokus_bleibt_in_der_uebersicht_nach_dem_einzelabruf(self):
         # Review PR #14 (Codex-Skill, Runde 3): Der Knopf verschwindet (Wert bekannt); der Fokus fällt nicht auf den Seitenkörper.
         seite = self.seite(test_api.ELTERN, "pc", adresse="#/woche/2026-12-09")
-        knopf = seite.get_by_role("button", name="Essen von Anna am 08.12.2026 neu abrufen")
+        knopf = seite.get_by_role("button", name="Essen von Anna & Ben am 08.12.2026 neu abrufen")
         knopf.focus()
         seite.keyboard.press("Enter")
         knopf.wait_for(state="detached")

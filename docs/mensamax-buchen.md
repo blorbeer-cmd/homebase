@@ -72,6 +72,25 @@ Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, sti
   Zusätze wie „einschließlich der Folgetermine“, neue Formulierungen) wird abgebrochen; die Meldung nennt dann den
   Wortlaut der Frage (lokal gespeichert, vor dem Weitergeben Namen entfernen). Der echte Wortlaut von MensaMax ist
   noch unbekannt; die erste echte Buchung zeigt, ob die Liste erweitert werden muss.
+- **Meldung im Fenster der Seite** (kein Browserdialog): Nach Ablauf der Bestellfrist fragt MensaMax beim Stornieren „Die
+  Bestellfrist ist bereits abgelaufen, eine erneute Bestellung für diesen Tag ist nicht mehr möglich. Wollen Sie diese
+  Bestellung tatsächlich löschen?“ (Ja/Nein, gesehen am 14.12.2026). Ohne weitere Bestätigung wählt homebase „Nein“ und
+  meldet „Bestellfrist in MensaMax abgelaufen“; der Tag bleibt bestellt, und das Essensfenster bietet „Trotzdem abbestellen“
+  an. „Ja“ wählt homebase nur nach dieser eigenen Bestätigung mit der Warnung „Danach ist kein erneutes Bestellen für diesen
+  Tag möglich“ (Entscheidung des Nutzers vom 14.12.2026), nur beim Abbestellen und nur bei genau dem vollständigen Wortlaut
+  dieser Meldung. Meldungsfenster ist das nächste umgebende Dialogelement (`dialog`, `role=dialog`, `role=alertdialog`) oder
+  schwebende Element der ersten sichtbaren Meldung (ausgeblendete Vorlagen zählen nicht; weitere sichtbare Meldungen müssen im selben Fenster stehen); darin dürfen nur die Knöpfe „Ja“ und „Nein“ stehen. Jedes weitere umgebende Fenster bis zur Seite muss
+  denselben Text und dieselben zwei Knöpfe haben, sonst gilt ein Zusatz außen (z. B. „gilt für alle Bestellungen der Woche“)
+  als unbekannt. Geprüft wird der ganze Text, geklickt wird nur im Meldungsfenster. Ist das Fenster nicht eindeutig, klickt
+  homebase nichts und stoppt den Lauf. Steht vor einem Klick noch eine Rückfrage offen (z. B. eines früheren Tages, die nach „Nein“
+  stehen blieb), sendet homebase ab dann nichts mehr; so gehört jede Meldung nach einem Klick zu genau diesem Tag. „Trotzdem“ gilt nur für die Tage, für die homebase gewarnt hat: Die Warnung nennt
+  diese Tage, und der Server nimmt die Freigabe nur für bestätigte Tage beim Abbestellen an (Feld `trotz_frist`, Liste von
+  Daten); an jedem anderen Tag wählt homebase weiter „Nein“. Nach „Ja“ ohne Änderung in MensaMax empfiehlt homebase kein weiteres
+  „Trotzdem abbestellen“, sondern einen Blick in MensaMax. Ist die Bestellfrist im Profil hinterlegt und für den Tag schon vorbei, steht die Warnung in jedem
+  Abbestellweg (Essenssymbol, „Tag bearbeiten“, Zeitraum) gleich in der ersten Bestätigung. Dafür muss
+  die Abbestellfrist später liegen als die Bestellfrist, sonst sendet homebase gar nicht erst. Andere Meldungen mit
+  „Wollen Sie …“ schließt homebase immer mit „Nein“, nennt ihren Wortlaut und sendet danach im ganzen Lauf nichts mehr (wie
+  bei einer unbekannten Bestätigungsfrage).
 - Die Bestell- bzw. Abbestellfrist gilt im Augenblick des Sendens: Sie wird unmittelbar vor dem Speichern von „gesendet“
   je Kind und Tag erneut geprüft; ein inzwischen abgelaufener Tag wird mit Grund übersprungen.
 - Ändert sich nach dem Senden ein nicht gewählter Tag, gilt nichts als bestätigt (alles `unklar`, mit Warnung). Ein
