@@ -2,6 +2,16 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Essen schneller bestellen und abbestellen
+
+**Auftrag vom 14.12.2026** (Nutzer, nach Tests mit echtem MensaMax: „Mache alles auf einmal“): „null“ unter Datenstand →
+MensaMax beheben; der Abruf beim Datenstand soll die angezeigte Woche abrufen; Bestellen und Abbestellen auch bei unklarem
+Stand direkt anbieten (homebase liest vorher selbst nach); ein Abruf-Knopf statt einem je Kind; für beide Kinder zugleich mit
+einer Bestätigung („bist du sicher“ reicht); weniger Text im Fenster „Tag bearbeiten“ (kein „bei echtem MensaMax“, keine
+fehlende Abbestellfrist); Organisieren → Essen kompakter. Die Ursache von „Nicht abbestellt: MensaMax zeigt nach dem Senden
+keine Änderung“ wird getrennt geklärt (braucht einen Blick in MensaMax bzw. das Protokoll auf dem Server). Nur Simulatoren und
+erfundene Daten. Abschluss als Draft-PR.
+
 ## Fixes und Seitencheck aus LunchLoop übernehmen
 
 **Auftrag vom 09.12.2026** (Nutzer: „Ja, mache beides“ auf den Vorschlag, Fixes und Seitencheck aus LunchLoop nach homebase zu
