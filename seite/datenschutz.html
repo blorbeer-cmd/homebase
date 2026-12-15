@@ -16,9 +16,14 @@
     <h2>Welche Daten homebase liest</h2>
     <p>homebase erhält von Google nur zwei Leserechte: die Termine der freigegebenen Kalender lesen
       und die Liste dieser Kalender lesen. homebase legt keine Termine an, ändert keine und löscht
-      keine in Google. Gespeichert werden je Termin nur Titel, Beginn und Ende, Kalender, die
-      zugeordneten Familienmitglieder und ob der Termin privat ist. Beschreibung, Ort und
-      Gästelisten speichert homebase nicht.</p>
+      keine in Google. Gespeichert werden je Termin: Titel, Beginn und Ende bzw. Datum, ob die
+      Endzeit offen ist, Kalender, die zugeordneten Familienmitglieder (aus den Gast-Adressen der
+      Familie), ob der Termin privat ist, ob er als „beschäftigt“ gilt, und der Link zum Termin in
+      Google. Bei abgesagten Terminen einer Serie werden Titel, Datum und Uhrzeit des ausgefallenen
+      Termins gespeichert. Statt der Google-Kennung speichert homebase nur einen daraus
+      berechneten Prüfwert. Beschreibung, Ort, Gästelisten und Adressen fremder Gäste speichert
+      homebase nicht. Zu jedem Abruf wird außerdem protokolliert, wann er lief, welcher Kalender
+      gelesen wurde, wie viele Termine es waren und welcher Fehler gegebenenfalls auftrat.</p>
 
     <h2>Wofür die Daten genutzt werden</h2>
     <p>Ausschließlich, um unserer Familie ihre eigenen Termine anzuzeigen und Überschneidungen etwa
@@ -26,15 +31,22 @@
       KI-Modellen mit diesen Daten.</p>
 
     <h2>Wo die Daten gespeichert werden</h2>
-    <p>Auf einem eigenen Rechner bei uns zu Hause. Gespeichert wird nur der jeweils letzte Stand;
-      jeder Abruf ersetzt ihn. Auch der Google-Zugang liegt nur auf diesem
-      Rechner. Daten zu einem Kalender, der nicht mehr gelesen wird, löscht homebase spätestens
-      nach einem Jahr.</p>
+    <p>Auf einem eigenen Rechner bei uns zu Hause. Dort wird nur der jeweils letzte Stand
+      gespeichert; jeder Abruf ersetzt ihn. Auch der Google-Zugang liegt nur auf diesem Rechner.
+      Termine eines Kalenders, der nicht mehr gelesen wird, löscht homebase dort spätestens nach
+      einem Jahr. Das Abrufprotokoll wird nach einem Jahr gelöscht.</p>
+    <p>Damit homebase auch ohne Netz den letzten Stand zeigen kann, merken sich die Geräte unserer
+      Familie die zuletzt angezeigten Ansichten im Browser. Unterwegs geschieht das nur, wenn es auf
+      dem Gerät eingeschaltet ist. Diese Kopie wird beim Abmelden, bei abgelaufener Anmeldung und
+      spätestens nach 7 Tagen gelöscht und beim nächsten Laden durch den aktuellen Stand ersetzt.</p>
 
     <h2>Weitergabe</h2>
-    <p>homebase gibt keine Daten an Dritte weiter und verkauft keine Daten. Greifen Familienmitglieder
-      von unterwegs zu, läuft die Verbindung verschlüsselt über einen Dienst, der nur den Zugang
-      absichert und die Daten nicht auswertet.</p>
+    <p>homebase verkauft keine Daten und gibt sie nicht zu eigenen Zwecken Dritter weiter. Greifen
+      Familienmitglieder von unterwegs zu, läuft die Verbindung über Cloudflare (Cloudflare Tunnel
+      und Cloudflare Access). Cloudflare sichert den Zugang ab und leitet die Seiten weiter; dabei
+      wird die Verbindung bei Cloudflare entschlüsselt, sodass Cloudflare die angezeigten Inhalte,
+      auch Termine, technisch verarbeitet. Zu Hause im eigenen Netz geht die Verbindung direkt vom
+      Gerät an unseren Rechner, ohne Cloudflare.</p>
 
     <h2>Google API Services User Data Policy</h2>
     <p>Die Nutzung und Übertragung von Daten, die homebase über Google-APIs erhält, hält sich an die
@@ -46,7 +58,9 @@
     <p>Der Zugriff lässt sich jederzeit im eigenen Google-Konto unter
       <a href="https://myaccount.google.com/connections">Drittanbieter-Apps und -Dienste</a>
       entziehen. In homebase lassen sich der Google-Zugang und einzelne Kalender jederzeit
-      entfernen; die Termine eines entfernten Kalenders löscht homebase sofort.</p>
+      entfernen; die Termine eines entfernten Kalenders löscht homebase auf unserem Rechner sofort.
+      Kopien im Browser eines Geräts verschwinden beim nächsten Laden mit Netz, spätestens nach
+      7 Tagen.</p>
 
     <footer>
       <a href="index.html">Zur Startseite</a> · Stand: Dezember 2026
