@@ -1558,7 +1558,7 @@ class Anfrage(BaseHTTPRequestHandler):
                 raise ValueError("Termine und Abwesenheiten der Erwachsenen kommen aus dem Kalender. "
                                  "Neue Ausnahmen gibt es nur für Kinder.")
             anfrage_id = eingabe.get("anfrage_id")
-            if speichern and (not isinstance(anfrage_id, str) or not 8 <= len(anfrage_id) <= 64 or "#" in anfrage_id):
+            if speichern and (not isinstance(anfrage_id, str) or not 8 <= len(anfrage_id) <= 64):
                 raise ValueError("Anfrage-Kennung fehlt.")
             # Gespeichert wird nur, was die bestätigte Vorschau gezeigt hat (Kennzeichen ihrer Folgen).
             bestaetigt = eingabe.get("vorschau_stand")

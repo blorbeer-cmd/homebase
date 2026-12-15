@@ -132,7 +132,8 @@ CREATE TABLE IF NOT EXISTS ausnahmen (
     anfrage_id TEXT UNIQUE,
     inhalt TEXT NOT NULL,
     erstellt TEXT NOT NULL,
-    geloescht TEXT
+    geloescht TEXT,
+    gruppe TEXT
 );
 """
 
@@ -185,7 +186,8 @@ class Speicher:
                 db.execute(befehl)
             # Frühere Stände dieses Branches ohne Quellenangabe: Spalte ergänzen (leere Quelle passt zu nichts).
             for tabelle, spalte in (("abruf_essen", "konto"), ("abruf_guthaben", "konto"), ("abruf_kalender", "quelle"),
-                                    ("abruf_kalender", "unklar"), ("abruf_kalender", "entfaellt")):
+                                    ("abruf_kalender", "unklar"), ("abruf_kalender", "entfaellt"),
+                                    ("ausnahmen", "gruppe")):  # gruppe: Anfrage einer Ausnahme für mehrere Kinder
                 if spalte not in {z[1] for z in db.execute(f"PRAGMA table_info({tabelle})")}:
                     db.execute(f"ALTER TABLE {tabelle} ADD COLUMN {spalte} TEXT")
             stand = db.execute("SELECT wert FROM meta WHERE schluessel = 'schema'").fetchone()
@@ -640,17 +642,17 @@ class Speicher:
 
     def ausnahmen_anlegen(self, ausnahmen: list[dict], anfrage_id: str, jetzt: datetime) -> tuple[list[str], bool, dict]:
         """Legt eine oder mehrere Ausnahmen (z. B. dieselbe für beide Kinder) gemeinsam an: alle oder keine. Dieselbe
-        Anfrage-Kennung erzeugt nie eine zweite Ausnahme; die erste trägt die Kennung, weitere die Kennung mit „#<Nummer>“."""
+        Anfrage-Kennung erzeugt nie eine zweite Ausnahme. Die erste trägt die Kennung, alle gehören über die Spalte „gruppe“ zu ihr;
+        weitere haben keine eigene Kennung, damit sie mit keiner früher gespeicherten Kennung zusammenstoßen."""
         if not ausnahmen:
             raise ValueError("Keine Ausnahme angegeben.")
         with self.sperre:
-            ids = []
             with self._verbindung() as db:
-                while zeile := db.execute("SELECT id FROM ausnahmen WHERE anfrage_id = ?",
-                                          (f"{anfrage_id}#{len(ids)}" if ids else anfrage_id,)).fetchone():
-                    ids.append(zeile[0])
-            if ids:
-                return ids, False, self.daten()
+                erste = db.execute("SELECT id FROM ausnahmen WHERE anfrage_id = ?", (anfrage_id,)).fetchone()
+                weitere = db.execute("SELECT id FROM ausnahmen WHERE gruppe = ? AND anfrage_id IS NULL ORDER BY rowid",
+                                     (anfrage_id,)).fetchall() if erste else []
+            if erste:
+                return [erste[0], *(w[0] for w in weitere)], False, self.daten()
             eintraege = [{**a, "id": f"x{secrets.token_hex(6)}"} for a in ausnahmen]
             roh = self.roh()
             roh["ausnahmen"].extend(eintraege)
@@ -658,8 +660,8 @@ class Speicher:
             zeit = jetzt.isoformat(timespec="seconds")
             with self._verbindung() as db:
                 for i, eintrag in enumerate(eintraege):
-                    db.execute("INSERT INTO ausnahmen (id, anfrage_id, inhalt, erstellt) VALUES (?, ?, ?, ?)",
-                               (eintrag["id"], anfrage_id if i == 0 else f"{anfrage_id}#{i}", json.dumps(eintrag), zeit))
+                    db.execute("INSERT INTO ausnahmen (id, anfrage_id, inhalt, erstellt, gruppe) VALUES (?, ?, ?, ?, ?)",
+                               (eintrag["id"], anfrage_id if i == 0 else None, json.dumps(eintrag), zeit, anfrage_id))
             return [e["id"] for e in eintraege], True, geprueft
 
     def sim_buchen(self, kind: str, datum: str, anfrage_id: str, jetzt: datetime) -> None:

@@ -144,6 +144,26 @@ class SpeicherTest(unittest.TestCase):
         self.assertFalse(neu_gestartet.ausnahme_loeschen(neue_id, JETZT))
         self.assertNotIn(neue_id, [a["id"] for a in speicher.Speicher(self._ordner.name, self.basis).daten()["ausnahmen"]])
 
+    def test_mehrere_kinder_stossen_nicht_mit_frueheren_anfrage_kennungen_zusammen(self):
+        # Review PR #48: Eine Datenbank aus der Zeit vor „mehrere Kinder“ (ohne Spalte gruppe) mit beliebigen früheren Kennungen,
+        # auch mit „#“. Eine neue Anfrage für zwei Kinder darf daran nicht scheitern und bleibt wiederholbar.
+        s = speicher.Speicher(self._ordner.name, self.basis)
+        alt = {"art": "essen_verzicht", "kind": "jonas", "datum": "2026-12-04"}
+        alt_ids = [s.ausnahme_anlegen(alt, kennung, JETZT)[0] for kennung in ("review-legacy#1", "review-legacy#2")]
+        with closing(sqlite3.connect(Path(self._ordner.name) / speicher.DATEI)) as db, db:
+            if "gruppe" in {z[1] for z in db.execute("PRAGMA table_info(ausnahmen)")}:
+                db.execute("ALTER TABLE ausnahmen DROP COLUMN gruppe")
+        s = speicher.Speicher(self._ordner.name, self.basis)  # Neustart ergänzt die Spalte
+        krank = {"art": "krank", "datum": "2026-12-02"}
+        ids, angelegt, d = s.ausnahmen_anlegen([{**krank, "kind": "mila"}, {**krank, "kind": "jonas"}], "review-legacy", JETZT)
+        self.assertTrue(angelegt)
+        self.assertEqual({a["kind"] for a in d["ausnahmen"] if a["id"] in ids}, {"mila", "jonas"})
+        self.assertEqual(s.ausnahmen_anlegen([{**krank, "kind": "mila"}, {**krank, "kind": "jonas"}], "review-legacy", JETZT)[:2],
+                         (ids, False))
+        # Die früheren Einträge bleiben unberührt und gehören zu keiner Gruppe.
+        self.assertEqual(s.ausnahme_anlegen(alt, "review-legacy#1", JETZT)[:2], (alt_ids[0], False))
+        self.assertEqual(len(speicher.Speicher(self._ordner.name, self.basis).daten()["ausnahmen"]), len(d["ausnahmen"]))
+
     def test_ungueltige_aenderung_wird_nicht_gespeichert(self):
         s = speicher.Speicher(self._ordner.name, self.basis)
         vorher = s.roh()
@@ -233,9 +253,6 @@ class PlanenApi(ServerTest):
         with self.assertRaises(daten.DatenFehler):
             self.zustand.speicher.ausnahmen_anlegen([{"art": "krank", "kind": "mila", "datum": "2026-12-02"},
                                                      {"art": "krank", "kind": "niemand", "datum": "2026-12-02"}], "ui-beide-03", JETZT)
-        # Die Kennung mit „#“ ist den weiteren Kindern einer Anfrage vorbehalten.
-        self.json("POST", "/api/ausnahmen", {"ausnahme": {"art": "krank", "kind": "mila", "von": "2026-12-02", "bis": "2026-12-02"},
-                                             "anfrage_id": "ui-beide-01#1"}, status=400)
         self.assertEqual(self.json("GET", "/api/planung")["ausnahmen"], vorher)
 
     def test_ausnahme_vorschau_anlegen_wirkt_und_ist_wiederholbar(self):
