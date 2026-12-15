@@ -102,3 +102,15 @@ def ausnahme_tage_waehlen(seite, von: str, bis: str | None = None) -> None:
     antippen(von)
     if bis and bis != von:
         antippen(bis)
+
+
+def ausnahme_kinder_waehlen(seite, *kinder: str) -> None:
+    """Formular „Ausnahme eintragen“: genau diese Kinder ankreuzen (Feld „Wer?“ mit Kästchen je Kind)."""
+    seite.locator("#a-wer input[type=checkbox]").first.wait_for()
+    for box in seite.locator("#a-wer input[type=checkbox]").all():
+        box.set_checked(box.get_attribute("value") in kinder)
+
+
+def ausnahme_kinder(seite) -> str:
+    """Formular „Ausnahme eintragen“: angekreuzte Kinder, durch Komma getrennt."""
+    return ",".join(b.get_attribute("value") for b in seite.locator("#a-wer input[type=checkbox]").all() if b.is_checked())

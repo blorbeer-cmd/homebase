@@ -1557,9 +1557,19 @@ class Anfrage(BaseHTTPRequestHandler):
             eingabe = self._koerper()
             if not isinstance(eingabe, dict) or not isinstance(eingabe.get("ausnahme"), dict):
                 raise ValueError("Bitte eine Ausnahme angeben.")
-            ausnahme = ausnahme_eingabe(eingabe["ausnahme"])
+            felder = dict(eingabe["ausnahme"])
+            # Dieselbe Ausnahme für mehrere Kinder („Beide“): je Kind ein Eintrag, gemeinsam geprüft und gespeichert.
+            kinder = felder.pop("kinder", None)
+            ausnahme = ausnahme_eingabe(felder)
+            if kinder is not None:
+                if ("kind" in ausnahme or not isinstance(kinder, list) or len(kinder) < 2 or len(kinder) > 20
+                        or any(not isinstance(k, str) for k in kinder) or len(set(kinder)) != len(kinder)):
+                    raise ValueError("Bitte die Kinder der Ausnahme wählen.")
+                ausnahmen = [{**ausnahme, "kind": k} for k in kinder]
+            else:
+                ausnahmen = [ausnahme]
             # Neue Ausnahmen nur für Kinder; Termine der Erwachsenen kommen aus dem Kalender (alte Einträge wirken weiter).
-            if ausnahme.get("art") not in KINDER_ARTEN or "kind" not in ausnahme or "person" in ausnahme:
+            if ausnahme.get("art") not in KINDER_ARTEN or any("kind" not in a for a in ausnahmen) or "person" in ausnahme:
                 raise ValueError("Termine und Abwesenheiten der Erwachsenen kommen aus dem Kalender. "
                                  "Neue Ausnahmen gibt es nur für Kinder.")
             anfrage_id = eingabe.get("anfrage_id")
@@ -1578,12 +1588,12 @@ class Anfrage(BaseHTTPRequestHandler):
                     return self._json(HTTPStatus.OK, {"id": vorhanden, "angelegt": False, "vorschau": None})
             vorher = z.daten
             roh = z.speicher.roh()
-            roh["ausnahmen"].append({**ausnahme, "id": "vorschau"})
+            roh["ausnahmen"].extend({**a, "id": f"vorschau-{i}"} for i, a in enumerate(ausnahmen))
             try:
                 nachher = daten_modul.pruefen(roh)
             except daten_modul.DatenFehler as fehler:
                 return self._fehler(HTTPStatus.BAD_REQUEST, meldung_ohne_ort(fehler))
-            neu = next(a for a in nachher["ausnahmen"] if a["id"] == "vorschau")
+            neu = next(a for a in nachher["ausnahmen"] if a["id"] == "vorschau-0")  # alle Kinder haben dieselben Tage
             tage = ansicht.ausnahme_tage(neu)
             if not all(ERSTES_DATUM <= t <= LETZTES_DATUM for t in tage):
                 return self._fehler(HTTPStatus.BAD_REQUEST, "Datum liegt außerhalb des erlaubten Bereichs.")
@@ -1599,9 +1609,9 @@ class Anfrage(BaseHTTPRequestHandler):
                     "fehler": "Die Folgen haben sich seit der Vorschau geändert (z. B. auf einem anderen Gerät). "
                               "Es wurde nichts gespeichert. Bitte die neue Vorschau prüfen und erneut speichern.",
                     "vorschau": vorschau, "vorschau_stand": stand})
-            ausnahme_id, angelegt, z.daten = z.speicher.ausnahme_anlegen(ausnahme, anfrage_id, z.jetzt())
+            ids, angelegt, z.daten = z.speicher.ausnahmen_anlegen(ausnahmen, anfrage_id, z.jetzt())
         return self._json(HTTPStatus.CREATED if angelegt else HTTPStatus.OK,
-                          {"id": ausnahme_id, "angelegt": angelegt, "vorschau": vorschau if angelegt else None})
+                          {"id": ids[0], "ids": ids, "angelegt": angelegt, "vorschau": vorschau if angelegt else None})
 
     def _bestell_paare(self, eingabe, extra: set[str] = frozenset()) -> list[tuple[str, date]]:
         """Kind-Tag-Paare aus einem Zeitraum (kinder, von, bis, wochentage) oder einer Auswahl (tage)."""
