@@ -86,7 +86,9 @@ Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, sti
   stehen blieb), sendet homebase ab dann nichts mehr; so gehört jede Meldung nach einem Klick zu genau diesem Tag. „Trotzdem“ gilt nur für die Tage, für die homebase gewarnt hat: Die Warnung nennt
   diese Tage, und der Server nimmt die Freigabe nur für bestätigte Tage beim Abbestellen an (Feld `trotz_frist`, Liste von
   Daten); an jedem anderen Tag wählt homebase weiter „Nein“. Nach „Ja“ ohne Änderung in MensaMax empfiehlt homebase kein weiteres
-  „Trotzdem abbestellen“, sondern einen Blick in MensaMax. Ist die Bestellfrist im Profil hinterlegt und für den Tag schon vorbei, steht die Warnung in jedem
+  „Trotzdem abbestellen“, sondern einen Blick in MensaMax. Nach jedem Klick wartet homebase bis zu 10 Sekunden, bis die Zelle den neuen Stand zeigt oder diese Meldung erscheint (MensaMax
+  lädt die Seite dazwischen neu, über das Internet auch länger als 2,5 Sekunden; gesehen am 15.12.2026). Hat MensaMax für ein Kind und einen Tag schon einmal so nachgefragt (Protokoll: abbestellen, nicht gebucht, Grund
+  „Bestellfrist in MensaMax abgelaufen“), gilt die Bestellfrist dort auch ohne Eintrag im Profil als vorbei. Maßgeblich ist der letzte Abbestellversuch je Kind und Tag; blieb danach ein „Ja“ ohne Wirkung, gibt es keine weitere Empfehlung dazu. Ist die Bestellfrist im Profil hinterlegt und für den Tag schon vorbei, steht die Warnung in jedem
   Abbestellweg (Essenssymbol, „Tag bearbeiten“, Zeitraum) gleich in der ersten Bestätigung. Dafür muss
   die Abbestellfrist später liegen als die Bestellfrist, sonst sendet homebase gar nicht erst. Andere Meldungen mit
   „Wollen Sie …“ schließt homebase immer mit „Nein“, nennt ihren Wortlaut und sendet danach im ganzen Lauf nichts mehr (wie
