@@ -46,6 +46,8 @@ nachts und auf Knopfdruck (`DEVELOPMENT_GUIDELINES.md`, Abschnitt 4).
   im Service Worker, letzter Stand im Browserspeicher)
 - `docs/windows-prototyp.md`: Bedienung des Prototyps (nur für Betriebsaufträge)
 - `docs/manual-pr-review.md`: Ablauf für Review und Merge
+- `seite/`, `docs/google-produktion.md`: öffentliche Startseite und Datenschutzerklärung für die Google-App
+  (GitHub Pages, Ablauf `seite.yml`), damit sie im Status „In Produktion“ läuft
 - `scripts/`: Prüfbefehl
 - `.github/`: CI, PR-Vorlage; `image.yml` veröffentlicht nach jedem grünen Merge auf `main` das
   Image in der GitHub Container Registry (Server-Betrieb: Home-Lab-Repo, ADR 0006)
