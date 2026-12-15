@@ -85,9 +85,9 @@ Eine neue App steht in der Google Auth Platform (Bereich „Zielgruppe“) im St
 | **Test** (Standard) | Der Zugang **verfällt nach etwa 7 Tagen**. Danach schlagen die Tests mit „Google-Zugang abgelaufen oder widerrufen“ fehl; der nächtliche Lauf wird rot. | Alle 7 Tage erneuern (siehe unten). |
 | **In Produktion** | Der Zugang verfällt nicht nach 7 Tagen. Google verlangt dafür im Bereich „Branding“ **öffentlich erreichbare Adressen für Startseite und Datenschutzerklärung**. Ohne sie lässt sich die App nicht auf „In Produktion“ stellen und bleibt im Status „Test“. | Einmalig zwei Seiten bereitstellen. |
 
-Die Seiten gehören nicht zu homebase und enthalten keine Daten (ein Absatz genügt: nur ein
-Testkonto, nur erfundene Termine). Ob und wo der Nutzer sie veröffentlicht, entscheidet er; homebase
-selbst wird dadurch nicht erreichbar. Wer das nicht möchte, bleibt im Status „Test“ und erneuert
+Die Seiten liegen im Ordner `seite/` und werden über GitHub Pages veröffentlicht; sie enthalten
+keine Daten, homebase selbst wird dadurch nicht erreichbar. Schritte:
+[`google-produktion.md`](google-produktion.md). Wer das nicht möchte, bleibt im Status „Test“ und erneuert
 den Zugang. Der nächtliche Lauf ist dann nur in den ersten Tagen nach der Erneuerung grün.
 
 **Zugang erneuern** (am PC des Nutzers, nur das Secret `HOMEBASE_GOOGLE_TEST_ZUGANG` ändert sich):
