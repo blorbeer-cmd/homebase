@@ -277,8 +277,8 @@ Voraussetzung: Python 3.12 und die Pakete aus `requirements.txt` (wie beim Proto
    Warnhinweis; für die eigene Familie über „Erweitert“ fortfahren. Die Cloud Console heißt dort
    inzwischen „Google Auth Platform“ (Branding, Zielgruppe, Clients, Datenzugriff); „In Produktion“
    verlangt URLs für Startseite und Datenschutzerklärung, sonst bleibt es beim Status „Test“ (Zugang
-   verfällt nach etwa 7 Tagen). Einzelheiten: [`google-testkonto.md`](google-testkonto.md), Abschnitt
-   „Status ‚Test‘ oder ‚In Produktion‘“.
+   verfällt nach etwa 7 Tagen). Beide Seiten liegen im Repo unter `seite/`; Schritte zum
+   Veröffentlichen und Umstellen: [`google-produktion.md`](google-produktion.md).
 3. Anmeldedaten → „OAuth-Client-ID“ → Typ **Desktop-App** → JSON herunterladen.
 4. In PowerShell im Repo-Ordner:
 
