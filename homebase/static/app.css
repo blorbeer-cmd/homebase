@@ -1093,6 +1093,9 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
   .handy-essen-bestellen { margin-top: var(--space-3); }
   /* Auf 320 px bleiben die Tage mit 308 px Raster mindestens 44 px breit (Seitenrand 12 px, Raster darf 6 px hinein). */
   .zeitraum-monat { margin: 0 -6px; padding: 0; border: 0; }
+  /* Nur das Raster darf in den Rand: Beschriftung, Anzeige und Hinweis stehen bündig mit den anderen Feldern (14.12.2026). */
+  .zeitraum-monat > :is(legend, .zeitraum-anzeige, .handy-monatskopf, p) { padding-inline: 6px; }
+  .zeitraum-monat > legend { font-weight: 600; margin-bottom: var(--space-1); }
   .zeitraum-monat .handy-monatskopf h3 { flex: 1; margin: 0; font-size: 0.9375rem; }
   .zeitraum-anzeige { margin: 0 0 var(--space-1); font-weight: 600; }
   .zeitraum-monat .handy-monatstage { touch-action: pan-y pinch-zoom; user-select: none; }
@@ -1173,6 +1176,12 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
 @media (max-width: 759px) { .nur-pc { display: none; } }
 
 /* Essen eines Tages für alle Kinder (Dialog aus der Handy-Woche) */
+/* Schnell bestellen/abbestellen (14.12.2026): eine Bestätigung im Essensfenster */
+.essen-schnell { display: grid; gap: var(--space-3); }
+.essen-schnell > p { margin: 0; display: grid; gap: var(--space-1); }
+.schnell-liste { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-1); }
+.essen-schnell .problem { color: var(--berry); font-weight: 600; }
+.essen-alle { margin: 0 0 var(--space-3); }
 .essen-tag-liste { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .essen-tag-liste > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); }
 .essen-tag-liste > li > span:nth-child(2) { display: grid; }
@@ -1228,3 +1237,4 @@ section[aria-labelledby="ausnahmen-titel"] :is(.form-meldung, .ok-text) { min-he
 .ausnahme-folgen .actions { flex-wrap: wrap; margin-top: var(--space-2); }
 .ausnahmen-filter > .problem { grid-column: 1 / -1; margin: 0; color: var(--berry); font-weight: 600; }
 .ausnahmen-filter > .problem:empty { display: none; }
+.warnung-frist { display: block; }

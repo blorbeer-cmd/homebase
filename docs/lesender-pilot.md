@@ -160,8 +160,8 @@ nie mehr als eine Stelle: Alle prüfen vor dem Klick den Zustand in MensaMax (ni
 aber nicht untereinander ab.
 
 **Wo?** Organisieren → Essen (einzelne Tage und Zeiträume, mehrere Kinder), „Tag bearbeiten“ und per
-Tipp auf das Essens-Symbol eines Kindes („Bestellen …“ bzw. „Abbestellen …“, öffnet „Tag bearbeiten“
-mit der Vorschau). Eltern und Küchentablet (seit 07.12.2026, gleiche Vorschau und Bestätigung); ohne Anmeldung 401.
+Tipp auf das Essens-Symbol („Bestellen“ bzw. „Abbestellen“ je Kind oder für beide, danach eine Bestätigung im
+selben Fenster; bei unklarem Stand liest homebase die Woche vorher selbst bei MensaMax). Eltern und Küchentablet (seit 07.12.2026, gleiche Vorschau und Bestätigung); ohne Anmeldung 401.
 
 **Ablauf und Zustände** stehen in `docs/mensamax-buchen.md`. Kurz: Vorschau mit Kind, Tagen, Preis und
 Frist, Bestätigen, dann sendet homebase nur diese Tage, liest jeden Tag bei MensaMax erneut und meldet

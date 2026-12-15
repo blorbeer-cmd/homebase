@@ -637,7 +637,7 @@ def bestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime
             zaehler[art] += 1
             preis_tag = eintrag.get("preis_cent") if eintrag else None
             tage.append({"datum": tag_.isoformat(), "titel": datum_lang(tag_), "art": art, "text": text, "preis_cent": preis_tag,
-                         "frist": _frist_text(tag_, "bestellen", jetzt, einst)})
+                         "frist": _frist_text(tag_, "bestellen", jetzt, einst) if grenze is not None else None})
         ergebnis.append({"kind": kind_id, "name": namen[kind_id], "summe_cent": summe, "ohne_preis": ohne_preis,
                          **zaehler, "tage": tage})
     return {
@@ -681,8 +681,13 @@ def _abbestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datet
                 else:
                     summe += preis
             zaehler[art] += 1
+            # Ist die Bestellfrist schon vorbei, fragt MensaMax beim Stornieren nach (danach kein erneutes Bestellen): Die
+            # Bestätigung in homebase nennt das vorher (docs/mensamax-buchen.md).
+            best_grenze = regeln.frist(tag_, einst.bestellen_tage_vorher, einst.bestellen_bis)
             tage.append({"datum": tag_.isoformat(), "titel": datum_lang(tag_), "art": art, "text": text, "preis_cent": preis,
-                         "frist": _frist_text(tag_, "abbestellen", jetzt, einst)})
+                         "frist": _frist_text(tag_, "abbestellen", jetzt, einst) if grenze is not None else None,
+                         "bestellfrist_vorbei": art == "abbestellen" and best_grenze is not None
+                         and regeln.frist_abgelaufen(jetzt, best_grenze)})
         ergebnis.append({"kind": kind_id, "name": namen[kind_id], "summe_cent": summe, "ohne_preis": ohne_preis,
                          **zaehler, "tage": tage})
     return {

@@ -897,8 +897,9 @@ function bannerSetzen(text) {
 // Gesperrt wird jede Bestätigung einer Bestellvorschau (Liste, Zeitraum, Tagesdialog), solange der Stand ungeprüft ist; auch eine
 // Vorschau, die erst später eintrifft. Frei wird sie erst, wenn ein Abruf erfolgreich war. Nur Essensvorschauen: Vorschauen im Profil,
 // bei Ausnahmen oder beim Umplanen haben keinen Bestellstand und bleiben bedienbar (der Server prüft dort selbst).
-const ESSEN_VORSCHAUEN = ".vorschau-platz .vorschau-box, .einzel-bestaetigung";
-const BESTAETIGUNGEN = ".vorschau-platz .vorschau-box .actions .primary, .einzel-bestaetigung .actions .primary";
+const ESSEN_VORSCHAUEN = ".vorschau-platz .vorschau-box, .einzel-bestaetigung, .essen-schnell[data-bestaetigung]";
+const BESTAETIGUNGEN = ".vorschau-platz .vorschau-box .actions .primary, .einzel-bestaetigung .actions .primary, "
+  + ".essen-schnell[data-bestaetigung] .actions .primary";
 function bestaetigungenSperren() {
   if (!zustand.standUngeprueft) return;
   // Jede Vorschau enthält Aussagen zum Bestellstand, auch eine ohne mögliche Aktion: alle kennzeichnen, nicht nur die mit Knopf.
@@ -907,7 +908,7 @@ function bestaetigungenSperren() {
     if (k.disabled) continue;
     k.disabled = true;
     k.dataset.offlineGesperrt = "";
-    vorschauUngeprueft(k.closest(".vorschau-box, .einzel-bestaetigung"));  // nur Essensvorschauen (BESTAETIGUNGEN)
+    vorschauUngeprueft(k.closest(".vorschau-box, .einzel-bestaetigung, .essen-schnell"));  // nur Essensvorschauen (BESTAETIGUNGEN)
   }
 }
 // Ein erfolgreicher Abruf beendet den ungeprüften Zustand. Vorschauen aus dieser Zeit werden dabei nicht wieder freigegeben, sondern
@@ -920,7 +921,8 @@ function standGeprueft() {
 
 // Eine offene Vorschau stammt aus dem zuletzt geprüften Stand. Solange der Stand ungeprüft ist, steht das auch in ihren Zeilen
 // und Zahlen (nicht nur am gesperrten Knopf); sie zeigt nie „nicht bestellt“ oder „nichts bestellt“ als gesichert.
-const VORSCHAU_ZEILEN = "h3.abschnitt, .vorschau-liste > li > .small, .vorschau-liste details li, .einzel-bestaetigung > .small:first-child";
+const VORSCHAU_ZEILEN = "h3.abschnitt, .vorschau-liste > li > .small, .vorschau-liste details li, .einzel-bestaetigung > .small:first-child, "
+  + ".essen-schnell .schnell-text";
 function vorschauUngeprueft(box) {
   if (!box) return;
   // Kein Merker am Behälter: Der Platz im Tagesdialog bekommt später neuen Inhalt; jede Zeile wird einzeln (einmal) gekennzeichnet.
@@ -930,6 +932,10 @@ function vorschauUngeprueft(box) {
     if (z.dataset.ohneHinweis !== undefined || z.matches(".vorschau-laedt, .einzel-laedt")) continue;
     z.dataset.ohneHinweis = z.textContent;
     z.textContent = `${z.textContent} · Stand unbekannt`;
+  }
+  if (box.matches(".essen-schnell") && !box.querySelector(":scope > .vorschau-ungeprueft")) {
+    box.prepend(el("p", { class: "small problem vorschau-ungeprueft", role: "status" },
+      "Stand unbekannt: Die Verbindung war gestört. Bestätigen ist gesperrt; bitte schließen und nach dem Wiederverbinden neu öffnen."));
   }
   if (box.matches(".vorschau-box") && !box.querySelector(":scope > .vorschau-ungeprueft")) {
     box.prepend(el("p", { class: "small vorschau-ungeprueft", role: "status" },
@@ -1239,7 +1245,8 @@ function standSetzen(stand) {
     knopf.addEventListener("click", () => { standInfoOffen = !absatz.hidden; });  // überlebt das Neuzeichnen im Hintergrund
     titel.splice(0, 1, el("div", { class: "titel-zeile" }, titel[0], knopf), absatz);
   }
-  standListe.replaceChildren(...titel, ...gruppenListen, allgemein.length ? el("ul", {}, allgemein.map(zeile)) : null);
+  // replaceChildren schreibt null als Text „null“: nur vorhandene Teile übergeben.
+  standListe.replaceChildren(...titel, ...gruppenListen, ...(allgemein.length ? [el("ul", {}, allgemein.map(zeile))] : []));
 }
 
 // ---------- Abrufe: Kalender und MensaMax (nur Eltern, nur im Lesebetrieb) ----------
@@ -1402,7 +1409,7 @@ function mensaZeilen(s) {
   return zeilen;
 }
 
-// Auswahl und Knöpfe für den MensaMax-Abruf. start() liefert den Montag der ersten Woche (Datenstand: laufende Woche,
+// Auswahl und Knöpfe für den MensaMax-Abruf. start() liefert den Montag der ersten Woche (Datenstand: angezeigte Woche, frühestens die laufende;
 // Essen: angezeigte Woche). praefix bestimmt die Kennungen der Bedienelemente.
 function mensaBereich(praefix, start) {
   const zeitraum = el("select", { id: `${praefix}-zeitraum`, onchange: () => { mensaAnzahl = Number(zeitraum.value); abrufAktualisieren(); } });
@@ -1455,7 +1462,11 @@ function mensaBereich(praefix, start) {
 function mensaEinzel({ kind, kindName, datum, bedarf }) {
   if (!abrufErlaubt()) return null;
   const montag = montagVon(datum);
-  const gleich = () => mensaStatus && mensaStatus.kind === kind && mensaStatus.woche === montag && (mensaStatus.wochen || []).length === 1;
+  // Auch der gemeinsame Abruf aller Kinder, der an diesem Tag gestartet wurde, gilt für den Knopf eines Kindes (z. B. bleibt nach
+  // einem Fehler nur noch der Hinweis dieses Kindes übrig).
+  const gleich = () => mensaStatus && mensaStatus.woche === montag && (mensaStatus.wochen || []).length === 1
+    && ((mensaStatus.kind ?? null) === kind
+      || (kind && (mensaStatus.kind ?? null) === null && mensaEinzelZiel?.kind === null && mensaEinzelZiel.datum === datum));
   if (!wochenAbrufbar(montag) || !(bedarf || gleich())) return null;
   const knopf = abrufIconKnopf(`Essen von ${kindName} am ${datumLang(datum)} neu abrufen`, { "data-fokus": `mensa-neu-${kind}-${datum}` },
     () => {
@@ -1578,7 +1589,17 @@ function mensaAbwarten(sitzung) {
 
 // Beide Abrufe im Datenstand (einmal gebaut, bleiben für die ganze Sitzung in der Seite).
 document.getElementById("stand-kalender").replaceChildren(kalenderBereich("stand-abrufen"));
-document.getElementById("stand-mensa").replaceChildren(mensaBereich("stand-mensa", () => { const h = heuteIso(); return h ? montagVon(h) : null; }));
+// Der Abruf beginnt bei der angezeigten Woche (dazu passt der Datenstand darunter), frühestens bei der laufenden Woche.
+function standMensaStart() {
+  const h = heuteIso();
+  if (!h) return null;
+  const laufend = montagVon(h);
+  const d = zustand.gezeichneteDaten;
+  const tag = d?.start || d?.tag?.datum;  // Woche/Essen: erster Tag; Tag/Heute: der angezeigte Tag
+  const angezeigt = tag ? montagVon(tag) : null;
+  return angezeigt && angezeigt > laufend ? angezeigt : laufend;
+}
+document.getElementById("stand-mensa").replaceChildren(mensaBereich("stand-mensa", standMensaStart));
 
 standKnopf.addEventListener("click", () => {
   if (standHoverOffen) return standOeffnen(false);  // Klick am vorläufig geöffneten Fenster hält es fest
@@ -1642,16 +1663,24 @@ function essenNeuAbrufen(tag, kind) {
     bedarf: kind.essen.status === "unbekannt" || kind.essen.hinweis_art === "mittagessen_pruefen" });
 }
 
+// Gemeinsamer Hinweis mehrerer Kinder: ein Knopf liest die Woche für alle (Wunsch des Nutzers vom 14.12.2026), nicht einer je Kind.
+function essenNeuAbrufenGruppe(tag, gruppe) {
+  const kinder = gruppe.map((x) => tag.kinder.find((k) => k.id === x.kind)).filter((k) => k && !k.essen.in_bearbeitung);
+  if (kinder.length < 2) return kinder.map((k) => essenNeuAbrufen(tag, k));
+  return [mensaEinzel({ kind: null, kindName: namenListe(kinder.map((k) => k.name)), datum: tag.datum, bedarf: true })];
+}
+
 // Rückmeldung eines Einzelabrufs am angeklickten Kind und Tag, auch wenn der Hinweis „Mittagessen prüfen“ inzwischen weg ist
 // (der Wert ist bekannt): Das Ergebnis steht dann weiter an diesem Tag, nicht nur beim Datenstand.
 let mensaEinzelZiel = null;  // {kind, datum, woche} des zuletzt angeklickten „Neu abrufen“
 function mensaErgebnisFuer(tag) {
   const z = mensaEinzelZiel, s = mensaStatus;
   if (!z || z.datum !== tag.datum || !s || s.zustand === "laeuft" || !s.text) return null;
-  if (s.kind !== z.kind || s.woche !== z.woche || (s.wochen || []).length !== 1) return null;
-  const kind = tag.kinder.find((k) => k.id === z.kind);
-  if (!kind || tag.hinweise.some((h) => h.kind === z.kind && h.art === "mittagessen_pruefen")) return null;  // dort steht der Knopf selbst
-  return { kind, text: s.text, fehler: s.zustand === "fehler" };
+  if ((s.kind ?? null) !== z.kind || s.woche !== z.woche || (s.wochen || []).length !== 1) return null;
+  // Ohne Kind (gemeinsamer Knopf) gilt der Abruf für alle Kinder des Tages.
+  const kinder = z.kind ? tag.kinder.filter((k) => k.id === z.kind) : essenKinder(tag);
+  if (!kinder.length || tag.hinweise.some((h) => kinder.some((k) => k.id === h.kind) && h.art === "mittagessen_pruefen")) return null;  // dort steht der Knopf selbst
+  return { kinder, text: s.text, fehler: s.zustand === "fehler" };
 }
 
 // Gleiche Hinweise mehrerer Kinder (gleicher Text, gleicher Grund, gleiche Aktion) stehen einmal, mit allen Namen: Wer beide Kinder
@@ -1672,8 +1701,8 @@ function hinweisListe(tag, kompakt = false, { abruf = true } = {}) {
   if (!tag.hinweise.length && !ergebnis) return null;
   const namen = Object.fromEntries(tag.kinder.map((k) => [k.id, k.name]));
   return el("ul", { class: "hinweise", "aria-label": "Zu klären" },
-    ergebnis ? el("li", { class: "hinweis", "data-kind": ergebnis.kind.id, role: "status" },
-      el("strong", {}, `${ergebnis.kind.name} · Essen neu abgerufen`),
+    ergebnis ? el("li", { class: "hinweis", "data-kind": ergebnis.kinder.map((k) => k.id).join(" "), role: "status" },
+      el("strong", {}, `${namenListe(ergebnis.kinder.map((k) => k.name))} · Essen neu abgerufen`),
       el("span", { class: ergebnis.fehler ? "problem" : null }, ergebnis.text)) : null,
     hinweisGruppen(tag).map((gruppe) => {
       const h = gruppe[0];
@@ -1687,8 +1716,7 @@ function hinweisListe(tag, kompakt = false, { abruf = true } = {}) {
         kompakt && h.vorlaeufig ? el("span", { class: "vorlaeufig" }, "Vorläufig: Kalender veraltet") : null,
         !kompakt && aktion ? el("a", { class: "nav-btn ghost hinweis-aktion", href: `#/organisieren/ausnahmen?${new URLSearchParams(aktion)}` },
           aktion.art === "zustaendigkeit" ? "Wer übernimmt?" : "Ausnahme eintragen") : null,
-        ...(abruf && h.art === "mittagessen_pruefen"
-          ? gruppe.map((x) => essenNeuAbrufen(tag, tag.kinder.find((k) => k.id === x.kind))) : []));
+        ...(abruf && h.art === "mittagessen_pruefen" ? essenNeuAbrufenGruppe(tag, gruppe) : []));
     }));
 }
 
@@ -2730,7 +2758,8 @@ function monatsZeitraum(von, bis, heute, { schluessel = "essen", einzeln = () =>
   for (const feld of [von, bis]) feld.hidden = true;
   zeigen();
   const legende = el("legend", {}, "Zeitraum");
-  const hinweis = el("p", { class: "small muted" }, "Anfang und Ende antippen.");
+  // Beim Zeitraum sagt die Anzeige darüber schon „Anfang antippen“ / „Ende antippen“; nur ein einzelner Tag braucht den Hinweis.
+  const hinweis = el("p", { class: "small muted zeitraum-hinweis", hidden: !einzeln() }, "Tag antippen.");
   const markierung = markiert ? el("p", { class: "small muted handy-rautenlegende" }, "Tag mit Ausnahme") : null;
   const feldmenge = el("fieldset", { class: "zeitraum-monat" }, legende, anzeige,
     el("div", { class: "handy-monatskopf" }, titel, vorher, nachher),
@@ -2745,7 +2774,7 @@ function monatsZeitraum(von, bis, heute, { schluessel = "essen", einzeln = () =>
     if (einzeln() && bis.value !== von.value) setzen(bis, von.value);
     if (einzeln()) wartetAufEnde = false;
     legende.textContent = name || (einzeln() ? "Tag" : "Zeitraum");
-    hinweis.textContent = einzeln() ? "Tag antippen." : "Anfang und Ende antippen.";
+    hinweis.hidden = !einzeln();
     zeigen();
   };
   return feldmenge;
@@ -2784,8 +2813,9 @@ function zeitraumBestellen(daten) {
       : "Alle bestellten Essen im Zeitraum abbestellen, z. B. für Urlaub.";
   };
   erklaeren();
+  // Am Handy nennt der Seitenkopf schon „Zeitraum“: keine zweite Überschrift (Wunsch des Nutzers vom 14.12.2026, kompakter).
   const form = el("form", { class: "einstellungen", novalidate: true, "aria-labelledby": "zeitraum-titel" },
-    el("h2", { id: "zeitraum-titel" }, "Für einen Zeitraum bestellen oder abbestellen"),
+    el("h2", { id: "zeitraum-titel", class: handy ? "visually-hidden" : null }, "Für einen Zeitraum bestellen oder abbestellen"),
     el("fieldset", { class: "segment" }, el("legend", {}, "Aktion"),
       aktionen.map((a) => el("span", { class: "segment-option" }, a.feld, el("label", { for: a.feld.id }, a.text))),
       erklaerungInfo.knopf),
@@ -2856,14 +2886,32 @@ function bestaetigungAus(v) {
   };
 }
 
+// Abbestellen nach Ablauf der Bestellfrist (Entscheidung des Nutzers vom 14.12.2026): MensaMax löscht dann nur nach Rückfrage, und
+// danach geht kein erneutes Bestellen. Jeder Abbestellweg nennt das vor der Bestätigung und sendet erst dann trotz_frist.
+// Liefert die abzubestellenden Tage (Datum), deren Bestellfrist laut Vorschau vorbei ist; nur für diese gilt „Trotzdem abbestellen“.
+function fristTrotz(v, zusaetzlich = []) {
+  if (v?.aktion !== "abbestellen" || !echtGebucht(v)) return [];
+  const abzubestellen = new Set(v.kinder.flatMap((k) => k.tage.filter((t) => t.art === "abbestellen").map((t) => t.datum)));
+  const vorbei = v.kinder.flatMap((k) => k.tage.filter((t) => t.art === "abbestellen" && t.bestellfrist_vorbei).map((t) => t.datum));
+  return [...new Set([...vorbei, ...zusaetzlich.filter((d) => abzubestellen.has(d))])].sort();
+}
+// Warnung mit den betroffenen Tagen: Nur für sie ist das Abbestellen endgültig.
+function fristWarnung(v, tage, cls = "") {
+  const titel = (d) => v.kinder.flatMap((k) => k.tage).find((t) => t.datum === d)?.titel || d;
+  return el("span", { class: `problem warnung-frist ${cls}`.trim() },
+    `Bestellfrist vorbei für ${tage.map(titel).join(", ")}: Danach ist kein erneutes Bestellen für ${tage.length > 1 ? "diese Tage" : "diesen Tag"} möglich.`);
+}
+
 function zeitraumAnzeige(v, anfrage, abbrechen) {
   const meldung = el("p", { class: "form-meldung", role: "alert" });
   const ab = v.aktion === "abbestellen";
-  const knopf = el("button", { type: "button", class: "primary", disabled: !v.anzahl }, `${v.anzahl} Essen ${ab ? "abbestellen" : "bestellen"}`);
+  const trotz = fristTrotz(v);
+  const knopf = el("button", { type: "button", class: "primary", disabled: !v.anzahl },
+    `${v.anzahl} Essen ${trotz.length ? "trotzdem abbestellen" : ab ? "abbestellen" : "bestellen"}`);
   const anfrageId = neueAnfrageId();
   const abbrechenKnopf = el("button", { type: "button", class: "ghost", onclick: abbrechen }, "Abbrechen");
-  knopf.addEventListener("click", () => bestellungAbsenden({ ...anfrage, anfrage_id: anfrageId, bestaetigt: bestaetigungAus(v) },
-    knopf, meldung, v, abbrechenKnopf));
+  knopf.addEventListener("click", () => bestellungAbsenden({ ...anfrage, anfrage_id: anfrageId, bestaetigt: bestaetigungAus(v),
+    ...(trotz.length ? { trotz_frist: trotz } : {}) }, knopf, meldung, v, abbrechenKnopf));
   const preis = (cent, ohne) => `${euro(cent)}${ohne ? ` + ${ohne} ${ohne === 1 ? "Preis" : "Preise"} noch unbekannt` : ""}`;
   return el("div", { class: "vorschau-box" },
     el("h3", { class: "abschnitt" }, `Vorschau: ${v.anzahl} Essen ${ab ? "abbestellen · Erstattung" : "·"} ${preis(v.summe_cent, v.ohne_preis)}`),
@@ -2873,12 +2921,12 @@ function zeitraumAnzeige(v, anfrage, abbrechen) {
       el("span", { class: "small muted" }, ab ? ` (${k.ausgelassen} nicht bestellt, ${k.pruefen} zu prüfen)`
         : ` (${k.bestellt} schon bestellt, ${k.ausgelassen} ohne Essen, ${k.pruefen} zu prüfen)`),
       el("details", {}, el("summary", {}, "Tage anzeigen"),
-        el("ul", {}, k.tage.map((t) => el("li", { class: t.art === "pruefen" ? "neu-offen" : null }, `${t.titel}: ${t.text}`))))))),
-    el("p", { class: "small muted" }, v.frist_regel
-      || `Die ${ab ? "Abbestellfrist" : "Bestellfrist"} ist nicht hinterlegt (Profil → Einstellungen).`),
+        el("ul", {}, k.tage.map((t) => el("li", { class: t.art === "pruefen" ? "neu-offen" : null },
+          `${t.titel}: ${t.text}${trotz.includes(t.datum) && t.art === "abbestellen" ? " · Bestellfrist vorbei, danach kein erneutes Bestellen" : ""}`))))))),
+    v.frist_regel ? el("p", { class: "small muted" }, v.frist_regel) : null,
+    trotz.length ? el("p", { class: "small" }, fristWarnung(v, trotz)) : null,
     meldung, el("div", { class: "actions links" }, knopf, abbrechenKnopf),
-    el("p", { class: "small muted" }, echtGebucht(v) ? `Echtes MensaMax: Bestätigen ${ab ? "bestellt wirklich ab" : "bestellt wirklich"}.`
-      : `Simulation mit Beispieldaten: Es wird nichts bei MensaMax ${ab ? "abbestellt" : "bestellt"}.`));
+    echtGebucht(v) ? null : el("p", { class: "small muted" }, `Simulation mit Beispieldaten: Es wird nichts bei MensaMax ${ab ? "abbestellt" : "bestellt"}.`));
 }
 
 // Bestellantwort lesbar? Sonst ist offen, ob gesendet wurde (Stand unbekannt).
@@ -3106,7 +3154,7 @@ function essenAktion(kind) {
     return zustand.buchen ? { aktion: null, grund: "MensaMax bietet für diesen Tag noch kein Menü an – Bestellen nicht möglich." }
       : { aktion: "bestellen", grund: null };
   }
-  if (e.status === "unbekannt") return { aktion: null, grund: "Stand unbekannt – erst bei MensaMax neu abrufen, dann bestellen oder abbestellen." };
+  if (e.status === "unbekannt") return { aktion: null, grund: "Stand unbekannt – erst neu abrufen." };
   if (e.hinweis_art === "mittagessen_pruefen") return { aktion: null, grund: e.hinweis ? `${e.hinweis}: erst klären, dann bestellen.` : null };
   if (!kind.plan_bekannt) return { aktion: null, grund: "Kein Wochenrhythmus hinterlegt – zum Bestellen erst unter Planen eintragen." };
   // Kita, aber laut Wochenrhythmus oder Ausnahme kein Essen („isst nicht mit“): Bestellen erst nach Änderung des Plans.
@@ -3207,7 +3255,8 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
         let e;
         try {
           e = await api("/api/essen/bestellen", { method: "POST",
-            body: JSON.stringify({ ...anfrage, anfrage_id: anfrageId, bestaetigt: bestaetigungAus(v) }) });
+            body: JSON.stringify({ ...anfrage, anfrage_id: anfrageId, bestaetigt: bestaetigungAus(v),
+              ...(fristTrotz(v).length ? { trotz_frist: fristTrotz(v) } : {}) }) });
           if (!bestellantwortLesbar(e)) throw new Verbindungsfehler("Rückmeldung nicht lesbar.");
         } catch (fehler) {
           if (sitzung !== zustand.sitzung) return;  // erst die Sitzung prüfen, dann die eigene Sperre freigeben
@@ -3260,15 +3309,18 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
             return;
           }
           const preis = v.ohne_preis ? "Preis unbekannt" : euro(v.summe_cent);
-          const ja = el("button", { type: "button", class: "primary klein essen-aktion", disabled: zustand.essenAuftragLaeuft }, `Jetzt ${wort}`);
+          const trotz = fristTrotz(v);
+          const ja = el("button", { type: "button", class: "primary klein essen-aktion", disabled: zustand.essenAuftragLaeuft },
+            trotz.length ? "Trotzdem abbestellen" : `Jetzt ${wort}`);
           const nein = el("button", { type: "button", class: "ghost klein essen-aktion", disabled: zustand.essenAuftragLaeuft }, "Abbrechen");
           const anfrageId = neueAnfrageId();  // ein Auftrag je bestätigter Vorschau
           ja.addEventListener("click", () => senden(v, ja, anfrageId));
           nein.addEventListener("click", () => { bestaetigungsPlatz().replaceChildren(); aktionsknopf().hidden = false; aktionsknopf().disabled = zustand.essenAuftragLaeuft; aktionsknopf().focus(); });
           aktionsknopf().hidden = true;
           bestaetigungsPlatz().replaceChildren(...[
-            el("span", { class: "small" }, `${k.name} · ${tag.titel} · ${aktion === "bestellen" ? preis : `Erstattung ${preis}`}${echtGebucht(v) ? " · bei echtem MensaMax" : " (Simulation)"}`),
+            el("span", { class: "small" }, `${k.name} · ${tag.titel} · ${aktion === "bestellen" ? preis : `Erstattung ${preis}`}${echtGebucht(v) ? "" : " (Simulation)"}`),
             t?.frist ? el("span", { class: "small muted" }, t.frist) : null,
+            trotz.length ? fristWarnung(v, trotz, "small") : null,
             el("span", { class: "actions links" }, ja, nein)].filter(Boolean));
           ja.focus();
         } catch (fehler) {
@@ -3285,13 +3337,19 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
         }
       });
     }
+    // Stand unklar, aber nachlesbar: Bestellen/Abbestellen gleich anbieten (liest vorher selbst bei MensaMax).
+    const schnell = !knopf && !standVeraltet && !laeuft && essenNachlesbar(k, tag)
+      ? essenSchnellKnoepfe(tag, [k], { fokusPraefix: "tag-schnell", vorher: () => dialog.close() }) : [];
     return el("li", {}, el("span", { class: "t-text" },
       titel,
       k.essen.gericht ? el("span", { class: "t-meta" }, k.essen.gericht) : null,
-      !knopf && ohneAktion && !standVeraltet && !laeuft ? el("span", { class: "small muted essen-ohne-aktion" }, ohneAktion) : null,
+      !knopf && !schnell.length && ohneAktion && !standVeraltet && !laeuft ? el("span", { class: "small muted essen-ohne-aktion" }, ohneAktion) : null,
       rueckmeldung, bestaetigung,
-      standVeraltet ? null : essenNeuAbrufen(tag, k)), knopf);
+      standVeraltet ? null : essenNeuAbrufen(tag, k)), knopf, ...schnell);
   });
+  // Für alle Kinder zugleich (Wunsch des Nutzers vom 14.12.2026): eine Bestätigung statt einer je Kind.
+  const fuerAlle = essenKinder(tag).length > 1 && !standVeraltet
+    ? essenSchnellKnoepfe(tag, essenKinder(tag), { klein: true, fokusPraefix: "tag-alle", vorher: () => dialog.close() }) : [];
   // Am Hinweis "Essen fehlt" direkt die passende Essensaktion des Kindes anbieten (öffnet dort die Vorschau).
   const zuKlaeren = hinweisListe(tag, false, { abruf: false });  // das erneute Lesen steht bei den Kindern unter „Mittagessen“
   const namen = Object.fromEntries(tag.kinder.map((k) => [k.id, k.name]));
@@ -3319,6 +3377,7 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
       ...mitInfo(el("h3", {}, "Mittagessen"), zustand.buchen ? ECHT_BUCHEN_HINWEIS : zustand.lesebetrieb
         ? "Bestellen und Abbestellen bitte direkt in MensaMax."
         : "Bestellen und Abbestellen laufen über den MensaMax-Simulator (Beispieldaten)."),
+      fuerAlle.length ? el("div", { class: "actions links essen-alle" }, fuerAlle) : null,
       el("ul", { class: "schnell" }, essenZeilen),
       el("p", { class: "small essen-sendet", role: "status" },
         zustand.essenAuftragLaeuft ? "Ein Essensauftrag wird gesendet … Weitere Essensaktionen sind so lange gesperrt."
@@ -5088,6 +5147,15 @@ async function offeneAuftraegeKlaeren() {
             nicht_gebucht: [...e.nicht_gebucht, ...e.unklar.map((z) => ({ ...z, grund: "Nicht angekommen – es wurde nichts gesendet" }))] };
           geklaert = true;
         }
+        // Dasselbe für ein offenes Schnell-Ergebnis (Essenssymbol → Bestätigung).
+        const schnell = essenSchnellErgebnis;
+        if (stand && schnell?.id === id) {
+          if (stand.status === "fertig" && bestellantwortLesbar(stand.ergebnis)) schnell.zeichnen(stand.ergebnis, true);
+          else if (stand.status === "unbekannt") {
+            schnell.zeichnen({ gebucht: schnell.gebucht, unklar: [], nicht_gebucht: [...schnell.nicht_gebucht,
+              ...schnell.unklar.map((z) => ({ ...z, grund: "Nicht angekommen – es wurde nichts gesendet" }))] }, true);
+          }
+        }
         // Dasselbe für die Rückmeldung in "Tag bearbeiten" (gleiche Auftragskennung).
         const dialogNachricht = tagDialogAnsicht?.nachricht;
         if (stand && stand.status === "fertig" && bestellantwortLesbar(stand.ergebnis) && dialogNachricht?.auftrag === id) {
@@ -5250,7 +5318,7 @@ if (essenDialog) dialogAussenSchliesst(essenDialog);
 let essenDetailsAnsicht = null;  // {kind, datum} des offenen Detailfensters
 function essenDetailsAuffrischen() {
   const dialog = document.getElementById("essen-dialog");
-  if (!dialog?.open || !essenDetailsAnsicht) return;
+  if (!dialog?.open || !essenDetailsAnsicht || essenDetailsAnsicht.schnell) return;  // die Bestätigung bleibt stehen
   const tag = tagAusDaten(zustand.gezeichneteDaten, essenDetailsAnsicht.datum)
     || (zustand.gezeichneteDaten?.tage || []).find((t) => t.datum === essenDetailsAnsicht.datum);
   if (tag && essenDetailsAnsicht.kind === null) return essenTagInhalt(tag);
@@ -5279,44 +5347,30 @@ function essenTagInhalt(tag) {
   const huelle = document.getElementById("essen-dialog");
   const fokus = huelle.contains(document.activeElement) ? document.activeElement.dataset.fokus || null : null;
   document.getElementById("essen-titel").textContent = `Essen · ${tag.titel}`;
-  document.getElementById("essen-inhalt").replaceChildren(el("ul", { class: "essen-tag-liste" }, essenKinder(tag).map((kind) =>
+  const alle = essenKinder(tag);
+  const gemeinsam = alle.length > 1 ? essenSchnellKnoepfe(tag, alle, { klein: false, fokusPraefix: "essen-alle" }) : [];
+  document.getElementById("essen-inhalt").replaceChildren(...[gemeinsam.length
+    ? el("div", { class: "actions links essen-alle" }, gemeinsam) : null, el("ul", { class: "essen-tag-liste" }, alle.map((kind) =>
     el("li", {},
       el("span", { class: `marke ${kuerzelKlasse(kind.essen)}`, "aria-hidden": "true" }, kind.kuerzel,
         el("span", { class: "zeichen" }, ESSEN_ZEICHEN[kind.essen.status] || "?")),
       el("span", {}, el("strong", {}, `${kind.name}: ${kind.essen.text}`),
         [kind.essen.gericht, kind.essen.hinweis].filter(Boolean).map((t) => el("span", { class: "small muted" }, t))),
       el("span", { class: "essen-tag-knoepfe" },
-        essenAktionsKnopf(kind, tag, `essen-aktion-${kind.id}`, { klein: true, name: true }),
+        ...essenSchnellKnoepfe(tag, [kind], { klein: false }),
         el("button", { type: "button", class: "ghost", "data-fokus": `essen-kind-${kind.id}`, onclick: () => {
           essenDetailsAnsicht = { kind: kind.id, datum: tag.datum };
           essenDetailsInhalt(kind, tag);
           document.querySelector("#essen-dialog [data-schliessen]")?.focus();
-        }, "aria-label": `Details zu ${kind.name}` }, "Details"))))));
+        }, "aria-label": `Details zu ${kind.name}` }, "Details")))))].filter(Boolean));
   if (fokus) essenFensterFokus(huelle, fokus);
-}
-
-// Bestellen oder Abbestellen aus einem Essensfenster (Tipp aufs Essenssymbol): schließt das Fenster, öffnet „Tag bearbeiten“
-// und startet dort die Vorschau dieses Kindes. Dort stehen Preis, Frist und „Jetzt bestellen/abbestellen“; derselbe geprüfte Weg.
-function essenAktionsKnopf(kind, tag, fokus, { klein = false, name = false } = {}) {
-  const { aktion } = essenAktion(kind);
-  if (!aktion || !erlaubtesDatum(tag.datum)) return null;
-  const wort = aktion === "bestellen" ? "Bestellen" : "Abbestellen";
-  return el("button", { type: "button", class: `${aktion === "bestellen" ? "primary" : "ghost abbestellen"}${klein ? " klein" : ""} essen-aktion`,
-    "data-fokus": fokus, disabled: Boolean(zustand.essenAuftragLaeuft),
-    "aria-label": name ? `Essen für ${kind.name} ${aktion} …` : null,
-    onclick: () => {
-      document.getElementById("essen-dialog").close();
-      tagBearbeiten(tag);
-      const knopf = document.querySelector(`#tag-dialog [data-fokus="essen-${kind.id}"]`);
-      if (knopf && !knopf.disabled) knopf.click(); else knopf?.focus();
-    } }, `${wort} …`);
 }
 
 // Fokus nach dem Neuzeichnen eines Essensfensters: am selben Bedienelement, sonst (die Aktion ist weggefallen, z. B. offline)
 // an „Details“ desselben Kindes bzw. am Schließkreuz, nie ins Leere (Review PR #33).
 function essenFensterFokus(huelle, fokus) {
   const finden = (name) => [...huelle.querySelectorAll("[data-fokus]")].find((x) => x.dataset.fokus === name);
-  const kindAktion = /^essen-aktion-(.+)$/.exec(fokus);
+  const kindAktion = /^essen-aktion-(?:bestellen|abbestellen)-(.+)$/.exec(fokus);
   const ziel = finden(fokus) || (kindAktion && finden(`essen-kind-${kindAktion[1]}`)) || huelle.querySelector("[data-schliessen]");
   ziel?.focus({ preventScroll: true });
 }
@@ -5345,12 +5399,264 @@ function essenDetailsInhalt(kind, tag) {
   const huelle = document.getElementById("essen-dialog");
   const fokus = huelle.contains(document.activeElement) ? document.activeElement.dataset.fokus || null : null;
   const { grund } = essenAktion(kind);
-  const bestellKnopf = essenAktionsKnopf(kind, tag, "essen-aktion");
+  const bestellKnoepfe = essenSchnellKnoepfe(tag, [kind], { klein: false });
   document.getElementById("essen-inhalt").replaceChildren(...[
     el("dl", {}, zeilen.flatMap(([n, w]) => [el("dt", {}, n), el("dd", {}, w)])),
-    bestellKnopf || (grund && erlaubtesDatum(tag.datum) ? el("p", { class: "small muted" }, grund) : null),
+    bestellKnoepfe.length ? el("div", { class: "actions links" }, bestellKnoepfe)
+      : grund && erlaubtesDatum(tag.datum) ? el("p", { class: "small muted" }, grund) : null,
     essenNeuAbrufen(tag, kind)].filter(Boolean));
   if (fokus) essenFensterFokus(huelle, fokus);
+}
+
+// ---------- Essen schnell bestellen oder abbestellen (Wunsch des Nutzers vom 14.12.2026) ----------
+// Ein Tipp aufs Essenssymbol, dann „Abbestellen“ (für ein Kind oder für alle), dann eine Bestätigung: Mehr Schritte braucht es
+// nicht. Ist der Stand unklar (zu alt, Abruffehler), liest homebase die Woche vorher selbst bei MensaMax; die Bestätigung zeigt
+// danach den frischen Stand. Gesendet wird wie überall nur, was die Vorschau des Servers zeigt (gleiche Prüfung, gleiche Kennung).
+let essenSchnellNr = 0;
+
+// Welche Aktionen für dieses Kind gleich angeboten werden. Bei unklarem Stand beide: homebase liest dann zuerst nach.
+function essenSchnellAktionen(kind, tag) {
+  const { aktion } = essenAktion(kind);
+  if (aktion) return [aktion];
+  if (!essenNachlesbar(kind, tag)) return [];
+  return ["bestellen", "abbestellen"];
+}
+// Unklarer Stand, den homebase vor dem Bestellen selbst nachlesen kann (echte Daten mit Buchen, Woche abrufbar, online).
+function essenNachlesbar(kind, tag) {
+  const e = kind.essen;
+  if (!zustand.buchen || zustand.offlineAnzeige || !abrufErlaubt() || e.in_bearbeitung || e.keine_ausgabe) return false;
+  if (!erlaubtesDatum(tag.datum) || (heuteIso() && tag.datum < heuteIso())) return false;
+  if (!wochenAbrufbar(montagVon(tag.datum))) return false;
+  return e.status === "unbekannt" || e.veraltet || e.abruf_fehler || e.hinweis_art === "mittagessen_pruefen";
+}
+
+// Knöpfe „Bestellen“ / „Abbestellen“ für ein Kind oder (kinder mit mehreren Einträgen) für alle zusammen.
+// vorher: läuft vor dem Öffnen (z. B. „Tag bearbeiten“ schließen, das Essensfenster liegt dann allein oben).
+function essenSchnellKnoepfe(tag, kinder, { klein = true, fokusPraefix = "essen-aktion", vorher = null } = {}) {
+  const gemeinsam = (wert) => kinder.every((k) => essenSchnellAktionen(k, tag).includes(wert));
+  const alle = kinder.length > 1;
+  const wer = alle ? (kinder.length === 2 ? "beide" : "alle") : null;
+  return ["bestellen", "abbestellen"].filter(gemeinsam).map((aktion) => {
+    const wort = aktion === "bestellen" ? "Bestellen" : "Abbestellen";
+    const name = alle ? `Für ${wer} ${aktion}` : `Essen für ${kinder[0].name} ${aktion}`;
+    return el("button", { type: "button", class: `${aktion === "bestellen" ? "primary" : "ghost abbestellen"}${klein ? " klein" : ""} essen-aktion`,
+      "data-fokus": `${fokusPraefix}-${aktion}-${kinder.map((k) => k.id).join("-")}`, disabled: Boolean(zustand.essenAuftragLaeuft),
+      "aria-label": name, onclick: (ev) => {
+        const ausloeser = ev.currentTarget;
+        vorher?.();
+        essenSchnell(tag, kinder.map((k) => k.id), aktion, ausloeser);
+      } },
+    alle ? `${wort}: ${wer}` : wort);
+  });
+}
+
+function mensaFertigAbwarten(sitzung) {
+  return new Promise((fertig) => {
+    const pruefen = () => {
+      if (sitzung !== zustand.sitzung || !mensaLaeuft()) return fertig();
+      setTimeout(pruefen, 300);
+    };
+    pruefen();
+  });
+}
+
+// Grund, den MensaMax nach Ablauf der Bestellfrist beim Stornieren liefert (homebase hat dann „Nein“ gewählt).
+const FRIST_NEIN = /Bestellfrist in MensaMax abgelaufen/;
+
+// Offenes Schnell-Ergebnis mit unklaren Tagen: übernimmt den beim Server nachgelesenen Ausgang (offeneAuftraegeKlaeren).
+let essenSchnellErgebnis = null;
+
+async function essenSchnell(tag, kindIds, aktion, ausloeser = null, { trotzTage = [] } = {}) {
+  essenSchnellErgebnis = null;
+  const dialog = document.getElementById("essen-dialog");
+  const nr = ++essenSchnellNr;
+  const sitzung = zustand.sitzung;
+  const ab = aktion === "abbestellen";
+  const kinder = kindIds.map((id) => tag.kinder.find((k) => k.id === id)).filter(Boolean);
+  const namen = namenListe(kinder.map((k) => k.name));
+  // Aktuell nur, solange genau diese Ansicht im Fenster steht: Nach Schließen und Öffnen anderer Essensdetails ist sie ersetzt.
+  const aktuell = () => nr === essenSchnellNr && sitzung === zustand.sitzung && dialog.open && bereich.isConnected;
+  essenDetailsAnsicht = { kind: null, datum: tag.datum, schnell: true };
+  document.getElementById("essen-titel").textContent = `${ab ? "Abbestellen" : "Bestellen"} · ${tag.titel}`;
+  const inhaltFenster = document.getElementById("essen-inhalt");
+  const status = el("p", { class: "small", role: "status", tabindex: "-1" });
+  const abbrechen = el("button", { type: "button", class: "ghost", "data-fokus": "schnell-abbrechen", onclick: () => dialog.close() }, "Abbrechen");
+  const knoepfe = el("div", { class: "actions links" }, abbrechen);
+  const bereich = el("div", { class: "essen-schnell" }, status, knoepfe);
+  inhaltFenster.replaceChildren(bereich);
+  if (!dialog.open) {
+    dialog.addEventListener("close", () => {
+      essenDetailsAnsicht = null;
+      if (ausloeser?.isConnected) ausloeser.focus({ preventScroll: true });
+    }, { once: true });
+    dialog.showModal();
+  }
+  status.focus({ preventScroll: true });
+  // 1. Unklarer Stand: erst die Woche bei MensaMax lesen (für ein Kind nur dieses, sonst alle).
+  if (kinder.some((k) => essenNachlesbar(k, tag))) {
+    status.textContent = `${namen}: MensaMax wird gelesen …`;
+    if (mensaLaeuft()) await mensaFertigAbwarten(sitzung);
+    if (!aktuell()) return;
+    const woche = montagVon(tag.datum);
+    mensaEinzelZiel = null;
+    await mensaStarten({ woche, anzahl: 1, kind: kinder.length === 1 ? kinder[0].id : null });
+    // Startete ein anderer Tab gerade einen eigenen Abruf (409), verfolgt mensaStarten dessen Lauf: Er zählt nur, wenn er diese
+    // Woche und alle gewählten Kinder gelesen hat; sonst bleibt der Stand unbekannt.
+    const lauf = mensaStatus?.nr;
+    await mensaFertigAbwarten(sitzung);
+    if (!aktuell()) return;
+    const deckt = (s) => Boolean(s) && s.nr === lauf && (s.wochen || []).includes(woche)
+      && (!s.kind || (kinder.length === 1 && s.kind === kinder[0].id));
+    if (mensaStatus?.zustand !== "fertig") {
+      status.className = "small problem";
+      status.textContent = mensaStatus?.text || "MensaMax konnte nicht gelesen werden. Es wurde nichts gesendet.";
+      return;
+    }
+    if (!lauf || !deckt(mensaStatus)) {
+      status.className = "small problem";
+      status.textContent = "Stand unbekannt – MensaMax wurde gerade für eine andere Auswahl gelesen. Es wurde nichts gesendet. "
+        + "Bitte gleich noch einmal versuchen.";
+      abbrechen.textContent = "Schließen";
+      return;
+    }
+  }
+  // 2. Vorschau des Servers: genau diese Tage und diese Summe werden beim Senden geprüft.
+  status.textContent = `${namen}: wird geprüft …`;
+  const anfrage = { aktion, tage: kinder.map((k) => ({ kind: k.id, datum: tag.datum })) };
+  let v;
+  const stoerungVorher = zustand.stoerNummer;
+  try {
+    v = await api("/api/essen/vorschau", { method: "POST", body: JSON.stringify(anfrage) });
+  } catch (fehler) {
+    if (fehler instanceof NichtAngemeldet) { dialog.close(); return zeigeAnmeldung("Bitte erneut anmelden."); }
+    if (!aktuell()) return;
+    status.className = "small problem";
+    status.textContent = fehler instanceof Verbindungsfehler ? "Keine Verbindung. Es wurde nichts gesendet." : fehler.message;
+    return;
+  }
+  if (!aktuell()) return;
+  // Kam die Vorschau nach einer Störung an oder ist der Stand ungeprüft, ist sie überholt: nichts zum Bestätigen anbieten.
+  if (zustand.standUngeprueft || stoerungVorher !== zustand.stoerNummer) {
+    status.className = "small problem";
+    status.textContent = "Stand unbekannt – die Verbindung war gestört. Es wurde nichts gesendet. Bitte nach dem Wiederverbinden neu öffnen.";
+    abbrechen.textContent = "Schließen";
+    return;
+  }
+  const tageVon = (k) => k.tage[0] || {};
+  const passend = v.kinder.filter((k) => tageVon(k).art === aktion);
+  const andere = v.kinder.filter((k) => tageVon(k).art !== aktion);
+  const nicht = andere.map((k) => el("li", {}, `${k.name}: ${tageVon(k).text || "nicht möglich"}`));
+  if (!v.anzahl) {
+    status.className = "small";
+    status.replaceChildren(el("span", {}, ab ? "Nichts abzubestellen." : "Nichts zu bestellen."), el("ul", { class: "schnell-liste" }, nicht));
+    abbrechen.textContent = "Schließen";
+    return;
+  }
+  const preis = v.ohne_preis ? (v.summe_cent ? `${euro(v.summe_cent)} + ${v.ohne_preis} Preis unbekannt` : "Preis unbekannt") : euro(v.summe_cent);
+  const frist = [...new Set(passend.map((k) => tageVon(k).frist).filter(Boolean))];
+  // Nach Ablauf der Bestellfrist löscht MensaMax nur nach Rückfrage, und danach geht kein erneutes Bestellen: vorher sagen.
+  const trotz = ab ? fristTrotz(v, trotzTage) : [];
+  status.className = "";
+  status.replaceChildren(...[
+    el("span", { class: "schnell-text" }, `${namenListe(passend.map((k) => k.name))} ${ab ? "abbestellen" : "bestellen"} · ${ab ? `Erstattung ${preis}` : preis}`
+      + (echtGebucht(v) ? "" : " (Simulation)")),
+    ...frist.map((f) => el("span", { class: "muted" }, ` ${f}`)),
+    trotz.length ? fristWarnung(v, trotz) : null,
+    nicht.length ? el("ul", { class: "schnell-liste muted" }, nicht) : null].filter(Boolean));
+  const ja = el("button", { type: "button", class: `primary essen-aktion`, "data-fokus": "schnell-ja",
+    disabled: Boolean(zustand.essenAuftragLaeuft) }, trotz.length ? "Trotzdem abbestellen" : ab ? "Abbestellen" : "Bestellen");
+  knoepfe.replaceChildren(ja, abbrechen);
+  bereich.dataset.bestaetigung = "";  // Schutz bei Verbindungsstörung (bestaetigungenSperren), bis gesendet wird
+  bestaetigungenSperren();
+  ja.focus({ preventScroll: true });
+  ja.addEventListener("click", () => essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, ab, dialog, trotz,
+    // Folgeaktion mit dem frisch geladenen Tagesstand (nach dem Senden neu geladen), nie mit dem Stand vor dem Nachlesen.
+    nochmal: (ids) => essenSchnell(tagAusDaten(zustand.gezeichneteDaten, tag.datum)
+      || (zustand.gezeichneteDaten?.tage || []).find((t) => t.datum === tag.datum && Array.isArray(t.kinder)) || tag,
+    ids, "abbestellen", ausloeser, { trotzTage: [tag.datum] }) }));
+}
+
+// 3. Senden: dieselben Regeln wie bei der Zeitraum-Vorschau (eine Kennung je Bestätigung, nie zwei Aufträge zugleich,
+// unklare Rückmeldung bleibt „Stand unbekannt“, bis der Server sie klärt).
+async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, ab, dialog, trotz = [], nochmal = null }) {
+  if (ja.disabled || zustand.standUngeprueft) return;  // gesperrt (z. B. Verbindung gestört): nie senden
+  const auftrag = essenAuftragBeginnen();
+  if (!auftrag) {
+    status.textContent = "Es wird gerade ein anderer Essensauftrag gesendet. Bitte die Rückmeldung abwarten.";
+    return;
+  }
+  const sitzung = zustand.sitzung;
+  const anfrageId = neueAnfrageId();
+  const paare = v.kinder.flatMap((k) => k.tage.filter((t) => t.art === v.aktion).map((t) => ({ kind: k.kind, datum: t.datum })));
+  ja.disabled = true;
+  ja.textContent = "Wird gesendet …";
+  abbrechen.disabled = true;
+  status.closest(".essen-schnell")?.removeAttribute("data-bestaetigung");  // gesendet: keine offene Bestätigung mehr
+  auftragOffen(anfrageId, paare);
+  let e;
+  let gelesen = false;
+  try {
+    e = await api("/api/essen/bestellen", { method: "POST",
+      body: JSON.stringify({ ...anfrage, anfrage_id: anfrageId, bestaetigt: bestaetigungAus(v), ...(trotz.length ? { trotz_frist: trotz } : {}) }) });
+    if (!bestellantwortLesbar(e)) throw new Verbindungsfehler("Rückmeldung nicht lesbar.");
+    gelesen = true;
+  } catch (fehler) {
+    if (sitzung !== zustand.sitzung) return;
+    essenAuftragBeenden(auftrag);
+    if (fehler instanceof NichtAngemeldet) { auftragGeklaert(anfrageId); dialog.close(); return zeigeAnmeldung("Bitte erneut anmelden."); }
+    if (eindeutigAbgelehnt(fehler)) {
+      auftragGeklaert(anfrageId);  // nichts gesendet
+      e = { gebucht: [], unklar: [], nicht_gebucht: paare.map((p) => ({ ...p, name: v.kinder.find((k) => k.kind === p.kind)?.name,
+        grund: `Nicht gesendet: ${fehler.message}` })) };
+    } else {
+      auftragOhneRueckmeldung(anfrageId);
+      offeneAuftraegeKlaeren();
+      e = { gebucht: [], nicht_gebucht: [], unklar: paare.map((p) => ({ ...p, name: v.kinder.find((k) => k.kind === p.kind)?.name,
+        grund: "Keine lesbare Rückmeldung – ob gesendet wurde, ist unklar. homebase klärt das beim Server." })) };
+    }
+  }
+  if (sitzung !== zustand.sitzung) return;
+  if (gelesen) {
+    essenAuftragBeenden(auftrag);
+    if (echtGebucht(e) && e.unklar.length) { auftragOhneRueckmeldung(anfrageId); offeneAuftraegeKlaeren(); }
+    else auftragGeklaert(anfrageId);
+  }
+  essenAnzeigenAktualisieren();
+  // Neuer Stand vom Server; „Trotzdem abbestellen“ wartet darauf, damit die Folgevorschau ihn nutzt.
+  const auffrischen = DATENANSICHTEN.has(aktuelleRoute().ansicht) ? route({ hintergrund: true }) : Promise.resolve();
+  const ok = ab ? "Abbestellt" : "Bestellt";
+  // Ergebnis zeichnen; auch später mit dem beim Server nachgelesenen Ausgang (offeneAuftraegeKlaeren, docs/mensamax-buchen.md
+  // Abschnitt 2), solange dieses Fenster offen ist.
+  const zeichnen = (e, nachgelesen = false) => {
+    if (!aktuell()) { if (essenSchnellErgebnis?.id === anfrageId) essenSchnellErgebnis = null; return; }
+    const zusatz = nachgelesen ? " · beim Server nachgelesen" : "";
+    const zeilen = [
+      ...e.gebucht.map((z) => el("li", { class: "ok" }, `✓ ${z.name}: ${ok}${e.simulation === false ? "" : e.simulation ? " (Simulation)" : ""}${zusatz}`)),
+      ...e.nicht_gebucht.map((z) => el("li", { class: "problem" }, `✕ ${z.name}: ${ab ? "Nicht abbestellt" : "Nicht bestellt"} – ${z.grund || "–"}${zusatz}`)),
+      ...e.unklar.map((z) => el("li", { class: "problem" }, `? ${z.name}: ${z.grund || "Stand unklar"}${zusatz}`)),
+    ];
+    // Bestellfrist vorbei und homebase hat in MensaMax „Nein“ gewählt: erst nach eigener Bestätigung „Ja“ (nie automatisch).
+    const fristKinder = ab && !trotz.length && nochmal ? [...new Set(e.nicht_gebucht.filter((z) => FRIST_NEIN.test(z.grund || "")).map((z) => z.kind))] : [];
+    status.className = "small";
+    status.replaceChildren(el("ul", { class: "schnell-liste" }, zeilen));
+    ja.remove();
+    status.closest(".essen-schnell")?.querySelector("[data-fokus='schnell-trotz']")?.remove();
+    if (fristKinder.length) {
+      abbrechen.before(el("button", { type: "button", class: "primary essen-aktion", "data-fokus": "schnell-trotz",
+        onclick: async (ev) => {
+          ev.currentTarget.disabled = true;
+          await auffrischen.catch(() => {});
+          if (aktuell()) nochmal(fristKinder);  // inzwischen geschlossen oder ersetzt: nichts mehr öffnen
+        } }, "Trotzdem abbestellen"));
+    }
+    abbrechen.disabled = false;
+    abbrechen.textContent = "Fertig";
+    if (!nachgelesen) abbrechen.focus({ preventScroll: true });
+    // Weiter verfolgen, solange Tage unklar sind; sonst ist der Ausgang endgültig.
+    essenSchnellErgebnis = e.unklar.length ? { id: anfrageId, zeichnen, unklar: e.unklar, gebucht: e.gebucht, nicht_gebucht: e.nicht_gebucht } : (essenSchnellErgebnis?.id === anfrageId ? null : essenSchnellErgebnis);
+  };
+  zeichnen(e);
+  await auffrischen;
 }
 
 // ---------- Planen (nur Eltern): Ausnahmen und Wochenrhythmus ----------
