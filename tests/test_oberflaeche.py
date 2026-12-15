@@ -1912,6 +1912,42 @@ class OberflaecheA6(unittest.TestCase):
                 # Weder Vorschau noch Bestellen/Abbestellen wurde ausgelöst (Review PR #45): Der Vorschlag öffnet nur das Formular.
                 self.assertEqual([(m, u) for m, u in abrufe if m == "POST"], [])
 
+    def test_ausnahme_fuer_beide_kinder_auf_einmal_eintragen(self):
+        # Wunsch des Nutzers vom 15.12.2026: neben einem Kind auch „Beide Kinder“ wählen; die Folgen gelten für beide.
+        for breite, hoehe in ((1200, 900), (320, 640)):
+            with self.subTest(breite=breite):
+                seite = self.persoenliche_handyseite(breite=breite, hoehe=hoehe)
+                abrufe = []
+                seite.on("request", lambda r: abrufe.append(r) if r.method == "POST" and "/api/ausnahmen" in r.url else None)
+                seite.evaluate("location.hash = '#/organisieren/ausnahmen'")
+                seite.locator("#a-art").wait_for()
+                seite.locator("#a-art").select_option("krank")
+                self.assertEqual([o.strip() for o in seite.locator("#a-wer option").all_inner_texts()], ["Mila", "Jonas", "Beide Kinder"])
+                seite.locator("#a-wer").select_option(label="Beide Kinder")
+                self.assertEqual(seite.locator("label[for='a-notiz']").inner_text(), "Notiz zu den Kindern (freiwillig)")
+                ausnahme_tage_waehlen(seite, "2026-12-09", "2026-12-10")
+                seite.get_by_role("button", name="Vorschau anzeigen").click()
+                vorschau = seite.locator(".vorschau-box")
+                vorschau.get_by_text("Mila: Krank", exact=False).first.wait_for()
+                self.assertIn("Jonas: Krank", vorschau.inner_text())
+                speichern = seite.get_by_role("button", name="Speichern", exact=True)
+                self.warte_bis(seite, lambda: not speichern.is_disabled(), "Vorschau da")
+                speichern.click()
+                seite.get_by_text("Gespeichert.", exact=False).first.wait_for()
+                # Eine Anfrage mit beiden Kindern, nicht je Kind ein eigener Speichervorgang.
+                gesendet = [json.loads(r.post_data)["ausnahme"] for r in abrufe if r.url.endswith("/api/ausnahmen")]
+                self.assertEqual([a.get("kinder") for a in gesendet], [["mila", "jonas"]])
+                liste = seite.locator("section[aria-labelledby='ausnahmen-titel']").inner_text().replace("\n", " ")
+                self.assertIn("Mila · Krank", liste)
+                self.assertIn("Jonas · Krank", liste)
+                folgen = seite.get_by_role("group", name="Nächste Schritte")
+                folgen.wait_for()
+                self.assertEqual(folgen.get_by_role("link", name="Dieselbe Ausnahme für", exact=False).count(), 0)
+                folgen.get_by_role("button", name="Essen abbestellen: Mila & Jonas").click()
+                seite.locator("#z-aktion-abbestellen").wait_for()
+                self.assertTrue(seite.locator("#z-kind-mila").is_checked())
+                self.assertTrue(seite.locator("#z-kind-jonas").is_checked())
+
     def test_essen_abbestellen_waehlt_auch_wochenendtage_der_ausnahme_vor(self):
         seite = self.persoenliche_handyseite(breite=1200, hoehe=900)
         self._krank_speichern(seite, von="2026-12-12", bis="2026-12-13")  # Samstag und Sonntag

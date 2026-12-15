@@ -635,20 +635,32 @@ class Speicher:
 
     def ausnahme_anlegen(self, ausnahme: dict, anfrage_id: str, jetzt: datetime) -> tuple[str, bool, dict]:
         """Legt eine Ausnahme an. Dieselbe Anfrage-Kennung erzeugt nie eine zweite Ausnahme."""
+        ids, angelegt, geprueft = self.ausnahmen_anlegen([ausnahme], anfrage_id, jetzt)
+        return ids[0], angelegt, geprueft
+
+    def ausnahmen_anlegen(self, ausnahmen: list[dict], anfrage_id: str, jetzt: datetime) -> tuple[list[str], bool, dict]:
+        """Legt eine oder mehrere Ausnahmen (z. B. dieselbe für beide Kinder) gemeinsam an: alle oder keine. Dieselbe
+        Anfrage-Kennung erzeugt nie eine zweite Ausnahme; die erste trägt die Kennung, weitere die Kennung mit „#<Nummer>“."""
+        if not ausnahmen:
+            raise ValueError("Keine Ausnahme angegeben.")
         with self.sperre:
+            ids = []
             with self._verbindung() as db:
-                vorhanden = db.execute("SELECT id FROM ausnahmen WHERE anfrage_id = ?", (anfrage_id,)).fetchone()
-            if vorhanden:
-                return vorhanden[0], False, self.daten()
-            neue_id = f"x{secrets.token_hex(6)}"
-            eintrag = {**ausnahme, "id": neue_id}
+                while zeile := db.execute("SELECT id FROM ausnahmen WHERE anfrage_id = ?",
+                                          (f"{anfrage_id}#{len(ids)}" if ids else anfrage_id,)).fetchone():
+                    ids.append(zeile[0])
+            if ids:
+                return ids, False, self.daten()
+            eintraege = [{**a, "id": f"x{secrets.token_hex(6)}"} for a in ausnahmen]
             roh = self.roh()
-            roh["ausnahmen"].append(eintrag)
+            roh["ausnahmen"].extend(eintraege)
             geprueft = daten_modul.pruefen(roh)
+            zeit = jetzt.isoformat(timespec="seconds")
             with self._verbindung() as db:
-                db.execute("INSERT INTO ausnahmen (id, anfrage_id, inhalt, erstellt) VALUES (?, ?, ?, ?)",
-                           (neue_id, anfrage_id, json.dumps(eintrag), jetzt.isoformat(timespec="seconds")))
-            return neue_id, True, geprueft
+                for i, eintrag in enumerate(eintraege):
+                    db.execute("INSERT INTO ausnahmen (id, anfrage_id, inhalt, erstellt) VALUES (?, ?, ?, ?)",
+                               (eintrag["id"], anfrage_id if i == 0 else f"{anfrage_id}#{i}", json.dumps(eintrag), zeit))
+            return [e["id"] for e in eintraege], True, geprueft
 
     def sim_buchen(self, kind: str, datum: str, anfrage_id: str, jetzt: datetime) -> None:
         """Simulationsbuchung; eine zweite Buchung desselben Tages ändert nichts."""

@@ -2,6 +2,14 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Fixes und Seitencheck aus LunchLoop übernehmen
+
+**Auftrag vom 09.12.2026** (Nutzer: „Ja, mache beides“ auf den Vorschlag, Fixes und Seitencheck aus LunchLoop nach homebase zu
+übernehmen; „Kann alles in einen“): homebase und LunchLoop sollen nicht auseinanderlaufen. Übernommen werden die Fixes am
+gemeinsamen MensaMax-Kern aus LunchLoop PR 2 (Prüfung der Bestätigungsfrage, Stopp des ganzen Laufs nach einer unbekannten
+Frage) und aus LunchLoop PR 3 (Stand `409585d`) der Seitencheck mit Pause der Automatik und der Bestandsvergleich, angepasst an
+homebase (Automatik-Lauf in `server.py`, Hinweise im Profil). Nur Simulatoren und erfundene Daten. Abschluss als Draft-PR.
+
 ## Familie und Zugänge in der App einrichten
 
 **Auftrag vom 07.12.2026** (Nutzer, beim Einrichten der echten Daten auf dem Mini-PC: „und wieso geht das nun nicht über die
