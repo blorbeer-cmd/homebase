@@ -74,9 +74,9 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
   abbestellen“ mit Aktion, Kind und Tagen vorgewählt; gebucht wird erst nach dessen Vorschau und Bestätigung; fehlt, wo das
   Bestellen nicht möglich ist oder das Kind kein Essen hat) und je anderem Kind „Dieselbe Ausnahme für <Kind>“ (Formular wie die
   gespeicherte Ausnahme vorausgefüllt, mit eigener Vorschau; so deckt eine Krankheit beider Kinder, „Wer übernimmt?“ für beide
-  oder dieselbe Bringzeit zwei Schritte statt einer Neueingabe ab). Bei mehreren Kindern bietet „Wer?“ zusätzlich „Beide Kinder“
-  (ab drei Kindern „Alle Kinder“): eine Vorschau, ein Speichern, gespeichert wird je Kind eine eigene, einzeln löschbare Ausnahme;
-  „Essen abbestellen“ gilt dann für alle gewählten Kinder mit Essen, „Dieselbe Ausnahme für …“ entfällt. Wird durch die Ausnahme etwas neu zu klären (z. B. „Abholung offen“), steht je Kind und Tag „Wer übernimmt? <Kind> · <Datum>: …“ im Kasten (öffnet das Formular „Wer bringt oder holt“ vorausgefüllt, mit der angemeldeten Person); diese Punkte liefert die Vorschau mit ihrer Aktion. Nach dem Löschen von „Krank“ oder „Isst nicht mit“ bietet
+  oder dieselbe Bringzeit zwei Schritte statt einer Neueingabe ab). „Wer?“ ist ein Kästchen je Kind (vorgewählt das erste); mehrere
+  Kinder lassen sich ankreuzen: eine Vorschau, ein Speichern, gespeichert wird je Kind eine eigene, einzeln löschbare Ausnahme;
+  „Essen abbestellen“ gilt dann für alle gewählten Kinder mit Essen, „Dieselbe Ausnahme für …“ nur noch für nicht angekreuzte Kinder. Wird durch die Ausnahme etwas neu zu klären (z. B. „Abholung offen“), steht je Kind und Tag „Wer übernimmt? <Kind> · <Datum>: …“ im Kasten (öffnet das Formular „Wer bringt oder holt“ vorausgefüllt, mit der angemeldeten Person); diese Punkte liefert die Vorschau mit ihrer Aktion. Nach dem Löschen von „Krank“ oder „Isst nicht mit“ bietet
   der Kasten „Essen wieder bestellen: <Kind>“. Nach dem Löschen springt der Fokus zur Rückmeldung („Ausnahme gelöscht.“), die Folge-Aktion folgt direkt in der Tab-Reihenfolge und ist sichtbar. Beim Vorausfüllen zeigt die Übersicht unter dem Kalender die Ausnahmen des ganzen übernommenen Zeitraums. Die Ausnahme selbst ist immer schon gespeichert, die Vorschläge sind nur Wege.
   „Ausnahme eintragen“ öffnen das Formular vorausgefüllt und springen dorthin. Unter dem Feld „Notiz zum Kind“ steht, wer
   sie liest: bei „Krank“ nur die Eltern, sonst auch das Küchentablet.

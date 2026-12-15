@@ -1,7 +1,8 @@
 # Aktueller Auftrag: Ausnahme für beide Kinder eintragen
 
 **Auftrag vom 15.12.2026** (Nutzer: „bei ausnahmen eintragen sollte man auch ‚beide‘ auswählen können, nicht nur ein Kind“):
-Im Formular „Ausnahme eintragen“ bietet „Wer?“ neben jedem Kind auch „Beide Kinder“ (ab drei Kindern „Alle Kinder“). Eine Vorschau
+Im Formular „Ausnahme eintragen“ ist „Wer?“ ein Kästchen je Kind, auch mehrere ankreuzbar (Nutzer: „eher so, dass die kinder
+anklickbar sind? … checkboxen“). Eine Vorschau
 und ein Speichern legen je Kind eine eigene, einzeln löschbare Ausnahme an, alle oder keine, und eine Wiederholung legt nichts doppelt
 an. Nur Simulatoren und erfundene Daten. Abschluss als Draft-PR.
 

@@ -5662,7 +5662,6 @@ async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, 
 // ---------- Planen (nur Eltern): Ausnahmen und Wochenrhythmus ----------
 const WOCHENTAGE = [["mo", "Mo"], ["di", "Di"], ["mi", "Mi"], ["do", "Do"], ["fr", "Fr"], ["sa", "Sa"], ["so", "So"]];
 const WOCHENTAG_NAMEN = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
-const ALLE_KINDER = "__alle";  // Auswahl „Beide Kinder“ im Formular „Ausnahme eintragen“
 const AUSNAHME_ARTEN = {
   krank: { text: "Krank / bleibt zu Hause", fuer: "kind", zeitraum: true },
   spaeter_bringen: { text: "Später bringen", fuer: "kind" },
@@ -5762,9 +5761,16 @@ function personenOptionen(planung, leerText) {
 }
 
 function ausnahmeFormular(planung, vorgabe) {
-  const eltern = planung.personen.filter((p) => p.art === "elternteil");
   const art = auswahl(Object.entries(AUSNAHME_ARTEN).filter(([, a]) => !a.alt).map(([wert, a]) => [wert, a.text]), "", { required: true });
-  const wer = el("select", { required: true });
+  // „Wer?“ als Kästchen je Kind: eins oder mehrere (Wunsch des Nutzers vom 15.12.2026); gespeichert wird je Kind eine Ausnahme.
+  const kinderBoxen = planung.kinder.map((k, i) => ({ id: k.id,
+    box: el("input", { type: "checkbox", id: `a-kind-${k.id}`, value: k.id, checked: i === 0 }) }));
+  const gewaehlteKinder = () => kinderBoxen.filter((x) => x.box.checked).map((x) => x.id);
+  const werGruppe = el("fieldset", { class: "haken-gruppe", id: "a-wer" }, el("legend", {}, "Wer?"),
+    kinderBoxen.map((x) => el("span", { class: "haken" }, x.box, el("label", { for: x.box.id }, planung.kinder.find((k) => k.id === x.id).name))));
+  const notizBeschriftung = () => {
+    zeilen.notiz.querySelector("label").textContent = gewaehlteKinder().length > 1 ? "Notiz zu den Kindern (freiwillig)" : "Notiz zum Kind (freiwillig)";
+  };
   // Vorgabe ist das gemeinsame Datum (zuletzt gewählter Tag), sonst heute.
   const startDatum = zustand.wahlDatum && erlaubtesDatum(zustand.wahlDatum) ? zustand.wahlDatum : planung.heute;
   const datum = el("input", { type: "date", value: startDatum, min: ERSTES_DATUM, max: LETZTES_DATUM, required: true });
@@ -5782,7 +5788,7 @@ function ausnahmeFormular(planung, vorgabe) {
   const vorschauKnopf = el("button", { type: "submit", class: "primary" }, "Vorschau anzeigen");
   const speichernKnopf = el("button", { type: "button", class: "primary", disabled: true }, "Speichern");
   const zeilen = {
-    wer: feldZeile("Wer?", "a-wer", wer),
+    wer: el("div", { class: "feld" }, werGruppe),
     datum: feldZeile("Datum", "a-datum", datum),
     bis: feldZeile("Bis einschließlich", "a-bis", datumBis),
     uhrzeit: feldZeile("Uhrzeit", "a-uhrzeit", uhrzeit),
@@ -5843,14 +5849,7 @@ function ausnahmeFormular(planung, vorgabe) {
 
   function anpassen() {
     const a = AUSNAHME_ARTEN[art.value];
-    const liste = a.fuer === "kind" ? planung.kinder : eltern;
-    const bisher = wer.value;
-    wer.replaceChildren(...liste.map((p) => el("option", { value: p.id, selected: p.id === bisher }, p.name)));
-    // Dieselbe Ausnahme für alle Kinder auf einmal (Wunsch des Nutzers vom 15.12.2026); gespeichert wird je Kind ein Eintrag.
-    if (a.fuer === "kind" && liste.length > 1) {
-      wer.append(el("option", { value: ALLE_KINDER, selected: bisher === ALLE_KINDER }, liste.length === 2 ? "Beide Kinder" : "Alle Kinder"));
-    }
-    zeilen.notiz.querySelector("label").textContent = wer.value === ALLE_KINDER ? "Notiz zu den Kindern (freiwillig)" : "Notiz zum Kind (freiwillig)";
+    notizBeschriftung();
     zeilen.datum.querySelector("label").textContent = a.zeitraum ? "Von" : "Datum";
     zeilen.bis.hidden = !a.zeitraum;
     zeilen.datum.hidden = zeilen.bis.hidden = true;
@@ -5882,8 +5881,9 @@ function ausnahmeFormular(planung, vorgabe) {
   function ausnahme() {
     const a = AUSNAHME_ARTEN[art.value];
     const daten = { art: art.value };
-    if (a.fuer === "kind" && wer.value === ALLE_KINDER) daten.kinder = planung.kinder.map((k) => k.id);
-    else daten[a.fuer === "kind" ? "kind" : "person"] = wer.value;
+    const kinder = gewaehlteKinder();
+    if (kinder.length > 1) daten.kinder = kinder;
+    else daten.kind = kinder[0];
     if (a.zeitraum) Object.assign(daten, { von: datum.value, bis: datumBis.value });
     else daten.datum = datum.value;
     if (art.value === "spaeter_bringen") Object.assign(daten, { bringen: zeitWert(uhrzeit), bringt: person.value || null });
@@ -5901,6 +5901,7 @@ function ausnahmeFormular(planung, vorgabe) {
 
   function pruefen() {
     const a = AUSNAHME_ARTEN[art.value];
+    if (!gewaehlteKinder().length) return "Bitte mindestens ein Kind wählen.";
     if (!datum.value || (a.zeitraum && !datumBis.value)) return "Bitte das Datum angeben.";
     if (a.zeitraum && datumBis.value < datum.value) return "Das Ende liegt vor dem Beginn.";
     if (!zeilen.uhrzeit.hidden && !zeitWert(uhrzeit)) return "Bitte die Uhrzeit angeben.";
@@ -5921,9 +5922,7 @@ function ausnahmeFormular(planung, vorgabe) {
     el("div", { class: "actions links" }, speichernKnopf, el("button", { type: "reset", class: "ghost" }, "Zurücksetzen")),
     status);
   art.addEventListener("change", anpassen);
-  wer.addEventListener("change", () => {
-    zeilen.notiz.querySelector("label").textContent = wer.value === ALLE_KINDER ? "Notiz zu den Kindern (freiwillig)" : "Notiz zum Kind (freiwillig)";
-  });
+  werGruppe.addEventListener("change", notizBeschriftung);
   const entwurf = () => { form.dataset.entwurf = ""; };
   form.addEventListener("input", (e) => {
     entwurf();
@@ -5937,6 +5936,7 @@ function ausnahmeFormular(planung, vorgabe) {
     if (location.hash.includes("?")) history.replaceState(null, "", ausnahmenBereichPfad());
     ungueltig();
     setTimeout(() => {
+      kinderBoxen.forEach((x, i) => { x.box.checked = i === 0; });
       anpassen();
       kalender.aktualisieren(AUSNAHME_ARTEN[art.value].zeitraum ? "Zeitraum" : "Tag", true, true);
       status.textContent = "";
@@ -6027,9 +6027,9 @@ function ausnahmeFormular(planung, vorgabe) {
   if (vorgabe && AUSNAHME_ARTEN[vorgabe.art] && !AUSNAHME_ARTEN[vorgabe.art].alt) {
     art.value = vorgabe.art;
     anpassen();
-    if (planung.kinder.some((k) => k.id === vorgabe.kind) || (vorgabe.kind === ALLE_KINDER && planung.kinder.length > 1)) {
-      wer.value = vorgabe.kind;
-      wer.dispatchEvent(new Event("change"));
+    if (planung.kinder.some((k) => k.id === vorgabe.kind)) {
+      kinderBoxen.forEach((x) => { x.box.checked = x.id === vorgabe.kind; });
+      notizBeschriftung();
     }
     if (/^\d{4}-\d{2}-\d{2}$/.test(vorgabe.datum || "") && erlaubtesDatum(vorgabe.datum)) {
       datum.value = datumBis.value = vorgabe.datum;
@@ -6129,7 +6129,7 @@ function folgeKasten(ueberschrift, punkte) {
 
 // Nach dem Speichern: Essen abbestellen (bei Krank und „Isst nicht mit“) und dieselbe Ausnahme für die anderen Kinder.
 function ausnahmeFolgen(a, planung, vorschau = null) {
-  // Für „Beide Kinder“ gespeichert: Folgen für alle gewählten Kinder zusammen.
+  // Für mehrere Kinder gespeichert: Folgen für alle gewählten Kinder zusammen.
   const gewaehlt = planung.kinder.filter((k) => (a.kinder || [a.kind]).includes(k.id));
   if (!gewaehlt.length) return null;
   const [von, bis] = ausnahmeTage(a);
