@@ -788,6 +788,8 @@ class Zustand:
     def frist_gemeldet(self) -> frozenset[tuple[str, str]]:
         """(Kind, ISO-Datum), für die MensaMax beim Abbestellen nach der abgelaufenen Bestellfrist gefragt hat: Die Vorschau warnt
         dann auch ohne hinterlegte Bestellfrist und bietet „Trotzdem abbestellen“ an (docs/mensamax-buchen.md)."""
+        if self.speicher is None:  # ohne Datenordner (Beispielbetrieb) gibt es kein Protokoll
+            return frozenset()
         try:
             return self.speicher.frist_gemeldet(FRIST_NEIN_ANFANG)
         except sqlite3.Error:  # ohne lesbares Protokoll nur keine zusätzliche Warnung; die Prüfung beim Senden bleibt

@@ -745,12 +745,14 @@ class Speicher:
 
     def frist_gemeldet(self, grund_anfang: str) -> frozenset[tuple[str, str]]:
         """(Kind, ISO-Datum) aller Abbestellungen, die MensaMax mit der Rückfrage zur abgelaufenen Bestellfrist beantwortet hat
-        (homebase wählte „Nein“, Grund beginnt mit grund_anfang). Gilt bis zum Ende des Tages; ein späterer Erfolg ändert nichts,
-        dann ist ohnehin nichts mehr abzubestellen."""
+        (homebase wählte „Nein“, Grund beginnt mit grund_anfang). Maßgeblich ist nur der letzte Abbestellversuch je Kind und Tag:
+        Blieb danach ein „Ja“ ohne Wirkung, empfiehlt homebase kein weiteres „Trotzdem abbestellen“, sondern einen Blick in MensaMax."""
         with self._verbindung() as db:
-            zeilen = db.execute("SELECT kind, datum FROM buchungen WHERE aktion = 'abbestellen' AND zustand = 'nicht_gebucht' "
-                                "AND substr(grund, 1, ?) = ?", (len(grund_anfang), grund_anfang)).fetchall()
-        return frozenset((k, d) for k, d in zeilen)
+            zeilen = db.execute("SELECT kind, datum, zustand, grund FROM buchungen WHERE aktion = 'abbestellen' "
+                                "ORDER BY geplant, rowid").fetchall()
+        letzter = {(k, d): (z, g or "") for k, d, z, g in zeilen}
+        return frozenset(schluessel for schluessel, (z, g) in letzter.items()
+                         if z == "nicht_gebucht" and g.startswith(grund_anfang))
 
     def bestellanfrage_ersetzen(self, anfrage_id: str, ergebnis: dict, jetzt: datetime) -> None:
         with self._verbindung() as db:

@@ -10,6 +10,7 @@ import os
 import re
 import tempfile
 import threading
+import types
 import time
 import unittest
 from contextlib import closing
@@ -375,6 +376,23 @@ class Vorschau(BuchenBasis):
         status, e = self.senden(("anna", FREITAG), aktion="abbestellen", anfrage_id="auftrag-0002", zusatz={"trotz_frist": ["2026-12-04"]})
         self.assertEqual(status, 201, e)
         self.assertEqual((self.anbieter.trotz, self.anbieter.bestellt), ([[], [FREITAG]], {("ben", FREITAG)}))
+
+    def test_ja_ohne_wirkung_beendet_die_empfehlung_trotzdem(self):
+        # Codex-Review PR #49 (P2): Bleibt nach „Nein“ auch ein späteres „Ja“ ohne Wirkung, zählt der letzte Versuch: keine weitere
+        # Empfehlung „Trotzdem abbestellen“, sondern ein Blick in MensaMax (docs/mensamax-buchen.md).
+        self.anbieter.bestellt = {("anna", FREITAG)}
+        self.anbieter.frist_meldung = {("anna", FREITAG)}
+        self.stand_lesen(JETZT - timedelta(minutes=30))
+        self.senden(("anna", FREITAG), aktion="abbestellen")
+        self.assertTrue(self.vorschau(("anna", FREITAG), aktion="abbestellen")["kinder"][0]["tage"][0]["bestellfrist_vorbei"])
+        self.anbieter.ablehnen = {("anna", FREITAG)}  # „Ja“ ohne Wirkung
+        status, e = self.senden(("anna", FREITAG), aktion="abbestellen", anfrage_id="auftrag-0002", zusatz={"trotz_frist": ["2026-12-04"]})
+        self.assertEqual((status, [n["kind"] for n in e["nicht_gebucht"] + e["unklar"]]), (201, ["anna"]))
+        self.assertFalse(self.vorschau(("anna", FREITAG), aktion="abbestellen")["kinder"][0]["tage"][0]["bestellfrist_vorbei"])
+
+    def test_ohne_datenordner_keine_gemerkte_nachfrage(self):
+        # Codex-Review PR #49 (P2): Im Beispielbetrieb ohne Datenordner gibt es kein Protokoll; die Vorschau darf nicht abbrechen.
+        self.assertEqual(server.Zustand.frist_gemeldet(types.SimpleNamespace(speicher=None)), frozenset())
 
     def test_vorschau_kennzeichnet_abgelaufene_bestellfrist_beim_abbestellen(self):
         self.zustand.einstellungen = server.einstellungen_pruefen(self.zustand.einstellungen, {
