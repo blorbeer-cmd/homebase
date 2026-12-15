@@ -2,6 +2,16 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Abbestellen nach der Bestellfrist ohne hinterlegte Fristen
+
+**Auftrag vom 15.12.2026** (Nutzer, nach dem Merge von PR #46: „Ich kann immer noch nicht essen abbestellen, wenn die
+bestellfrist bereits erreicht ist“, „Und wenn ich gar keine frist hinterlegt habe?“): Ohne hinterlegte Bestellfrist warnt
+homebase erst, nachdem MensaMax nachgefragt hat; beim erneuten Öffnen fehlte die Warnung, und MensaMax bekam wieder „Nein“.
+homebase merkt sich diese Nachfrage je Kind und Tag und warnt beim nächsten Abbestellen gleich mit „Trotzdem abbestellen“. Laut
+Screenshot des Nutzers fand homebase die Rückfrage im echten MensaMax gar nicht („MensaMax zeigt nach dem Senden keine Änderung“):
+Sie erscheint erst nach dem langsamen Neuladen der Seite; homebase wartet dafür jetzt bis zu 10 Sekunden. Nur
+Simulatoren und erfundene Daten. Abschluss als Draft-PR.
+
 ## Essen schneller bestellen und abbestellen
 
 **Auftrag vom 14.12.2026** (Nutzer, nach Tests mit echtem MensaMax: „Mache alles auf einmal“): „null“ unter Datenstand →

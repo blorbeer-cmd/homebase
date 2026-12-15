@@ -344,6 +344,23 @@ _FENSTER_MARKIEREN = """(el) => {
 }"""
 
 
+# Sichtbare Hinweise der Seite nach einem Klick, die weder Browserdialog noch bekannte Meldung sind (nur lesen, nie klicken): Elemente
+# mit role dialog/alert/status, offene dialog-Elemente und schwebende Fenster (position fixed/absolute) mit Text. Dient allein der
+# Fehlersuche, wenn „keine Änderung“ ohne jede erkannte Meldung bleibt (Nutzer 16.12.2026). Liefert die Texte der äußersten Treffer.
+_SICHTBARE_HINWEISE = """() => {
+  const kandidat = (n) => n.matches('dialog[open], [role=dialog], [role=alertdialog], [role=alert], [role=status], [aria-modal=true]')
+    || ['fixed', 'absolute'].includes(getComputedStyle(n).position);
+  const treffer = [];
+  for (const n of document.body.querySelectorAll('*')) {
+    if (!kandidat(n) || n.getClientRects().length === 0) continue;
+    if (treffer.some((t) => t.contains(n))) continue;
+    const text = (n.innerText || '').replace(/\\s+/g, ' ').trim();
+    if (text) treffer.push(n);
+  }
+  return treffer.map((n) => (n.innerText || '').replace(/\\s+/g, ' ').trim());
+}"""
+
+
 def _meldungskern(text: str) -> str:
     """Text einer Meldung ohne Leerraumunterschiede, Fenstertitel „Meldung“ und Knopfbeschriftungen „Ja“/„Nein“ am Ende."""
     t = " ".join((text or "").split())
@@ -568,6 +585,16 @@ class Portal:
         except Exception:  # noqa: BLE001 - im Zweifel nichts mehr klicken
             return True
 
+    def sichtbare_hinweise(self) -> list[str]:
+        """Texte sichtbarer Fenster und Hinweise der Seite (höchstens 3, je 200 Zeichen, ohne Sonderzeichen), nur zur Fehlersuche.
+        Nicht lesbar heißt: keine."""
+        try:
+            texte = self.frame.evaluate(_SICHTBARE_HINWEISE)
+        except Exception:  # noqa: BLE001 - reine Diagnose, darf nie etwas verändern oder abbrechen
+            return []
+        saeuber = (re.sub(r"[^\w .,:;!?+/()€%-]", "", str(t))[:200].strip() for t in texte[:3])
+        return [t for t in saeuber if t]
+
     def neu_laden(self, start: date) -> None:
         """Lädt die Wochenseite vom Server neu (über eine Nachbarwoche, wie der Prototyp), damit der Stand nicht aus dem Browser kommt."""
         for knopf, schritt in (("#btnVor", 7), ("#btnZurueck", -7)):
@@ -615,6 +642,7 @@ class Portal:
         dialoge: list[str] = []
         unbekannte_dialoge: list[str] = []
         seitenmeldungen: dict[date, dict] = {}  # Meldung im Fenster der Seite je Tag (nie bestätigt)
+        sonstige_hinweise: dict[date, list[str]] = {}  # sichtbare Fenster/Hinweise nach dem Klick ohne bekannte Meldung (Diagnose)
         rueckfrage_offen = [False]  # eine Rückfrage blieb vor einem Klick offen: ab dann nichts mehr senden
 
         def dialog_pruefen(dialog) -> None:
@@ -731,6 +759,8 @@ class Portal:
                             unbekannte_dialoge.append(meldung["text"][:300])
                         if meldung.get("wahl") == "Ja":  # nach „Ja“ verarbeitet MensaMax die Stornierung erst noch
                             self._nach_klick_abwarten(ziel_feld)
+                if tag not in seitenmeldungen and not dialoge and (weitere := self.sichtbare_hinweise()):
+                    sonstige_hinweise[tag] = weitere  # nur lesen: erscheint die Zeile später in der Meldung, ist sie zu prüfen
         except Exception:  # noqa: BLE001 - nach einem Fehler mitten in der Woche entscheidet allein das erneute Lesen
             if not gesendet:
                 raise
@@ -790,7 +820,9 @@ class Portal:
                                            "weiter „bestellt“ – bitte dort prüfen.")
             else:
                 hinweis = (f" MensaMax fragte: „{unbekannte_dialoge[0]}“ (nicht bestätigt, Wortlaut unbekannt)." if unbekannte_dialoge
-                           else f" MensaMax zeigte: „{seitenmeldungen[tag]['text'][:200]}“ (nicht bestätigt)." if tag in seitenmeldungen else "")
+                           else f" MensaMax zeigte: „{seitenmeldungen[tag]['text'][:200]}“ (nicht bestätigt)." if tag in seitenmeldungen
+                           else " MensaMax zeigte nach dem Klick: " + "; ".join(f"„{t}“" for t in sonstige_hinweise[tag]) + " (nicht ausgewertet)."
+                           if tag in sonstige_hinweise else "")
                 ergebnis[tag].update(ergebnis="nicht_gebucht",
                                      grund="MensaMax zeigt nach dem Senden keine Änderung (Frist, Guthaben oder Portalhinweis?) – "
                                            f"bitte dort prüfen.{hinweis}")

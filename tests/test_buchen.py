@@ -1118,6 +1118,7 @@ class LokalerAnbieterPortal(mensamax.Portal):
         self.vorab_html = ""  # zusätzliches HTML vor der Tabelle (z. B. ausgeblendete Meldungsvorlage)
         self.meldung_bleibt = False  # „Nein“ schließt die Meldung nicht
         self.nach_neuladen = False  # wie echtes MensaMax über das Internet: Seite lädt erst nach über 2,5 s neu, dann die Meldung
+        self.hinweis_nach_klick: str | None = None  # Klick zeigt nur einen schwebenden Hinweis ohne Rückfrage und ändert nichts
         self.meldung_text = ("Die Bestellfrist ist bereits abgelaufen, eine erneute Bestellung für diesen Tag ist nicht mehr möglich."
                              "<br>Wollen Sie diese Bestellung tatsächlich löschen?")
         page.expose_function("server_klick", self._klick)
@@ -1157,6 +1158,13 @@ class LokalerAnbieterPortal(mensamax.Portal):
               async function klick(knopf) {{
                 const zelle = knopf.closest('.speiseplan-menue');
                 const bestellt = zelle.classList.contains('tdSelected');
+                if ({json.dumps(self.hinweis_nach_klick)}) {{
+                  const hinweis = document.createElement('div');
+                  hinweis.style.position = 'fixed';
+                  hinweis.textContent = {json.dumps(self.hinweis_nach_klick)};
+                  document.body.append(hinweis);
+                  return;
+                }}
                 if ({json.dumps([f"td{t:%Y%m%d}_{(t - self.start).days + 1}" for t in sorted(self.frist_vorbei)])}.includes(zelle.id)) {{
                   // wie MensaMax nach Ablauf der Bestellfrist: Meldung im Fenster der Seite statt confirm()
                   if ({json.dumps(self.nach_neuladen)}) {{  // Seite neu aufgebaut: Zelle ersetzt, Meldung kommt später
@@ -1334,6 +1342,25 @@ class KlickablaufImBrowser(unittest.TestCase):
         self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
         self.assertIn("MensaMax fragte: „Wollen Sie wirklich alle", ergebnis["tage"][MONTAG]["grund"])
         self.assertEqual(portal.bestellt, {MONTAG})  # nie „Ja“ ohne genau die Fristmeldung
+
+    def test_unbekannter_hinweis_ohne_rueckfrage_steht_in_der_meldung_ohne_etwas_zu_klicken(self):
+        # Nutzer 16.12.2026: „keine Änderung“ ohne jede erkannte Meldung. Ein sichtbarer Hinweis nach dem Klick wird nur gelesen und
+        # genannt (zur Fehlersuche), nie bestätigt; der Tag bleibt „nicht gebucht“, ein Folge-Klick entsteht nicht.
+        portal = self.portal(bestellt={MONTAG, DIENSTAG})
+        portal.hinweis_nach_klick = "Eine Stornierung ist an diesem Tag nicht mehr möglich."
+        portal.zeichnen()
+        ergebnis, gesendet = self.buchen(portal, {MONTAG: 380}, "abbestellen")
+        tag = ergebnis["tage"][MONTAG]
+        self.assertEqual(tag["ergebnis"], "nicht_gebucht")
+        self.assertIn("MensaMax zeigte nach dem Klick: „Eine Stornierung ist an diesem Tag nicht mehr möglich.“ (nicht ausgewertet)",
+                      tag["grund"])
+        self.assertEqual(portal.bestellt, {MONTAG, DIENSTAG})
+        self.assertEqual(len(portal.klicks), 0)  # der Hinweis kam vor dem Server; es wurde nichts geändert
+        # Ohne Hinweis bleibt die bisherige Meldung ohne Zusatz.
+        portal2 = self.portal(bestellt={MONTAG})
+        portal2.ablehnen = {MONTAG}
+        ergebnis2, _ = self.buchen(portal2, {MONTAG: 380}, "abbestellen")
+        self.assertNotIn("zeigte", ergebnis2["tage"][MONTAG]["grund"])
 
     def test_unbekannte_rueckfrage_in_der_seite_stoppt_die_uebrigen_tage(self):
         # Review-Finding Codex: wie ein unbekannter Browserdialog stoppt sie den ganzen Lauf (docs/mensamax-buchen.md, Abschnitt 3).

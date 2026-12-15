@@ -93,6 +93,10 @@ Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, sti
   die Abbestellfrist später liegen als die Bestellfrist, sonst sendet homebase gar nicht erst. Andere Meldungen mit
   „Wollen Sie …“ schließt homebase immer mit „Nein“, nennt ihren Wortlaut und sendet danach im ganzen Lauf nichts mehr (wie
   bei einer unbekannten Bestätigungsfrage).
+- Bleibt nach dem Klick „keine Änderung“, ohne dass eine bekannte Meldung oder ein Browserdialog erkannt wurde, liest homebase die
+  Texte sichtbarer Fenster und Hinweise der Seite (Dialog, Hinweiszeile, schwebendes Fenster; höchstens 3, je 200 Zeichen) und nennt
+  sie in der Meldung („MensaMax zeigte nach dem Klick: …, nicht ausgewertet“). Das dient nur der Fehlersuche; homebase klickt dabei
+  nichts und wertet den Text nicht als Erfolg oder Frist.
 - Die Bestell- bzw. Abbestellfrist gilt im Augenblick des Sendens: Sie wird unmittelbar vor dem Speichern von „gesendet“
   je Kind und Tag erneut geprüft; ein inzwischen abgelaufener Tag wird mit Grund übersprungen.
 - Ändert sich nach dem Senden ein nicht gewählter Tag, gilt nichts als bestätigt (alles `unklar`, mit Warnung). Ein

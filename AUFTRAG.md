@@ -1,20 +1,18 @@
-# Aktueller Auftrag: Ausnahme für beide Kinder eintragen
+# Aktueller Auftrag: Abbestellen ohne erkannte Meldung nachvollziehbar machen
+
+**Auftrag vom 16.12.2026** (Nutzer, Screenshot nach dem Deploy: „Rune: Nicht abbestellt – MensaMax zeigt nach dem Senden keine
+Änderung (Frist, Guthaben oder Portalhinweis?)“ weiterhin, ohne „MensaMax fragte/zeigte“): homebase erkennt im echten MensaMax weder
+Rückfrage noch Meldung. Damit die Ursache aus der Meldung selbst hervorgeht, liest homebase nach dem Klick sichtbare Fenster und
+Hinweise der Seite nur zur Anzeige mit (`docs/mensamax-buchen.md`, Abschnitt 3); es klickt dabei nichts und ändert das Verhalten
+sonst nicht. Nur Simulator und erfundene Daten, kein Zugriff auf echte Konten. Abschluss als Draft-PR.
+
+## Vorheriger Auftrag: Ausnahme für beide Kinder eintragen
 
 **Auftrag vom 15.12.2026** (Nutzer: „bei ausnahmen eintragen sollte man auch ‚beide‘ auswählen können, nicht nur ein Kind“):
 Im Formular „Ausnahme eintragen“ ist „Wer?“ ein Kästchen je Kind, auch mehrere ankreuzbar (Nutzer: „eher so, dass die kinder
 anklickbar sind? … checkboxen“). Eine Vorschau
 und ein Speichern legen je Kind eine eigene, einzeln löschbare Ausnahme an, alle oder keine, und eine Wiederholung legt nichts doppelt
 an. Nur Simulatoren und erfundene Daten. Abschluss als Draft-PR.
-
-## Vorheriger Auftrag: Abbestellen nach der Bestellfrist ohne hinterlegte Fristen
-
-**Auftrag vom 15.12.2026** (Nutzer, nach dem Merge von PR #46: „Ich kann immer noch nicht essen abbestellen, wenn die
-bestellfrist bereits erreicht ist“, „Und wenn ich gar keine frist hinterlegt habe?“): Ohne hinterlegte Bestellfrist warnt
-homebase erst, nachdem MensaMax nachgefragt hat; beim erneuten Öffnen fehlte die Warnung, und MensaMax bekam wieder „Nein“.
-homebase merkt sich diese Nachfrage je Kind und Tag und warnt beim nächsten Abbestellen gleich mit „Trotzdem abbestellen“. Laut
-Screenshot des Nutzers fand homebase die Rückfrage im echten MensaMax gar nicht („MensaMax zeigt nach dem Senden keine Änderung“):
-Sie erscheint erst nach dem langsamen Neuladen der Seite; homebase wartet dafür jetzt bis zu 10 Sekunden. Nur
-Simulatoren und erfundene Daten. Abschluss als Draft-PR.
 
 ## Frühere Aufträge
 
