@@ -57,6 +57,11 @@ class AuftragVerworfen(Exception):
 verbindungs_kennung = speicher_modul.verbindungs_kennung
 
 
+# Anfang des Grundes, wenn homebase die Rückfrage von MensaMax zur abgelaufenen Bestellfrist mit „Nein“ beantwortet hat
+# (quellen.mensamax.FRIST_NEIN; dort nicht importiert, weil der Lesedienst Playwright nur bei Bedarf lädt).
+FRIST_NEIN_ANFANG = "Bestellfrist in MensaMax abgelaufen"
+
+
 class Zustand:
     """Laufzeitdaten des Servers: Daten, Einstellungen, Zugangscodes und Sitzungen."""
 
@@ -779,6 +784,16 @@ class Zustand:
                 "nicht_gebucht": [z for z in ergebnis.get("nicht_gebucht", []) if (z["kind"], z["datum"]) not in anders],
                 "unklar": unbekannt, "summe_cent": ergebnis.get("summe_cent", 0), "uebersprungen": ueber})
         return antwort
+
+    def frist_gemeldet(self) -> frozenset[tuple[str, str]]:
+        """(Kind, ISO-Datum), für die MensaMax beim Abbestellen nach der abgelaufenen Bestellfrist gefragt hat: Die Vorschau warnt
+        dann auch ohne hinterlegte Bestellfrist und bietet „Trotzdem abbestellen“ an (docs/mensamax-buchen.md)."""
+        if self.speicher is None:  # ohne Datenordner (Beispielbetrieb) gibt es kein Protokoll
+            return frozenset()
+        try:
+            return self.speicher.frist_gemeldet(FRIST_NEIN_ANFANG)
+        except sqlite3.Error:  # ohne lesbares Protokoll nur keine zusätzliche Warnung; die Prüfung beim Senden bleibt
+            return frozenset()
 
     def jetzt(self) -> datetime:
         if self.jetzt_fest is not None:
@@ -1637,7 +1652,8 @@ class Anfrage(BaseHTTPRequestHandler):
             paare = self._bestell_paare(eingabe, extra={"aktion"})
         except ValueError as fehler:
             return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
-        vorschau = ansicht.bestell_vorschau(z.daten, paare, z.jetzt(), z.einstellungen, aktion, echt=z.echt)
+        vorschau = ansicht.bestell_vorschau(z.daten, paare, z.jetzt(), z.einstellungen, aktion, echt=z.echt,
+                                            frist_gemeldet=z.frist_gemeldet())
         if z.echt:  # die Vorschau gilt für die jetzige MensaMax-Zuordnung dieser Kinder
             vorschau["konto_stand"] = buchen_modul.konto_stand(z.speicher.mensamax_kennzeichen(), [k["kind"] for k in vorschau["kinder"]])
         if z.echt and vorschau["anzahl"] > buchen_modul.MAX_ESSEN:
@@ -1724,7 +1740,8 @@ class Anfrage(BaseHTTPRequestHandler):
                 with z.schreib_sperre:
                     if self._frueherer_auftrag(anfrage_id):
                         return None
-                    vorschau = ansicht.bestell_vorschau(z.daten, paare, z.jetzt(), z.einstellungen, aktion, echt=True)
+                    vorschau = ansicht.bestell_vorschau(z.daten, paare, z.jetzt(), z.einstellungen, aktion, echt=True,
+                                                        frist_gemeldet=z.frist_gemeldet())
                     aktuelle_preise = {(k["kind"], t["datum"]): t["preis_cent"] for k in vorschau["kinder"] for t in k["tage"]
                                        if t["art"] == aktion}
                     konten = z.speicher.mensamax_kennzeichen()  # einmal gelesen: Prüfung und Planung sehen dieselbe Zuordnung
@@ -1776,7 +1793,8 @@ class Anfrage(BaseHTTPRequestHandler):
             # Nur ausführen, was die Vorschau gezeigt hat: gleiche Kind-Tag-Paare, gleiche Summe. Prüfung und
             # Ausführung nutzen denselben Zeitpunkt und dieselben Einstellungen (Fristen).
             jetzt, einst = z.jetzt(), z.einstellungen
-            aktuell = ansicht.bestell_auswahl(ansicht.bestell_vorschau(z.daten, paare, jetzt, einst, aktion))
+            aktuell = ansicht.bestell_auswahl(ansicht.bestell_vorschau(z.daten, paare, jetzt, einst, aktion,
+                                                                       frist_gemeldet=z.frist_gemeldet()))
             if aktuell != bestaetigt:
                 return self._fehler(HTTPStatus.CONFLICT, "Der Stand hat sich seit der Vorschau geändert. "
                                     "Es wurde nichts gesendet. Bitte die Vorschau neu anzeigen und erneut bestätigen.")

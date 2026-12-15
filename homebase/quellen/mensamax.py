@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import contextlib
 import re
+import time
 from datetime import date, datetime, timedelta
 from urllib.parse import urlsplit
 
@@ -539,6 +540,27 @@ class Portal:
             geklickt = False
         return {"text": text, "eindeutig": True, "wahl": wahl, "geklickt": geklickt}
 
+    def _meldung_sichtbar(self) -> bool:
+        try:
+            return any(t.is_visible() for t in self.frame.get_by_text(SEITENMELDUNG).all())
+        except Exception:  # noqa: BLE001 - Seite lädt gerade neu: weiter warten
+            return False
+
+    def _nach_klick_abwarten(self, ziel_feld, sekunden: float = 10.0) -> bool:
+        """Wartet nach einem Klick, bis die Zelle im Zielzustand sichtbar ist (False) oder eine Meldung mit Rückfrage erscheint
+        (True). Danach entscheidet ohnehin das erneute Lesen."""
+        ende = time.monotonic() + sekunden
+        while time.monotonic() < ende:
+            if self._meldung_sichtbar():
+                return True
+            try:
+                if ziel_feld.count() == 1 and ziel_feld.is_visible():
+                    return self._meldung_sichtbar()
+            except Exception:  # noqa: BLE001 - Seite lädt gerade neu: weiter warten
+                pass
+            self.page.wait_for_timeout(150)
+        return self._meldung_sichtbar()
+
     def seitenmeldung_offen(self) -> bool:
         """Steht noch eine sichtbare Meldung mit Rückfrage im Fenster der Seite? Nicht prüfbar zählt als offen."""
         try:
@@ -695,14 +717,20 @@ class Portal:
                 try:
                     feld.wait_for(state="hidden", timeout=2500)
                 except Exception:  # noqa: BLE001 - Klick unklar: entscheidet allein das erneute Lesen
-                    if meldung := self.seitenmeldung_schliessen(tag in trotz_frist and aktion == "abbestellen"):
+                    pass
+                # MensaMax lädt die Seite nach dem Klick neu und zeigt die Meldung erst danach, über das Internet auch nach mehr als
+                # 2,5 Sekunden (Nutzer 15.12.2026: „keine Änderung“ ohne „MensaMax fragte“). Deshalb bis zu 10 Sekunden abwarten:
+                # neuer Zustand der Zelle oder Meldung.
+                ziel_feld = self.frame.locator(f'td[id="{zelle["id"]}"].speiseplan-menue'
+                                               + (':not([class~="tdSelected" i])' if not bestellen else '[class~="tdSelected" i]'))
+                if self._nach_klick_abwarten(ziel_feld):
+                    meldung = self.seitenmeldung_schliessen(tag in trotz_frist and aktion == "abbestellen")
+                    if meldung:
                         seitenmeldungen[tag] = meldung
                         if not ist_fristmeldung(meldung["text"]):  # unbekannte Rückfrage: wie ein unbekannter Dialog den ganzen Lauf stoppen
                             unbekannte_dialoge.append(meldung["text"][:300])
-                        try:  # nach „Ja“ verarbeitet MensaMax die Stornierung erst noch
-                            feld.wait_for(state="hidden", timeout=2500)
-                        except Exception:  # noqa: BLE001 - entscheidet allein das erneute Lesen
-                            pass
+                        if meldung.get("wahl") == "Ja":  # nach „Ja“ verarbeitet MensaMax die Stornierung erst noch
+                            self._nach_klick_abwarten(ziel_feld)
         except Exception:  # noqa: BLE001 - nach einem Fehler mitten in der Woche entscheidet allein das erneute Lesen
             if not gesendet:
                 raise

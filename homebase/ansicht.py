@@ -583,13 +583,13 @@ def zeitraum_paare(kinder: list[str], von: date, bis: date, wochentage: list[str
 
 
 def bestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime, einst: Einstellungen,
-                     aktion: str = "bestellen", echt: bool = False) -> dict:
+                     aktion: str = "bestellen", echt: bool = False, frist_gemeldet: frozenset = frozenset()) -> dict:
     """Welche Essen zu bestellen bzw. abzubestellen wären, je Kind, mit Preis und Grund für Auslassungen.
 
     echt=True (Buchen bei echtem MensaMax): Bestellt wird nur, was MensaMax als Gericht mit bekanntem Preis anzeigt; ohne Gericht
     oder Preis ist ein Klick nicht möglich bzw. nicht prüfbar."""
     if aktion == "abbestellen":
-        return _abbestell_vorschau(daten, paare, jetzt, einst)
+        return _abbestell_vorschau(daten, paare, jetzt, einst, frist_gemeldet)
     namen = {k["id"]: k["name"] for k in daten["kinder"]}
     reihenfolge = [k["id"] for k in daten["kinder"]]
     ergebnis = []
@@ -651,8 +651,12 @@ def bestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime
     }
 
 
-def _abbestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime, einst: Einstellungen) -> dict:
-    """Abbestellen ist unabhängig vom Kita-Plan möglich (z. B. Urlaub); nur bestellte Essen zählen."""
+def _abbestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime, einst: Einstellungen,
+                        frist_gemeldet: frozenset = frozenset()) -> dict:
+    """Abbestellen ist unabhängig vom Kita-Plan möglich (z. B. Urlaub); nur bestellte Essen zählen.
+
+    frist_gemeldet: (Kind, ISO-Datum), für die MensaMax beim letzten Abbestellen „Bestellfrist ist bereits abgelaufen“ gemeldet hat
+    (speicher.frist_gemeldet). Sie gelten auch ohne hinterlegte Bestellfrist als „Bestellfrist vorbei“."""
     namen = {k["id"]: k["name"] for k in daten["kinder"]}
     reihenfolge = [k["id"] for k in daten["kinder"]]
     ergebnis = []
@@ -686,8 +690,9 @@ def _abbestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datet
             best_grenze = regeln.frist(tag_, einst.bestellen_tage_vorher, einst.bestellen_bis)
             tage.append({"datum": tag_.isoformat(), "titel": datum_lang(tag_), "art": art, "text": text, "preis_cent": preis,
                          "frist": _frist_text(tag_, "abbestellen", jetzt, einst) if grenze is not None else None,
-                         "bestellfrist_vorbei": art == "abbestellen" and best_grenze is not None
-                         and regeln.frist_abgelaufen(jetzt, best_grenze)})
+                         "bestellfrist_vorbei": art == "abbestellen" and (
+                             (best_grenze is not None and regeln.frist_abgelaufen(jetzt, best_grenze))
+                             or (kind_id, tag_.isoformat()) in frist_gemeldet)})
         ergebnis.append({"kind": kind_id, "name": namen[kind_id], "summe_cent": summe, "ohne_preis": ohne_preis,
                          **zaehler, "tage": tage})
     return {
