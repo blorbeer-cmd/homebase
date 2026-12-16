@@ -87,7 +87,12 @@ Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, sti
   diese Tage, und der Server nimmt die Freigabe nur für bestätigte Tage beim Abbestellen an (Feld `trotz_frist`, Liste von
   Daten); an jedem anderen Tag wählt homebase weiter „Nein“. Nach „Ja“ ohne Änderung in MensaMax empfiehlt homebase kein weiteres
   „Trotzdem abbestellen“, sondern einen Blick in MensaMax. Nach jedem Klick wartet homebase bis zu 10 Sekunden, bis die Zelle den neuen Stand zeigt oder diese Meldung erscheint (MensaMax
-  lädt die Seite dazwischen neu, über das Internet auch länger als 2,5 Sekunden; gesehen am 15.12.2026). Hat MensaMax für ein Kind und einen Tag schon einmal so nachgefragt (Protokoll: abbestellen, nicht gebucht, Grund
+  lädt die Seite dazwischen neu, über das Internet auch länger als 2,5 Sekunden; gesehen am 15.12.2026). Dabei zählt erst die neu
+  geladene Seite: Der Knopf ruft im echten MensaMax `showBitteWarten();addMenu(…)`, und addMenu färbt die Zelle sofort selbst um
+  (abbestellen: rot, „tdSelected3“), bevor der Server antwortet; erst seine Antwort zeigt den Stand oder die Meldung (Seitencode
+  gelesen am 16.12.2026). homebase markiert deshalb vor dem Klick die Zelle (Attribut `data-homebase-klick`) und wartet, wenn danach
+  ein Neuladen beginnt, bis die markierte alte Seite ersetzt ist. Ebenso nach „Ja“ oder „Nein“ in der Meldung. Beginnt binnen einer
+  halben Sekunde kein Neuladen, gilt die Seite als an Ort und Stelle geändert. Hat MensaMax für ein Kind und einen Tag schon einmal so nachgefragt (Protokoll: abbestellen, nicht gebucht, Grund
   „Bestellfrist in MensaMax abgelaufen“), gilt die Bestellfrist dort auch ohne Eintrag im Profil als vorbei. Maßgeblich ist der letzte Abbestellversuch je Kind und Tag; blieb danach ein „Ja“ ohne Wirkung, gibt es keine weitere Empfehlung dazu. Ist die Bestellfrist im Profil hinterlegt und für den Tag schon vorbei, steht die Warnung in jedem
   Abbestellweg (Essenssymbol, „Tag bearbeiten“, Zeitraum) gleich in der ersten Bestätigung. Dafür muss
   die Abbestellfrist später liegen als die Bestellfrist, sonst sendet homebase gar nicht erst. Andere Meldungen mit
@@ -110,7 +115,8 @@ Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, sti
     beginnt mit „(Rahmen <Name>)“. Von anderen Rahmen zählt der ganze sichtbare Text; die festen Rahmen (Logo, Navigation) stehen
     schon vor dem Klick da und fehlen deshalb.
   - Nach einem ausgeführten Klick nennt die Meldung zusätzlich, was im Browser geschah: welches Skript Knopf und Zelle beim Klick
-    auslösen („Klickskripte: …“, nur Funktionsnamen aus `onclick` und von jQuery gebundene Ereignisarten), welche Anfragen die
+    auslösen („Klickskripte: …“, nur Funktionsnamen aus `onclick`, alle in Reihenfolge, höchstens 4, und von jQuery gebundene
+    Ereignisarten), welche Anfragen die
     Seite bis zum Ende des Wartens schickte („Anfragen der Seite danach: POST PlanForm.aspx (200)“, nur Methode, Dateiname und
     Status, ohne Adressparameter und Inhalt; höchstens 8) oder dass keine ging, und Skriptfehler der Seite (höchstens 3, je 120
     Zeichen, bereinigt). Nutzer 16.12.2026: Der Klick wurde ausgeführt, homebase sah kein Fenster, im Browser des Nutzers erscheint
