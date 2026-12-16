@@ -231,8 +231,8 @@ def tag_auswerten(tag: date, items: list[dict], menue: str = MENUE) -> dict:
 def _ganze_woche_ohne_ausgabe(snapshot: dict, start: date, menue: str = MENUE) -> dict | None:
     """Hinweistext je Tag ({Datum: "Keine Ausgabe (Grund)"}), wenn MensaMax für jeden Werktag dieser Woche ausdrücklich "Keine Ausgabe" zeigt (z. B. Betriebsferien);
     sonst None. Nur dann ist eine Woche ohne Menüzellen "kein Angebot": Montag bis Freitag haben je einen sichtbaren Tageskopf
-    dieser Woche, jeder Kopf trägt genau eine "Keine Ausgabe"-Meldung darunter, und zwar in der einzigen sichtbar beschrifteten
-    Menüzeile des Kita-Essens, und keine Meldung steht ohne eindeutigen Kopf.
+    dieser Woche, jeder Kopf trägt genau eine "Keine Ausgabe"-Meldung in der einzigen sichtbar beschrifteten Menüzeile des
+    Kita-Essens (weitere Meldungen nur je einmal in anderen erkannten Menüzeilen), und keine Meldung steht ohne eindeutigen Kopf.
     Alles andere bleibt "Seitenaufbau unbekannt" (L15)."""
     koepfe, fremd, zeilen = snapshot.get("koepfe"), snapshot.get("fremd"), snapshot.get("zeilen")
     if not isinstance(koepfe, list) or not koepfe or len(koepfe) > 7 or fremd != 0 or not isinstance(zeilen, list):
@@ -246,10 +246,16 @@ def _ganze_woche_ohne_ausgabe(snapshot: dict, start: date, menue: str = MENUE) -
         if not isinstance(kopf, dict) or not isinstance(kopf.get("text"), str) or not isinstance(kopf.get("geschlossen"), list):
             return None
         meldungen = kopf["geschlossen"]
-        if len(meldungen) != 1 or not isinstance(meldungen[0], dict) or not isinstance(meldungen[0].get("text"), str):
+        if not isinstance(meldungen, list) or not meldungen \
+                or not all(isinstance(m, dict) and isinstance(m.get("text"), str) for m in meldungen):
             return None
-        zeile = meldungen[0].get("zeile")
-        if type(zeile) is not int or zeile != kita[0]:  # Meldung einer anderen Menüzeile sagt nichts über das Kita-Essen
+        # Bens Speiseplan 12/2026: Mehrere Menüzeilen zeigen je Tag ihre eigene Meldung. Jede Meldung muss einer bekannten
+        # Menüzeile gehören; genau eine davon der Kita-Zeile. Meldungen anderer Zeilen sagen nichts über das Kita-Essen.
+        zeilen_nr = [m.get("zeile") for m in meldungen]
+        if not all(type(z) is int and 0 <= z < len(zeilen) for z in zeilen_nr) or len(set(zeilen_nr)) != len(zeilen_nr):
+            return None
+        meldungen = [m for m in meldungen if m["zeile"] == kita[0]]
+        if len(meldungen) != 1:
             return None
         try:
             tag = datetime.strptime(kopf["text"].split(",", 1)[1].strip(), "%d.%m.%Y").date()

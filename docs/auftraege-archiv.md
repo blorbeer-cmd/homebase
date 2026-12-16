@@ -2,6 +2,14 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Ausnahme für beide Kinder eintragen
+
+**Auftrag vom 15.12.2026** (Nutzer: „bei ausnahmen eintragen sollte man auch ‚beide‘ auswählen können, nicht nur ein Kind“):
+Im Formular „Ausnahme eintragen“ ist „Wer?“ ein Kästchen je Kind, auch mehrere ankreuzbar (Nutzer: „eher so, dass die kinder
+anklickbar sind? … checkboxen“). Eine Vorschau
+und ein Speichern legen je Kind eine eigene, einzeln löschbare Ausnahme an, alle oder keine, und eine Wiederholung legt nichts doppelt
+an. Nur Simulatoren und erfundene Daten. Abschluss als Draft-PR.
+
 ## Abbestellen nach der Bestellfrist ohne hinterlegte Fristen
 
 **Auftrag vom 15.12.2026** (Nutzer, nach dem Merge von PR #46: „Ich kann immer noch nicht essen abbestellen, wenn die
