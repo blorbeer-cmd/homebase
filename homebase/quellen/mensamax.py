@@ -612,24 +612,30 @@ class Portal:
         except Exception:  # noqa: BLE001 - im Zweifel nichts mehr klicken
             return True
 
-    def _hinweise_roh(self) -> list[str]:
-        """Texte aller sichtbaren Fenster und Hinweise des Inhaltsframes (nur lesen, höchstens 2 Sekunden). Nicht lesbar heißt: keine."""
+    def _hinweise_roh(self) -> list[str] | None:
+        """Texte aller sichtbaren Fenster und Hinweise des Inhaltsframes (nur lesen, höchstens 2 Sekunden). None: nicht lesbar."""
         try:
             # self.frame ist im echten Portal ein FrameLocator (ohne evaluate): das Skript läuft über ein Element im Inhaltsframe.
             return [str(t) for t in self.frame.locator("body").evaluate(_SICHTBARE_HINWEISE, timeout=2000)]
         except Exception:  # noqa: BLE001 - reine Diagnose, darf nie etwas verändern oder abbrechen
-            return []
+            return None
 
     def sichtbare_hinweise(self, vorher: list[str] | tuple[str, ...] = ()) -> list[str]:
         """Neue Texte sichtbarer Fenster und Hinweise gegenüber `vorher` (höchstens 3, je 200 Zeichen, ohne Sonderzeichen), nur zur
         Fehlersuche. Dauerhafte Seitenteile (Kopf, Rahmen) stehen schon vorher da und fallen so weg."""
         bekannt = set(vorher)
-        neu = [t for t in self._hinweise_roh() if t not in bekannt]
-        # Ein schon vorhandener Bereich (Kopf, Rahmen), in dem der Hinweis erscheint, ändert seinen Text mit. Hat der Hinweis ein
-        # eigenes Element, gilt nur dessen Text (der innerste neue); sonst nur die eingefügten Wörter (_neuer_teil), nie der ganze
-        # Bereich mit Namen oder Guthaben.
-        innerste = [t for t in neu if not any(a != t and a in t for a in neu)]
-        neu = list(dict.fromkeys(teil for t in innerste if (teil := _neuer_teil(t, vorher))))
+        neu = [t for t in self._hinweise_roh() or [] if t not in bekannt]
+        # Ein schon vorhandener Bereich (Kopf, Rahmen), in dem der Hinweis erscheint, ändert seinen Text mit. Davon wird nur der
+        # eingefügte Teil genannt (_neuer_teil), und gar nichts, wenn der Hinweis darin ein eigenes Element hat (dann zählt dieses),
+        # nie der ganze Bereich mit Namen oder Guthaben. Ein neues Fenster bleibt dagegen ganz, auch mit eigenen Unterelementen
+        # (z. B. Schließknopf).
+        teile = []
+        for t in neu:
+            teil = _neuer_teil(t, vorher)
+            if teil != t and any(a != t and a in t for a in neu):
+                continue
+            teile.append(teil)
+        neu = list(dict.fromkeys(t for t in teile if t))
         saeuber = (re.sub(r"[^\w .,:;!?+/()€%-]", "", t)[:200].strip() for t in neu[:3])
         return [t for t in saeuber if t]
 
@@ -680,7 +686,7 @@ class Portal:
         dialoge: list[str] = []
         unbekannte_dialoge: list[str] = []
         seitenmeldungen: dict[date, dict] = {}  # Meldung im Fenster der Seite je Tag (nie bestätigt)
-        hinweise_vorher: dict[date, list[str]] = {}
+        hinweise_vorher: dict[date, list[str] | None] = {}  # None: Stand vor dem Klick nicht lesbar
         rueckfrage_bestaetigt: set[date] = set()  # bekannte Rückfrage des Browsers bestätigt (für die Meldung bei „keine Änderung“)
         sonstige_hinweise: dict[date, list[str]] = {}  # sichtbare Fenster/Hinweise nach dem Klick ohne bekannte Meldung (Diagnose)
         rueckfrage_offen = [False]  # eine Rückfrage blieb vor einem Klick offen: ab dann nichts mehr senden
@@ -807,8 +813,10 @@ class Portal:
                 except Exception:  # noqa: BLE001 - unklar: Hinweise lesen
                     ziel_erreicht = False
                 # Auch nach einer bestätigten bekannten Rückfrage lesen: Gerade dann kann MensaMax den Grund nur noch auf der Seite zeigen.
+                # Ohne lesbaren Stand vor dem Klick kein Vergleich möglich: dann nichts nennen statt dauerhafter Seitenteile.
                 if (not ziel_erreicht and tag not in seitenmeldungen and not unbekannte_dialoge
-                        and (weitere := self.sichtbare_hinweise(hinweise_vorher.get(tag, ())))):
+                        and (vorher_hinweise := hinweise_vorher.get(tag)) is not None
+                        and (weitere := self.sichtbare_hinweise(vorher_hinweise))):
                     sonstige_hinweise[tag] = weitere  # nur lesen: erscheint die Zeile später in der Meldung, ist sie zu prüfen
         except Exception:  # noqa: BLE001 - nach einem Fehler mitten in der Woche entscheidet allein das erneute Lesen
             if not gesendet:

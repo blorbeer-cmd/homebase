@@ -93,16 +93,18 @@ Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, sti
   die Abbestellfrist später liegen als die Bestellfrist, sonst sendet homebase gar nicht erst. Andere Meldungen mit
   „Wollen Sie …“ schließt homebase immer mit „Nein“, nennt ihren Wortlaut und sendet danach im ganzen Lauf nichts mehr (wie
   bei einer unbekannten Bestätigungsfrage).
-- Bleibt nach dem Klick „keine Änderung“, ohne dass eine bekannte Meldung oder ein Browserdialog erkannt wurde, liest homebase die
-  Texte sichtbarer Fenster und Hinweise der Seite (Dialog, Hinweiszeile, schwebendes Fenster; höchstens 3, je 200 Zeichen) und nennt
-  sie in der Meldung („MensaMax zeigte nach dem Klick: …, nicht ausgewertet“). Das dient nur der Fehlersuche; homebase klickt dabei
-  nichts und wertet den Text nicht als Erfolg oder Frist. Das gilt auch, wenn homebase vorher die bekannte Rückfrage des Browsers
-  bestätigt hat; die Meldung sagt das dann („homebase hat die Rückfrage von MensaMax bestätigt“). Erscheint der Hinweis in einem schon
-  vorhandenen Bereich der Seite, nennt die Meldung nur sein eigenes Element oder die eingefügten Wörter, nicht den ganzen Bereich
-  (beginnt ein Hinweis ohne eigenes Element mit denselben Wörtern wie der Text danach, kann der Ausschnitt um diese Wörter
-  verschoben sein). Grenzen: Gelesen wird nur der
-  Inhaltsframe (nicht der Rahmen um das Portal); genannt werden nur Texte, die nach dem Klick neu sind (dauerhafte Seitenteile wie Kopfzeilen fehlen); ein Hinweis, der vor dem Lesen
-  wieder verschwindet, fehlt; das Lesen wartet höchstens 2 Sekunden und entfällt, wenn die Zelle ihren Zielzustand zeigt.
+- Bleibt nach dem Klick „keine Änderung“, ohne dass eine bekannte Meldung oder eine unbekannte Rückfrage erkannt wurde, liest
+  homebase die Texte sichtbarer Fenster und Hinweise der Seite (Dialog, Hinweiszeile, schwebendes Fenster; höchstens 3, je 200
+  Zeichen) und nennt sie in der Meldung („MensaMax zeigte nach dem Klick: …, nicht ausgewertet“). Das dient nur der Fehlersuche;
+  homebase klickt dabei nichts und wertet den Text nicht als Erfolg oder Frist. Das gilt auch, wenn homebase vorher die bekannte
+  Rückfrage des Browsers bestätigt hat; die Meldung sagt das dann („homebase hat die Rückfrage von MensaMax bestätigt“).
+  - Genannt werden nur Texte, die nach dem Klick neu sind; dauerhafte Seitenteile wie Kopfzeilen fehlen. Ist der Stand vor dem
+    Klick nicht lesbar, nennt homebase nichts.
+  - Ein neues Fenster wird ganz genannt, auch mit eigenem Schließknopf. Erscheint der Hinweis in einem schon vorhandenen Bereich,
+    nennt die Meldung nur sein eigenes Element oder die eingefügten Wörter, nicht den ganzen Bereich.
+  - Grenzen: Gelesen wird nur der Inhaltsframe (nicht der Rahmen um das Portal). Ein Hinweis, der vor dem Lesen wieder
+    verschwindet, fehlt. Beginnt ein Hinweis ohne eigenes Element mit denselben Wörtern wie der Text danach, kann der Ausschnitt
+    um diese Wörter verschoben sein. Das Lesen wartet höchstens 2 Sekunden und entfällt, wenn die Zelle ihren Zielzustand zeigt.
 - Die Bestell- bzw. Abbestellfrist gilt im Augenblick des Sendens: Sie wird unmittelbar vor dem Speichern von „gesendet“
   je Kind und Tag erneut geprüft; ein inzwischen abgelaufener Tag wird mit Grund übersprungen.
 - Ändert sich nach dem Senden ein nicht gewählter Tag, gilt nichts als bestätigt (alles `unklar`, mit Warnung). Ein

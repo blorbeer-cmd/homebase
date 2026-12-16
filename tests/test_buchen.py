@@ -1121,7 +1121,8 @@ class LokalerAnbieterPortal(mensamax.Portal):
         self.hinweis_nach_klick: str | None = None  # Klick zeigt nur einen schwebenden Hinweis ohne Rückfrage und ändert nichts
         self.hinweis_nach_rueckfrage: str | None = None  # erst die bekannte Rückfrage (confirm), dann nur dieser Hinweis, keine Änderung
         self.hinweis_ort: str | None = None  # CSS-Auswahl des vorhandenen Bereichs, in den der Hinweis kommt (sonst body)
-        self.hinweis_schwebend = True  # Hinweis selbst position: fixed (sonst schlichter Text im Bereich)
+        self.hinweis_schwebend = True
+        self.hinweis_fenster_html: str | None = None  # Klick öffnet nur dieses neue Fenster (HTML), ändert nichts  # Hinweis selbst position: fixed (sonst schlichter Text im Bereich)
         self.meldung_text = ("Die Bestellfrist ist bereits abgelaufen, eine erneute Bestellung für diesen Tag ist nicht mehr möglich."
                              "<br>Wollen Sie diese Bestellung tatsächlich löschen?")
         page.expose_function("server_klick", self._klick)
@@ -1169,6 +1170,10 @@ class LokalerAnbieterPortal(mensamax.Portal):
                   const bereich = ort ? document.querySelector(ort) : document.body;
                   bereich.insertBefore(hinweis, ort ? bereich.firstChild.nextSibling : null);
                 }};
+                if ({json.dumps(self.hinweis_fenster_html)}) {{
+                  document.body.insertAdjacentHTML('beforeend', {json.dumps(self.hinweis_fenster_html)});
+                  return;
+                }}
                 if ({json.dumps(self.hinweis_nach_klick)}) {{
                   hinweisZeigen({json.dumps(self.hinweis_nach_klick)});
                   return;
@@ -1425,6 +1430,37 @@ class KlickablaufImBrowser(unittest.TestCase):
                 self.assertNotIn("Angemeldet", grund)
                 self.assertNotIn("40,00", grund)
                 self.assertEqual(grund.count("nicht mehr möglich"), 1)
+
+    def test_neues_fenster_mit_schliessknopf_wird_ganz_genannt(self):
+        # Review-Finding Claude (Runde 4): Ein neues Meldungsfenster mit eigenem positioniertem Schließknopf darf nicht auf „Close“
+        # schrumpfen; sein Text muss in der Meldung stehen.
+        portal = self.portal(bestellt={MONTAG})
+        portal.hinweis_fenster_html = ('<div role="dialog" style="position:fixed;top:40px;left:40px">'
+                                       '<span style="position:absolute;right:0;top:0">Close</span>'
+                                       '<p>Eine Stornierung ist an diesem Tag nicht mehr möglich.</p></div>')
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
+        self.assertIn("Eine Stornierung ist an diesem Tag nicht mehr möglich.", ergebnis["tage"][MONTAG]["grund"])
+        self.assertEqual(portal.bestellt, {MONTAG})
+
+    def test_ohne_lesbaren_stand_vor_dem_klick_wird_kein_hinweis_genannt(self):
+        # Hinweis aus Review Runde 4: Scheitert das Lesen vor dem Klick, fehlt der Vergleich; dann lieber nichts nennen als den
+        # dauerhaften Kopf mit Namen und Guthaben.
+        portal = self.portal(bestellt={MONTAG})
+        portal.vorab_html = '<div style="position:absolute;left:-5000px;width:4000px">Angemeldet als Erfundener Elternteil</div>'
+        portal.hinweis_nach_klick = "Eine Stornierung ist an diesem Tag nicht mehr möglich."
+        portal.zeichnen()
+        original = mensamax.Portal._hinweise_roh
+        aufrufe = []
+
+        def erst_nicht_lesbar(selbst):
+            aufrufe.append(1)
+            return None if len(aufrufe) == 1 else original(selbst)
+
+        with patch.object(mensamax.Portal, "_hinweise_roh", erst_nicht_lesbar):
+            ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
+        self.assertEqual(len(aufrufe), 1)
+        self.assertNotIn("zeigte", ergebnis["tage"][MONTAG]["grund"])
 
     def test_neuer_teil_schneidet_an_wortgrenzen(self):
         # Review-Finding Claude (Runde 3): gleiche Anfangsbuchstaben an der Einfügestelle verschoben den Schnitt mitten ins Wort.
