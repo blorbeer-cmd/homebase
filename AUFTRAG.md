@@ -1,21 +1,12 @@
-# Aktueller Auftrag: Abbestellen nach Fristende: was geschieht im Browser nach dem Klick?
+# Aktueller Auftrag: Abbestellen nach Fristende: auf das Neuladen der Seite warten
 
-**Auftrag vom 16.12.2026, spät** (Nutzer, Screenshot nach dem Deploy von PR #51: „Der Klick auf „Bestellen“ wurde ausgeführt. homebase
-fand danach kein neues Fenster und keinen neuen Hinweis …“, dann „weiter“ und ein Screenshot aus MensaMax am PC, in dem die bekannte
-Fristmeldung mit „Ja“/„Nein“ neben der Zelle erscheint): Die Fristmeldung erscheint im Browser von homebase offenbar gar nicht. Damit die
-Ursache sichtbar wird, nennt die Meldung nach einem ausgeführten Klick zusätzlich die Klickskripte von Knopf und Zelle (nur
-Funktionsnamen), die Anfragen der Seite danach (nur Methode, Dateiname, Status) und Skriptfehler der Seite (bereinigt). Nur zur Anzeige,
-das Verhalten bleibt gleich. Nur Simulator und erfundene Daten, kein Zugriff auf echte Konten. Abschluss als Draft-PR.
-
-## Vorheriger Auftrag: Abbestellen ohne Reaktion von MensaMax eingrenzen
-
-**Auftrag vom 16.12.2026, abends** (Nutzer, Screenshot nach dem Deploy von PR #50: Abbestellen für den 17.12. bei beiden Kindern
-weiterhin „keine Änderung“, ohne jeden Zusatz): homebase hat weder eine Rückfrage bestätigt noch einen neuen Hinweis gesehen. Damit die
-Meldung zeigt, ob der Klick überhaupt ausgeführt wurde, nennt sie das (mit Aufschrift des Knopfs) bzw. den Grund des gescheiterten
-Klicks (nur feste Texte), ob die Seite vorher lesbar war, und dass homebase nach einem ausgeführten Klick kein neues Fenster fand. Nach dem
-Screenshot des Nutzers aus MensaMax (die bekannte Fristmeldung mit „Ja“/„Nein“ erscheint dort) liest die Diagnose zusätzlich alle
-Rahmen der Seite, nicht nur den Inhaltsrahmen, und nennt den Rahmen. Nur zur Anzeige,
-das Verhalten bleibt gleich. Nur Simulator und erfundene Daten, kein Zugriff auf echte Konten. Abschluss als Draft-PR.
+**Auftrag vom 17.12.2026, nachts** (Nutzer: „Abbestellen nach Fristende funktioniert im echten MensaMax nicht“; die Meldung nach PR #53
+nannte nur „showBitteWarten“, keine Anfrage und kein Fenster. Seitencode der echten Wochenseite im eingebauten Browser nur gelesen,
+nichts angeklickt; zwei Screenshots des Nutzers): Der Knopf ruft `showBitteWarten();addMenu(…)`. addMenu färbt die Zelle sofort selbst
+rot („tdSelected3“) und lädt die Seite dann mit der Aktion neu; erst die Antwort des Servers zeigt das Fenster „Meldung“. homebase hielt
+die rote Zelle für das Ergebnis, lud die Woche neu und brach damit das Neuladen ab. Künftig wartet homebase nach einem Klick, bis eine
+gestartete Seite tatsächlich neu geladen ist, auch nach „Ja“/„Nein“ in der Meldung. Die Diagnose nennt alle Funktionen des Klickskripts.
+Nur Simulator und erfundene Daten, kein Zugriff auf echte Konten. Abschluss als Draft-PR, danach ein Vorschlag für LunchLoop.
 
 ## Frühere Aufträge
 
