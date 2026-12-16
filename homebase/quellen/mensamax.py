@@ -344,6 +344,50 @@ _FENSTER_MARKIEREN = """(el) => {
 }"""
 
 
+# Sichtbare Hinweise der Seite nach einem Klick, die weder Browserdialog noch bekannte Meldung sind (nur lesen, nie klicken): Elemente
+# mit role dialog/alert/status, offene dialog-Elemente und schwebende Fenster (position fixed/absolute) mit Text. Dient allein der
+# Fehlersuche, wenn „keine Änderung“ ohne jede erkannte Meldung bleibt (Nutzer 16.12.2026). Liefert die Texte aller Treffer
+# (auch verschachtelter, höchstens 200, je bis 20 000 Zeichen,
+# erst nach dem Vergleich gekürzt), damit ein neuer Hinweis in einem schon vorhandenen Bereich einzeln erkennbar bleibt.
+_SICHTBARE_HINWEISE = """() => {
+  const kandidat = (n) => n.matches('dialog[open], [role=dialog], [role=alertdialog], [role=alert], [role=status], [aria-modal=true]')
+    || ['fixed', 'absolute'].includes(getComputedStyle(n).position);
+  const texte = [];
+  for (const n of document.body.querySelectorAll('*')) {
+    if (texte.length >= 200) break;
+    if (!kandidat(n) || n.getClientRects().length === 0) continue;
+    const text = (n.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 20000);
+    if (text && !texte.includes(text)) texte.push(text);
+  }
+  return texte;
+}"""
+
+
+def _neuer_teil(text: str, vorher) -> str:
+    """Ist `text` ein Text von vorher mit eingefügten Wörtern (gleiche Wörter am Anfang und am Ende, zusammen mindestens 80 % des
+    alten Texts), nur diese Wörter; sonst der ganze Text. So erscheint ein Hinweis in einem vorhandenen Bereich ohne den Bereich.
+    Verglichen wird nach Wörtern, Satzzeichen und Leerraum getrennt, damit der Schnitt nie mitten in einem Wort liegt, auch wenn
+    zwischen Hinweis und folgendem Text kein Leerzeichen steht."""
+    def teile(t: str) -> list[str]:
+        return re.findall(r"\w+|\s+|[^\w\s]", t)
+
+    woerter = teile(text)
+    bester = woerter
+    for alt_text in vorher:
+        alt = teile(alt_text)
+        if not alt_text or len(alt) >= len(woerter):
+            continue
+        vorn = 0
+        while vorn < len(alt) and alt[vorn] == woerter[vorn]:
+            vorn += 1
+        hinten = 0
+        while hinten < len(alt) - vorn and alt[-1 - hinten] == woerter[-1 - hinten]:
+            hinten += 1
+        if vorn + hinten >= 0.8 * len(alt) and len(woerter) - vorn - hinten < len(bester):
+            bester = woerter[vorn:len(woerter) - hinten]
+    return "".join(bester).strip()
+
+
 def _meldungskern(text: str) -> str:
     """Text einer Meldung ohne Leerraumunterschiede, Fenstertitel „Meldung“ und Knopfbeschriftungen „Ja“/„Nein“ am Ende."""
     t = " ".join((text or "").split())
@@ -568,6 +612,33 @@ class Portal:
         except Exception:  # noqa: BLE001 - im Zweifel nichts mehr klicken
             return True
 
+    def _hinweise_roh(self) -> list[str] | None:
+        """Texte aller sichtbaren Fenster und Hinweise des Inhaltsframes (nur lesen, höchstens 2 Sekunden). None: nicht lesbar."""
+        try:
+            # self.frame ist im echten Portal ein FrameLocator (ohne evaluate): das Skript läuft über ein Element im Inhaltsframe.
+            return [str(t) for t in self.frame.locator("body").evaluate(_SICHTBARE_HINWEISE, timeout=2000)]
+        except Exception:  # noqa: BLE001 - reine Diagnose, darf nie etwas verändern oder abbrechen
+            return None
+
+    def sichtbare_hinweise(self, vorher: list[str] | tuple[str, ...] = ()) -> list[str]:
+        """Neue Texte sichtbarer Fenster und Hinweise gegenüber `vorher` (höchstens 3, je 200 Zeichen, ohne Sonderzeichen), nur zur
+        Fehlersuche. Dauerhafte Seitenteile (Kopf, Rahmen) stehen schon vorher da und fallen so weg."""
+        bekannt = set(vorher)
+        neu = [t for t in self._hinweise_roh() or [] if t not in bekannt]
+        # Ein schon vorhandener Bereich (Kopf, Rahmen), in dem der Hinweis erscheint, ändert seinen Text mit. Davon wird nur der
+        # eingefügte Teil genannt (_neuer_teil), und gar nichts, wenn der Hinweis darin ein eigenes Element hat (dann zählt dieses),
+        # nie der ganze Bereich mit Namen oder Guthaben. Ein neues Fenster bleibt dagegen ganz, auch mit eigenen Unterelementen
+        # (z. B. Schließknopf).
+        teile = []
+        for t in neu:
+            teil = _neuer_teil(t, vorher)
+            if teil != t and any(a != t and a in t for a in neu):
+                continue
+            teile.append(teil)
+        neu = list(dict.fromkeys(t for t in teile if t))
+        saeuber = (re.sub(r"[^\w .,:;!?+/()€%-]", "", t)[:200].strip() for t in neu[:3])
+        return [t for t in saeuber if t]
+
     def neu_laden(self, start: date) -> None:
         """Lädt die Wochenseite vom Server neu (über eine Nachbarwoche, wie der Prototyp), damit der Stand nicht aus dem Browser kommt."""
         for knopf, schritt in (("#btnVor", 7), ("#btnZurueck", -7)):
@@ -615,6 +686,9 @@ class Portal:
         dialoge: list[str] = []
         unbekannte_dialoge: list[str] = []
         seitenmeldungen: dict[date, dict] = {}  # Meldung im Fenster der Seite je Tag (nie bestätigt)
+        hinweise_vorher: dict[date, list[str] | None] = {}  # None: Stand vor dem Klick nicht lesbar
+        rueckfrage_bestaetigt: set[date] = set()  # bekannte Rückfrage des Browsers bestätigt (für die Meldung bei „keine Änderung“)
+        sonstige_hinweise: dict[date, list[str]] = {}  # sichtbare Fenster/Hinweise nach dem Klick ohne bekannte Meldung (Diagnose)
         rueckfrage_offen = [False]  # eine Rückfrage blieb vor einem Klick offen: ab dann nichts mehr senden
 
         def dialog_pruefen(dialog) -> None:
@@ -710,6 +784,7 @@ class Portal:
                     klick_tag[0] = tag
                     ergebnis[tag] = {"gesendet": True, "ergebnis": "unklar", "grund": "Nach dem Senden nicht bestätigt."}
                     dialoge.clear()  # höchstens ein Dialog je Klick
+                    hinweise_vorher[tag] = self._hinweise_roh()  # Stand vor dem Klick: nur Neues gilt als Hinweis des Klicks
                     try:
                         knopf.click(timeout=4000)
                     except Exception:  # noqa: BLE001 - Klick unklar: entscheidet allein das erneute Lesen
@@ -731,6 +806,18 @@ class Portal:
                             unbekannte_dialoge.append(meldung["text"][:300])
                         if meldung.get("wahl") == "Ja":  # nach „Ja“ verarbeitet MensaMax die Stornierung erst noch
                             self._nach_klick_abwarten(ziel_feld)
+                if dialoge:
+                    rueckfrage_bestaetigt.add(tag)
+                try:
+                    ziel_erreicht = ziel_feld.count() == 1 and ziel_feld.is_visible()
+                except Exception:  # noqa: BLE001 - unklar: Hinweise lesen
+                    ziel_erreicht = False
+                # Auch nach einer bestätigten bekannten Rückfrage lesen: Gerade dann kann MensaMax den Grund nur noch auf der Seite zeigen.
+                # Ohne lesbaren Stand vor dem Klick kein Vergleich möglich: dann nichts nennen statt dauerhafter Seitenteile.
+                if (not ziel_erreicht and tag not in seitenmeldungen and not unbekannte_dialoge
+                        and (vorher_hinweise := hinweise_vorher.get(tag)) is not None
+                        and (weitere := self.sichtbare_hinweise(vorher_hinweise))):
+                    sonstige_hinweise[tag] = weitere  # nur lesen: erscheint die Zeile später in der Meldung, ist sie zu prüfen
         except Exception:  # noqa: BLE001 - nach einem Fehler mitten in der Woche entscheidet allein das erneute Lesen
             if not gesendet:
                 raise
@@ -790,7 +877,10 @@ class Portal:
                                            "weiter „bestellt“ – bitte dort prüfen.")
             else:
                 hinweis = (f" MensaMax fragte: „{unbekannte_dialoge[0]}“ (nicht bestätigt, Wortlaut unbekannt)." if unbekannte_dialoge
-                           else f" MensaMax zeigte: „{seitenmeldungen[tag]['text'][:200]}“ (nicht bestätigt)." if tag in seitenmeldungen else "")
+                           else f" MensaMax zeigte: „{seitenmeldungen[tag]['text'][:200]}“ (nicht bestätigt)." if tag in seitenmeldungen
+                           else (" homebase hat die Rückfrage von MensaMax bestätigt." if tag in rueckfrage_bestaetigt else "")
+                           + (" MensaMax zeigte nach dem Klick: " + "; ".join(f"„{t}“" for t in sonstige_hinweise[tag]) + " (nicht ausgewertet)."
+                              if tag in sonstige_hinweise else ""))
                 ergebnis[tag].update(ergebnis="nicht_gebucht",
                                      grund="MensaMax zeigt nach dem Senden keine Änderung (Frist, Guthaben oder Portalhinweis?) – "
                                            f"bitte dort prüfen.{hinweis}")
