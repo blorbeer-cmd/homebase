@@ -98,7 +98,9 @@ Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, sti
   sie in der Meldung („MensaMax zeigte nach dem Klick: …, nicht ausgewertet“). Das dient nur der Fehlersuche; homebase klickt dabei
   nichts und wertet den Text nicht als Erfolg oder Frist. Das gilt auch, wenn homebase vorher die bekannte Rückfrage des Browsers
   bestätigt hat; die Meldung sagt das dann („homebase hat die Rückfrage von MensaMax bestätigt“). Erscheint der Hinweis in einem schon
-  vorhandenen Bereich der Seite, nennt die Meldung nur den neuen Teil, nicht den ganzen Bereich. Grenzen: Gelesen wird nur der
+  vorhandenen Bereich der Seite, nennt die Meldung nur sein eigenes Element oder die eingefügten Wörter, nicht den ganzen Bereich
+  (beginnt ein Hinweis ohne eigenes Element mit denselben Wörtern wie der Text danach, kann der Ausschnitt um diese Wörter
+  verschoben sein). Grenzen: Gelesen wird nur der
   Inhaltsframe (nicht der Rahmen um das Portal); genannt werden nur Texte, die nach dem Klick neu sind (dauerhafte Seitenteile wie Kopfzeilen fehlen); ein Hinweis, der vor dem Lesen
   wieder verschwindet, fehlt; das Lesen wartet höchstens 2 Sekunden und entfällt, wenn die Zelle ihren Zielzustand zeigt.
 - Die Bestell- bzw. Abbestellfrist gilt im Augenblick des Sendens: Sie wird unmittelbar vor dem Speichern von „gesendet“

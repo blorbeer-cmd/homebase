@@ -1417,14 +1417,22 @@ class KlickablaufImBrowser(unittest.TestCase):
                                      + "Speiseplan der Woche " * 80 + '<b>Guthaben 40,00 €</b></div>')
                 portal.hinweis_ort = "#kopf"
                 portal.hinweis_schwebend = schwebend
-                portal.hinweis_nach_klick = "Eine Stornierung ist an diesem Tag nicht mehr möglich."
+                portal.hinweis_nach_klick = "Stornierung ist an diesem Tag nicht mehr möglich."  # wie der folgende Text mit „S“ (Runde 3)
                 portal.zeichnen()
                 ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
                 grund = ergebnis["tage"][MONTAG]["grund"]
-                self.assertIn("„Eine Stornierung ist an diesem Tag nicht mehr möglich.“", grund)
+                self.assertIn("MensaMax zeigte nach dem Klick: „Stornierung ist an diesem Tag nicht mehr möglich.“ (nicht", grund)
                 self.assertNotIn("Angemeldet", grund)
                 self.assertNotIn("40,00", grund)
                 self.assertEqual(grund.count("nicht mehr möglich"), 1)
+
+    def test_neuer_teil_schneidet_an_wortgrenzen(self):
+        # Review-Finding Claude (Runde 3): gleiche Anfangsbuchstaben an der Einfügestelle verschoben den Schnitt mitten ins Wort.
+        kopf = "Angemeldet als Erfundener Elternteil Speiseplan der Woche Guthaben 40,00 €"
+        self.assertEqual(mensamax._neuer_teil(kopf.replace("Speiseplan", "Stornierung nicht möglich. Speiseplan"), [kopf]),
+                         "Stornierung nicht möglich.")
+        self.assertEqual(mensamax._neuer_teil("Ganz neuer Hinweis", [kopf]), "Ganz neuer Hinweis")
+        self.assertEqual(mensamax._neuer_teil(kopf + " Ende", ["Anderer Text"]), kopf + " Ende")  # kein Bezug: ganzer Text
 
     def test_hinweislesen_hat_eine_kurze_frist(self):
         # Review-Finding Claude: das Lesen darf auf einer langsamen Seite nicht die üblichen 30 Sekunden je Tag warten.

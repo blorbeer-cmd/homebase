@@ -364,22 +364,28 @@ _SICHTBARE_HINWEISE = """() => {
 
 
 def _neuer_teil(text: str, vorher) -> str:
-    """Ist `text` ein Text von vorher mit einem eingefügten Stück (gleicher Anfang und gleiches Ende, zusammen mindestens 80 % des
-    alten Texts), nur dieses Stück; sonst der ganze Text. So erscheint ein Hinweis in einem vorhandenen Bereich ohne den Bereich."""
-    bester = text
-    for alt in vorher:
-        grenze = min(len(alt), len(text))
+    """Ist `text` ein Text von vorher mit eingefügten Wörtern (gleiche Wörter am Anfang und am Ende, zusammen mindestens 80 % des
+    alten Texts), nur diese Wörter; sonst der ganze Text. So erscheint ein Hinweis in einem vorhandenen Bereich ohne den Bereich.
+    Verglichen wird nach Wörtern, Satzzeichen und Leerraum getrennt, damit der Schnitt nie mitten in einem Wort liegt, auch wenn
+    zwischen Hinweis und folgendem Text kein Leerzeichen steht."""
+    def teile(t: str) -> list[str]:
+        return re.findall(r"\w+|\s+|[^\w\s]", t)
+
+    woerter = teile(text)
+    bester = woerter
+    for alt_text in vorher:
+        alt = teile(alt_text)
+        if not alt_text or len(alt) >= len(woerter):
+            continue
         vorn = 0
-        while vorn < grenze and alt[vorn] == text[vorn]:
+        while vorn < len(alt) and alt[vorn] == woerter[vorn]:
             vorn += 1
         hinten = 0
-        while hinten < grenze - vorn and alt[-1 - hinten] == text[-1 - hinten]:
+        while hinten < len(alt) - vorn and alt[-1 - hinten] == woerter[-1 - hinten]:
             hinten += 1
-        if alt and vorn + hinten >= 0.8 * len(alt):
-            rest = text[vorn:len(text) - hinten].strip()
-            if len(rest) < len(bester):
-                bester = rest
-    return bester
+        if vorn + hinten >= 0.8 * len(alt) and len(woerter) - vorn - hinten < len(bester):
+            bester = woerter[vorn:len(woerter) - hinten]
+    return "".join(bester).strip()
 
 
 def _meldungskern(text: str) -> str:
@@ -618,10 +624,12 @@ class Portal:
         """Neue Texte sichtbarer Fenster und Hinweise gegenüber `vorher` (höchstens 3, je 200 Zeichen, ohne Sonderzeichen), nur zur
         Fehlersuche. Dauerhafte Seitenteile (Kopf, Rahmen) stehen schon vorher da und fallen so weg."""
         bekannt = set(vorher)
-        neu = [_neuer_teil(t, vorher) for t in self._hinweise_roh() if t not in bekannt]
-        # Ein schon vorhandener Bereich (Kopf, Rahmen), in dem der Hinweis erscheint, ändert seinen Text mit: genannt wird nur der
-        # eingefügte Teil (_neuer_teil) bzw. der innerste neue Text, nicht der ganze Bereich mit Namen oder Guthaben.
-        neu = list(dict.fromkeys(t for t in neu if t and not any(a != t and a in t for a in neu)))
+        neu = [t for t in self._hinweise_roh() if t not in bekannt]
+        # Ein schon vorhandener Bereich (Kopf, Rahmen), in dem der Hinweis erscheint, ändert seinen Text mit. Hat der Hinweis ein
+        # eigenes Element, gilt nur dessen Text (der innerste neue); sonst nur die eingefügten Wörter (_neuer_teil), nie der ganze
+        # Bereich mit Namen oder Guthaben.
+        innerste = [t for t in neu if not any(a != t and a in t for a in neu)]
+        neu = list(dict.fromkeys(teil for t in innerste if (teil := _neuer_teil(t, vorher))))
         saeuber = (re.sub(r"[^\w .,:;!?+/()€%-]", "", t)[:200].strip() for t in neu[:3])
         return [t for t in saeuber if t]
 
