@@ -347,7 +347,8 @@ _FENSTER_MARKIEREN = """(el) => {
 # Sichtbare Hinweise der Seite nach einem Klick, die weder Browserdialog noch bekannte Meldung sind (nur lesen, nie klicken): Elemente
 # mit role dialog/alert/status, offene dialog-Elemente und schwebende Fenster (position fixed/absolute) mit Text. Dient allein der
 # Fehlersuche, wenn „keine Änderung“ ohne jede erkannte Meldung bleibt (Nutzer 16.12.2026). Liefert die Texte aller Treffer
-# (auch verschachtelter, höchstens 200), damit ein neuer Hinweis in einem schon vorhandenen Bereich einzeln erkennbar bleibt.
+# (auch verschachtelter, höchstens 200, je bis 20 000 Zeichen,
+# erst nach dem Vergleich gekürzt), damit ein neuer Hinweis in einem schon vorhandenen Bereich einzeln erkennbar bleibt.
 _SICHTBARE_HINWEISE = """() => {
   const kandidat = (n) => n.matches('dialog[open], [role=dialog], [role=alertdialog], [role=alert], [role=status], [aria-modal=true]')
     || ['fixed', 'absolute'].includes(getComputedStyle(n).position);
@@ -355,7 +356,7 @@ _SICHTBARE_HINWEISE = """() => {
   for (const n of document.body.querySelectorAll('*')) {
     if (texte.length >= 200) break;
     if (!kandidat(n) || n.getClientRects().length === 0) continue;
-    const text = (n.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 1000);
+    const text = (n.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 20000);
     if (text && !texte.includes(text)) texte.push(text);
   }
   return texte;

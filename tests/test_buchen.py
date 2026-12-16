@@ -1167,7 +1167,7 @@ class LokalerAnbieterPortal(mensamax.Portal):
                   hinweis.textContent = text;
                   const ort = {json.dumps(self.hinweis_ort)};
                   const bereich = ort ? document.querySelector(ort) : document.body;
-                  bereich.insertBefore(hinweis, ort ? bereich.lastChild : null);
+                  bereich.insertBefore(hinweis, ort ? bereich.firstChild.nextSibling : null);
                 }};
                 if ({json.dumps(self.hinweis_nach_klick)}) {{
                   hinweisZeigen({json.dumps(self.hinweis_nach_klick)});
@@ -1412,8 +1412,9 @@ class KlickablaufImBrowser(unittest.TestCase):
         for schwebend in (True, False):
             with self.subTest(schwebend=schwebend):
                 portal = self.portal(bestellt={MONTAG})
-                portal.vorab_html = ('<div id="kopf" style="position:absolute;top:0;left:0">Angemeldet als Erfundener Elternteil '
-                                     '<b>Guthaben 40,00 €</b></div>')
+                # Bereich länger als 1000 Zeichen (Review Runde 2: vorher gekürzter Text verdeckte den eingefügten Teil)
+                portal.vorab_html = ('<div id="kopf" style="position:absolute;top:0;left:-5000px;width:4000px">Angemeldet als Erfundener Elternteil '
+                                     + "Speiseplan der Woche " * 80 + '<b>Guthaben 40,00 €</b></div>')
                 portal.hinweis_ort = "#kopf"
                 portal.hinweis_schwebend = schwebend
                 portal.hinweis_nach_klick = "Eine Stornierung ist an diesem Tag nicht mehr möglich."
