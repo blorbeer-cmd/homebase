@@ -109,6 +109,12 @@ Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, sti
   - Gelesen werden der Inhaltsrahmen und alle übrigen Rahmen der Seite (auch eingebettete); ein Text aus einem anderen Rahmen
     beginnt mit „(Rahmen <Name>)“. Von anderen Rahmen zählt der ganze sichtbare Text; die festen Rahmen (Logo, Navigation) stehen
     schon vor dem Klick da und fehlen deshalb.
+  - Nach einem ausgeführten Klick nennt die Meldung zusätzlich, was im Browser geschah: welches Skript Knopf und Zelle beim Klick
+    auslösen („Klickskripte: …“, nur Funktionsnamen aus `onclick` und von jQuery gebundene Ereignisarten), welche Anfragen die
+    Seite bis zum Ende des Wartens schickte („Anfragen der Seite danach: POST PlanForm.aspx (200)“, nur Methode, Dateiname und
+    Status, ohne Adressparameter und Inhalt; höchstens 8) oder dass keine ging, und Skriptfehler der Seite (höchstens 3, je 120
+    Zeichen, bereinigt). Nutzer 16.12.2026: Der Klick wurde ausgeführt, homebase sah kein Fenster, im Browser des Nutzers erscheint
+    aber die Fristmeldung. Auch das dient nur der Fehlersuche und ändert nichts am Ablauf.
   - Grenzen: Ein Hinweis, der vor dem Lesen wieder
     verschwindet, fehlt. Beginnt ein Hinweis ohne eigenes Element mit denselben Wörtern wie der Text danach, kann der Ausschnitt
     um diese Wörter verschoben sein. Das Lesen wartet höchstens 2 Sekunden und entfällt, wenn die Zelle ihren Zielzustand zeigt.

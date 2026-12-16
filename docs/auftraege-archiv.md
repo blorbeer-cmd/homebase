@@ -2,6 +2,14 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Ferienwoche mit mehreren Menüzeilen lesen
+
+**Auftrag vom 16.12.2026** (Nutzer, nach derselben Meldung in LunchLoop: „prüfe auch direkt, ob das in homebase auch ein problem
+wäre“): In den Weihnachts-Betriebsferien zeigt MensaMax je Tag „Keine Ausgabe“ in jeder Menüzeile (Kita-Essen und Tagesessen).
+homebase erwartete genau eine Meldung je Tag und meldete deshalb „Seitenaufbau unbekannt“ mit Pause der Automatik. Künftig zählt die
+Meldung der Kita-Zeile; weitere Meldungen müssen je einmal in anderen erkannten Menüzeilen stehen, sonst bleibt es bei „Seitenaufbau
+unbekannt“. Nur erfundene Seiten und Daten, kein Zugriff auf echte Konten. Abschluss als Draft-PR.
+
 ## Abbestellen ohne erkannte Meldung nachvollziehbar machen
 
 **Auftrag vom 16.12.2026** (Nutzer, Screenshot nach dem Deploy: „Rune: Nicht abbestellt – MensaMax zeigt nach dem Senden keine
