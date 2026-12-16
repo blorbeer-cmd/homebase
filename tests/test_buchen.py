@@ -1119,6 +1119,9 @@ class LokalerAnbieterPortal(mensamax.Portal):
         self.meldung_bleibt = False  # „Nein“ schließt die Meldung nicht
         self.nach_neuladen = False  # wie echtes MensaMax über das Internet: Seite lädt erst nach über 2,5 s neu, dann die Meldung
         self.hinweis_nach_klick: str | None = None  # Klick zeigt nur einen schwebenden Hinweis ohne Rückfrage und ändert nichts
+        self.hinweis_nach_rueckfrage: str | None = None  # erst die bekannte Rückfrage (confirm), dann nur dieser Hinweis, keine Änderung
+        self.hinweis_ort: str | None = None  # CSS-Auswahl des vorhandenen Bereichs, in den der Hinweis kommt (sonst body)
+        self.hinweis_schwebend = True  # Hinweis selbst position: fixed (sonst schlichter Text im Bereich)
         self.meldung_text = ("Die Bestellfrist ist bereits abgelaufen, eine erneute Bestellung für diesen Tag ist nicht mehr möglich."
                              "<br>Wollen Sie diese Bestellung tatsächlich löschen?")
         page.expose_function("server_klick", self._klick)
@@ -1158,11 +1161,16 @@ class LokalerAnbieterPortal(mensamax.Portal):
               async function klick(knopf) {{
                 const zelle = knopf.closest('.speiseplan-menue');
                 const bestellt = zelle.classList.contains('tdSelected');
+                const hinweisZeigen = (text) => {{
+                  const hinweis = document.createElement('span');
+                  if ({json.dumps(self.hinweis_schwebend)}) hinweis.style.position = 'fixed';
+                  hinweis.textContent = text;
+                  const ort = {json.dumps(self.hinweis_ort)};
+                  const bereich = ort ? document.querySelector(ort) : document.body;
+                  bereich.insertBefore(hinweis, ort ? bereich.lastChild : null);
+                }};
                 if ({json.dumps(self.hinweis_nach_klick)}) {{
-                  const hinweis = document.createElement('div');
-                  hinweis.style.position = 'fixed';
-                  hinweis.textContent = {json.dumps(self.hinweis_nach_klick)};
-                  document.body.append(hinweis);
+                  hinweisZeigen({json.dumps(self.hinweis_nach_klick)});
                   return;
                 }}
                 if ({json.dumps([f"td{t:%Y%m%d}_{(t - self.start).days + 1}" for t in sorted(self.frist_vorbei)])}.includes(zelle.id)) {{
@@ -1188,6 +1196,10 @@ class LokalerAnbieterPortal(mensamax.Portal):
                 }}
                 const frage = {json.dumps(text)} || (bestellt ? 'Wollen Sie die Bestellung wirklich stornieren?' : 'Wollen Sie wirklich bestellen?');
                 if (!confirm(frage)) return;
+                if ({json.dumps(self.hinweis_nach_rueckfrage)}) {{
+                  hinweisZeigen({json.dumps(self.hinweis_nach_rueckfrage)});
+                  return;
+                }}
                 const neuePreise = await window.server_klick(zelle.id);
                 for (const [id, text] of Object.entries(neuePreise || {{}})) document.querySelector('#' + id + ' .menue-preis').textContent = text;
                 zelle.classList.toggle('tdSelected');
@@ -1380,6 +1392,38 @@ class KlickablaufImBrowser(unittest.TestCase):
         portal2.zeichnen()
         ergebnis2, _ = self.buchen(portal2, {MONTAG: 380}, "abbestellen")
         self.assertNotIn("zeigte", ergebnis2["tage"][MONTAG]["grund"])
+
+    def test_hinweis_nach_bestaetigter_rueckfrage_steht_in_der_meldung(self):
+        # Review-Finding Claude (Runde 1): MensaMax fragt erst „wirklich stornieren?“, homebase bestätigt, danach zeigt die Seite nur
+        # einen Hinweis. Die Meldung nennt beides; geklickt wird nichts weiter.
+        portal = self.portal(bestellt={MONTAG, DIENSTAG})
+        portal.hinweis_nach_rueckfrage = "Eine Stornierung ist an diesem Tag nicht mehr möglich."
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
+        grund = ergebnis["tage"][MONTAG]["grund"]
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
+        self.assertIn("homebase hat die Rückfrage von MensaMax bestätigt. MensaMax zeigte nach dem Klick: „Eine Stornierung ist an "
+                      "diesem Tag nicht mehr möglich.“ (nicht ausgewertet)", grund)
+        self.assertEqual((portal.bestellt, len(portal.klicks)), ({MONTAG, DIENSTAG}, 0))
+
+    def test_hinweis_in_einem_vorhandenen_bereich_ohne_den_bereich(self):
+        # Review-Finding Claude (Runde 1): Erscheint der Hinweis in einem schon vorhandenen, positionierten Bereich mit Namen oder
+        # Guthaben, nennt die Meldung nur den Hinweis, ob er selbst schwebt oder schlichter Text ist.
+        for schwebend in (True, False):
+            with self.subTest(schwebend=schwebend):
+                portal = self.portal(bestellt={MONTAG})
+                portal.vorab_html = ('<div id="kopf" style="position:absolute;top:0;left:0">Angemeldet als Erfundener Elternteil '
+                                     '<b>Guthaben 40,00 €</b></div>')
+                portal.hinweis_ort = "#kopf"
+                portal.hinweis_schwebend = schwebend
+                portal.hinweis_nach_klick = "Eine Stornierung ist an diesem Tag nicht mehr möglich."
+                portal.zeichnen()
+                ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
+                grund = ergebnis["tage"][MONTAG]["grund"]
+                self.assertIn("„Eine Stornierung ist an diesem Tag nicht mehr möglich.“", grund)
+                self.assertNotIn("Angemeldet", grund)
+                self.assertNotIn("40,00", grund)
+                self.assertEqual(grund.count("nicht mehr möglich"), 1)
 
     def test_hinweislesen_hat_eine_kurze_frist(self):
         # Review-Finding Claude: das Lesen darf auf einer langsamen Seite nicht die üblichen 30 Sekunden je Tag warten.
