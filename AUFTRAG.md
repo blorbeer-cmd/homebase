@@ -3,7 +3,7 @@
 **Auftrag vom 16.12.2026, abends** (Nutzer, Screenshot nach dem Deploy von PR #50: Abbestellen für den 17.12. bei beiden Kindern
 weiterhin „keine Änderung“, ohne jeden Zusatz): homebase hat weder eine Rückfrage bestätigt noch einen neuen Hinweis gesehen. Damit die
 Meldung zeigt, ob der Klick überhaupt ausgeführt wurde, nennt sie das (mit Aufschrift des Knopfs) bzw. den Grund des gescheiterten
-Klicks (nur feste Texte), ob die Seite vorher lesbar war, und „keinen neuen Hinweis“ nach einem ausgeführten Klick. Nach dem
+Klicks (nur feste Texte), ob die Seite vorher lesbar war, und dass homebase nach einem ausgeführten Klick kein neues Fenster fand. Nach dem
 Screenshot des Nutzers aus MensaMax (die bekannte Fristmeldung mit „Ja“/„Nein“ erscheint dort) liest die Diagnose zusätzlich alle
 Rahmen der Seite, nicht nur den Inhaltsrahmen, und nennt den Rahmen. Nur zur Anzeige,
 das Verhalten bleibt gleich. Nur Simulator und erfundene Daten, kein Zugriff auf echte Konten. Abschluss als Draft-PR.

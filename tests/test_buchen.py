@@ -1379,8 +1379,8 @@ class KlickablaufImBrowser(unittest.TestCase):
         ergebnis2, _ = self.buchen(portal2, {MONTAG: 380}, "abbestellen")
         self.assertNotIn("zeigte nach dem Klick", ergebnis2["tage"][MONTAG]["grund"])
         # Nutzer 16.12.2026 (abends): auch ohne jeden Zusatz muss die Meldung sagen, dass der Klick ausgeführt wurde und nichts kam.
-        self.assertRegex(ergebnis2["tage"][MONTAG]["grund"], r"Der Klick auf „(Bestellen|Stornieren)“ wurde ausgeführt\..* Danach "
-                                                            r"zeigte MensaMax keinen neuen Hinweis\.$")
+        self.assertRegex(ergebnis2["tage"][MONTAG]["grund"], r"Der Klick auf „(Bestellen|Stornieren)“ wurde ausgeführt\..* homebase "
+                                                            r"fand danach kein neues Fenster und keinen neuen Hinweis \(gelesen: .*\)\.$")
 
     def test_dauerhafte_seitenteile_gelten_nicht_als_hinweis_des_klicks(self):
         # Review-Finding Claude: ein dauerhaft sichtbarer, absolut positionierter Seitenteil (Kopf, Rahmen) steht schon vor dem Klick da

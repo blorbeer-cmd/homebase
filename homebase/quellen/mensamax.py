@@ -647,7 +647,8 @@ class Portal:
         elif tag in sonstige_hinweise:
             teile.append("MensaMax zeigte nach dem Klick: " + "; ".join(f"„{t}“" for t in sonstige_hinweise[tag]) + " (nicht ausgewertet).")
         elif tag in geklickt:
-            teile.append("Danach zeigte MensaMax keinen neuen Hinweis.")
+            teile.append("homebase fand danach kein neues Fenster und keinen neuen Hinweis (gelesen: schwebende Fenster, "
+                         "Dialoge und Hinweise aller Rahmen).")
         return "".join(" " + t for t in teile)
 
     def _hinweise_roh(self) -> list[str] | None:

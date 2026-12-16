@@ -99,8 +99,9 @@ Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, sti
   homebase klickt dabei nichts und wertet den Text nicht als Erfolg oder Frist. Das gilt auch, wenn homebase vorher die bekannte
   Rückfrage des Browsers bestätigt hat; die Meldung sagt das dann („homebase hat die Rückfrage von MensaMax bestätigt“).
   - Die Meldung sagt außerdem, ob der Klick auf den Knopf ausgeführt wurde (mit seiner Aufschrift) oder warum nicht (z. B. „ein
-    anderes Element der Seite lag über dem Knopf“, nur feste Texte), und „Danach zeigte MensaMax keinen neuen Hinweis“, wenn
-    nach einem ausgeführten Klick nichts Neues erschien.
+    anderes Element der Seite lag über dem Knopf“, nur feste Texte), und „homebase fand danach kein neues Fenster und keinen
+    neuen Hinweis (gelesen: …)“, wenn homebase nach einem ausgeführten Klick nichts Neues fand. Das ist eine Aussage über das,
+    was homebase lesen kann (schwebende Fenster, Dialoge, Hinweise), nicht darüber, dass MensaMax nichts gezeigt hat.
   - Genannt werden nur Texte, die nach dem Klick neu sind; dauerhafte Seitenteile wie Kopfzeilen fehlen. Ist der Stand vor dem
     Klick nicht lesbar, nennt homebase nichts.
   - Ein neues Fenster wird ganz genannt, auch mit eigenem Schließknopf. Erscheint der Hinweis in einem schon vorhandenen Bereich,
