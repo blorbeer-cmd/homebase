@@ -103,7 +103,7 @@ Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, sti
     neuen Hinweis (gelesen: …)“, wenn homebase nach einem ausgeführten Klick nichts Neues fand. Das ist eine Aussage über das,
     was homebase lesen kann (schwebende Fenster, Dialoge, Hinweise), nicht darüber, dass MensaMax nichts gezeigt hat.
   - Genannt werden nur Texte, die nach dem Klick neu sind; dauerhafte Seitenteile wie Kopfzeilen fehlen. Ist der Stand vor dem
-    Klick nicht lesbar, nennt homebase nichts.
+    Klick nicht lesbar, nennt homebase nichts; ist sie danach nicht lesbar, sagt die Meldung das.
   - Ein neues Fenster wird ganz genannt, auch mit eigenem Schließknopf. Erscheint der Hinweis in einem schon vorhandenen Bereich,
     nennt die Meldung nur sein eigenes Element oder die eingefügten Wörter, nicht den ganzen Bereich.
   - Gelesen werden der Inhaltsrahmen und alle übrigen Rahmen der Seite (auch eingebettete); ein Text aus einem anderen Rahmen

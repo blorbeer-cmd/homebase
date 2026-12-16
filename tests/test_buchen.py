@@ -1468,6 +1468,25 @@ class KlickablaufImBrowser(unittest.TestCase):
         self.assertIn("Die Seite war vor dem Klick nicht lesbar, Hinweise danach wurden nicht verglichen.",
                       ergebnis["tage"][MONTAG]["grund"])
 
+    def test_nach_dem_klick_nicht_lesbare_seite_heisst_nicht_kein_hinweis(self):
+        # Review Claude (PR #51, Runde 2): Ist die Seite nach dem Klick nicht lesbar, darf die Meldung nicht „kein neues Fenster“ sagen.
+        portal = self.portal(bestellt={MONTAG})
+        portal.hinweis_nach_rueckfrage = "Eine Stornierung ist an diesem Tag nicht mehr möglich."
+        portal.zeichnen()
+        original = mensamax.Portal._hinweise_roh
+        aufrufe = []
+
+        def danach_nicht_lesbar(selbst):
+            aufrufe.append(1)
+            return original(selbst) if len(aufrufe) == 1 else None
+
+        with patch.object(mensamax.Portal, "_hinweise_roh", danach_nicht_lesbar):
+            ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
+        grund = ergebnis["tage"][MONTAG]["grund"]
+        self.assertEqual(len(aufrufe), 2)
+        self.assertIn("Die Seite war nach dem Klick nicht lesbar, Hinweise wurden nicht verglichen.", grund)
+        self.assertNotIn("kein neues Fenster", grund)
+
     def test_verdeckter_knopf_steht_als_nicht_ausgefuehrter_klick_in_der_meldung(self):
         # Nutzer 16.12.2026 (abends): „keine Änderung“ ohne jeden Zusatz. Scheitert der Klick selbst (hier liegt ein unsichtbares
         # Element über der Seite), sagt die Meldung das, statt den Fehler still zu verschlucken; gebucht wird nichts.
