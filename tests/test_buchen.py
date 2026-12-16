@@ -1377,7 +1377,10 @@ class KlickablaufImBrowser(unittest.TestCase):
         portal2 = self.portal(bestellt={MONTAG})
         portal2.ablehnen = {MONTAG}
         ergebnis2, _ = self.buchen(portal2, {MONTAG: 380}, "abbestellen")
-        self.assertNotIn("zeigte", ergebnis2["tage"][MONTAG]["grund"])
+        self.assertNotIn("zeigte nach dem Klick", ergebnis2["tage"][MONTAG]["grund"])
+        # Nutzer 16.12.2026 (abends): auch ohne jeden Zusatz muss die Meldung sagen, dass der Klick ausgeführt wurde und nichts kam.
+        self.assertRegex(ergebnis2["tage"][MONTAG]["grund"], r"Der Klick auf „(Bestellen|Stornieren)“ wurde ausgeführt\..* homebase "
+                                                            r"fand danach kein neues Fenster und keinen neuen Hinweis \(gelesen: .*\)\.$")
 
     def test_dauerhafte_seitenteile_gelten_nicht_als_hinweis_des_klicks(self):
         # Review-Finding Claude: ein dauerhaft sichtbarer, absolut positionierter Seitenteil (Kopf, Rahmen) steht schon vor dem Klick da
@@ -1396,7 +1399,8 @@ class KlickablaufImBrowser(unittest.TestCase):
         portal2.ablehnen = {MONTAG}
         portal2.zeichnen()
         ergebnis2, _ = self.buchen(portal2, {MONTAG: 380}, "abbestellen")
-        self.assertNotIn("zeigte", ergebnis2["tage"][MONTAG]["grund"])
+        self.assertNotIn("zeigte nach dem Klick", ergebnis2["tage"][MONTAG]["grund"])
+        self.assertNotIn("Angemeldet als", ergebnis2["tage"][MONTAG]["grund"])
 
     def test_hinweis_nach_bestaetigter_rueckfrage_steht_in_der_meldung(self):
         # Review-Finding Claude (Runde 1): MensaMax fragt erst „wirklich stornieren?“, homebase bestätigt, danach zeigt die Seite nur
@@ -1460,7 +1464,49 @@ class KlickablaufImBrowser(unittest.TestCase):
         with patch.object(mensamax.Portal, "_hinweise_roh", erst_nicht_lesbar):
             ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
         self.assertEqual(len(aufrufe), 1)
-        self.assertNotIn("zeigte", ergebnis["tage"][MONTAG]["grund"])
+        self.assertNotIn("zeigte nach dem Klick", ergebnis["tage"][MONTAG]["grund"])
+        self.assertIn("Die Seite war vor dem Klick nicht lesbar, Hinweise danach wurden nicht verglichen.",
+                      ergebnis["tage"][MONTAG]["grund"])
+
+    def test_nach_dem_klick_nicht_lesbare_seite_heisst_nicht_kein_hinweis(self):
+        # Review Claude (PR #51, Runde 2): Ist die Seite nach dem Klick nicht lesbar, darf die Meldung nicht „kein neues Fenster“ sagen.
+        portal = self.portal(bestellt={MONTAG})
+        portal.hinweis_nach_rueckfrage = "Eine Stornierung ist an diesem Tag nicht mehr möglich."
+        portal.zeichnen()
+        original = mensamax.Portal._hinweise_roh
+        aufrufe = []
+
+        def danach_nicht_lesbar(selbst):
+            aufrufe.append(1)
+            return original(selbst) if len(aufrufe) == 1 else None
+
+        with patch.object(mensamax.Portal, "_hinweise_roh", danach_nicht_lesbar):
+            ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
+        grund = ergebnis["tage"][MONTAG]["grund"]
+        self.assertEqual(len(aufrufe), 2)
+        self.assertIn("Die Seite war nach dem Klick nicht lesbar, Hinweise wurden nicht verglichen.", grund)
+        self.assertNotIn("kein neues Fenster", grund)
+
+    def test_verdeckter_knopf_steht_als_nicht_ausgefuehrter_klick_in_der_meldung(self):
+        # Nutzer 16.12.2026 (abends): „keine Änderung“ ohne jeden Zusatz. Scheitert der Klick selbst (hier liegt ein unsichtbares
+        # Element über der Seite), sagt die Meldung das, statt den Fehler still zu verschlucken; gebucht wird nichts.
+        portal = self.portal(bestellt={MONTAG})
+        portal.vorab_html = '<div style="position:fixed;inset:0;z-index:9"></div>'
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
+        grund = ergebnis["tage"][MONTAG]["grund"]
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
+        self.assertIn("Der Klick wurde nicht ausgeführt (ein anderes Element der Seite lag über dem Knopf).", grund)
+        self.assertNotIn("wurde ausgeführt.", grund)
+        self.assertEqual((portal.bestellt, len(portal.klicks)), ({MONTAG}, 0))
+
+    def test_klickgrund_nennt_nur_feste_texte(self):
+        self.assertEqual(mensamax._klick_grund(Exception("Timeout 4000ms exceeded. <div> intercepts pointer events")),
+                         "ein anderes Element der Seite lag über dem Knopf")
+        self.assertEqual(mensamax._klick_grund(Exception("Timeout 4000ms exceeded. element is not visible")),
+                         "der Knopf war nicht sichtbar")
+        self.assertEqual(mensamax._klick_grund(Exception("Timeout 4000ms exceeded. Erfundener Name")), "Zeitüberschreitung")
+        self.assertEqual(mensamax._klick_grund(ValueError("Erfundener Name")), "Fehler ValueError")
 
     def test_neuer_teil_schneidet_an_wortgrenzen(self):
         # Review-Finding Claude (Runde 3): gleiche Anfangsbuchstaben an der Einfügestelle verschoben den Schnitt mitten ins Wort.
@@ -1475,7 +1521,7 @@ class KlickablaufImBrowser(unittest.TestCase):
         aufrufe = []
 
         class Koerper:
-            def evaluate(self, skript, **kwargs):
+            def evaluate(self, skript, arg=None, **kwargs):
                 aufrufe.append(kwargs)
                 return ["Ein Hinweis"]
 

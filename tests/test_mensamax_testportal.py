@@ -50,6 +50,7 @@ class Portal:
         self.aenderung: set[str] = set()  # Änderungen der Seite (Seitencheck): ohne_loginfeld, ohne_menuepunkt, ohne_wochenanzeige, ohne_markierung, anderes_menue, ohne_aktionen, ohne_zellen
         self.dialogtexte: dict[str, str] = {}  # Benutzer -> abweichende Bestätigungsfrage
         self.hinweise: dict[str, str] = {}  # Benutzer -> schwebender Hinweis statt Rückfrage nach dem Klick (keine Änderung)
+        self.rahmen_hinweise: dict[str, str] = {}  # Benutzer -> Hinweis in einem neuen eingebetteten Rahmen (iframe), keine Änderung
         self.vorfragen: dict[str, str] = {}  # Benutzer -> zusätzliche Frage vor der Bestätigungsfrage desselben Klicks (Antwort egal)
         self.aenderung_je: dict[str, set[str]] = {}  # Benutzer -> Änderungen nur auf dessen Wochenseite
         self.sitzungen: dict[str, str] = {}
@@ -122,6 +123,7 @@ class Anfrage(BaseHTTPRequestHandler):
             frage = self.portal.dialogtexte.get(benutzer)
             vorfrage = self.portal.vorfragen.get(benutzer)
             hinweis = self.portal.hinweise.get(benutzer)
+            rahmen_hinweis = self.portal.rahmen_hinweise.get(benutzer)
             aenderung = set(self.portal.aenderung) | self.portal.aenderung_je.get(benutzer, set())
         zellen = ""
         for i in range(0 if "ohne_zellen" in aenderung else 5):
@@ -150,6 +152,15 @@ class Anfrage(BaseHTTPRequestHandler):
                   feld.style.position = 'fixed';
                   feld.textContent = hinweistext;
                   document.body.append(feld);
+                  return;
+                }}
+                const rahmenText = {json.dumps(rahmen_hinweis)};
+                if (rahmenText) {{
+                  const rahmen = document.createElement('iframe');
+                  rahmen.name = 'meldungFrame';
+                  rahmen.style.position = 'fixed';
+                  rahmen.srcdoc = '<p>' + rahmenText + '</p>';
+                  document.body.append(rahmen);
                   return;
                 }}
                 const vorfrage = {json.dumps(vorfrage)};
@@ -539,6 +550,20 @@ class LesedienstGegenTestportal(unittest.TestCase):
                       woche["tage"][dienstag]["grund"])
         self.assertEqual(self.portal.klicks, [])  # der Hinweis ersetzte den Klick auf dem Server
         self.assertEqual(self.portal.bestellt["anna-test"], {dienstag})
+
+    def test_hinweis_in_einem_anderen_rahmen_wird_mit_rahmen_genannt(self):
+        # Nutzer 16.12.2026 (abends): MensaMax zeigt die Fristmeldung, homebase fand im Inhaltsrahmen nichts. Die Diagnose liest
+        # alle Rahmen der Seite; die festen Rahmen (Logo, Navigation) waren schon vorher da und fehlen in der Meldung.
+        dienstag = MO + timedelta(days=1)
+        self.portal.rahmen_hinweise["anna-test"] = "Eine Stornierung ist an diesem Tag nicht mehr möglich."
+        self.portal.bestellt["anna-test"] = {dienstag}
+        woche, gesendet = self.buchen(ANNA, [dienstag], "abbestellen")
+        grund = woche["tage"][dienstag]["grund"]
+        self.assertEqual(woche["tage"][dienstag]["ergebnis"], "nicht_gebucht")
+        self.assertIn("MensaMax zeigte nach dem Klick: „(Rahmen meldungFrame) Eine Stornierung ist an diesem Tag nicht mehr möglich.“",
+                      grund)
+        self.assertNotIn("Benutzername", grund)
+        self.assertEqual((self.portal.klicks, self.portal.bestellt["anna-test"]), ([], {dienstag}))
 
     def test_pause_endet_mit_der_naechsten_lesbaren_seite(self):
         from .test_seitencheck import JETZT, speicher_mit_zwei_kindern
