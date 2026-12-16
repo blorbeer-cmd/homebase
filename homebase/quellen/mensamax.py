@@ -585,15 +585,20 @@ class Portal:
         except Exception:  # noqa: BLE001 - im Zweifel nichts mehr klicken
             return True
 
-    def sichtbare_hinweise(self) -> list[str]:
-        """Texte sichtbarer Fenster und Hinweise der Seite (höchstens 3, je 200 Zeichen, ohne Sonderzeichen), nur zur Fehlersuche.
-        Nicht lesbar heißt: keine."""
+    def _hinweise_roh(self) -> list[str]:
+        """Texte aller sichtbaren Fenster und Hinweise des Inhaltsframes (nur lesen, höchstens 2 Sekunden). Nicht lesbar heißt: keine."""
         try:
             # self.frame ist im echten Portal ein FrameLocator (ohne evaluate): das Skript läuft über ein Element im Inhaltsframe.
-            texte = self.frame.locator("body").evaluate(_SICHTBARE_HINWEISE)
+            return [str(t) for t in self.frame.locator("body").evaluate(_SICHTBARE_HINWEISE, timeout=2000)]
         except Exception:  # noqa: BLE001 - reine Diagnose, darf nie etwas verändern oder abbrechen
             return []
-        saeuber = (re.sub(r"[^\w .,:;!?+/()€%-]", "", str(t))[:200].strip() for t in texte[:3])
+
+    def sichtbare_hinweise(self, vorher: list[str] | tuple[str, ...] = ()) -> list[str]:
+        """Neue Texte sichtbarer Fenster und Hinweise gegenüber `vorher` (höchstens 3, je 200 Zeichen, ohne Sonderzeichen), nur zur
+        Fehlersuche. Dauerhafte Seitenteile (Kopf, Rahmen) stehen schon vorher da und fallen so weg."""
+        bekannt = set(vorher)
+        neu = [t for t in self._hinweise_roh() if t not in bekannt]
+        saeuber = (re.sub(r"[^\w .,:;!?+/()€%-]", "", t)[:200].strip() for t in neu[:3])
         return [t for t in saeuber if t]
 
     def neu_laden(self, start: date) -> None:
@@ -643,6 +648,7 @@ class Portal:
         dialoge: list[str] = []
         unbekannte_dialoge: list[str] = []
         seitenmeldungen: dict[date, dict] = {}  # Meldung im Fenster der Seite je Tag (nie bestätigt)
+        hinweise_vorher: dict[date, list[str]] = {}
         sonstige_hinweise: dict[date, list[str]] = {}  # sichtbare Fenster/Hinweise nach dem Klick ohne bekannte Meldung (Diagnose)
         rueckfrage_offen = [False]  # eine Rückfrage blieb vor einem Klick offen: ab dann nichts mehr senden
 
@@ -739,6 +745,7 @@ class Portal:
                     klick_tag[0] = tag
                     ergebnis[tag] = {"gesendet": True, "ergebnis": "unklar", "grund": "Nach dem Senden nicht bestätigt."}
                     dialoge.clear()  # höchstens ein Dialog je Klick
+                    hinweise_vorher[tag] = self._hinweise_roh()  # Stand vor dem Klick: nur Neues gilt als Hinweis des Klicks
                     try:
                         knopf.click(timeout=4000)
                     except Exception:  # noqa: BLE001 - Klick unklar: entscheidet allein das erneute Lesen
@@ -760,7 +767,12 @@ class Portal:
                             unbekannte_dialoge.append(meldung["text"][:300])
                         if meldung.get("wahl") == "Ja":  # nach „Ja“ verarbeitet MensaMax die Stornierung erst noch
                             self._nach_klick_abwarten(ziel_feld)
-                if tag not in seitenmeldungen and not dialoge and (weitere := self.sichtbare_hinweise()):
+                try:
+                    ziel_erreicht = ziel_feld.count() == 1 and ziel_feld.is_visible()
+                except Exception:  # noqa: BLE001 - unklar: Hinweise lesen
+                    ziel_erreicht = False
+                if (not ziel_erreicht and tag not in seitenmeldungen and not dialoge
+                        and (weitere := self.sichtbare_hinweise(hinweise_vorher.get(tag, ())))):
                     sonstige_hinweise[tag] = weitere  # nur lesen: erscheint die Zeile später in der Meldung, ist sie zu prüfen
         except Exception:  # noqa: BLE001 - nach einem Fehler mitten in der Woche entscheidet allein das erneute Lesen
             if not gesendet:

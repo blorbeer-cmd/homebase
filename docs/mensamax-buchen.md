@@ -96,7 +96,9 @@ Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, sti
 - Bleibt nach dem Klick „keine Änderung“, ohne dass eine bekannte Meldung oder ein Browserdialog erkannt wurde, liest homebase die
   Texte sichtbarer Fenster und Hinweise der Seite (Dialog, Hinweiszeile, schwebendes Fenster; höchstens 3, je 200 Zeichen) und nennt
   sie in der Meldung („MensaMax zeigte nach dem Klick: …, nicht ausgewertet“). Das dient nur der Fehlersuche; homebase klickt dabei
-  nichts und wertet den Text nicht als Erfolg oder Frist.
+  nichts und wertet den Text nicht als Erfolg oder Frist. Grenzen: Gelesen wird nur der Inhaltsframe (nicht der Rahmen um das Portal);
+  genannt werden nur Texte, die nach dem Klick neu sind (dauerhafte Seitenteile wie Kopfzeilen fehlen); ein Hinweis, der vor dem Lesen
+  wieder verschwindet, fehlt; das Lesen wartet höchstens 2 Sekunden und entfällt, wenn die Zelle ihren Zielzustand zeigt.
 - Die Bestell- bzw. Abbestellfrist gilt im Augenblick des Sendens: Sie wird unmittelbar vor dem Speichern von „gesendet“
   je Kind und Tag erneut geprüft; ein inzwischen abgelaufener Tag wird mit Grund übersprungen.
 - Ändert sich nach dem Senden ein nicht gewählter Tag, gilt nichts als bestätigt (alles `unklar`, mit Warnung). Ein

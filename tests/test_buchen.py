@@ -1362,6 +1362,43 @@ class KlickablaufImBrowser(unittest.TestCase):
         ergebnis2, _ = self.buchen(portal2, {MONTAG: 380}, "abbestellen")
         self.assertNotIn("zeigte", ergebnis2["tage"][MONTAG]["grund"])
 
+    def test_dauerhafte_seitenteile_gelten_nicht_als_hinweis_des_klicks(self):
+        # Review-Finding Claude: ein dauerhaft sichtbarer, absolut positionierter Seitenteil (Kopf, Rahmen) steht schon vor dem Klick da
+        # und darf nicht als „MensaMax zeigte nach dem Klick“ erscheinen; ein neuer Hinweis daneben schon.
+        dauerhaft = '<div style="position:absolute;top:0;left:0">Angemeldet als Erfundener Elternteil, Guthaben 40,00 €</div>'
+        portal = self.portal(bestellt={MONTAG, DIENSTAG})
+        portal.vorab_html = dauerhaft
+        portal.hinweis_nach_klick = "Eine Stornierung ist an diesem Tag nicht mehr möglich."
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
+        grund = ergebnis["tage"][MONTAG]["grund"]
+        self.assertIn("Eine Stornierung ist an diesem Tag nicht mehr möglich.", grund)
+        self.assertNotIn("Angemeldet als", grund)
+        portal2 = self.portal(bestellt={MONTAG})
+        portal2.vorab_html = dauerhaft
+        portal2.ablehnen = {MONTAG}
+        portal2.zeichnen()
+        ergebnis2, _ = self.buchen(portal2, {MONTAG: 380}, "abbestellen")
+        self.assertNotIn("zeigte", ergebnis2["tage"][MONTAG]["grund"])
+
+    def test_hinweislesen_hat_eine_kurze_frist(self):
+        # Review-Finding Claude: das Lesen darf auf einer langsamen Seite nicht die üblichen 30 Sekunden je Tag warten.
+        aufrufe = []
+
+        class Koerper:
+            def evaluate(self, skript, **kwargs):
+                aufrufe.append(kwargs)
+                return ["Ein Hinweis"]
+
+        class Rahmen:
+            def locator(self, _auswahl):
+                return Koerper()
+
+        anbieter = mensamax.Portal.__new__(mensamax.Portal)
+        anbieter.frame = Rahmen()
+        self.assertEqual(anbieter.sichtbare_hinweise(), ["Ein Hinweis"])
+        self.assertEqual(aufrufe, [{"timeout": 2000}])
+
     def test_unbekannte_rueckfrage_in_der_seite_stoppt_die_uebrigen_tage(self):
         # Review-Finding Codex: wie ein unbekannter Browserdialog stoppt sie den ganzen Lauf (docs/mensamax-buchen.md, Abschnitt 3).
         portal = self.portal(bestellt={MONTAG, DIENSTAG})
