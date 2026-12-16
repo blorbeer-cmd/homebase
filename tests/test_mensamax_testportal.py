@@ -49,6 +49,7 @@ class Portal:
         self.klicks: list[tuple[str, date]] = []
         self.aenderung: set[str] = set()  # Änderungen der Seite (Seitencheck): ohne_loginfeld, ohne_menuepunkt, ohne_wochenanzeige, ohne_markierung, anderes_menue, ohne_aktionen, ohne_zellen
         self.dialogtexte: dict[str, str] = {}  # Benutzer -> abweichende Bestätigungsfrage
+        self.hinweise: dict[str, str] = {}  # Benutzer -> schwebender Hinweis statt Rückfrage nach dem Klick (keine Änderung)
         self.vorfragen: dict[str, str] = {}  # Benutzer -> zusätzliche Frage vor der Bestätigungsfrage desselben Klicks (Antwort egal)
         self.aenderung_je: dict[str, set[str]] = {}  # Benutzer -> Änderungen nur auf dessen Wochenseite
         self.sitzungen: dict[str, str] = {}
@@ -120,6 +121,7 @@ class Anfrage(BaseHTTPRequestHandler):
             bestellt = set(self.portal.bestellt[benutzer])
             frage = self.portal.dialogtexte.get(benutzer)
             vorfrage = self.portal.vorfragen.get(benutzer)
+            hinweis = self.portal.hinweise.get(benutzer)
             aenderung = set(self.portal.aenderung) | self.portal.aenderung_je.get(benutzer, set())
         zellen = ""
         for i in range(0 if "ohne_zellen" in aenderung else 5):
@@ -142,6 +144,14 @@ class Anfrage(BaseHTTPRequestHandler):
               async function klick(knopf) {{
                 const zelle = knopf.closest('.speiseplan-menue');
                 const bestellt = zelle.classList.contains('tdSelected');
+                const hinweistext = {json.dumps(hinweis)};
+                if (hinweistext) {{
+                  const feld = document.createElement('div');
+                  feld.style.position = 'fixed';
+                  feld.textContent = hinweistext;
+                  document.body.append(feld);
+                  return;
+                }}
                 const vorfrage = {json.dumps(vorfrage)};
                 if (vorfrage) confirm(vorfrage);
                 if (!confirm({json.dumps(frage)} || (bestellt ? 'Wollen Sie die Bestellung wirklich stornieren?' : 'Wollen Sie wirklich bestellen?'))) return;
@@ -516,6 +526,19 @@ class LesedienstGegenTestportal(unittest.TestCase):
         self.assertEqual(gesendet, [("anna", dienstag)])
         self.assertEqual((self.portal.klicks, self.portal.bestellt["anna-test"]), ([], set()))  # zweite (bekannte) Frage abgebrochen
         self.assertNotEqual(woche["tage"][dienstag]["ergebnis"], "bestaetigt")
+
+    def test_unbekannter_hinweis_nach_dem_klick_wird_im_echten_frame_gelesen(self):
+        # Review PR #50: Im echten Portal ist der Inhaltsframe ein FrameLocator; die Diagnose muss dort laufen, nicht nur auf einer Page.
+        self.portal.hinweise["anna-test"] = "Eine Stornierung ist an diesem Tag nicht mehr möglich."
+        self.portal.bestellt["anna-test"] = {MO + timedelta(days=1)}
+        dienstag = MO + timedelta(days=1)
+        woche, gesendet = self.buchen(ANNA, [dienstag], "abbestellen")
+        self.assertEqual(gesendet, [("anna", dienstag)])
+        self.assertEqual(woche["tage"][dienstag]["ergebnis"], "nicht_gebucht")
+        self.assertIn("MensaMax zeigte nach dem Klick: „Eine Stornierung ist an diesem Tag nicht mehr möglich.“ (nicht ausgewertet)",
+                      woche["tage"][dienstag]["grund"])
+        self.assertEqual(self.portal.klicks, [])  # der Hinweis ersetzte den Klick auf dem Server
+        self.assertEqual(self.portal.bestellt["anna-test"], {dienstag})
 
     def test_pause_endet_mit_der_naechsten_lesbaren_seite(self):
         from .test_seitencheck import JETZT, speicher_mit_zwei_kindern

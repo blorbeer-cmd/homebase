@@ -589,7 +589,8 @@ class Portal:
         """Texte sichtbarer Fenster und Hinweise der Seite (höchstens 3, je 200 Zeichen, ohne Sonderzeichen), nur zur Fehlersuche.
         Nicht lesbar heißt: keine."""
         try:
-            texte = self.frame.evaluate(_SICHTBARE_HINWEISE)
+            # self.frame ist im echten Portal ein FrameLocator (ohne evaluate): das Skript läuft über ein Element im Inhaltsframe.
+            texte = self.frame.locator("body").evaluate(_SICHTBARE_HINWEISE)
         except Exception:  # noqa: BLE001 - reine Diagnose, darf nie etwas verändern oder abbrechen
             return []
         saeuber = (re.sub(r"[^\w .,:;!?+/()€%-]", "", str(t))[:200].strip() for t in texte[:3])
