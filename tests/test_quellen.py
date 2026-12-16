@@ -598,6 +598,21 @@ class MensaMaxAuswertung(unittest.TestCase):
         self.assertEqual(mensamax.woche_auswerten(woche_geschlossen(MO), MO)["tage"][6]["hinweis"],
                          "Keine Ausgabe (Weihnachts-Betriebsferien)")
 
+    def test_woche_ohne_ausgabe_mit_mehreren_menuezeilen(self):
+        # Bens Meldung 16.12.2026: In den Weihnachtsferien steht "Keine Ausgabe" je Tag in jeder Menüzeile (Kita und Tagesessen).
+        # Das ist kein Seitenwechsel: die Meldung der Kita-Zeile zählt, die der anderen Zeile wird nicht gewertet.
+        snap = woche_geschlossen(MO)
+        for kopf in snap["koepfe"]:
+            kopf["geschlossen"] = [{"text": "Keine Ausgabe Weihnachts-Betriebsferien", "zeile": 0},
+                                   {"text": "Keine Ausgabe Weihnachts-Betriebsferien", "zeile": 1}]
+        tage = mensamax.woche_auswerten(snap, MO)["tage"]
+        self.assertEqual({t["status"] for t in tage}, {regeln.KEIN_ANGEBOT})
+        self.assertEqual(tage[0]["hinweis"], "Keine Ausgabe (Weihnachts-Betriebsferien)")
+        # Reihenfolge egal; der Grund kommt aus der Kita-Zeile.
+        snap["koepfe"][1]["geschlossen"] = [{"text": "Keine Ausgabe Inventur Frühstück", "zeile": 1},
+                                            {"text": "Keine Ausgabe Inventur", "zeile": 0}]
+        self.assertEqual(mensamax.woche_auswerten(snap, MO)["tage"][1]["hinweis"], "Keine Ausgabe (Inventur)")
+
     def test_woche_ohne_ausgabe_nur_bei_eindeutiger_seite(self):
         # Fehlt einem Tag seine Meldung, steht eine Meldung ohne Tag, liegt ein Kopf außerhalb der Woche oder fehlt ein Werktag,
         # bleibt die Woche "Seitenaufbau unbekannt" (L15) – nie "kein Angebot". Review PR #32: Zuordnung je Tag, nicht nur Anzahl.
@@ -613,6 +628,12 @@ class MensaMaxAuswertung(unittest.TestCase):
         andere_zeile["koepfe"][2]["geschlossen"] = [{"text": "Keine Ausgabe", "zeile": 1}]
         ohne_zeile = woche_geschlossen(MO)
         ohne_zeile["koepfe"][2]["geschlossen"] = [{"text": "Keine Ausgabe", "zeile": None}]
+        nur_andere_zeile_mit_fremder = woche_geschlossen(MO)
+        nur_andere_zeile_mit_fremder["koepfe"][2]["geschlossen"] = [{"text": "Keine Ausgabe", "zeile": 1}, {"text": "Keine Ausgabe", "zeile": 1}]
+        zweite_ohne_zeile = woche_geschlossen(MO)
+        zweite_ohne_zeile["koepfe"][2]["geschlossen"] = [{"text": "Keine Ausgabe", "zeile": 0}, {"text": "Keine Ausgabe", "zeile": None}]
+        zeile_ausserhalb = woche_geschlossen(MO)
+        zeile_ausserhalb["koepfe"][2]["geschlossen"] = [{"text": "Keine Ausgabe", "zeile": 0}, {"text": "Keine Ausgabe", "zeile": 5}]
         alte_form = woche_geschlossen(MO)
         alte_form["koepfe"][2]["geschlossen"] = ["Keine Ausgabe"]
         for name, snap in [("ein Tag ohne Meldung", ein_tag_ohne),
@@ -621,6 +642,8 @@ class MensaMaxAuswertung(unittest.TestCase):
                            ("Meldung ohne Tag", woche_geschlossen(MO, fremd=1)),
                            ("nur Montag", woche_geschlossen(MO, tage=1)),
                            ("andere Menüzeile", andere_zeile), ("ohne Menüzeile", ohne_zeile), ("Text statt Meldung", alte_form),
+                           ("zwei Meldungen nur in anderer Zeile", nur_andere_zeile_mit_fremder),
+                           ("zweite Meldung ohne Zeile", zweite_ohne_zeile), ("zweite Meldung in unbekannter Zeile", zeile_ausserhalb),
                            # Review PR #32: Die Kita-Zeile muss sichtbar beschriftet (None = unsichtbar) und eindeutig sein.
                            ("Kita-Zeile unsichtbar", {**woche_geschlossen(MO), "zeilen": [None, "Frühstück"]}),
                            ("Kita-Zeile doppelt", {**woche_geschlossen(MO), "zeilen": [mensamax.MENUE, mensamax.MENUE]}),
@@ -1141,6 +1164,11 @@ class LesebetriebImBrowser(unittest.TestCase):
         # Review PR #32: Grund unter einer formatierten Überschrift gehört dazu.
         seite = self.geschlossene_seite(feld="<strong>Keine Ausgabe</strong><br>Weihnachts-Betriebsferien")
         self.assertEqual(LokalesPortal(seite).woche_lesen(MO)["tage"][0]["hinweis"], "Keine Ausgabe (Weihnachts-Betriebsferien)")
+        # Bens Speiseplan 16.12.2026: zweite Menüzeile mit eigener "Keine Ausgabe"-Meldung je Tag.
+        zweite = "<tr><td class=\"menueCell\">Tagesessen</td>" + "<td>Keine Ausgabe<br><br>Weihnachts-Betriebsferien</td>" * 5 + "</tr>"
+        ergebnis = LokalesPortal(self.geschlossene_seite(weitere_zeilen=zweite)).woche_lesen(MO)
+        self.assertEqual({t["status"] for t in ergebnis["tage"]}, {regeln.KEIN_ANGEBOT})
+        self.assertEqual(ergebnis["tage"][4]["hinweis"], "Keine Ausgabe (Weihnachts-Betriebsferien)")
         # Ausgeblendete Meldungen zählen nicht (weder als Tag noch als fremd).
         seite = self.geschlossene_seite(zusatz='<div style="display:none">Keine Ausgabe</div>')
         self.assertEqual({t["status"] for t in LokalesPortal(seite).woche_lesen(MO)["tage"]}, {regeln.KEIN_ANGEBOT})
