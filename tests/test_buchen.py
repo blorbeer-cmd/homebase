@@ -5,6 +5,7 @@ Klickablauf selbst (`Portal.buchen_woche`) läuft im Browsertest gegen eine loka
 """
 
 import contextlib
+import html
 import json
 import os
 import re
@@ -16,6 +17,8 @@ import unittest
 from contextlib import closing
 from datetime import date, timedelta
 from unittest.mock import patch
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
 
 from homebase import abruf, buchen, geheim, regeln, server, speicher as speicher_modul
 from homebase.quellen import konfiguration, mensamax
@@ -1122,11 +1125,67 @@ class LokalerAnbieterPortal(mensamax.Portal):
         self.hinweis_nach_rueckfrage: str | None = None  # erst die bekannte Rückfrage (confirm), dann nur dieser Hinweis, keine Änderung
         self.hinweis_ort: str | None = None  # CSS-Auswahl des vorhandenen Bereichs, in den der Hinweis kommt (sonst body)
         self.hinweis_schwebend = True
+        self.anfrage_nach_klick = False  # Klick schickt eine Anfrage (POST PlanForm.aspx) an einen erfundenen Server
+        self.skriptfehler_nach_klick = False  # Klick löst einen Skriptfehler der Seite aus (Funktion fehlt)
         self.hinweis_fenster_html: str | None = None  # Klick öffnet nur dieses neue Fenster (HTML), ändert nichts  # Hinweis selbst position: fixed (sonst schlichter Text im Bereich)
         self.meldung_text = ("Die Bestellfrist ist bereits abgelaufen, eine erneute Bestellung für diesen Tag ist nicht mehr möglich."
                              "<br>Wollen Sie diese Bestellung tatsächlich löschen?")
+        # Wie echtes MensaMax (Seitencode gelesen am 16.12.2026): Der Knopf ruft „showBitteWarten();addMenu(…)“. addMenu färbt die
+        # Zelle sofort selbst um (abbestellen: „tdSelected3“, rot) und lädt dann die Seite mit der Aktion neu. Erst die Antwort des
+        # Servers zeigt das Ergebnis oder, nach Ablauf der Bestellfrist, das Fenster „Meldung“ mit „Ja“/„Nein“ (beide laden neu).
+        self.wie_mensamax = False
+        self.antwortzeit = 1.0  # Sekunden bis zur Antwort des Servers auf eine Aktion (echtes MensaMax über das Internet)
+        self._server: ThreadingHTTPServer | None = None
         page.expose_function("server_klick", self._klick)
         self.zeichnen()
+
+    def _seite_ausliefern(self, adresse: str) -> str:
+        """Erfundener Server für wie_mensamax: führt Aktionen aus der Adresse aus und liefert die neu gezeichnete Seite."""
+        werte = {k: v[0] for k, v in parse_qs(urlsplit(adresse).query).items()}
+        meldung = ""
+        if werte.get("action") in ("save", "delete") and (zelle_id := werte.get("zelle", "")):
+            tag = date(int(zelle_id[2:6]), int(zelle_id[6:8]), int(zelle_id[8:10]))
+            if werte["action"] == "delete" and tag in self.frist_vorbei and werte.get("ja") != "1":
+                ja = f"PlanForm.aspx?action=delete&zelle={zelle_id}&ja=1"
+                meldung = (f'<div role="dialog" id="meldung" style="position:absolute;top:80px;left:80px"><span>Meldung</span>'
+                           f'<div>{self.meldung_text}</div><input type="button" value="Ja" id="ja" '
+                           f'onclick="document.location = {html.escape(json.dumps(ja))}">'
+                           f'<input type="button" value="Nein" id="nein" onclick="document.location = \'PlanForm.aspx\'"></div>')
+            elif not (werte.get("ja") == "1" and self.ja_ohne_wirkung):
+                self._klick(zelle_id)
+        return self._html(meldung)
+
+    def _server_starten(self) -> None:
+        portal = self
+
+        class Antwort(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                if "action=" in self.path:
+                    time.sleep(portal.antwortzeit)  # die alte Seite bleibt so lange stehen, mit vorläufig gefärbter Zelle
+                if self.path == "/":
+                    daten = (b'<!doctype html><html><body><iframe name="contentFrame" src="/mensamax/PlanForm.aspx" '
+                             b'style="width:1000px;height:700px"></iframe></body></html>')
+                else:
+                    daten = portal._seite_ausliefern(self.path).encode() if self.path.startswith("/mensamax/") else b""
+                try:
+                    self.send_response(200 if daten else 404)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(daten)))
+                    self.end_headers()
+                    self.wfile.write(daten)
+                except (BrokenPipeError, ConnectionResetError):  # Browser hat die Anfrage abgebrochen (z. B. Neuladen der Woche)
+                    pass
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Antwort)
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+
+    def schliessen(self) -> None:
+        if self._server is not None:
+            self._server.shutdown()
+            self._server.server_close()
 
     def _klick(self, zelle_id: str) -> dict:
         tag = date(int(zelle_id[2:6]), int(zelle_id[6:8]), int(zelle_id[8:10]))
@@ -1140,20 +1199,35 @@ class LokalerAnbieterPortal(mensamax.Portal):
         return aenderungen
 
     def zeichnen(self, defekt: bool = False):
+        if not self.wie_mensamax:
+            self.page.set_content(self._html(defekt=defekt))
+            return
+        self._defekt = defekt
+        if self._server is None:  # wie echtes MensaMax: Wochenseite im Inhaltsrahmen, dort wartet Playwrights Klick nicht auf das Neuladen
+            self._server_starten()
+            self.page.goto(f"http://127.0.0.1:{self._server.server_port}/")
+            self.frame = self.page.frame_locator('iframe[name="contentFrame"]')
+        else:
+            self.page.frame(name="contentFrame").goto(f"http://127.0.0.1:{self._server.server_port}/mensamax/PlanForm.aspx")
+        self.frame.locator("#lblWoche").wait_for()
+
+    def _html(self, meldung: str = "", defekt: bool | None = None) -> str:
+        if defekt is None:
+            defekt = getattr(self, "_defekt", False)
         zeilen = ""
         for i in range(5):
             tag = self.start + timedelta(days=i)
             preis = self.preise.get(tag, 380)
             bestellt = tag in self.bestellt
             klassen = "speiseplan-menue" + (" tdSelected" if bestellt else "") + (" tdDisabled" if tag in self.gesperrt else "")
+            aufruf = "showBitteWarten();addMenu(this)" if self.wie_mensamax else "klick(this)"
             knopf = "" if tag in self.ohne_knopf else (
-                f'<tr><td title="{self.titel_bestellt if bestellt else "Bestellen"}" onclick="klick(this)">Auswählen</td></tr>')
+                f'<tr><td title="{self.titel_bestellt if bestellt else "Bestellen"}" onclick="{aufruf}">Auswählen</td></tr>')
             zeilen += (f'<td id="td{tag:%Y%m%d}_{i + 1}" class="{klassen}"><table>{knopf}<tr><td><ul>{"" if tag in self.ohne_gericht else "<li>Nudeln</li>"}</ul></td></tr></table>'
                        f'<span class="menue-preis">{preis // 100},{preis % 100:02d} €</span></td>')
         text = self.dialogtext
-        frage = text or "BESTELLT"
         tabelle = "" if defekt else f'<table><tr><td class="menueCell">Tagesessen Kita</td>{zeilen}</tr></table>'
-        self.page.set_content(f"""
+        return (f"""<!doctype html><html><body>{meldung}
             <span id="lblWoche">{self.start:%d.%m.%Y} - {(self.start + timedelta(6)):%d.%m.%Y}</span>
             <span class="{self.markierung}"></span><span>= bereits bestellt</span>
             <span id="lblKontostand">Guthaben 40,00 €</span>{self.vorab_html}{tabelle}
@@ -1162,6 +1236,8 @@ class LokalerAnbieterPortal(mensamax.Portal):
               async function klick(knopf) {{
                 const zelle = knopf.closest('.speiseplan-menue');
                 const bestellt = zelle.classList.contains('tdSelected');
+                if ({json.dumps(self.anfrage_nach_klick)}) await fetch('https://mensa.test/sub/PlanForm.aspx?kind=1', {{method: 'POST'}}).catch(() => null);
+                if ({json.dumps(self.skriptfehler_nach_klick)}) setTimeout(() => zeigeMeldung(), 0);
                 const hinweisZeigen = (text) => {{
                   const hinweis = document.createElement('span');
                   if ({json.dumps(self.hinweis_schwebend)}) hinweis.style.position = 'fixed';
@@ -1210,8 +1286,19 @@ class LokalerAnbieterPortal(mensamax.Portal):
                 zelle.classList.toggle('tdSelected');
                 knopf.setAttribute('title', bestellt ? 'Bestellen' : 'Stornieren');
               }}
-            </script>""")
-        del frage
+              function showBitteWarten() {{
+                const warten = document.createElement('div');
+                warten.style.position = 'absolute';
+                warten.textContent = 'Bitte warten ...';
+                document.body.append(warten);
+              }}
+              function addMenu(knopf) {{
+                const zelle = knopf.closest('.speiseplan-menue');
+                const bestellt = zelle.className.indexOf('tdSelected') >= 0;
+                zelle.className = bestellt ? 'speiseplan-menue tdSelected3' : 'speiseplan-menue tdSelected';  // vorläufig, ohne Server
+                document.location = 'PlanForm.aspx?action=' + (bestellt ? 'delete' : 'save') + '&zelle=' + zelle.id;
+              }}
+            </script></body></html>""")
 
     def neu_laden(self, start):
         self.neu_geladen = True
@@ -1340,6 +1427,57 @@ class KlickablaufImBrowser(unittest.TestCase):
         self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "bestaetigt")
         self.assertEqual(portal.bestellt, set())
 
+    def wie_mensamax(self, **optionen):
+        portal = self.portal(**optionen)
+        portal.wie_mensamax = True
+        self.addCleanup(portal.schliessen)
+        return portal
+
+    def test_wie_mensamax_vorlaeufig_rote_zelle_ist_kein_ergebnis_die_fristmeldung_kommt_nach_dem_neuladen(self):
+        # Nutzer 16.12.2026 (Seitencode im echten MensaMax gelesen, zwei Screenshots): Der Klick färbt die Zelle sofort rot
+        # („tdSelected3“, ohne Server) und lädt die Seite neu; erst die neue Seite zeigt die Fristmeldung, der Tag ist dort wieder
+        # bestellt. homebase hielt die rote Zelle für das Ergebnis, lud die Woche neu und meldete „keine Änderung“.
+        portal = self.wie_mensamax(bestellt={MONTAG, DIENSTAG})
+        portal.frist_vorbei = {MONTAG}
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380, DIENSTAG: 380}, "abbestellen")
+        self.assertEqual(ergebnis["tage"][MONTAG]["grund"], mensamax.FRIST_NEIN)
+        self.assertEqual(ergebnis["tage"][DIENSTAG]["ergebnis"], "bestaetigt")  # „Nein“ lädt neu, der nächste Tag geht durch
+        self.assertEqual(portal.bestellt, {MONTAG})  # nie selbst „Ja“
+        self.assertEqual(portal.frame.locator("#meldung").count(), 0)
+        # „Trotzdem abbestellen“: genau diese Meldung mit „Ja“, danach lädt MensaMax erneut und zeigt den Tag als nicht bestellt.
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen", trotz_frist=True)
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "bestaetigt")
+        self.assertEqual(portal.bestellt, set())
+
+    def test_wie_mensamax_ja_ohne_wirkung_bleibt_nicht_bestaetigt(self):
+        portal = self.wie_mensamax(bestellt={MONTAG})
+        portal.frist_vorbei = {MONTAG}
+        portal.ja_ohne_wirkung = True
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen", trotz_frist=True)
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
+        self.assertIn("homebase hat „Ja“ gewählt", ergebnis["tage"][MONTAG]["grund"])
+        self.assertEqual(portal.bestellt, {MONTAG})
+
+    def test_wie_mensamax_bestellen_und_abbestellen_vor_der_frist(self):
+        portal = self.wie_mensamax(bestellt={DIENSTAG})
+        ergebnis, gesendet = self.buchen(portal, {MONTAG: 380})
+        self.assertEqual((ergebnis["tage"][MONTAG]["ergebnis"], portal.bestellt), ("bestaetigt", {MONTAG, DIENSTAG}))
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380, DIENSTAG: 380}, "abbestellen")
+        self.assertEqual({t: e["ergebnis"] for t, e in ergebnis["tage"].items()}, {MONTAG: "bestaetigt", DIENSTAG: "bestaetigt"})
+        self.assertEqual((portal.bestellt, len(portal.klicks)), (set(), 3))  # je Tag genau ein Klick
+
+    def test_klickskripte_nennen_alle_aufgerufenen_funktionen(self):
+        # Echtes MensaMax: onclick="showBitteWarten();addMenu(this, …)". Die Diagnose nannte nur „showBitteWarten“.
+        portal = self.wie_mensamax(bestellt={MONTAG})
+        portal.ablehnen = {MONTAG}
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
+        grund = ergebnis["tage"][MONTAG]["grund"]
+        self.assertIn("Klickskripte: der Knopf: „showBitteWarten, addMenu“; die Zelle: kein onclick.", grund)
+        self.assertIn("Anfragen der Seite danach: GET PlanForm.aspx (200).", grund)  # die Anfrage des Neuladens wird jetzt gesehen
+
     def test_trotzdem_abbestellen_bestaetigt_nur_die_fristmeldung_mit_ja(self):
         portal = self.portal(bestellt={MONTAG, DIENSTAG})
         portal.frist_vorbei = {MONTAG}
@@ -1377,7 +1515,11 @@ class KlickablaufImBrowser(unittest.TestCase):
         portal2 = self.portal(bestellt={MONTAG})
         portal2.ablehnen = {MONTAG}
         ergebnis2, _ = self.buchen(portal2, {MONTAG: 380}, "abbestellen")
-        self.assertNotIn("zeigte", ergebnis2["tage"][MONTAG]["grund"])
+        self.assertNotIn("zeigte nach dem Klick", ergebnis2["tage"][MONTAG]["grund"])
+        # Nutzer 16.12.2026 (abends): auch ohne jeden Zusatz muss die Meldung sagen, dass der Klick ausgeführt wurde und nichts kam.
+        self.assertRegex(ergebnis2["tage"][MONTAG]["grund"], r"Der Klick auf „(Bestellen|Stornieren)“ wurde ausgeführt\..* homebase "
+                                                            r"fand danach kein neues Fenster und keinen neuen Hinweis \(gelesen: [^)]*\)\. ")
+        self.assertIn("Danach schickte die Seite keine Anfrage an MensaMax.", ergebnis2["tage"][MONTAG]["grund"])
 
     def test_dauerhafte_seitenteile_gelten_nicht_als_hinweis_des_klicks(self):
         # Review-Finding Claude: ein dauerhaft sichtbarer, absolut positionierter Seitenteil (Kopf, Rahmen) steht schon vor dem Klick da
@@ -1396,7 +1538,8 @@ class KlickablaufImBrowser(unittest.TestCase):
         portal2.ablehnen = {MONTAG}
         portal2.zeichnen()
         ergebnis2, _ = self.buchen(portal2, {MONTAG: 380}, "abbestellen")
-        self.assertNotIn("zeigte", ergebnis2["tage"][MONTAG]["grund"])
+        self.assertNotIn("zeigte nach dem Klick", ergebnis2["tage"][MONTAG]["grund"])
+        self.assertNotIn("Angemeldet als", ergebnis2["tage"][MONTAG]["grund"])
 
     def test_hinweis_nach_bestaetigter_rueckfrage_steht_in_der_meldung(self):
         # Review-Finding Claude (Runde 1): MensaMax fragt erst „wirklich stornieren?“, homebase bestätigt, danach zeigt die Seite nur
@@ -1460,7 +1603,68 @@ class KlickablaufImBrowser(unittest.TestCase):
         with patch.object(mensamax.Portal, "_hinweise_roh", erst_nicht_lesbar):
             ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
         self.assertEqual(len(aufrufe), 1)
-        self.assertNotIn("zeigte", ergebnis["tage"][MONTAG]["grund"])
+        self.assertNotIn("zeigte nach dem Klick", ergebnis["tage"][MONTAG]["grund"])
+        self.assertIn("Die Seite war vor dem Klick nicht lesbar, Hinweise danach wurden nicht verglichen.",
+                      ergebnis["tage"][MONTAG]["grund"])
+
+    def test_nach_dem_klick_nicht_lesbare_seite_heisst_nicht_kein_hinweis(self):
+        # Review Claude (PR #51, Runde 2): Ist die Seite nach dem Klick nicht lesbar, darf die Meldung nicht „kein neues Fenster“ sagen.
+        portal = self.portal(bestellt={MONTAG})
+        portal.hinweis_nach_rueckfrage = "Eine Stornierung ist an diesem Tag nicht mehr möglich."
+        portal.zeichnen()
+        original = mensamax.Portal._hinweise_roh
+        aufrufe = []
+
+        def danach_nicht_lesbar(selbst):
+            aufrufe.append(1)
+            return original(selbst) if len(aufrufe) == 1 else None
+
+        with patch.object(mensamax.Portal, "_hinweise_roh", danach_nicht_lesbar):
+            ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
+        grund = ergebnis["tage"][MONTAG]["grund"]
+        self.assertEqual(len(aufrufe), 2)
+        self.assertIn("Die Seite war nach dem Klick nicht lesbar, Hinweise wurden nicht verglichen.", grund)
+        self.assertNotIn("kein neues Fenster", grund)
+
+    def test_meldung_nennt_klickskripte_anfragen_und_skriptfehler_nach_dem_klick(self):
+        # Nutzer 16.12.2026 (spät): Klick ausgeführt, aber homebase sah weder Fenster noch Änderung, im Browser des Nutzers erscheint
+        # die Fristmeldung. Die Meldung nennt deshalb, welches Skript der Knopf auslöst, welche Anfragen die Seite danach schickte
+        # (nur Seitenname und Status, keine Parameter) und welche Skriptfehler auftraten. Gebucht wird nichts.
+        portal = self.portal(bestellt={MONTAG})
+        portal.page.route("https://mensa.test/**", lambda r: r.fulfill(status=200, body="ok",
+                                                                        headers={"Access-Control-Allow-Origin": "*"}))
+        portal.ablehnen = {MONTAG}
+        portal.anfrage_nach_klick = portal.skriptfehler_nach_klick = True
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
+        grund = ergebnis["tage"][MONTAG]["grund"]
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
+        self.assertIn("Klickskripte: der Knopf: „klick“; die Zelle: kein onclick.", grund)
+        self.assertIn("Anfragen der Seite danach: POST PlanForm.aspx (200).", grund)
+        self.assertNotIn("kind=1", grund)
+        self.assertIn("Skriptfehler der Seite: „zeigeMeldung is not defined“.", grund)
+        self.assertEqual(portal.bestellt, {MONTAG})
+
+    def test_verdeckter_knopf_steht_als_nicht_ausgefuehrter_klick_in_der_meldung(self):
+        # Nutzer 16.12.2026 (abends): „keine Änderung“ ohne jeden Zusatz. Scheitert der Klick selbst (hier liegt ein unsichtbares
+        # Element über der Seite), sagt die Meldung das, statt den Fehler still zu verschlucken; gebucht wird nichts.
+        portal = self.portal(bestellt={MONTAG})
+        portal.vorab_html = '<div style="position:fixed;inset:0;z-index:9"></div>'
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
+        grund = ergebnis["tage"][MONTAG]["grund"]
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
+        self.assertIn("Der Klick wurde nicht ausgeführt (ein anderes Element der Seite lag über dem Knopf).", grund)
+        self.assertNotIn("wurde ausgeführt.", grund)
+        self.assertEqual((portal.bestellt, len(portal.klicks)), ({MONTAG}, 0))
+
+    def test_klickgrund_nennt_nur_feste_texte(self):
+        self.assertEqual(mensamax._klick_grund(Exception("Timeout 4000ms exceeded. <div> intercepts pointer events")),
+                         "ein anderes Element der Seite lag über dem Knopf")
+        self.assertEqual(mensamax._klick_grund(Exception("Timeout 4000ms exceeded. element is not visible")),
+                         "der Knopf war nicht sichtbar")
+        self.assertEqual(mensamax._klick_grund(Exception("Timeout 4000ms exceeded. Erfundener Name")), "Zeitüberschreitung")
+        self.assertEqual(mensamax._klick_grund(ValueError("Erfundener Name")), "Fehler ValueError")
 
     def test_neuer_teil_schneidet_an_wortgrenzen(self):
         # Review-Finding Claude (Runde 3): gleiche Anfangsbuchstaben an der Einfügestelle verschoben den Schnitt mitten ins Wort.
@@ -1475,7 +1679,7 @@ class KlickablaufImBrowser(unittest.TestCase):
         aufrufe = []
 
         class Koerper:
-            def evaluate(self, skript, **kwargs):
+            def evaluate(self, skript, arg=None, **kwargs):
                 aufrufe.append(kwargs)
                 return ["Ein Hinweis"]
 

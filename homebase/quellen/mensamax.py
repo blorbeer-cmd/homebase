@@ -355,11 +355,16 @@ _FENSTER_MARKIEREN = """(el) => {
 # Fehlersuche, wenn „keine Änderung“ ohne jede erkannte Meldung bleibt (Nutzer 16.12.2026). Liefert die Texte aller Treffer
 # (auch verschachtelter, höchstens 200, je bis 20 000 Zeichen,
 # erst nach dem Vergleich gekürzt), damit ein neuer Hinweis in einem schon vorhandenen Bereich einzeln erkennbar bleibt.
-_SICHTBARE_HINWEISE = """() => {
+_SICHTBARE_HINWEISE = """(ganz) => {
   const kandidat = (n) => n.matches('dialog[open], [role=dialog], [role=alertdialog], [role=alert], [role=status], [aria-modal=true]')
     || ['fixed', 'absolute'].includes(getComputedStyle(n).position);
   const texte = [];
-  for (const n of document.body.querySelectorAll('*')) {
+  const wurzel = document.body || document.documentElement;
+  if (ganz) {  // anderer Teil der Seite als der Inhaltsrahmen: sein ganzer sichtbarer Text zählt als ein Kandidat
+    const alles = (wurzel.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 20000);
+    if (alles) texte.push(alles);
+  }
+  for (const n of wurzel.querySelectorAll('*')) {
     if (texte.length >= 200) break;
     if (!kandidat(n) || n.getClientRects().length === 0) continue;
     const text = (n.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 20000);
@@ -367,6 +372,76 @@ _SICHTBARE_HINWEISE = """() => {
   }
   return texte;
 }"""
+
+
+# Markiert vor dem Klick die Menüzelle der alten Seite (nur ein Attribut, ändert nichts an Bestellung oder Darstellung). Lädt MensaMax die
+# Seite danach neu, fehlt die Markierung; so unterscheidet homebase die Antwort des Servers von der vorläufigen Färbung durch addMenu.
+_KLICK_MARKE = "[data-homebase-klick]"
+_KLICK_MARKIEREN = """(knopf) => {
+  for (const alt of document.querySelectorAll('[data-homebase-klick]')) alt.removeAttribute('data-homebase-klick');
+  (knopf.closest('.speiseplan-menue') || knopf).setAttribute('data-homebase-klick', '');
+}"""
+
+
+# Welche Skripte lösen Knopf und Zelle beim Klick aus? Nur Funktionsnamen aus onclick und die Ereignisarten, die jQuery daran
+# gebunden hat (Nutzer 16.12.2026: Klick ausgeführt, aber MensaMax zeigt im Browser von homebase kein Fenster).
+_AUFRUFER = """(knopf) => {
+  const lesen = (el) => {
+    if (!el) return null;
+    const roh = el.getAttribute('onclick') || '';
+    // Alle aufgerufenen Funktionen in Reihenfolge (echtes MensaMax: „showBitteWarten();addMenu(…)“, Nutzer 16.12.2026).
+    const namen = [...roh.matchAll(/(?:^|[;{}\\s(])(?:javascript:\\s*)?(?:return\\s+)?([A-Za-z_$][\\w$.]*)\\s*\\(/g)].map((m) => m[1])
+      .filter((n) => !['if', 'for', 'while', 'switch', 'function', 'return'].includes(n));
+    let arten = [];
+    try { const ev = window.jQuery && window.jQuery._data && window.jQuery._data(el, 'events'); if (ev) arten = Object.keys(ev); } catch (e) {}
+    return {onclick: namen.length ? [...new Set(namen)].slice(0, 4).join(', ') : (roh ? '(Skript)' : ''), jquery: arten};
+  };
+  return {knopf: lesen(knopf), zelle: lesen(knopf.closest('.speiseplan-menue'))};
+}"""
+
+
+def _bereinigt(text: str, laenge: int = 120) -> str:
+    """Kurzer Text für eine Diagnose: nur Buchstaben, Ziffern und einfache Satzzeichen, gekürzt."""
+    return re.sub(r"[^\w .,:;()'$/-]", "", " ".join(str(text).split()))[:laenge].strip()
+
+
+def _seitenname(adresse: str) -> str:
+    """Nur der Dateiname einer Adresse (ohne Rechner, Pfad, Parameter): z. B. „PlanForm.aspx“."""
+    from urllib.parse import urlsplit
+    try:
+        name = urlsplit(adresse).path.rsplit("/", 1)[-1]
+    except ValueError:
+        name = ""
+    return re.sub(r"[^\w.-]", "", name)[:40] or "/"
+
+
+def _aufrufer_text(aufrufer: dict | None) -> str:
+    """„Knopf ruft …, Zelle …“ aus _AUFRUFER, nur bereinigte Namen."""
+    if not aufrufer:
+        return ""
+    teile = []
+    for wer, el in (("der Knopf", aufrufer.get("knopf")), ("die Zelle", aufrufer.get("zelle"))):
+        if not el:
+            continue
+        name = re.sub(r"[^\w$.(), ]", "", str(el.get("onclick") or ""))[:80]
+        arten = [re.sub(r"[^\w]", "", str(a))[:20] for a in (el.get("jquery") or [])[:5]]
+        beschreibung = (f"„{name}“" if name else "kein onclick") + (f" (jQuery: {', '.join(arten)})" if arten else "")
+        teile.append(f"{wer}: {beschreibung}")
+    return f"Klickskripte: {'; '.join(teile)}." if teile else ""
+
+
+def _klick_grund(fehler: Exception) -> str:
+    """Kurzer, datenfreier Grund, warum ein Klick nicht ausgeführt wurde (nur aus festen Mustern der Playwright-Meldung)."""
+    text = str(fehler)
+    for muster, grund in (("intercepts pointer events", "ein anderes Element der Seite lag über dem Knopf"),
+                          ("not visible", "der Knopf war nicht sichtbar"),
+                          ("not enabled", "der Knopf war gesperrt"),
+                          ("not stable", "der Knopf bewegte sich noch"),
+                          ("detached", "die Seite wurde während des Klicks neu aufgebaut"),
+                          ("outside of the viewport", "der Knopf lag außerhalb des sichtbaren Bereichs")):
+        if muster in text:
+            return grund
+    return "Zeitüberschreitung" if "Timeout" in text else f"Fehler {type(fehler).__name__}"
 
 
 def _neuer_teil(text: str, vorher) -> str:
@@ -596,10 +671,31 @@ class Portal:
         except Exception:  # noqa: BLE001 - Seite lädt gerade neu: weiter warten
             return False
 
-    def _nach_klick_abwarten(self, ziel_feld, sekunden: float = 10.0) -> bool:
+    def _seitenwechsel_abwarten(self, alt: str, navigationen: list[int] | None, vorher: int, ende: float) -> None:
+        """Hat ein Klick ein Neuladen der Seite gestartet, wartet dies, bis die alte Seite ersetzt ist: Das vor dem Klick markierte
+        Element (`alt`) ist verschwunden. Echtes MensaMax (Nutzer 16.12.2026): addMenu färbt die Zelle sofort selbst um
+        („tdSelected3“, rot) und lädt erst danach die Seite mit der Aktion neu; die Antwort des Servers bringt das Ergebnis oder
+        die Fristmeldung. Die vorläufige Färbung ist kein Ergebnis. Startet binnen einer halben Sekunde kein Neuladen, ändert die
+        Seite sich an Ort und Stelle, und es wird nicht weiter gewartet."""
+        anfang = time.monotonic()
+        while time.monotonic() < ende:
+            try:
+                if self.frame.locator(alt).count() == 0:
+                    return
+            except Exception:  # noqa: BLE001 - Seite lädt gerade neu: weiter warten
+                pass
+            if (navigationen is None or navigationen[0] == vorher) and time.monotonic() - anfang >= 0.5:
+                return
+            self.page.wait_for_timeout(100)
+
+    def _nach_klick_abwarten(self, ziel_feld, sekunden: float = 10.0, alt: str | None = None,
+                             navigationen: list[int] | None = None, vorher: int = 0) -> bool:
         """Wartet nach einem Klick, bis die Zelle im Zielzustand sichtbar ist (False) oder eine Meldung mit Rückfrage erscheint
-        (True). Danach entscheidet ohnehin das erneute Lesen."""
+        (True). Mit `alt` zuerst, bis ein gestartetes Neuladen die alte Seite ersetzt hat (_seitenwechsel_abwarten). Danach
+        entscheidet ohnehin das erneute Lesen."""
         ende = time.monotonic() + sekunden
+        if alt is not None:
+            self._seitenwechsel_abwarten(alt, navigationen, vorher, ende)
         while time.monotonic() < ende:
             if self._meldung_sichtbar():
                 return True
@@ -618,19 +714,74 @@ class Portal:
         except Exception:  # noqa: BLE001 - im Zweifel nichts mehr klicken
             return True
 
+    @staticmethod
+    def _klick_diagnose(tag, klick_fehler, geklickt, rueckfrage_bestaetigt, hinweise_vorher, sonstige_hinweise,
+                        nachher_unlesbar=frozenset(), beobachtet=None) -> str:
+        """Zusatz zu „keine Änderung“ ohne erkannte Meldung, nur zur Fehlersuche: Wurde geklickt, kam eine bekannte Rückfrage, war
+        die Seite vorher lesbar, und was erschien danach neu? Feste Texte; Seitentext nur aus sichtbare_hinweise (bereinigt)."""
+        teile = []
+        if tag in klick_fehler:
+            teile.append(f"Der Klick wurde nicht ausgeführt ({klick_fehler[tag]}).")
+        elif tag in geklickt:
+            teile.append(f"Der Klick auf „{geklickt[tag]}“ wurde ausgeführt.")
+        if tag in rueckfrage_bestaetigt:
+            teile.append("homebase hat die Rückfrage von MensaMax bestätigt.")
+        if tag in hinweise_vorher and hinweise_vorher[tag] is None:
+            teile.append("Die Seite war vor dem Klick nicht lesbar, Hinweise danach wurden nicht verglichen.")
+        elif tag in nachher_unlesbar:
+            teile.append("Die Seite war nach dem Klick nicht lesbar, Hinweise wurden nicht verglichen.")
+        elif tag in sonstige_hinweise:
+            teile.append("MensaMax zeigte nach dem Klick: " + "; ".join(f"„{t}“" for t in sonstige_hinweise[tag]) + " (nicht ausgewertet).")
+        elif tag in geklickt:
+            teile.append("homebase fand danach kein neues Fenster und keinen neuen Hinweis (gelesen: schwebende Fenster, "
+                         "Dialoge und Hinweise aller Rahmen).")
+        # Was geschah im Browser? Nur Seitennamen, Statuscodes, Funktionsnamen und bereinigte Skriptfehler (Nutzer 16.12.2026:
+        # Klick ausgeführt, aber kein Fenster und keine Änderung).
+        b = (beobachtet or {}).get(tag)
+        if b and tag in geklickt:
+            if b.get("aufrufer"):
+                teile.append(b["aufrufer"])
+            anfragen = b.get("anfragen") or []
+            teile.append(f"Anfragen der Seite danach: {', '.join(anfragen)}." if anfragen
+                         else "Danach schickte die Seite keine Anfrage an MensaMax.")
+            if b.get("fehler"):
+                teile.append("Skriptfehler der Seite: " + "; ".join(f"„{f}“" for f in b["fehler"]) + ".")
+        return "".join(" " + t for t in teile)
+
     def _hinweise_roh(self) -> list[str] | None:
-        """Texte aller sichtbaren Fenster und Hinweise des Inhaltsframes (nur lesen, höchstens 2 Sekunden). None: nicht lesbar."""
+        """Texte aller sichtbaren Fenster und Hinweise der Seite (nur lesen, je Rahmen höchstens 2 Sekunden). None: Inhaltsrahmen
+        nicht lesbar. Neben dem Inhaltsrahmen werden alle übrigen Rahmen der Seite gelesen (auch eingebettete), deren Texte mit
+        „(Rahmen Name)“ beginnen: Nutzer 16.12.2026, MensaMax zeigt die Fristmeldung, homebase fand sie im Inhaltsrahmen nicht."""
         try:
             # self.frame ist im echten Portal ein FrameLocator (ohne evaluate): das Skript läuft über ein Element im Inhaltsframe.
-            return [str(t) for t in self.frame.locator("body").evaluate(_SICHTBARE_HINWEISE, timeout=2000)]
+            texte = [str(t) for t in self.frame.locator("body").evaluate(_SICHTBARE_HINWEISE, False, timeout=2000)]
         except Exception:  # noqa: BLE001 - reine Diagnose, darf nie etwas verändern oder abbrechen
             return None
+        try:
+            rahmen = list(self.page.frames)
+            haupt = self.page.main_frame
+        except Exception:  # noqa: BLE001
+            return texte
+        for f in rahmen:
+            # Inhaltsrahmen ist schon gelesen; in Tests ohne Rahmen ist es die Hauptseite selbst.
+            if f.name == "contentFrame" or (f is haupt and len(rahmen) == 1):
+                continue
+            try:
+                weitere = f.locator(":root").evaluate(_SICHTBARE_HINWEISE, True, timeout=2000)
+            except Exception:  # noqa: BLE001
+                continue
+            name = re.sub(r"[^\w-]", "", f.name or "")[:30] or ("Hauptseite" if f is haupt else "Rahmen")
+            texte += [f"(Rahmen {name}) {t}" for t in weitere]
+        return texte
 
-    def sichtbare_hinweise(self, vorher: list[str] | tuple[str, ...] = ()) -> list[str]:
+    def sichtbare_hinweise(self, vorher: list[str] | tuple[str, ...] = ()) -> list[str] | None:
         """Neue Texte sichtbarer Fenster und Hinweise gegenüber `vorher` (höchstens 3, je 200 Zeichen, ohne Sonderzeichen), nur zur
         Fehlersuche. Dauerhafte Seitenteile (Kopf, Rahmen) stehen schon vorher da und fallen so weg."""
         bekannt = set(vorher)
-        neu = [t for t in self._hinweise_roh() or [] if t not in bekannt]
+        roh = self._hinweise_roh()
+        if roh is None:  # Seite nicht lesbar: kein Vergleich möglich (nicht dasselbe wie „nichts Neues“)
+            return None
+        neu = [t for t in roh if t not in bekannt]
         # Ein schon vorhandener Bereich (Kopf, Rahmen), in dem der Hinweis erscheint, ändert seinen Text mit. Davon wird nur der
         # eingefügte Teil genannt (_neuer_teil), und gar nichts, wenn der Hinweis darin ein eigenes Element hat (dann zählt dieses),
         # nie der ganze Bereich mit Namen oder Guthaben. Ein neues Fenster bleibt dagegen ganz, auch mit eigenen Unterelementen
@@ -693,9 +844,59 @@ class Portal:
         unbekannte_dialoge: list[str] = []
         seitenmeldungen: dict[date, dict] = {}  # Meldung im Fenster der Seite je Tag (nie bestätigt)
         hinweise_vorher: dict[date, list[str] | None] = {}  # None: Stand vor dem Klick nicht lesbar
+        geklickt: dict[date, str] = {}  # Aufschrift des Knopfs, dessen Klick ausgeführt wurde (Diagnose)
+        klick_fehler: dict[date, str] = {}  # Klick nicht ausgeführt: Grund (Diagnose für „keine Änderung“)
+        nachher_unlesbar: set[date] = set()  # Seite nach dem Klick nicht lesbar (Diagnose)
         rueckfrage_bestaetigt: set[date] = set()  # bekannte Rückfrage des Browsers bestätigt (für die Meldung bei „keine Änderung“)
         sonstige_hinweise: dict[date, list[str]] = {}  # sichtbare Fenster/Hinweise nach dem Klick ohne bekannte Meldung (Diagnose)
         rueckfrage_offen = [False]  # eine Rückfrage blieb vor einem Klick offen: ab dann nichts mehr senden
+        beobachtet: dict[date, dict] = {}  # je Tag: Klickskripte, Anfragen und Skriptfehler nach dem Klick (Diagnose)
+        beobachtung: list[dict | None] = [None]  # Eintrag des Klicks, der gerade beobachtet wird
+
+        def antwort_merken(antwort) -> None:
+            b = beobachtung[0]
+            try:
+                if b is None or len(b["anfragen"]) >= 8 or antwort.request.resource_type not in ("document", "xhr", "fetch"):
+                    return
+                b["anfragen"].append(f"{antwort.request.method} {_seitenname(antwort.url)} ({antwort.status})")
+            except Exception:  # noqa: BLE001 - reine Diagnose
+                pass
+
+        def anfrage_gescheitert(anfrage) -> None:
+            b = beobachtung[0]
+            try:
+                if b is None or len(b["anfragen"]) >= 8 or anfrage.resource_type not in ("document", "xhr", "fetch"):
+                    return
+                b["anfragen"].append(f"{anfrage.method} {_seitenname(anfrage.url)} (gescheitert)")
+            except Exception:  # noqa: BLE001 - reine Diagnose
+                pass
+
+        def fehler_merken(text) -> None:
+            b = beobachtung[0]
+            if b is not None and len(b["fehler"]) < 3 and (t := _bereinigt(text)) and t not in b["fehler"]:
+                b["fehler"].append(t)
+
+        def skriptfehler(fehler) -> None:
+            fehler_merken(getattr(fehler, "message", None) or fehler)
+
+        def konsole(nachricht) -> None:
+            try:
+                if nachricht.type == "error":
+                    fehler_merken(nachricht.text)
+            except Exception:  # noqa: BLE001 - reine Diagnose
+                pass
+
+        navigationen = [0]  # gestartete Seitenwechsel (auch in Rahmen): Neuladen nach einem Klick erkennen
+
+        def anfrage_zaehlen(anfrage) -> None:
+            try:
+                if anfrage.is_navigation_request():
+                    navigationen[0] += 1
+            except Exception:  # noqa: BLE001 - ohne Zählung wird nur kürzer gewartet
+                pass
+
+        lauscher = (("response", antwort_merken), ("requestfailed", anfrage_gescheitert), ("pageerror", skriptfehler),
+                    ("console", konsole), ("request", anfrage_zaehlen))
 
         def dialog_pruefen(dialog) -> None:
             # Nur eine bekannte Einzelfrage wird bestätigt (Positivliste, siehe DIALOG_WOERTER), höchstens eine je Klick. Jeder andere
@@ -710,6 +911,8 @@ class Portal:
             dialog.accept() if passend else dialog.dismiss()
 
         self.page.on("dialog", dialog_pruefen)
+        for art, f in lauscher:
+            self.page.on(art, f)
         try:
             for tag in sorted(tage):
                 preis = tage[tag]
@@ -792,26 +995,39 @@ class Portal:
                     dialoge.clear()  # höchstens ein Dialog je Klick
                     hinweise_vorher[tag] = self._hinweise_roh()  # Stand vor dem Klick: nur Neues gilt als Hinweis des Klicks
                     try:
-                        knopf.click(timeout=4000)
-                    except Exception:  # noqa: BLE001 - Klick unklar: entscheidet allein das erneute Lesen
+                        aufrufer = _aufrufer_text(knopf.evaluate(_AUFRUFER, timeout=1000))
+                    except Exception:  # noqa: BLE001 - reine Diagnose
+                        aufrufer = ""
+                    beobachtet[tag] = beobachtung[0] = {"aufrufer": aufrufer, "anfragen": [], "fehler": []}
+                    try:  # Markiert die Zelle der alten Seite: Erst wenn sie verschwunden ist, ist ein Neuladen fertig.
+                        knopf.evaluate(_KLICK_MARKIEREN, timeout=1000)
+                    except Exception:  # noqa: BLE001 - ohne Markierung wird nur nicht auf das Neuladen gewartet
                         pass
-                try:
-                    feld.wait_for(state="hidden", timeout=2500)
-                except Exception:  # noqa: BLE001 - Klick unklar: entscheidet allein das erneute Lesen
-                    pass
+                    navigationen_vorher = navigationen[0]
+                    try:
+                        aufschrift = knopf.get_attribute("title") or ""
+                        knopf.click(timeout=4000)
+                        geklickt[tag] = aufschrift
+                    except Exception as fehler:  # noqa: BLE001 - Klick unklar: entscheidet allein das erneute Lesen
+                        klick_fehler[tag] = _klick_grund(fehler)  # nur für die Meldung, falls danach nichts geändert ist
                 # MensaMax lädt die Seite nach dem Klick neu und zeigt die Meldung erst danach, über das Internet auch nach mehr als
                 # 2,5 Sekunden (Nutzer 15.12.2026: „keine Änderung“ ohne „MensaMax fragte“). Deshalb bis zu 10 Sekunden abwarten:
                 # neuer Zustand der Zelle oder Meldung.
                 ziel_feld = self.frame.locator(f'td[id="{zelle["id"]}"].speiseplan-menue'
                                                + (':not([class~="tdSelected" i])' if not bestellen else '[class~="tdSelected" i]'))
-                if self._nach_klick_abwarten(ziel_feld):
+                if self._nach_klick_abwarten(ziel_feld, alt=_KLICK_MARKE, navigationen=navigationen, vorher=navigationen_vorher):
+                    vor_antwort = navigationen[0]
                     meldung = self.seitenmeldung_schliessen(tag in trotz_frist and aktion == "abbestellen")
                     if meldung:
                         seitenmeldungen[tag] = meldung
                         if not ist_fristmeldung(meldung["text"]):  # unbekannte Rückfrage: wie ein unbekannter Dialog den ganzen Lauf stoppen
                             unbekannte_dialoge.append(meldung["text"][:300])
                         if meldung.get("wahl") == "Ja":  # nach „Ja“ verarbeitet MensaMax die Stornierung erst noch
-                            self._nach_klick_abwarten(ziel_feld)
+                            self._nach_klick_abwarten(ziel_feld, alt="[data-homebase-meldung]", navigationen=navigationen,
+                                                      vorher=vor_antwort)
+                        elif meldung.get("geklickt"):  # „Nein“ kann die Seite ebenfalls neu laden: erst danach weiter
+                            self._seitenwechsel_abwarten("[data-homebase-meldung]", navigationen, vor_antwort,
+                                                         time.monotonic() + 10.0)
                 if dialoge:
                     rueckfrage_bestaetigt.add(tag)
                 try:
@@ -821,9 +1037,13 @@ class Portal:
                 # Auch nach einer bestätigten bekannten Rückfrage lesen: Gerade dann kann MensaMax den Grund nur noch auf der Seite zeigen.
                 # Ohne lesbaren Stand vor dem Klick kein Vergleich möglich: dann nichts nennen statt dauerhafter Seitenteile.
                 if (not ziel_erreicht and tag not in seitenmeldungen and not unbekannte_dialoge
-                        and (vorher_hinweise := hinweise_vorher.get(tag)) is not None
-                        and (weitere := self.sichtbare_hinweise(vorher_hinweise))):
-                    sonstige_hinweise[tag] = weitere  # nur lesen: erscheint die Zeile später in der Meldung, ist sie zu prüfen
+                        and (vorher_hinweise := hinweise_vorher.get(tag)) is not None):
+                    weitere = self.sichtbare_hinweise(vorher_hinweise)
+                    if weitere is None:
+                        nachher_unlesbar.add(tag)
+                    elif weitere:
+                        sonstige_hinweise[tag] = weitere  # nur lesen: erscheint die Zeile später in der Meldung, ist sie zu prüfen
+                beobachtung[0] = None  # Anfragen späterer Klicks oder des Neuladens gehören nicht mehr zu diesem Tag
         except Exception:  # noqa: BLE001 - nach einem Fehler mitten in der Woche entscheidet allein das erneute Lesen
             if not gesendet:
                 raise
@@ -832,6 +1052,12 @@ class Portal:
             if rueckfrage_offen[0] and not self.unbekannte_frage:  # gilt ebenso für übrige Wochen und Kinder des Laufs
                 self.unbekannte_frage, self.stopp_grund = True, OFFENE_RUECKFRAGE
             self.page.remove_listener("dialog", dialog_pruefen)
+            beobachtung[0] = None
+            for art, f in lauscher:
+                try:
+                    self.page.remove_listener(art, f)
+                except Exception:  # noqa: BLE001 - reine Diagnose
+                    pass
         for tag in tage:
             if tag not in ergebnis:
                 nein(tag, "Nicht verarbeitet (Fehler im Browser) – nichts gesendet.")
@@ -884,9 +1110,8 @@ class Portal:
             else:
                 hinweis = (f" MensaMax fragte: „{unbekannte_dialoge[0]}“ (nicht bestätigt, Wortlaut unbekannt)." if unbekannte_dialoge
                            else f" MensaMax zeigte: „{seitenmeldungen[tag]['text'][:200]}“ (nicht bestätigt)." if tag in seitenmeldungen
-                           else (" homebase hat die Rückfrage von MensaMax bestätigt." if tag in rueckfrage_bestaetigt else "")
-                           + (" MensaMax zeigte nach dem Klick: " + "; ".join(f"„{t}“" for t in sonstige_hinweise[tag]) + " (nicht ausgewertet)."
-                              if tag in sonstige_hinweise else ""))
+                           else self._klick_diagnose(tag, klick_fehler, geklickt, rueckfrage_bestaetigt, hinweise_vorher,
+                                                     sonstige_hinweise, nachher_unlesbar, beobachtet))
                 ergebnis[tag].update(ergebnis="nicht_gebucht",
                                      grund="MensaMax zeigt nach dem Senden keine Änderung (Frist, Guthaben oder Portalhinweis?) – "
                                            f"bitte dort prüfen.{hinweis}")

@@ -87,7 +87,12 @@ Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, sti
   diese Tage, und der Server nimmt die Freigabe nur für bestätigte Tage beim Abbestellen an (Feld `trotz_frist`, Liste von
   Daten); an jedem anderen Tag wählt homebase weiter „Nein“. Nach „Ja“ ohne Änderung in MensaMax empfiehlt homebase kein weiteres
   „Trotzdem abbestellen“, sondern einen Blick in MensaMax. Nach jedem Klick wartet homebase bis zu 10 Sekunden, bis die Zelle den neuen Stand zeigt oder diese Meldung erscheint (MensaMax
-  lädt die Seite dazwischen neu, über das Internet auch länger als 2,5 Sekunden; gesehen am 15.12.2026). Hat MensaMax für ein Kind und einen Tag schon einmal so nachgefragt (Protokoll: abbestellen, nicht gebucht, Grund
+  lädt die Seite dazwischen neu, über das Internet auch länger als 2,5 Sekunden; gesehen am 15.12.2026). Dabei zählt erst die neu
+  geladene Seite: Der Knopf ruft im echten MensaMax `showBitteWarten();addMenu(…)`, und addMenu färbt die Zelle sofort selbst um
+  (abbestellen: rot, „tdSelected3“), bevor der Server antwortet; erst seine Antwort zeigt den Stand oder die Meldung (Seitencode
+  gelesen am 16.12.2026). homebase markiert deshalb vor dem Klick die Zelle (Attribut `data-homebase-klick`) und wartet, wenn danach
+  ein Neuladen beginnt, bis die markierte alte Seite ersetzt ist. Ebenso nach „Ja“ oder „Nein“ in der Meldung. Beginnt binnen einer
+  halben Sekunde kein Neuladen, gilt die Seite als an Ort und Stelle geändert. Hat MensaMax für ein Kind und einen Tag schon einmal so nachgefragt (Protokoll: abbestellen, nicht gebucht, Grund
   „Bestellfrist in MensaMax abgelaufen“), gilt die Bestellfrist dort auch ohne Eintrag im Profil als vorbei. Maßgeblich ist der letzte Abbestellversuch je Kind und Tag; blieb danach ein „Ja“ ohne Wirkung, gibt es keine weitere Empfehlung dazu. Ist die Bestellfrist im Profil hinterlegt und für den Tag schon vorbei, steht die Warnung in jedem
   Abbestellweg (Essenssymbol, „Tag bearbeiten“, Zeitraum) gleich in der ersten Bestätigung. Dafür muss
   die Abbestellfrist später liegen als die Bestellfrist, sonst sendet homebase gar nicht erst. Andere Meldungen mit
@@ -98,11 +103,25 @@ Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, sti
   Zeichen) und nennt sie in der Meldung („MensaMax zeigte nach dem Klick: …, nicht ausgewertet“). Das dient nur der Fehlersuche;
   homebase klickt dabei nichts und wertet den Text nicht als Erfolg oder Frist. Das gilt auch, wenn homebase vorher die bekannte
   Rückfrage des Browsers bestätigt hat; die Meldung sagt das dann („homebase hat die Rückfrage von MensaMax bestätigt“).
+  - Die Meldung sagt außerdem, ob der Klick auf den Knopf ausgeführt wurde (mit seiner Aufschrift) oder warum nicht (z. B. „ein
+    anderes Element der Seite lag über dem Knopf“, nur feste Texte), und „homebase fand danach kein neues Fenster und keinen
+    neuen Hinweis (gelesen: …)“, wenn homebase nach einem ausgeführten Klick nichts Neues fand. Das ist eine Aussage über das,
+    was homebase lesen kann (schwebende Fenster, Dialoge, Hinweise), nicht darüber, dass MensaMax nichts gezeigt hat.
   - Genannt werden nur Texte, die nach dem Klick neu sind; dauerhafte Seitenteile wie Kopfzeilen fehlen. Ist der Stand vor dem
-    Klick nicht lesbar, nennt homebase nichts.
+    Klick nicht lesbar, nennt homebase nichts; ist sie danach nicht lesbar, sagt die Meldung das.
   - Ein neues Fenster wird ganz genannt, auch mit eigenem Schließknopf. Erscheint der Hinweis in einem schon vorhandenen Bereich,
     nennt die Meldung nur sein eigenes Element oder die eingefügten Wörter, nicht den ganzen Bereich.
-  - Grenzen: Gelesen wird nur der Inhaltsframe (nicht der Rahmen um das Portal). Ein Hinweis, der vor dem Lesen wieder
+  - Gelesen werden der Inhaltsrahmen und alle übrigen Rahmen der Seite (auch eingebettete); ein Text aus einem anderen Rahmen
+    beginnt mit „(Rahmen <Name>)“. Von anderen Rahmen zählt der ganze sichtbare Text; die festen Rahmen (Logo, Navigation) stehen
+    schon vor dem Klick da und fehlen deshalb.
+  - Nach einem ausgeführten Klick nennt die Meldung zusätzlich, was im Browser geschah: welches Skript Knopf und Zelle beim Klick
+    auslösen („Klickskripte: …“, nur Funktionsnamen aus `onclick`, alle in Reihenfolge, höchstens 4, und von jQuery gebundene
+    Ereignisarten), welche Anfragen die
+    Seite bis zum Ende des Wartens schickte („Anfragen der Seite danach: POST PlanForm.aspx (200)“, nur Methode, Dateiname und
+    Status, ohne Adressparameter und Inhalt; höchstens 8) oder dass keine ging, und Skriptfehler der Seite (höchstens 3, je 120
+    Zeichen, bereinigt). Nutzer 16.12.2026: Der Klick wurde ausgeführt, homebase sah kein Fenster, im Browser des Nutzers erscheint
+    aber die Fristmeldung. Auch das dient nur der Fehlersuche und ändert nichts am Ablauf.
+  - Grenzen: Ein Hinweis, der vor dem Lesen wieder
     verschwindet, fehlt. Beginnt ein Hinweis ohne eigenes Element mit denselben Wörtern wie der Text danach, kann der Ausschnitt
     um diese Wörter verschoben sein. Das Lesen wartet höchstens 2 Sekunden und entfällt, wenn die Zelle ihren Zielzustand zeigt.
 - Die Bestell- bzw. Abbestellfrist gilt im Augenblick des Sendens: Sie wird unmittelbar vor dem Speichern von „gesendet“
