@@ -105,7 +105,8 @@ jobs:
     # Nur nachts und auf Knopfdruck, nie automatisch bei PRs (Prüfung schnell halten, Server = Linux).
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: windows-latest
-    timeout-minutes: 15
+    # Alle Tests nacheinander, Windows-Runner sind langsamer: 15 Minuten reichten ab 15.12.2026 nicht mehr.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:

@@ -229,6 +229,10 @@ class LesedienstGegenTestportal(unittest.TestCase):
                 cls.ersatz = eigener
 
     def setUp(self):
+        # Das Testportal antwortet in Millisekunden: Fälle ohne Zielzustand nach dem Klick warten nicht die vollen 10 s des Betriebs.
+        kurz = patch.object(mensamax, "NACH_KLICK_SEKUNDEN", 3.0)
+        kurz.start()
+        self.addCleanup(kurz.stop)
         self.portal = Portal()
         handler = type("PortalAnfrage", (Anfrage,), {"portal": self.portal})
         self.web = ThreadingHTTPServer(("127.0.0.1", 0), handler)
