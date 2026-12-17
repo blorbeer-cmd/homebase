@@ -173,7 +173,7 @@ Dauerbestellung von MensaMax wird bewusst nicht genutzt: So gelten Wochenrhythmu
 beim Bestellen von Hand.
 
 **Einschalten:** Profil → Einstellungen → „Essen automatisch bestellen“ (nur Eltern). Einstellbar sind „Wie weit im
-Voraus“ (1 bis 8 Wochen, Standard 4) und die Preisgrenze je Essen (Pflicht zum Einschalten). Die Einstellung wirkt nur mit
+Voraus“ (1 bis 12 Wochen, Standard 4) und die Preisgrenze je Essen (Pflicht zum Einschalten). Die Einstellung wirkt nur mit
 `HOMEBASE_BUCHEN=ein`; ohne den Schalter bestellt die Automatik nie, auch wenn sie im Profil eingeschaltet ist.
 
 **Ablauf:**

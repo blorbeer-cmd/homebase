@@ -121,13 +121,13 @@ Aufgabenplanung ──► python -m homebase.abruf google|mensamax ──► hom
     Server mit 401 ab, im Beispielbetrieb mit 409.
 - **MensaMax-Abruf, Regeln des Servers** (`POST /api/quellen/mensamax/abrufen` mit `woche`, optional
   `anzahl` und `kind`; `POST /api/quellen/mensamax/abbrechen` mit der `nr` des angezeigten Laufs (ein Tab mit veralteter Anzeige beendet so nie einen neueren Lauf, sonst 409); Status `GET /api/quellen/mensamax/abruf`):
-  - **Erlaubte Wochen:** die laufende Woche (Berliner Zeit) und die folgenden **8 Wochen**
-    (`MENSAMAX_MAX_WOCHEN_VORAUS`), also höchstens 9 Wochen. Die Grenze bleibt: Kitas veröffentlichen
-    Speisepläne meist nur wenige Wochen im Voraus, zwei Monate decken das großzügig ab; der Lesedienst
-    blättert je Woche eine Seite weiter, ein Lauf über 9 Wochen und zwei Kinder dauert einige Minuten
+  - **Erlaubte Wochen:** die laufende Woche (Berliner Zeit) und die folgenden **12 Wochen**
+    (`MENSAMAX_MAX_WOCHEN_VORAUS`), also höchstens 13 Wochen. Die Grenze wurde am 17.12.2026 von 8 auf 12 Wochen angehoben
+    (LunchLoop zeigt zwölf Wochen; Wochen, die MensaMax noch nicht zeigt, bleiben „Stand unbekannt“); der Lesedienst
+    blättert je Woche eine Seite weiter, ein Lauf über 13 Wochen und zwei Kinder dauert einige Minuten
     (deshalb gibt es den Abbruch). Vergangene Wochen und alles darüber hinaus lehnt der Server mit einer
     verständlichen Meldung ab (400); auch die **letzte** gelesene Woche muss im Bereich liegen, der
-    Server kürzt nie stillschweigend. `anzahl` ist eine ganze Zahl von 1 bis 9, `kind` ein Kind mit
+    Server kürzt nie stillschweigend. `anzahl` ist eine ganze Zahl von 1 bis 13, `kind` ein Kind mit
     MensaMax-Konto; andere Werte und unbekannte Felder ergeben 400. Das Datum wird als `JJJJ-MM-TT`
     streng geprüft; der Server liest die Woche des Datums (Montag bis Sonntag).
   - **Sperre und Drosselung:** dieselbe Sperre wie bei der Kommandozeile und beim Kalenderknopf; läuft
@@ -383,7 +383,7 @@ gleichzeitig verhindert homebase. Ein Abruf mit Fehler endet mit einem Rückgabe
 | Punkt | Inhalt |
 |---|---|
 | Zweck | Bestellstand des Mittagessens je Kind und Tag für „Essen fehlt“ und „Mittagessen prüfen“, Guthaben für die Eltern |
-| Felder | Je Kind und Tag: Status (bestellt, nicht bestellt, kein Angebot oder unbekannt), Gericht, Preis, Abrufzeit, Hinweis bei unbekanntem Stand. Je Kind: Guthaben mit Abrufzeit. Zeitraum der gespeicherten Stände: die Wochen, die ein Abruf gelesen hat – geplant die laufende und die nächste Woche, per „MensaMax abrufen“ ein gewählter Zeitraum (1 bis 9 Wochen, bis 8 Wochen nach der laufenden Woche) für alle Kinder oder per „Neu abrufen“ für ein Kind und eine Woche; ein abgebrochener Abruf speichert nur die gelesenen Wochen; ein neuer Abruf ersetzt den Stand der gelesenen Woche, ältere Abrufe bleiben im Verlauf (siehe Löschfrist). Hinweise des Bestandsvergleichs (Kind, Datum, Art, kurzer Text mit Datum und gegebenenfalls Preis, gesehen ja/nein; `docs/mensamax-buchen.md` Abschnitt 7) und die Pause nach einer geänderten Seite (Beginn und fehlende Seitenteile, ohne Kinderdaten). Nicht gespeichert: Kennwort, Seiteninhalte, Bildschirmfotos |
+| Felder | Je Kind und Tag: Status (bestellt, nicht bestellt, kein Angebot oder unbekannt), Gericht, Preis, Abrufzeit, Hinweis bei unbekanntem Stand. Je Kind: Guthaben mit Abrufzeit. Zeitraum der gespeicherten Stände: die Wochen, die ein Abruf gelesen hat – geplant die laufende und die nächste Woche, per „MensaMax abrufen“ ein gewählter Zeitraum (1 bis 13 Wochen, bis 12 Wochen nach der laufenden Woche) für alle Kinder oder per „Neu abrufen“ für ein Kind und eine Woche; ein abgebrochener Abruf speichert nur die gelesenen Wochen; ein neuer Abruf ersetzt den Stand der gelesenen Woche, ältere Abrufe bleiben im Verlauf (siehe Löschfrist). Hinweise des Bestandsvergleichs (Kind, Datum, Art, kurzer Text mit Datum und gegebenenfalls Preis, gesehen ja/nein; `docs/mensamax-buchen.md` Abschnitt 7) und die Pause nach einer geänderten Seite (Beginn und fehlende Seitenteile, ohne Kinderdaten). Nicht gespeichert: Kennwort, Seiteninhalte, Bildschirmfotos |
 | Empfänger | Eltern und Küchentablet (seit 07.12.2026): alles |
 | Ablage | `homebase.sqlite3` im Datenordner auf dem Windows-PC. Kennwort nur im Windows-Anmeldespeicher, Benutzername in der lokalen Familiendatei |
 | Löschfrist | Verlauf aller Abrufe (Status, Gericht, Preis, Guthaben), Hinweise des Bestandsvergleichs (auch gesehene) und Abrufprotokoll 1 Jahr, danach automatisch gelöscht (E7): bei jedem Abruf und, solange homebase läuft, stündlich auch ohne Abrufe |

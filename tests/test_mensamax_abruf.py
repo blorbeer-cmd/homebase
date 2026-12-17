@@ -200,7 +200,7 @@ class Eingabe(MensaMaxBasis):
         self.assertEqual(self.zustand._mensamax_abruf, {"zustand": "leer"})
 
     def test_grenzen_vergangenheit_und_zukunft(self):
-        letzter_montag = ERSTE_WOCHE + timedelta(weeks=abruf.MENSAMAX_MAX_WOCHEN_VORAUS)  # 25.01.2027
+        letzter_montag = ERSTE_WOCHE + timedelta(weeks=abruf.MENSAMAX_MAX_WOCHEN_VORAUS)  # 22.02.2027
         zulaessig = ["2026-11-30", "2026-12-06", str(letzter_montag), str(letzter_montag + timedelta(days=6))]
         for datum in zulaessig:
             with self.subTest(zulaessig=datum):
@@ -224,13 +224,13 @@ class Eingabe(MensaMaxBasis):
         self.assertEqual(self.starten("2026-12-07")[0], 202)
         self.abwarten()
         self.assertEqual(self.lesen.aufrufe, [[date(2026, 12, 7)]])
-        # Genauso am Ende des erlaubten Bereichs: Ab Montag, 25.01.2027 (Berlin) reicht er bis Sonntag, 28.03.
+        # Genauso am Ende des erlaubten Bereichs: Ab Montag, 25.01.2027 (Berlin) reicht er bis Sonntag, 25.04.
         self.zustand.jetzt_fest = datetime(2027, 1, 24, 23, 30, tzinfo=timezone.utc)  # Berlin: Montag, 25.01., 00:30
         self.freigeben_mensamax()
-        self.assertEqual(self.starten("2027-03-28")[0], 202)  # Sonntag der Woche "laufende + 8"
+        self.assertEqual(self.starten("2027-04-25")[0], 202)  # Sonntag der Woche "laufende + 12"
         self.abwarten()
         self.freigeben_mensamax()
-        self.assertEqual(self.starten("2027-03-29")[0], 400)
+        self.assertEqual(self.starten("2027-04-26")[0], 400)
 
     def test_ohne_zugeordnetes_konto_gibt_es_nichts_zu_lesen(self):
         f = self.zustand.speicher.familie()
@@ -408,10 +408,10 @@ class Ablauf(MensaMaxBasis):
 
 
 class Zeitraum(MensaMaxBasis):
-    """Wählbarer Zeitraum: 1 bis 9 Wochen ab der angezeigten Woche, nie über die Grenze hinaus."""
+    """Wählbarer Zeitraum: 1 bis 13 Wochen ab der angezeigten Woche, nie über die Grenze hinaus."""
 
     def test_anzahl_der_wochen_wird_gelesen(self):
-        for anzahl in (1, 2, 4, 9):
+        for anzahl in (1, 2, 4, 13):
             with self.subTest(anzahl=anzahl):
                 self.freigeben_nach_start()
                 status, antwort = self.starten(None, koerper={"woche": "2026-12-04", "anzahl": anzahl})
@@ -420,8 +420,8 @@ class Zeitraum(MensaMaxBasis):
                 ende = self.abwarten()
                 self.assertEqual(ende["zustand"], "fertig", ende)
                 self.assertEqual(self.lesen.aufrufe[-1], [ERSTE_WOCHE + timedelta(weeks=i) for i in range(anzahl)])
-        self.assertIn("9 Wochen ab 30.11.2026", ende["text"])
-        self.assertEqual(self.essen("anna", "2027-01-26", "2027-01-25")["status"], "nicht_bestellt")  # letzte Woche gespeichert
+        self.assertIn("13 Wochen ab 30.11.2026", ende["text"])
+        self.assertEqual(self.essen("anna", "2027-02-23", "2027-02-22")["status"], "nicht_bestellt")  # letzte Woche gespeichert
 
     def test_ohne_anzahl_wird_eine_woche_gelesen(self):
         self.assertEqual(self.starten("2026-12-04")[0], 202)
@@ -429,7 +429,7 @@ class Zeitraum(MensaMaxBasis):
         self.assertEqual(self.lesen.aufrufe, [[ERSTE_WOCHE]])
 
     def test_ungueltige_anzahl_und_zu_weit_liest_nichts(self):
-        faelle = [(0, "Wochen wählen"), (10, "Wochen wählen"), (-1, "Wochen wählen"), (True, "Wochen wählen"),
+        faelle = [(0, "Wochen wählen"), (14, "Wochen wählen"), (-1, "Wochen wählen"), (True, "Wochen wählen"),
                   ("2", "Wochen wählen"), (1.5, "Wochen wählen"), (None, "Wochen wählen"), ([2], "Wochen wählen")]
         for anzahl, text in faelle:
             with self.subTest(anzahl=anzahl):
@@ -437,13 +437,13 @@ class Zeitraum(MensaMaxBasis):
                 self.assertEqual(status, 400, antwort)
                 self.assertIn(text, antwort["fehler"])
         # Auch die letzte gelesene Woche muss im erlaubten Bereich liegen: nie stillschweigend kürzen.
-        for datum, anzahl in (("2026-12-04", 10), ("2026-12-07", 9), (str(ERSTE_WOCHE + timedelta(weeks=8)), 2)):
+        for datum, anzahl in (("2026-12-04", 14), ("2026-12-07", 13), (str(ERSTE_WOCHE + timedelta(weeks=12)), 2)):
             with self.subTest(datum=datum, anzahl=anzahl):
                 status, antwort = self.starten(None, koerper={"woche": datum, "anzahl": anzahl})
                 self.assertEqual(status, 400, antwort)
         self.assertEqual(self.lesen.aufrufe, [])
         self.assertEqual(self.zustand._mensamax_abruf, {"zustand": "leer"})
-        self.assertEqual(self.starten(None, koerper={"woche": "2026-12-07", "anzahl": 8})[0], 202)  # genau bis zur Grenze
+        self.assertEqual(self.starten(None, koerper={"woche": "2026-12-07", "anzahl": 12})[0], 202)  # genau bis zur Grenze
         self.abwarten()
 
     def test_sehr_weit_entfernte_startwoche_ergibt_400_nicht_500(self):
@@ -1091,7 +1091,7 @@ class MensaMaxImBrowser(MensaMaxBasis):
                     self.assertLessEqual(kasten["x"] + kasten["width"], GROESSEN[groesse][0])
                 self.assertLessEqual(seite.evaluate("document.documentElement.scrollWidth"), GROESSEN[groesse][0])
                 optionen = seite.locator("#stand-mensa-zeitraum option").all_inner_texts()
-                self.assertEqual(optionen, ["1 Woche", "2 Wochen", "4 Wochen", "9 Wochen (alles Abrufbare)"])
+                self.assertEqual(optionen, ["1 Woche", "2 Wochen", "4 Wochen", "13 Wochen (alles Abrufbare)"])
                 self.assertEqual(self.fehler, [])
 
     def test_datenstand_ruft_ab_der_angezeigten_woche_ab_und_zeigt_kein_null(self):
@@ -1153,7 +1153,7 @@ class MensaMaxImBrowser(MensaMaxBasis):
         self.assertIn("abgerufen für 2 Wochen ab 30.11.2026", seite.locator("#stand-mensa-abruf-status").inner_text())
 
     def test_zeitraum_nur_im_abrufbaren_bereich(self):
-        seite = self.seite(test_api.ELTERN, "pc", adresse="#/organisieren/essen/2027-01-27")  # Woche "laufende + 8"
+        seite = self.seite(test_api.ELTERN, "pc", adresse="#/organisieren/essen/2027-02-24")  # Woche "laufende + 12"
         seite.locator("#mensa-zeitraum").wait_for()
         self.assertEqual(seite.locator("#mensa-zeitraum option").all_inner_texts(), ["1 Woche"])
         seite = self.seite(test_api.ELTERN, "pc", adresse="#/organisieren/essen/2026-12-09")  # eine Woche später
@@ -1210,19 +1210,19 @@ class MensaMaxImBrowser(MensaMaxBasis):
         bearbeiten.get_by_text("abgerufen für die Woche ab 07.12.2026 (Kinder: 1)").wait_for()
         self.assertEqual(self.lesen.konten, [["anna"], ["ben"]])
 
-    def test_abruf_sendet_den_angezeigten_zeitraum_auch_nach_9_wochen_beim_datenstand(self):
-        # Codex-Review PR #14 (Runde 1): "9 Wochen" beim Datenstand gewählt, dann die letzte abrufbare Woche unter Essen öffnen.
+    def test_abruf_sendet_den_angezeigten_zeitraum_auch_nach_13_wochen_beim_datenstand(self):
+        # Codex-Review PR #14 (Runde 1): "13 Wochen" beim Datenstand gewählt, dann die letzte abrufbare Woche unter Essen öffnen.
         letzte = ERSTE_WOCHE + timedelta(weeks=abruf.MENSAMAX_MAX_WOCHEN_VORAUS)
         seite = self.seite(test_api.ELTERN, "pc", adresse="#/heute")
         self.datenstand_oeffnen(seite)
-        seite.locator("#stand-mensa-zeitraum").select_option("9")
+        seite.locator("#stand-mensa-zeitraum").select_option("13")
         seite.locator("#stand-knopf").click()  # Fenster schließen, es würde den Abrufknopf der Wochenansicht überdecken
         ansicht_oeffnen(seite, f"#/organisieren/essen/{letzte}")
         seite.locator("#mensa-zeitraum").wait_for()
         self.assertEqual(seite.locator("#mensa-zeitraum option").all_inner_texts(), ["1 Woche"])
         seite.locator("#mensa-abrufen").click()
         seite.locator("#mensa-abruf-status").get_by_text(f"abgerufen für die Woche ab {letzte:%d.%m.%Y}").wait_for()
-        self.assertEqual(self.lesen.aufrufe, [[letzte]])  # sichtbar gewählt war 1 Woche, nicht der alte Wert 9
+        self.assertEqual(self.lesen.aufrufe, [[letzte]])  # sichtbar gewählt war 1 Woche, nicht der alte Wert 13
 
     def test_offenes_detailfenster_zeigt_nach_dem_einzelabruf_den_neuen_stand(self):
         # Codex-Review PR #14 (Runde 1): Status, Gericht und Abrufzeit im offenen Fenster bleiben nicht auf dem alten Stand.
