@@ -60,7 +60,11 @@ Zustimmung des Nutzers.
 ## 4. Tests
 
 - Prüfbefehl: `bash scripts/qa.sh` (Markdown, YAML, Regel-Kopien, Tests der Web-App,
-  Python-Tests des Prototyps, Secret-Scan).
+  Python-Tests des Prototyps, Secret-Scan). Die Tests der Web-App laufen darin in drei gleichzeitigen
+  Teilen (`QA_TEILE`, mit `QA_TEILE=1` nacheinander).
+- Die Klick- und Testportal-Tests verkürzen die MensaMax-Zeitlimits (`ZEITLIMIT_MS`,
+  `NACH_KLICK_SEKUNDEN`) auf wenige Sekunden, weil die Testseiten sofort antworten. Im Betrieb gelten
+  die vollen Werte.
 - Die Tests der Web-App liegen in `tests/`: Regeln (`test_regeln.py`), API und Rechte
   (`test_api.py`) laufen überall; die Browsertests (`test_oberflaeche.py` und je eine Klasse in
   weiteren Testdateien) brauchen Playwright und Microsoft Edge und sind in der CI im Job

@@ -83,9 +83,29 @@ HB_PY="$PY"
 if [ -z "$HB_PY" ] && command -v python3 >/dev/null 2>&1; then
   HB_PY="python3"
 fi
+# Die Tests laufen in QA_TEILE gleichzeitigen Teilen (tests/teilen.py, Standard 3; 1 = nacheinander wie früher).
+# Jeder Test läuft in genau einem Teil; die Ausgaben erscheinen danach Teil für Teil.
+QA_TEILE="${QA_TEILE:-3}"
 if [ -n "$HB_PY" ]; then
-  if ! "$HB_PY" -m unittest discover -s tests -t . -v; then
-    fail "Tests der Web-App homebase"
+  if [ "$QA_TEILE" -le 1 ] 2>/dev/null; then
+    if ! "$HB_PY" -m unittest discover -s tests -t . -v; then
+      fail "Tests der Web-App homebase"
+    fi
+  else
+    teile_dir="$(mktemp -d)"
+    pids=()
+    for nummer in $(seq 1 "$QA_TEILE"); do
+      "$HB_PY" -m tests.teilen "$nummer" "$QA_TEILE" >"$teile_dir/$nummer.log" 2>&1 &
+      pids+=("$!")
+    done
+    for nummer in $(seq 1 "$QA_TEILE"); do
+      status=0
+      wait "${pids[$((nummer - 1))]}" || status=$?
+      printf -- '--- Teil %s von %s ---\n' "$nummer" "$QA_TEILE"
+      cat "$teile_dir/$nummer.log"
+      [ "$status" -eq 0 ] || fail "Tests der Web-App homebase (Teil $nummer von $QA_TEILE)"
+    done
+    rm -rf "$teile_dir"
   fi
 else
   skip "Tests der Web-App homebase (Python nicht gefunden)"

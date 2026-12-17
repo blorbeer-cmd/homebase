@@ -35,6 +35,8 @@ from .konfiguration import MensaMaxKonto
 MENUE = "Tagesessen Kita"
 START_URL = "https://mensahaus.de/Login.aspx"
 ZEITLIMIT_MS = 12000
+# Höchstens so lange wird nach einem Klick auf Neuladen, Zielzustand oder Meldung gewartet (Tests verkürzen es).
+NACH_KLICK_SEKUNDEN = 10.0
 
 # Liest die sichtbare Wochenseite; unverändert zum Prototyp bis auf die Zahl der Menüzellen.
 SNAPSHOT_JS = """(label) => {
@@ -688,12 +690,12 @@ class Portal:
                 return
             self.page.wait_for_timeout(100)
 
-    def _nach_klick_abwarten(self, ziel_feld, sekunden: float = 10.0, alt: str | None = None,
+    def _nach_klick_abwarten(self, ziel_feld, sekunden: float | None = None, alt: str | None = None,
                              navigationen: list[int] | None = None, vorher: int = 0) -> bool:
         """Wartet nach einem Klick, bis die Zelle im Zielzustand sichtbar ist (False) oder eine Meldung mit Rückfrage erscheint
         (True). Mit `alt` zuerst, bis ein gestartetes Neuladen die alte Seite ersetzt hat (_seitenwechsel_abwarten). Danach
         entscheidet ohnehin das erneute Lesen."""
-        ende = time.monotonic() + sekunden
+        ende = time.monotonic() + (NACH_KLICK_SEKUNDEN if sekunden is None else sekunden)
         if alt is not None:
             self._seitenwechsel_abwarten(alt, navigationen, vorher, ende)
         while time.monotonic() < ende:
@@ -1027,7 +1029,7 @@ class Portal:
                                                       vorher=vor_antwort)
                         elif meldung.get("geklickt"):  # „Nein“ kann die Seite ebenfalls neu laden: erst danach weiter
                             self._seitenwechsel_abwarten("[data-homebase-meldung]", navigationen, vor_antwort,
-                                                         time.monotonic() + 10.0)
+                                                         time.monotonic() + NACH_KLICK_SEKUNDEN)
                 if dialoge:
                     rueckfrage_bestaetigt.add(tag)
                 try:
