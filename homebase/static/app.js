@@ -1255,8 +1255,8 @@ function standSetzen(stand) {
 // werden: Jeder Baustein registriert eine Funktion, die ihn am aktuellen Zustand ausrichtet (ohne ihn neu zu bauen, der Fokus
 // bleibt).
 const MENSA_ABFRAGE_MS = 1500;
-const MENSA_MAX_WOCHEN = 9;  // laufende Woche und 8 danach (Server: MENSAMAX_MAX_WOCHEN_VORAUS)
-const MENSA_ANZAHLEN = [[1, "1 Woche"], [2, "2 Wochen"], [4, "4 Wochen"], [9, "9 Wochen (alles Abrufbare)"]];
+const MENSA_MAX_WOCHEN = 13;  // laufende Woche und 12 danach (Server: MENSAMAX_MAX_WOCHEN_VORAUS)
+const MENSA_ANZAHLEN = [[1, "1 Woche"], [2, "2 Wochen"], [4, "4 Wochen"], [13, "13 Wochen (alles Abrufbare)"]];
 const abrufAnzeigen = new Set();
 const kalenderAbruf = { laeuft: false, text: "", problem: false };
 let mensaStatus = null;      // letzter Status vom Server ({zustand: laeuft | fertig | fehler | abgebrochen | leer, ...}) oder lokal
@@ -3838,7 +3838,7 @@ function automatikKarte() {
   const warnungen = el("div", { class: "automatik-warnungen", role: "status" });
   const ein = el("input", { type: "checkbox", id: "a-ein", name: "ein" });
   const wochen = el("select", { id: "a-wochen", name: "wochen_voraus" },
-    [1, 2, 3, 4, 5, 6, 7, 8].map((n) => el("option", { value: String(n) }, n === 1 ? "1 Woche" : `${n} Wochen`)));
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => el("option", { value: String(n) }, n === 1 ? "1 Woche" : `${n} Wochen`)));
   const preis = el("input", { id: "a-preis", name: "preis_max", type: "text", inputmode: "decimal", autocomplete: "off",
     placeholder: "z. B. 4,00", maxlength: 6, "aria-describedby": "a-preis-hinweis" });
   // Erst nach dem Laden speicherbar: Ohne geladenen Stand könnten Standardwerte eine gespeicherte Einstellung überschreiben.
