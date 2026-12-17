@@ -3,7 +3,7 @@
 Ablauf (docs/mensamax-buchen.md, Abschnitt 7):
 
 - Fällig ab Montag 6:30 Uhr (nach dem geplanten Abruf um 6 Uhr), nachgeholt bis Sonntag, wenn homebase am Montag nicht lief.
-- Zielwoche: Montag der laufenden Woche plus „Wochen im Voraus“ (Einstellung, 1 bis 8, Standard 4).
+- Zielwoche: Montag der laufenden Woche plus „Wochen im Voraus“ (Einstellung, 1 bis 12, Standard 4).
 - Die Zielwoche wird zuerst bei MensaMax gelesen. Bestellt wird nur, was die normale Vorschau als „bestellen“ zeigt
   (Wochenrhythmus mit Kita und Essen, keine Ausnahme, Stand frisch, Frist offen, Preis bekannt) und höchstens die Preisgrenze
   je Essen kostet. Danach derselbe Buchungsweg wie von Hand (buchen.planen und buchen.ausfuehren): einzeln je Tag, Preis und
@@ -22,7 +22,7 @@ from .quellen import mensamax
 
 PRAEFIX = "auto-"
 START = time(6, 30)  # Montag: nach dem geplanten MensaMax-Abruf um 6 Uhr
-WOCHEN_MIN, WOCHEN_MAX = 1, 8  # MensaMax zeigt höchstens acht Wochen im Voraus (abruf.MENSAMAX_MAX_WOCHEN_VORAUS)
+WOCHEN_MIN, WOCHEN_MAX = 1, 12  # MensaMax zeigt höchstens zwölf Wochen im Voraus (abruf.MENSAMAX_MAX_WOCHEN_VORAUS)
 PREIS_MAX_GRENZE = 2000  # Cent; Eingaben darüber sind sicher Tippfehler
 VERSUCHE = 4  # je Zielwoche, wenn MensaMax nicht lesbar ist
 KENNUNGEN = 12  # Versuche mit Auftrag je Zielwoche: Fehlversuche (VERSUCHE) plus Wiederholungen nach Vorlaufänderung oder Neustart

@@ -28,10 +28,10 @@ from .quellen import google_kalender, konfiguration, mensamax, seitencheck
 
 SPERRDATEI = "abruf.lock"
 MENSAMAX_WOCHEN = 2  # laufende und nächste Woche (geplanter Abruf)
-# "MensaMax abrufen" in der Webansicht: höchstens so viele Wochen nach der laufenden Woche (laufende + 8 = 9 Wochen).
-# Kitas veröffentlichen Speisepläne meist nur wenige Wochen im Voraus; zwei Monate decken das großzügig ab, und der
+# "MensaMax abrufen" in der Webansicht: höchstens so viele Wochen nach der laufenden Woche (laufende + 12 = 13 Wochen).
+# Kitas veröffentlichen Speisepläne meist nur wenige Wochen im Voraus; drei Monate (12 Wochen) sind die Obergrenze, und der
 # Lesedienst blättert je Woche eine Seite weiter (wenige Sekunden je Schritt). Weiter hinten ist es "Stand unbekannt".
-MENSAMAX_MAX_WOCHEN_VORAUS = 8
+MENSAMAX_MAX_WOCHEN_VORAUS = 12
 INSTALLIEREN = "Bitte 'python -m pip install -r requirements.txt' ausführen."
 
 

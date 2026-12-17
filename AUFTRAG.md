@@ -1,12 +1,6 @@
-# Aktueller Auftrag: Abbestellen nach Fristende: auf das Neuladen der Seite warten
+# Aktueller Auftrag: MensaMax-Grenze von acht auf zwölf Wochen anheben
 
-**Auftrag vom 17.12.2026, nachts** (Nutzer: „Abbestellen nach Fristende funktioniert im echten MensaMax nicht“; die Meldung nach PR #53
-nannte nur „showBitteWarten“, keine Anfrage und kein Fenster. Seitencode der echten Wochenseite im eingebauten Browser nur gelesen,
-nichts angeklickt; zwei Screenshots des Nutzers): Der Knopf ruft `showBitteWarten();addMenu(…)`. addMenu färbt die Zelle sofort selbst
-rot („tdSelected3“) und lädt die Seite dann mit der Aktion neu; erst die Antwort des Servers zeigt das Fenster „Meldung“. homebase hielt
-die rote Zelle für das Ergebnis, lud die Woche neu und brach damit das Neuladen ab. Künftig wartet homebase nach einem Klick, bis eine
-gestartete Seite tatsächlich neu geladen ist, auch nach „Ja“/„Nein“ in der Meldung. Die Diagnose nennt alle Funktionen des Klickskripts.
-Nur Simulator und erfundene Daten, kein Zugriff auf echte Konten. Abschluss als Draft-PR, danach ein Vorschlag für LunchLoop.
+**Auftrag vom 17.12.2026, abends** (Nutzer: „Wie melde ich die Kernänderung?“, „Ja“ zum homebase-PR; Rückmeldung aus LunchLoop PR #19): LunchLoop zeigt, liest und bestellt jetzt bis zu zwölf Wochen im Voraus. Dieselbe Grenze gilt künftig im MensaMax-Kern von homebase: `abruf.MENSAMAX_MAX_WOCHEN_VORAUS` 8 → 12 (Abruf „MensaMax abrufen“ bis 13 Wochen), `automatik.WOCHEN_MAX` 8 → 12 („Wie weit im Voraus“ 1 bis 12), `buchen.offene_wochen` bis zwölf Wochen, Auswahlfelder in der Oberfläche. Wochen, die MensaMax noch nicht zeigt, bleiben „Stand unbekannt“ und werden nie bestellt. Nur Simulator und erfundene Daten, kein Zugriff auf echte Konten. Abschluss als Draft-PR.
 
 ## Frühere Aufträge
 
