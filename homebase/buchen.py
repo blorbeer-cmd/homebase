@@ -15,7 +15,7 @@ from datetime import date, datetime, timedelta
 from . import ansicht, regeln
 from .quellen import mensamax
 
-MAX_ESSEN = 40  # je Auftrag: Der Browser braucht je Woche einige Sekunden und je Tag einen Klick samt Prüfung.
+BLOCKGROESSE = 40  # je Browserlauf: Der Browser braucht je Woche einige Sekunden und je Tag einen Klick samt Prüfung.
 
 
 class BuchungAbgelehnt(Exception):
@@ -86,7 +86,35 @@ def frist_grund(einst, aktion: str, tag: date, jetzt: datetime) -> str | None:
     return None
 
 
+def fortschritt(speicher, anfrage_id: str) -> dict:
+    """Nur lesen. Eine noch nicht eingetroffene Kennung darf hier nie verworfen werden."""
+    zeilen = speicher.buchungen(anfrage_id)
+    return {"bearbeitet": sum(b["zustand"] != "geplant" for b in zeilen), "gesamt": len(zeilen)}
+
+
 def ausfuehren(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, senden: list[dict], jetzt_fn,
+               kanal: str | None, buchen_fn=mensamax.buchen, frist_fn=None, sperre=None, trotz_frist: frozenset = frozenset()) -> dict:
+    """Ein Auftrag, eine Kennung. Jeder Browserlauf speichert seine Ergebnisse vor dem nächsten."""
+    sortiert = sorted(senden, key=lambda z: z["datum"]) if len(senden) > BLOCKGROESSE else senden
+    for start in range(0, len(sortiert), BLOCKGROESSE):
+        block = sortiert[start:start + BLOCKGROESSE]
+        stand = _block(speicher, geheim, anfrage_id, aktion, ergebnis, block, jetzt_fn, kanal,
+                       buchen_fn, frist_fn, sperre, trotz_frist)
+        ende = start + len(block)
+        if ende == len(sortiert):
+            return stand
+        if len(stand["gebucht"]) != ende:
+            # Auch bei unklarem Ausgang keine weiteren Klicks. Alle späteren Tage explizit abschließen.
+            with speicher.eine_transaktion():
+                for z in sortiert[ende:]:
+                    speicher.buchung_setzen(anfrage_id, z["kind"], z["datum"], "nicht_gebucht",
+                                            "Nicht gesendet, weil der vorherige Teil nicht vollständig bestätigt wurde.",
+                                            jetzt_fn(), nur_aus=("geplant",))
+                return ergebnis_erneuern(speicher, speicher.daten(), anfrage_id, ergebnis, jetzt_fn())
+    return ergebnis
+
+
+def _block(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, senden: list[dict], jetzt_fn,
                kanal: str | None, buchen_fn=mensamax.buchen, frist_fn=None, sperre=None, trotz_frist: frozenset = frozenset()) -> dict:
     """Sendet die geplanten Tage, liest nach und speichert Zustand, Ergebnis und gelesenen Stand. Es gibt immer ein
     Ergebnis, auch nach Fehlern: gesendet ohne Lesen heißt "unklar", nie "gebucht"."""
@@ -156,7 +184,9 @@ def ausfuehren(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, s
         for kind, wochen in auftraege.items():
             for montag in wochen:
                 gelesen.setdefault(kind, {}).setdefault(montag, fehler_text)
-    zeilen = speicher.buchungen(anfrage_id)
+    # Folgeblöcke bleiben geplant, frühere Ergebnisse bleiben unverändert.
+    enthalten = {(z["kind"], z["datum"]) for z in senden}
+    zeilen = [b for b in speicher.buchungen(anfrage_id) if (b["kind"], b["datum"]) in enthalten]
 
     def zustand_von(b: dict) -> tuple[str, str | None, bool] | None:
         """Neuer Zustand einer offenen Zeile. Nie "bestätigt" ohne Lesen; gesendet ohne Ergebnis heißt "unklar"."""

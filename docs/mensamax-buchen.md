@@ -23,7 +23,10 @@ Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, sti
 
 1. **Vorschau** (`POST /api/essen/vorschau`): Kind, Tage, Preis, Frist aus dem Profil. Im
    Lesebetrieb zählen nur Tage mit belastbarem Stand, vorhandener Menüzelle und bekanntem Preis (das Gericht darf noch fehlen: weit in der Zukunft steht nur „Tagesessen“);
-   alles andere steht als „prüfen“ in der Vorschau. Höchstens 40 Essen je Auftrag.
+   alles andere steht als „prüfen“ in der Vorschau. Eine Bestätigung gilt für die gesamte Auswahl (bis zu 200 Kind-Tag-Paare).
+   Bei mehr als 40 Essen zeigt die App den Fortschritt. Der Server verarbeitet die Tage in zeitlicher Reihenfolge
+   in Teilen von höchstens 40 Essen unter derselben Kennung. Jeder Teil wird vor dem nächsten gespeichert.
+   Bleibt ein Essen unbestätigt, werden die folgenden Teile nicht gesendet. Bereits bestätigte Essen bleiben gebucht.
 2. **Bestätigen** (`POST /api/essen/bestellen` mit der bestätigten Vorschau und einer
    Anfrage-Kennung). Der Server prüft erneut: Weicht die aktuelle Vorschau von der bestätigten ab
    (Tage, Summe, **Einzelpreis je Kind und Tag**, **MensaMax-Zuordnung der Kinder** laut `konto_stand` der Vorschau,
