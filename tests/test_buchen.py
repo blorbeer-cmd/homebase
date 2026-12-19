@@ -1367,6 +1367,13 @@ class KlickablaufImBrowser(unittest.TestCase):
         cls.browser.close()
         cls.pw.stop()
 
+    def setUp(self):
+        # Fehlerfälle warten sonst bis zum vollen Zeitlimit (10–12 s je Test); die lokale Seite antwortet in Millisekunden.
+        for name, wert in (("NACH_KLICK_SEKUNDEN", 3.0), ("ZEITLIMIT_MS", 3000)):
+            schalter = patch.object(mensamax, name, wert)
+            schalter.start()
+            self.addCleanup(schalter.stop)
+
     def portal(self, **optionen):
         seite = self.browser.new_page()
         self.addCleanup(seite.close)
@@ -1416,6 +1423,9 @@ class KlickablaufImBrowser(unittest.TestCase):
     def test_meldung_erst_nach_neuladen_der_seite_wird_erkannt(self):
         # Nutzer 15.12.2026 (echtes MensaMax): „Nicht abbestellt – MensaMax zeigt nach dem Senden keine Änderung“ ohne „MensaMax
         # fragte“: Der Klick lädt die Seite langsam neu, die Meldung erscheint erst nach den bisherigen 2,5 Sekunden.
+        verlaengert = patch.object(mensamax, "NACH_KLICK_SEKUNDEN", 10.0)  # die Seite lädt hier absichtlich 3,5 s lang neu
+        verlaengert.start()
+        self.addCleanup(verlaengert.stop)
         portal = self.portal(bestellt={MONTAG})
         portal.frist_vorbei = {MONTAG}
         portal.nach_neuladen = True
@@ -2681,6 +2691,17 @@ class OberflaecheOhneBuchen(OberflaecheBuchen):
     test_ergebniskarte_zeigt_nach_dem_nachlesen_den_endgueltigen_ausgang = None
     test_schliesstag_ohne_bestellknopf_und_vorschau_folgt_dem_server = None
     test_tagesdialog_vorschau_folgt_dem_server = None
+
+
+class OffeneWochen(unittest.TestCase):
+    """Wochen mit offenen Einträgen, die MensaMax noch zeigen kann: laufende Woche bis zwölf Wochen danach."""
+
+    def test_reicht_zwoelf_wochen_voraus(self):
+        heute = date(2026, 12, 3)  # Donnerstag; laufende Woche ab Montag 30.11.2026
+        montag = date(2026, 11, 30)
+        tage = [montag + timedelta(weeks=n, days=1) for n in (0, 8, 12, 13)]
+        speicher = types.SimpleNamespace(buchungen=lambda nur_offen: [{"datum": str(tag)} for tag in tage])
+        self.assertEqual(buchen.offene_wochen(speicher, heute), [montag + timedelta(weeks=n) for n in (0, 8, 12)])
 
 
 if __name__ == "__main__":

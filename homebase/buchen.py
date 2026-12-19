@@ -262,8 +262,8 @@ def klaeren(speicher, daten: dict, laufend_fn, jetzt: datetime) -> int:
 
 
 def offene_wochen(speicher, heute: date) -> list[date]:
-    """Montage der Wochen mit offenen Einträgen, die MensaMax noch zeigen kann (laufende Woche bis acht Wochen danach)."""
+    """Montage der Wochen mit offenen Einträgen, die MensaMax noch zeigen kann (laufende Woche bis zwölf Wochen danach)."""
     erste = mensamax.montag(heute)
-    letzte = erste + timedelta(weeks=8)
+    letzte = erste + timedelta(weeks=12)
     wochen = {mensamax.montag(date.fromisoformat(b["datum"])) for b in speicher.buchungen(nur_offen=True)}
     return sorted(w for w in wochen if erste <= w <= letzte)

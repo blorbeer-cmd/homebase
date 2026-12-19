@@ -41,12 +41,16 @@ class Einstellung(AutomatikBasis):
         self.assertEqual((self.anbieter.aufrufe, self.anbieter.lesen_aufrufe), ([], []))
 
     def test_einschalten_braucht_preisgrenze_und_gueltige_werte(self):
-        for koerper in ({"ein": True}, {"ein": "ja", "preis_max_cent": 400}, {"wochen_voraus": 9}, {"wochen_voraus": 0},
+        for koerper in ({"ein": True}, {"ein": "ja", "preis_max_cent": 400}, {"wochen_voraus": 13}, {"wochen_voraus": 0},
                         {"preis_max_cent": 0}, {"preis_max_cent": 3.5}, {"unbekannt": 1}, {}):
             with self.subTest(koerper=koerper):
                 status, _ = self.api("PUT", "/api/essen/automatik", koerper)
                 self.assertEqual(status, 400)
         self.assertFalse(self.zustand.automatik.ein)
+
+    def test_wochen_im_voraus_bis_zwoelf_erlaubt(self):
+        self.einschalten(wochen_voraus=12, preis_max_cent=450)
+        self.assertEqual(self.zustand.automatik.wochen_voraus, 12)
 
     def test_einstellung_bleibt_nach_neustart_erhalten(self):
         self.einschalten(wochen_voraus=6, preis_max_cent=450)
