@@ -88,7 +88,7 @@ def frist_grund(einst, aktion: str, tag: date, jetzt: datetime) -> str | None:
 
 def fortschritt(speicher, anfrage_id: str) -> dict:
     """Nur lesen. Eine noch nicht eingetroffene Kennung darf hier nie verworfen werden."""
-    zeilen = speicher.buchungen(anfrage_id)
+    zeilen = speicher.buchungen(anfrage_id) if speicher is not None else []
     return {"bearbeitet": sum(b["zustand"] != "geplant" for b in zeilen), "gesamt": len(zeilen)}
 
 
