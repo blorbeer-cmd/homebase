@@ -96,21 +96,28 @@ def ausfuehren(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, s
                kanal: str | None, buchen_fn=mensamax.buchen, frist_fn=None, sperre=None, trotz_frist: frozenset = frozenset()) -> dict:
     """Ein Auftrag, eine Kennung. Jeder Browserlauf speichert seine Ergebnisse vor dem nächsten."""
     sortiert = sorted(senden, key=lambda z: z["datum"]) if len(senden) > BLOCKGROESSE else senden
+    stand = ergebnis
     for start in range(0, len(sortiert), BLOCKGROESSE):
         block = sortiert[start:start + BLOCKGROESSE]
-        stand = _block(speicher, geheim, anfrage_id, aktion, ergebnis, block, jetzt_fn, kanal,
+        stand = _block(speicher, geheim, anfrage_id, aktion, stand, block, jetzt_fn, kanal,
                        buchen_fn, frist_fn, sperre, trotz_frist)
         ende = start + len(block)
         if ende == len(sortiert):
             return stand
         if len(stand["gebucht"]) != ende:
             # Auch bei unklarem Ausgang keine weiteren Klicks. Alle späteren Tage explizit abschließen.
-            with speicher.eine_transaktion():
-                for z in sortiert[ende:]:
-                    speicher.buchung_setzen(anfrage_id, z["kind"], z["datum"], "nicht_gebucht",
-                                            "Nicht gesendet, weil der vorherige Teil nicht vollständig bestätigt wurde.",
-                                            jetzt_fn(), nur_aus=("geplant",))
-                return ergebnis_erneuern(speicher, speicher.daten(), anfrage_id, ergebnis, jetzt_fn())
+            grund = "Nicht gesendet, weil der vorherige Teil nicht vollständig bestätigt wurde."
+            rest = sortiert[ende:]
+            try:
+                with speicher.eine_transaktion():
+                    for z in rest:
+                        speicher.buchung_setzen(anfrage_id, z["kind"], z["datum"], "nicht_gebucht", grund,
+                                                jetzt_fn(), nur_aus=("geplant",))
+                    return ergebnis_erneuern(speicher, speicher.daten(), anfrage_id, ergebnis, jetzt_fn())
+            except Exception:  # Auch bei vollem Datenträger den bekannten Teil und alle ungesendeten Tage melden.
+                offen = {(z["kind"], z["datum"]) for z in rest}
+                return {**stand, "unklar": [z for z in stand["unklar"] if (z["kind"], z["datum"]) not in offen],
+                        "nicht_gebucht": stand["nicht_gebucht"] + [{**z, "grund": grund} for z in rest]}
     return ergebnis
 
 
@@ -232,9 +239,16 @@ def _block(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, sende
         try:
             return ergebnis_erneuern(speicher, speicher.daten(), anfrage_id, grundlage, jetzt_fn())
         except Exception:  # noqa: BLE001 - Antwort aus dem Speicher, wenn auch die Datenbank nicht antwortet
-            offen = [z for z in senden if (z["kind"], z["datum"]) not in {(b["kind"], b["datum"]) for b in zeilen if b["zustand"] == "geplant"}]
-            return {**grundlage, "unklar": [{k: z[k] for k in ("kind", "name", "datum", "titel")} | {"grund": text} for z in offen],
-                    "ohne_preis": 0}
+            # Der letzte gesicherte Stand enthält die Bestätigungen und Kosten der vorigen Teile.
+            # Seine Platzhalter für die noch geplanten Tage durch den Ausgang dieses Teils ersetzen.
+            gesendet = {(b["kind"], b["datum"]) for b in zeilen if b["zustand"] == "gesendet"}
+            unklar, nicht_gebucht = [], list(ergebnis["nicht_gebucht"])
+            for z in senden:
+                if (z["kind"], z["datum"]) in gesendet:
+                    unklar.append({**z, "grund": text})
+                else:
+                    nicht_gebucht.append({**z, "grund": "Nicht gesendet."})
+            return {**ergebnis, "unklar": unklar, "nicht_gebucht": nicht_gebucht, "ohne_preis": ergebnis.get("ohne_preis", 0)}
 
 
 def klaeren(speicher, daten: dict, laufend_fn, jetzt: datetime) -> int:

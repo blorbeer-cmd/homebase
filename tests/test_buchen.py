@@ -233,6 +233,23 @@ class BuchenBasis(test_api.ServerTest):
 
 
 class Normalfall(BuchenBasis):
+    def test_speicherfehler_im_letzten_teil_behaelt_bestaetigte_essen(self):
+        wochen = [MONTAG + timedelta(weeks=i) for i in range(5)]
+        self.stand_lesen(JETZT - timedelta(minutes=30), wochen=wochen)
+        paare = [(kind, w + timedelta(days=t)) for w in wochen for t in range(5) for kind in ("anna", "ben")][:41]
+        original = speicher_modul.Speicher.bestellanfrage_ersetzen
+
+        def speichern(*args, **kwargs):
+            if len(self.anbieter.aufrufe) == 2:
+                raise speicher_modul.sqlite3.OperationalError("disk full")
+            return original(*args, **kwargs)
+
+        with patch.object(speicher_modul.Speicher, "bestellanfrage_ersetzen", speichern):
+            _, e = self.senden(*paare)
+        self.assertEqual((len(e["gebucht"]), len(e["unklar"]), e["summe_cent"]), (40, 1, 15200))
+        self.assertEqual({(z["kind"], z["datum"]) for z in e["gebucht"] + e["unklar"]},
+                         {(k, t.isoformat()) for k, t in paare})
+
     def test_einzelner_tag_zwei_kinder_wird_bestaetigt_gebucht(self):
         status, e = self.senden(("anna", FREITAG), ("ben", FREITAG))
         self.assertEqual(status, 201, e)
