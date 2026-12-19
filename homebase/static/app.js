@@ -2944,6 +2944,23 @@ function eindeutigAbgelehnt(fehler) {
 // Die Sperre gehört zu genau einem Auftrag (Nummer). Nur dieser Auftrag hebt sie wieder auf; eine Antwort aus einer
 // beendeten Sitzung oder zu einem anderen Auftrag ändert nichts.
 let essenAuftragNummer = 0;
+function bestellFortschritt(id, anzahl, knopf) {
+  if (!(anzahl > 40)) return () => {};
+  let fertig = false, timer;
+  knopf.textContent = "0 von " + anzahl + " bearbeitet …";
+  async function nachsehen() {
+    try {
+      const stand = await api("/api/essen/auftrag?fortschritt=1&id=" + encodeURIComponent(id));
+      if (!fertig && stand.gesamt === anzahl) {
+        knopf.textContent = stand.bearbeitet === anzahl ? "Ergebnis wird geprüft …" : stand.bearbeitet + " von " + anzahl + " bearbeitet …";
+      }
+    } catch { /* Nur die Bestellantwort entscheidet über den Ausgang. */ }
+    finally { if (!fertig && knopf.isConnected) timer = setTimeout(nachsehen, 1500); }
+  }
+  timer = setTimeout(nachsehen, 1000);
+  return () => { fertig = true; clearTimeout(timer); };
+}
+
 function essenAuftragBeginnen() {
   if (zustand.essenAuftragLaeuft) return 0;
   zustand.essenAuftragLaeuft = ++essenAuftragNummer;
@@ -3006,7 +3023,8 @@ async function bestellungAbsenden(anfrage, knopf, meldung, v, abbrechenKnopf = n
   auftragOffen(anfrage.anfrage_id, zeilen(""));  // bis zur Klärung: Stand unbekannt (auch beim erneuten Senden)
   let ergebnis;
   try {
-    ergebnis = await api("/api/essen/bestellen", { method: "POST", body: JSON.stringify(anfrage) });
+    const ende = bestellFortschritt(anfrage.anfrage_id, v.anzahl, knopf);
+    ergebnis = await api("/api/essen/bestellen", { method: "POST", body: JSON.stringify(anfrage) }).finally(ende);
     if (!bestellantwortLesbar(ergebnis)) throw new Verbindungsfehler("Rückmeldung nicht lesbar.");
   } catch (e) {
     if (zustand.sitzung !== sitzung || !alltagErlaubt()) return;

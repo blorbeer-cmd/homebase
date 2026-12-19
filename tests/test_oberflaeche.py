@@ -4423,15 +4423,17 @@ class OberflaecheA6(unittest.TestCase):
 
         def weiterleiten_und_antwort_verlieren(route):
             # Die Anfrage erreicht den Server (eigener Faden), die Antwort an den Browser geht verloren.
-            anfrage = route.request
+            koerper = route.request.post_data
             def senden():
                 verbindung = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=15)
-                verbindung.request("POST", "/api/essen/bestellen", anfrage.post_data,
+                verbindung.request("POST", "/api/essen/bestellen", koerper,
                                    {"Content-Type": "application/json", "Cookie": keks, "Origin": self.basis})
                 verbindung.getresponse().read()
             faden = threading.Thread(target=senden)
             faden.start()
             faeden.append(faden)
+            # Die Statusabfrage darf den Auftrag nicht vor seiner Ankunft als unbekannt verwerfen.
+            self.assertTrue(angekommen.wait(10))
             route.abort()
 
         with mock.patch.object(mensamax_sim.Simulator, "bestellen", langsam):
@@ -4439,8 +4441,8 @@ class OberflaecheA6(unittest.TestCase):
             zeile = dialog.locator(".schnell > li", has_text="Mila: Nicht bestellt")
             zeile.get_by_role("button", name="Bestellen").click()
             zeile.get_by_role("button", name="Jetzt bestellen").click()
-            self.assertTrue(angekommen.wait(10))
             dialog.get_by_text("Keine lesbare Rückmeldung").wait_for()
+            self.assertTrue(angekommen.is_set())
             for _ in range(3):  # erfolgreiche Abrufe, bevor der Server gespeichert hat
                 seite.evaluate("route()")
                 seite.wait_for_timeout(300)
