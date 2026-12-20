@@ -48,6 +48,13 @@ selbst weiterentwickelt hat, noch Dateien ohne Vermerk, noch Logik außerhalb de
 | Klärung offener Aufträge | Zwei Schutzregeln waren in LunchLoop nicht durch Tests gesichert: laufende Aufträge erst nach den offenen Zeilen lesen; Zeile und Ergebnis gemeinsam speichern. | Regressionstests ergänzt |
 | Vergleichsskript | `seitencheck.py` und `bestandsvergleich.py` sind in LunchLoop entstanden und wurden von homebase übernommen. Sie hatten keinen Vermerk, Änderungen in homebase blieben unbemerkt. | neuer Vermerk „Gegenstück“, das Skript vergleicht ihn wie „Herkunft“ |
 
+### 3.1a Korrekturen aus dem Review, in beiden Apps gleich (LunchLoop #37, homebase #60)
+
+| Bereich | Schwäche in beiden Apps | Korrektur |
+|---|---|---|
+| Klick-Diagnose | Skript- und Konsolenfehler der Seite gingen als bereinigter freier Text in den Grund und damit in Protokoll und Auftragsergebnis; der Text kann Namen oder Beträge der Portalseite enthalten (P1). | nur datenfreie Fehlerart aus fester Liste bzw. „`<Bezeichner> is not defined`“ (`_fehlerart`) |
+| Löschfrist | Abgeschlossene Zeilen eines Auftrags wurden einzeln gelöscht, auch wenn eine andere Zeile noch offen war; `klaeren` verlor dann bestätigte Tage im Ergebnis (P2). | ein Auftrag wird nur als Ganzes gelöscht, wenn keine Zeile mehr offen ist |
+
 ### 3.2 LunchLoop ist weiter (homebase übernimmt es mit dem gemeinsamen Kern in Paket 3)
 
 Diese Unterschiede bleiben bis zur Umstellung bewusst bestehen. Beide Fassungen sind sicher: Wo homebase strenger ist, zeigt es
@@ -66,8 +73,6 @@ Diese Unterschiede bleiben bis zur Umstellung bewusst bestehen. Beide Fassungen 
 | Zeitraum | höchstens 92 Tage je Vorschau | 1 bis 12 Wochen oder eigener Zeitraum bis 12 Wochen |
 | Vorschau | ohne Guthabenwarnung | Guthabenwarnung je Kind mit Abrufstand |
 | Kombinierte Aktion, ungelesene Tage | gibt es nicht | vorhanden, aber im Browser gesteuert (siehe 4.1) |
-| Klick-Diagnose | Skript- und Konsolenfehler der Seite als bereinigter freier Text im Grund (kann Namen oder Beträge der Portalseite enthalten) | nur datenfreie Fehlerart aus fester Liste bzw. „<Bezeichner> is not defined“ (Review LunchLoop #37, P1) |
-| Löschfrist | löscht abgeschlossene Zeilen eines Auftrags einzeln, auch wenn eine andere Zeile noch offen ist | löscht einen Auftrag nur als Ganzes, wenn keine Zeile mehr offen ist (Review LunchLoop #37, P2) |
 
 ### 3.3 Dauerhaft app-spezifisch
 
@@ -194,8 +199,6 @@ Installation je MensaMax-Konto, Abnahmefälle aus dem Konzept (Abschnitt „Sech
 
 ## 6. Offene Punkte für den Nutzer
 
-- Die beiden Korrekturen aus dem Review von LunchLoop #37 (Fehlerart statt Portaltext in der Klick-Diagnose, Löschfrist je Auftrag)
-  fehlen auch in homebase. Empfehlung: ein kleiner homebase-PR noch vor Paket 2, weil die Diagnose heute schon im Betrieb läuft.
 - Name des Kernordners (`bestellkern`) und Form der Freigabe (Tag `kern-vX.Y.Z`) bestätigen.
 - In homebase bleibt bis Paket 3 die strengere Regel „anderes Menü = Stand unbekannt“.
 - Entschieden am 20.12.2026: homebase braucht keine Bestellung anderer Gerichte. Es bestellt nur „Tagesessen Kita“; die Menüwahl
