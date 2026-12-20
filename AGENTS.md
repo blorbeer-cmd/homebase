@@ -17,6 +17,7 @@ Vor Analyse, Planung oder Änderung vollständig lesen:
 Bei Arbeiten am Bestellweg, an der Automatik oder am MensaMax-Kern zusätzlich lesen
 
 - [Gemeinsamer Bestellprozess von Homebase und LunchLoop](docs/gemeinsamer-bestellprozess.md) (Entscheidung vom 20.12.2026). Die Umstellung erfolgt in eigenen Arbeitspaketen.
+- [Abgleich des Bestellprozesses und Plan der Pakete 2 bis 6](docs/bestellkern-abgleich.md) (Arbeitspaket 1): verbleibende Unterschiede mit Grund.
 
 ## Prüfbefehl
 
