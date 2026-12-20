@@ -588,9 +588,12 @@ class Speicher:
             geloescht = sum(db.execute(f"DELETE FROM {tabelle} WHERE julianday({feld}) < julianday(?)", (grenze,)).rowcount
                             for tabelle, feld in (("abruf_essen", "abgerufen"), ("abruf_guthaben", "abgerufen"),
                                                   ("abruf_protokoll", "zeit"), ("hinweise", "zeit")))
-            # Aktionsprotokoll der Buchungen (und ihre gespeicherten Ergebnisse) ebenfalls nach einem Jahr; offene nie.
-            geloescht += db.execute("DELETE FROM buchungen WHERE zustand NOT IN ('geplant', 'gesendet', 'unklar') "
-                                    "AND julianday(geplant) < julianday(?)", (grenze,)).rowcount
+            # Aktionsprotokoll der Buchungen (und ihre gespeicherten Ergebnisse) ebenfalls nach einem Jahr; offene nie. Ein Auftrag
+            # wird nur als Ganzes gelöscht: erst wenn keine seiner Zeilen mehr offen ist (sonst baut klaeren sein Ergebnis aus den
+            # übrigen Zeilen neu auf und verlöre die bestätigten Tage) und alle Zeilen älter als ein Jahr sind.
+            geloescht += db.execute("DELETE FROM buchungen WHERE anfrage_id IN (SELECT anfrage_id FROM buchungen GROUP BY anfrage_id "
+                                    "HAVING SUM(zustand IN ('geplant', 'gesendet', 'unklar')) = 0 "
+                                    "AND MAX(julianday(geplant)) < julianday(?))", (grenze,)).rowcount
             db.execute("DELETE FROM bestellanfragen WHERE julianday(erstellt) < julianday(?) AND anfrage_id NOT IN "
                        "(SELECT anfrage_id FROM buchungen)", (grenze,))
             # Gespeicherte Termine: letzter erfolgreicher Abruf älter als ein Jahr (z. B. nur noch Fehler).
