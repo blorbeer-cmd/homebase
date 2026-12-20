@@ -1017,6 +1017,20 @@ class Aktionsprotokoll(BuchenBasis):
         self.zustand.speicher.aufraeumen(spaeter)
         self.assertEqual(self.zustaende(), {("ben", "2026-12-04"): "geplant"})  # offene bleiben, abgeschlossene sind gelöscht
 
+    def test_loeschfrist_behaelt_teilweise_offenen_auftrag_ganz(self):
+        # Review LunchLoop PR #37 (P2): Ein alter Auftrag mit einer bestätigten und einer offenen Zeile bleibt ganz, sonst verlöre
+        # klaeren beim Neuaufbau des Ergebnisses die bestätigten Tage. Nach der Klärung wird er als Ganzes gelöscht.
+        sp = self.zustand.speicher
+        sp.buchung_planen("gemischt-0001", "bestellen", [("anna", "2026-12-04", 380), ("ben", "2026-12-04", 380)], JETZT)
+        sp.buchung_setzen("gemischt-0001", "anna", "2026-12-04", "bestaetigt", None, JETZT)
+        sp.buchung_senden("gemischt-0001", "ben", "2026-12-04", JETZT)
+        spaeter = JETZT + timedelta(days=400)
+        sp.aufraeumen(spaeter)
+        self.assertEqual(self.zustaende(), {("anna", "2026-12-04"): "bestaetigt", ("ben", "2026-12-04"): "gesendet"})
+        sp.buchung_setzen("gemischt-0001", "ben", "2026-12-04", "nicht_gebucht", "x", spaeter)
+        sp.aufraeumen(spaeter)
+        self.assertEqual(self.zustaende(), {})
+
 
 class BuchenKlaerenTests(BuchenBasis):
     def test_klaeren_liest_laufende_auftraege_erst_nach_den_zeilen(self):
@@ -1167,6 +1181,7 @@ class LokalerAnbieterPortal(mensamax.Portal):
         self.hinweis_schwebend = True
         self.anfrage_nach_klick = False  # Klick schickt eine Anfrage (POST PlanForm.aspx) an einen erfundenen Server
         self.skriptfehler_nach_klick = False  # Klick löst einen Skriptfehler der Seite aus (Funktion fehlt)
+        self.portaltext_fehler_nach_klick = False  # Klick löst Skript- und Konsolenfehler mit freiem Text der Seite aus (Namen, Beträge)
         self.hinweis_fenster_html: str | None = None  # Klick öffnet nur dieses neue Fenster (HTML), ändert nichts  # Hinweis selbst position: fixed (sonst schlichter Text im Bereich)
         self.meldung_text = ("Die Bestellfrist ist bereits abgelaufen, eine erneute Bestellung für diesen Tag ist nicht mehr möglich."
                              "<br>Wollen Sie diese Bestellung tatsächlich löschen?")
@@ -1278,6 +1293,10 @@ class LokalerAnbieterPortal(mensamax.Portal):
                 const bestellt = zelle.classList.contains('tdSelected');
                 if ({json.dumps(self.anfrage_nach_klick)}) await fetch('https://mensa.test/sub/PlanForm.aspx?kind=1', {{method: 'POST'}}).catch(() => null);
                 if ({json.dumps(self.skriptfehler_nach_klick)}) setTimeout(() => zeigeMeldung(), 0);
+                if ({json.dumps(self.portaltext_fehler_nach_klick)}) {{
+                  console.error('Kontostand von Erika Beispiel: 3,20 EUR');
+                  setTimeout(() => {{ throw new TypeError('Moritz Beispiel, Kita Sonnenschein, 12,50 EUR'); }}, 0);
+                }}
                 const hinweisZeigen = (text) => {{
                   const hinweis = document.createElement('span');
                   if ({json.dumps(self.hinweis_schwebend)}) hinweis.style.position = 'fixed';
@@ -1694,6 +1713,19 @@ class KlickablaufImBrowser(unittest.TestCase):
         self.assertNotIn("kind=1", grund)
         self.assertIn("Skriptfehler der Seite: „zeigeMeldung is not defined“.", grund)
         self.assertEqual(portal.bestellt, {MONTAG})
+
+    def test_skriptfehler_stehen_nur_als_datenfreie_fehlerart_in_der_meldung(self):
+        # Review LunchLoop PR #37 (P1): Der Grund landet in Protokoll und Auftragsergebnis. Freier Text der Portalseite (Namen, Beträge) aus Skript-
+        # oder Konsolenfehlern darf dort nie stehen, nur die Fehlerart.
+        portal = self.portal(bestellt={MONTAG})
+        portal.ablehnen = {MONTAG}
+        portal.portaltext_fehler_nach_klick = True
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
+        grund = ergebnis["tage"][MONTAG]["grund"]
+        self.assertTrue(grund.endswith(" Skriptfehler der Seite: „Fehler ohne bekannte Art“; „TypeError“."), grund)
+        for privat in ("Erika", "Moritz", "Beispiel", "Sonnenschein", "Kontostand", "12,50", "3,20"):
+            self.assertNotIn(privat, grund)
 
     def test_verdeckter_knopf_steht_als_nicht_ausgefuehrter_klick_in_der_meldung(self):
         # Nutzer 16.12.2026 (abends): „keine Änderung“ ohne jeden Zusatz. Scheitert der Klick selbst (hier liegt ein unsichtbares

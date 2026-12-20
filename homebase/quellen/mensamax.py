@@ -402,9 +402,21 @@ _AUFRUFER = """(knopf) => {
 }"""
 
 
-def _bereinigt(text: str, laenge: int = 120) -> str:
-    """Kurzer Text für eine Diagnose: nur Buchstaben, Ziffern und einfache Satzzeichen, gekürzt."""
-    return re.sub(r"[^\w .,:;()'$/-]", "", " ".join(str(text).split()))[:laenge].strip()
+_FEHLERARTEN = ("ReferenceError", "TypeError", "SyntaxError", "RangeError", "URIError", "EvalError", "SecurityError",
+                "NetworkError", "AbortError", "NotAllowedError", "InvalidStateError", "DOMException")
+
+
+def _fehlerart(text: str, art: str | None = None) -> str:
+    """Datenfreie Kategorie eines Skript- oder Konsolenfehlers der Seite: Fehlerart aus einer festen Liste und bei einem fehlenden
+    Namen nur dessen Bezeichner (wie bei den Klickskripten). Freier Text der Portalseite (Namen, Beträge, Meldungen) wird nie
+    übernommen, weil der Grund in Protokoll und Auftragsergebnis gespeichert wird."""
+    text = " ".join(str(text or "").split())
+    if m := re.search(r"\b([A-Za-z_$][\w$]{0,40}) is not defined\b", text):
+        return f"{m.group(1)} is not defined"
+    for kandidat in (art, *re.findall(r"\b([A-Za-z]+(?:Error|Exception))\b", text)):
+        if kandidat in _FEHLERARTEN:
+            return kandidat
+    return "Fehler ohne bekannte Art"
 
 
 def _seitenname(adresse: str) -> str:
@@ -737,7 +749,7 @@ class Portal:
         elif tag in geklickt:
             teile.append("homebase fand danach kein neues Fenster und keinen neuen Hinweis (gelesen: schwebende Fenster, "
                          "Dialoge und Hinweise aller Rahmen).")
-        # Was geschah im Browser? Nur Seitennamen, Statuscodes, Funktionsnamen und bereinigte Skriptfehler (Nutzer 16.12.2026:
+        # Was geschah im Browser? Nur Seitennamen, Statuscodes, Funktionsnamen und Fehlerarten (kein Text der Seite) (Nutzer 16.12.2026:
         # Klick ausgeführt, aber kein Fenster und keine Änderung).
         b = (beobachtet or {}).get(tag)
         if b and tag in geklickt:
@@ -873,13 +885,16 @@ class Portal:
             except Exception:  # noqa: BLE001 - reine Diagnose
                 pass
 
-        def fehler_merken(text) -> None:
+        def fehler_merken(text, art=None) -> None:
             b = beobachtung[0]
-            if b is not None and len(b["fehler"]) < 3 and (t := _bereinigt(text)) and t not in b["fehler"]:
+            if b is not None and len(b["fehler"]) < 3 and (t := _fehlerart(text, art)) not in b["fehler"]:
                 b["fehler"].append(t)
 
         def skriptfehler(fehler) -> None:
-            fehler_merken(getattr(fehler, "message", None) or fehler)
+            try:
+                fehler_merken(getattr(fehler, "message", None) or fehler, getattr(fehler, "name", None))
+            except Exception:  # noqa: BLE001 - reine Diagnose
+                pass
 
         def konsole(nachricht) -> None:
             try:
