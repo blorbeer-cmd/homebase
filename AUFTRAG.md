@@ -1,6 +1,10 @@
-# Aktueller Auftrag: Gemeinsamen Bestellprozess dokumentieren
+# Aktueller Auftrag: Bestellprozess angleichen (Arbeitspaket 1)
 
-**20.12.2026** · [Gemeinsamer Bestellprozess von Homebase und LunchLoop](docs/gemeinsamer-bestellprozess.md) in beiden Projekten wortgleich hinterlegen und verlinken. Dieser Auftrag umfasst nur die Dokumentation. Die sechs Umsetzungspakete folgen gesondert.
+**20.12.2026** · Erstes der sechs Arbeitspakete aus dem [gemeinsamen Bestellprozess](docs/gemeinsamer-bestellprozess.md): Unterschiede
+zwischen homebase und LunchLoop vollständig analysieren und bereinigen. In homebase ändert sich dabei kein Code: Alle homebase-eigenen
+Funktionen und Schutzmechanismen bleiben, Korrekturen gehen nach LunchLoop (LunchLoop PR aus demselben Auftrag). Verbleibende
+Unterschiede mit Grund und der technische Plan für die Pakete 2 bis 6 stehen in [`docs/bestellkern-abgleich.md`](docs/bestellkern-abgleich.md)
+(wortgleich in LunchLoop). Nur Simulator und erfundene Daten.
 
 ## Frühere Aufträge
 
