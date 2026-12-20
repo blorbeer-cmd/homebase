@@ -14,6 +14,10 @@ Vor Analyse, Planung oder Änderung vollständig lesen:
    dieser App.
 3. [`AUFTRAG.md`](AUFTRAG.md): aktueller Auftrag und seine Grenzen.
 
+Bei Arbeiten am Bestellweg, an der Automatik oder am MensaMax-Kern zusätzlich lesen
+
+- [Gemeinsamer Bestellprozess von Homebase und LunchLoop](docs/gemeinsamer-bestellprozess.md) (Entscheidung vom 20.12.2026). Die Umstellung erfolgt in eigenen Arbeitspaketen.
+
 ## Prüfbefehl
 
 `bash scripts/qa.sh` – vor dem Abschluss jeder Änderung genau einmal ausführen. Die CI führt die
