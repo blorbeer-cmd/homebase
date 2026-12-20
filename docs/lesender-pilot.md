@@ -171,7 +171,7 @@ Zielzustand. Was nach einem Abbruch offen bleibt, liest homebase nach (automatis
 Abrufen, auch per `POST /api/essen/nachlesen`); es wird nie automatisch erneut gesendet. Offene Tage
 stehen als „Stand unbekannt“.
 
-**Grenzen:** höchstens 40 Essen je Auftrag (der Browser braucht je Woche einige Sekunden); nur
+**Grenzen:** automatische Aufteilung in bis zu 40 Essen je Browserlauf. Nur
 „Tagesessen Kita“ mit Menüzelle und Preis (das Gericht darf noch fehlen); keine Änderung, wenn Preis, Zustand oder
 Seitenaufbau nicht zur bestätigten Vorschau passen; Guthaben, Fristen und Sperren entscheidet
 MensaMax (dann steht „nicht gebucht“ mit dem Hinweis, dort zu prüfen).

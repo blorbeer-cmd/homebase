@@ -1373,7 +1373,8 @@ class Anfrage(BaseHTTPRequestHandler):
             laenge = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             raise ValueError("Ungültige Länge.") from None
-        if laenge <= 0 or laenge > MAX_KOERPER:
+        grenze = 64 * 1024 if self.path in ("/api/essen/vorschau", "/api/essen/bestellen") else MAX_KOERPER
+        if laenge <= 0 or laenge > grenze:
             raise ValueError("Anfrage ist leer oder zu groß.")
         self._koerper_gelesen = True
         try:
@@ -1666,9 +1667,8 @@ class Anfrage(BaseHTTPRequestHandler):
                                             frist_gemeldet=z.frist_gemeldet())
         if z.echt:  # die Vorschau gilt für die jetzige MensaMax-Zuordnung dieser Kinder
             vorschau["konto_stand"] = buchen_modul.konto_stand(z.speicher.mensamax_kennzeichen(), [k["kind"] for k in vorschau["kinder"]])
-        if z.echt and vorschau["anzahl"] > buchen_modul.MAX_ESSEN:
-            return self._fehler(HTTPStatus.BAD_REQUEST, f"{vorschau['anzahl']} Essen auf einmal sind zu viel für MensaMax "
-                                f"(höchstens {buchen_modul.MAX_ESSEN} je Auftrag). Bitte den Zeitraum oder die Auswahl verkleinern.")
+        if vorschau["anzahl"] > 200:
+            return self._fehler(HTTPStatus.BAD_REQUEST, "Bitte die Auswahl auf höchstens 200 Essen verkleinern.")
         vorschau["echt_buchen"] = bool(z.echt and z.buchen)  # der Hinweis der Vorschau folgt dem Server, nicht dem Stand der Seite
         return self._json(HTTPStatus.OK, vorschau)
 
@@ -1682,6 +1682,8 @@ class Anfrage(BaseHTTPRequestHandler):
             return self._fehler(HTTPStatus.BAD_REQUEST, "Anfrage-Kennung fehlt.")
         if anfrage_id.startswith(automatik_modul.PRAEFIX):  # nie verwerfen: die Kennung gehört der Automatik (Profil zeigt das Ergebnis)
             return self._fehler(HTTPStatus.BAD_REQUEST, AUTO_KENNUNG)
+        if abfrage.get("fortschritt") == ["1"]:
+            return self._json(HTTPStatus.OK, buchen_modul.fortschritt(z.speicher, anfrage_id))
         status, ergebnis = z.auftrag_klaeren(anfrage_id)
         if status == "fertig":
             return self._json(HTTPStatus.OK, {"status": "fertig", "ergebnis": ergebnis})
@@ -1759,8 +1761,6 @@ class Anfrage(BaseHTTPRequestHandler):
                             or buchen_modul.konto_stand(konten, [k["kind"] for k in vorschau["kinder"]]) != konto):
                         return self._fehler(HTTPStatus.CONFLICT, "Der Stand hat sich seit der Vorschau geändert. "
                                             "Es wurde nichts gesendet. Bitte die Vorschau neu anzeigen und erneut bestätigen.")
-                    if vorschau["anzahl"] > buchen_modul.MAX_ESSEN:
-                        return self._fehler(HTTPStatus.BAD_REQUEST, f"Höchstens {buchen_modul.MAX_ESSEN} Essen je Auftrag.")
                     with z.speicher.eine_transaktion():
                         if z.speicher.anfrage_verworfen(anfrage_id):
                             raise AuftragVerworfen(anfrage_id)

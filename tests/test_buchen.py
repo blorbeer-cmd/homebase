@@ -233,6 +233,23 @@ class BuchenBasis(test_api.ServerTest):
 
 
 class Normalfall(BuchenBasis):
+    def test_speicherfehler_im_letzten_teil_behaelt_bestaetigte_essen(self):
+        wochen = [MONTAG + timedelta(weeks=i) for i in range(5)]
+        self.stand_lesen(JETZT - timedelta(minutes=30), wochen=wochen)
+        paare = [(kind, w + timedelta(days=t)) for w in wochen for t in range(5) for kind in ("anna", "ben")][:41]
+        original = speicher_modul.Speicher.bestellanfrage_ersetzen
+
+        def speichern(*args, **kwargs):
+            if len(self.anbieter.aufrufe) == 2:
+                raise speicher_modul.sqlite3.OperationalError("disk full")
+            return original(*args, **kwargs)
+
+        with patch.object(speicher_modul.Speicher, "bestellanfrage_ersetzen", speichern):
+            _, e = self.senden(*paare)
+        self.assertEqual((len(e["gebucht"]), len(e["unklar"]), e["summe_cent"]), (40, 1, 15200))
+        self.assertEqual({(z["kind"], z["datum"]) for z in e["gebucht"] + e["unklar"]},
+                         {(k, t.isoformat()) for k, t in paare})
+
     def test_einzelner_tag_zwei_kinder_wird_bestaetigt_gebucht(self):
         status, e = self.senden(("anna", FREITAG), ("ben", FREITAG))
         self.assertEqual(status, 201, e)
@@ -477,17 +494,40 @@ class Vorschau(BuchenBasis):
         self.assertIn("Einzelpreise", e["fehler"])
         self.assertEqual((self.anbieter.aufrufe, self.zeilen()), ([], []))
 
-    def test_hoechstens_40_essen_je_auftrag(self):
+    def test_grosser_auftrag_einmal_bestaetigt(self):
         self.stand_lesen(JETZT - timedelta(minutes=30), wochen=[MO + timedelta(weeks=i) for i in range(1, 7)])
         zeitraum = {"aktion": "bestellen", "kinder": ["anna", "ben"], "wochentage": ["mo", "di", "mi", "do", "fr"], "von": "2026-12-07"}
         status, v = self.api("POST", "/api/essen/vorschau", {**zeitraum, "bis": "2027-01-01"})  # vier Wochen, zwei Kinder
         self.assertEqual((status, v["anzahl"]), (200, 40))
         status, e = self.api("POST", "/api/essen/vorschau", {**zeitraum, "bis": "2027-01-08"})  # fünf Wochen: 50 Essen
-        self.assertEqual(status, 400)
-        self.assertIn("höchstens 40", e["fehler"])
+        self.assertEqual((status, e["anzahl"]), (200, 50))
+        paare = [(kind, MONTAG + timedelta(weeks=w, days=t)) for kind in ("anna", "ben") for w in range(5) for t in range(5)]
+        status, ergebnis = self.senden(*paare, vorschau=e)
+        self.assertEqual((status, len(ergebnis["gebucht"]), ergebnis["summe_cent"]), (201, 50, 19000))
+        self.assertEqual(self.anbieter.bestellt, set(paare))
+        self.assertTrue(self.senden(*paare, vorschau=e)[1]["wiederholt"])
+        self.assertEqual(len(self.anbieter.aufrufe), 2)
+        self.assertEqual(self.api("GET", "/api/essen/auftrag?fortschritt=1&id=auftrag-0001")[1],
+                         {"gesamt": 50, "bearbeitet": 50})
 
 
 class Fehlerfaelle(BuchenBasis):
+    def test_fehler_beim_41_essen_behaelt_bestaetigungen_und_stoppt_letzten_block(self):
+        wochen = [MONTAG + timedelta(weeks=i) for i in range(9)]
+        self.stand_lesen(JETZT - timedelta(minutes=30), wochen=wochen)
+        paare = [(kind, w + timedelta(days=t)) for kind in ("anna", "ben") for w in wochen for t in range(5)]
+
+        def unterbrechen(kind, tag):
+            if len(self.anbieter.gesendet) == 40:
+                self.anbieter.absturz_nach_senden = True
+
+        self.anbieter.beim_klick = unterbrechen
+        status, e = self.senden(*paare)
+        self.assertEqual(status, 201)
+        self.assertEqual((len(e["gebucht"]), len(e["unklar"]), len(e["nicht_gebucht"])), (40, 1, 49))
+        self.assertEqual(e["summe_cent"], 40 * 380)
+        self.assertEqual(len(self.anbieter.aufrufe), 2)
+
     def test_geaenderter_preis_stoppt_den_tag(self):
         v = self.vorschau(("anna", FREITAG), ("anna", MONTAG))
         self.anbieter.preise[FREITAG] = 420  # MensaMax hat den Preis nach der Vorschau geändert
@@ -2123,6 +2163,24 @@ class OberflaecheBuchen(BuchenBasis):
                                     "document.documentElement.clientWidth + 1).length")
         self.assertEqual(ueberstand, 0, f"{name}: Inhalt ragt über den Rand")
 
+    def test_fortschritt_grosser_auftrag(self):
+        weiter = threading.Event()
+        self.anbieter.beim_klick = lambda kind, tag: weiter.wait(25) if len(self.anbieter.gesendet) == 40 else None
+        self.stand_lesen(JETZT - timedelta(minutes=30), wochen=[MONTAG + timedelta(weeks=i) for i in range(12)])
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/essen/2026-12-07")
+        seite.locator("#z-von").fill("2026-12-07")
+        seite.locator("#z-bis").fill("2027-02-26")
+        seite.get_by_role("button", name="Vorschau berechnen").click()
+        seite.get_by_role("button", name="120 Essen bestellen").click()
+        try:
+            seite.get_by_role("button", name="41 von 120 bearbeitet").wait_for(timeout=20000)
+        finally:
+            weiter.set()
+        seite.locator(".ergebnis").get_by_text("120 gebucht · 0 nicht gebucht · 0 unklar").wait_for()
+        self.assertEqual(len(self.anbieter.aufrufe), 3)
+        self.assertEqual(len(set(self.anbieter.gesendet)), 120)
+
     def test_organisieren_essen_zeitraum_bestellen_und_abbestellen_am_handy(self):
         seite = self.seite(HANDY)
         ansicht_oeffnen(seite, "#/essen/2026-12-07")
@@ -2634,6 +2692,7 @@ class OberflaecheBuchen(BuchenBasis):
 
 @unittest.skipIf(sync_playwright is None and not PFLICHT, "Playwright nicht installiert")
 class OberflaecheOhneBuchen(OberflaecheBuchen):
+    test_fortschritt_grosser_auftrag = None
     BUCHEN = False
 
     def test_ohne_schalter_keine_bestellknoepfe_wie_bisher(self):
