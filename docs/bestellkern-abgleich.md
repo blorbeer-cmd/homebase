@@ -198,6 +198,26 @@ Tests ohne Funktionsverlust weiterlaufen.
 Pakete 3 und 4 können nach Paket 2 parallel laufen. Gemeinsam für alle Pakete: nur Simulator und erfundene Daten, eine buchende
 Installation je MensaMax-Konto, Abnahmefälle aus dem Konzept (Abschnitt „Sechs Arbeitspakete“).
 
+### 5.7 Stand nach Paket 2 (LunchLoop PR #38)
+
+Paket 2 ist in LunchLoop umgesetzt, in zwei Schritten in einem PR: erst der Kernordner ohne Änderung im Verhalten, danach der
+Bestellablauf im Dienst. homebase bleibt bis Paket 3 unverändert. Abweichungen vom Plan in 5.1 und 5.2, jeweils mit Grund:
+
+| Plan | Umsetzung | Grund |
+|---|---|---|
+| `abruf.py` bleibt app-spezifisch | `abruf.py` liegt im Kern | `buchungen.py` braucht `mensamax_speichern`, und `abruf.py` hängt von nichts aus der App ab. Die Steuerung (Zeitplan, Abrufstatus) bleibt in `dienst.py`. |
+| Präfix der Markierungen als App-Angabe | feste neutrale Markierungen `data-bestellkern-…` | Die Markierungen sieht nur die geöffnete MensaMax-Seite; ein gemeinsamer Name hält den Kern byte-gleich und spart eine Angabe. |
+| Plan-Haken `tag_einordnen(kind, datum) -> (bestellbar, grund)` | `bestell_vorschau(einordnen=…)` mit `einordnen(kind, datum) -> Grund oder None` | gleiche Wirkung, eine Angabe weniger; ohne Haken gelten die Wochentage des Kindes |
+| Guthabenschätzung in `ablauf.py` | bleibt in `static/app.js` | Sie ist reine Anzeige vor der Bestätigung und gehört zur Oberfläche; sie zieht in Paket 4 mit nach `static/bestellung/`. |
+| Ungelesene Tage und kombinierte Aktion in `ablauf.py` | Regeln in `ablauf.py` (`lesen_eingabe`, `lesen_wochen`, `nach_dem_lesen`, `beides_weiter`), Steuerung mit Sperren und Auftragskennungen in `Dienst` | Die Steuerung braucht Browser-Sperre, Schreibsperre und laufende Aufträge der App. In Paket 3 wird sie zusammen mit dem Server von homebase als gemeinsame Klasse in den Kern gezogen, damit sie nicht doppelt entsteht. |
+| alte Module als dünne Weiterleitungen | `lunchloop/<modul>.py` ersetzt sich durch das Kernmodul (`sys.modules`) | Alte Importe und Test-Patches treffen dasselbe Modul; entfällt in Paket 6. |
+| App-Angaben mit Name, Einrichtung, Kennworttext | zusätzlich Text „neu installieren“ und Weg „Trotzdem abbestellen“ | Beide Texte standen fest im Kern und nennen die App. |
+
+Neue Server-Wege in LunchLoop: `POST /api/bestellen` mit `lesen` (erst lesen, dann bestellen; Antwort 409 mit `neu_bestaetigen`,
+wenn erst eine neue Vorschau bestätigt werden muss), `POST /api/bestellen/beides` (Kennungen `<Kennung>-ab` und `<Kennung>-be`),
+`POST /api/bestellen/lesen-abbrechen`. Schließt die Familie das Fenster, während gelesen wird, bricht das Lesen ab und es wird
+nichts gesendet. Hat das Bestellen schon begonnen, läuft es zu Ende; das Ergebnis erscheint dann als Hinweis.
+
 ## 6. Offene Punkte für den Nutzer
 
 - Name des Kernordners (`bestellkern`) und Form der Freigabe (Tag `kern-vX.Y.Z`) bestätigen.
