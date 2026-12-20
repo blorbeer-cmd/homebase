@@ -1,0 +1,207 @@
+# Abgleich des Bestellprozesses (Arbeitspaket 1) und Plan für die Pakete 2 bis 6
+
+Stand 20.12.2026 · Grundlage: [Gemeinsamer Bestellprozess](gemeinsamer-bestellprozess.md)
+
+Verglichen wurden die Hauptzweige [homebase 1a04807](https://github.com/blorbeer-cmd/homebase/tree/1a04807a7652f0ef2d266e8027fb470547269560)
+und [LunchLoop eb74603](https://github.com/blorbeer-cmd/LunchLoop/tree/eb74603f4059c83e6568364907a1f0fa7b5b27ee). Diese Datei liegt
+wortgleich in beiden Projekten. Sie hält fest, welche Unterschiede es gab, welche Arbeitspaket 1 behoben hat, welche bis zur
+Umstellung bewusst bleiben und wie die Pakete 2 bis 6 umgesetzt werden. Alle Prüfungen liefen nur gegen Simulator und erfundene
+Daten.
+
+## 1. Vorgehen
+
+1. Vergleichsskript `scripts/homebase_vergleich.py` (LunchLoop) gegen homebase `main` ausgeführt.
+2. Jede Funktion der gemeinsamen Module beider Apps einzeln verglichen (Python-Syntaxbaum ohne Kommentare, Docstrings und
+   App-Namen): `mensamax`, `buchen`, `automatik`, `mensamax_sim`, `seitencheck`, `bestandsvergleich`, `regeln`, `ansicht`,
+   `abruf`, `speicher`.
+3. Die Tests beider Apps nach Fällen verglichen, die nur in einer App geprüft werden (Klickablauf, Testportal, Auswertung,
+   Seitencheck, Buchungsweg, Klärung).
+4. Die Bestelloberfläche von LunchLoop (`lunchloop/static/app.js`) darauf geprüft, welche Entscheidungen dort statt auf dem Server
+   fallen.
+
+## 2. Meldungen des Vergleichsskripts
+
+Das Skript meldete vier Dateien. Alle vier gehen auf denselben homebase-PR zurück:
+[homebase #57](https://github.com/blorbeer-cmd/homebase/pull/57) (große Aufträge in Teilen zu 40 Essen). LunchLoop hatte diese
+Änderung bereits mit [LunchLoop #35](https://github.com/blorbeer-cmd/LunchLoop/pull/35) erhalten, nur der Vermerk war alt.
+
+| Gemeldete Datei | Ursache in homebase | Bewertung | Ergebnis |
+|---|---|---|---|
+| `lunchloop/buchen.py` | `BLOCKGROESSE`, `fortschritt`, Teilaufträge in `ausfuehren`/`_block` | schon enthalten; einzige Abweichung: homebase erlaubt `fortschritt` ohne Speicher (nur homebase-Testbetrieb) | Vermerk auf 1a04807 |
+| `tests/test_buchen.py` | neue Tests für Teilaufträge (Server-API) | zwei Fälle fehlten in LunchLoop: Fehler beim 41. Essen, großer Auftrag wiederholt | Tests ergänzt, Vermerk auf 1a04807 |
+| `tests/hilfen.py`, `tests/test_klickablauf.py` | dieselbe Testdatei, Änderungen nur außerhalb der übernommenen Teile | nichts zu übernehmen | Vermerk auf 1a04807 |
+
+Nach dem Abgleich meldet das Skript keine Abweichung mehr.
+
+## 3. Unterschiede, die das Vergleichsskript nicht erkennt
+
+Das Skript meldet nur, ob sich eine Datei **in homebase** seit dem letzten Abgleich geändert hat. Es sieht weder, was LunchLoop
+selbst weiterentwickelt hat, noch Dateien ohne Vermerk, noch Logik außerhalb der übernommenen Dateien.
+
+### 3.1 Aus homebase in LunchLoop übernommen (in diesem Paket behoben)
+
+| Bereich | Unterschied | Übernahme |
+|---|---|---|
+| MensaMax-Anbindung | Die Diagnose nach einem Klick ohne erkennbare Wirkung (homebase PR #53: aufgerufene Klickskripte, Anfragen der Seite mit Seitenname und Status, Skriptfehler) fehlte in LunchLoop. | `mensamax.py` jetzt bis auf Menüwahl und Wortwahl gleich; zwei Browsertests aus homebase |
+| Speicherung | homebase löscht gelesene Stände, Protokoll, Hinweise und abgeschlossene Aufträge nach einem Jahr. LunchLoop behielt alles unbegrenzt. | `Speicher.aufraeumen`, höchstens einmal je Stunde beim Klären; offene Aufträge bleiben immer |
+| Buchungsweg | homebase lässt die MensaMax-Zuordnung eines Kindes nicht ändern, solange ein Auftrag für dieses Kind läuft. LunchLoop erlaubte es; der laufende Auftrag brach dann die übrigen Tage mit „Konto geändert“ ab. | `Dienst.kind_speichern` antwortet mit 409, solange das Kind bestellt wird; gilt auch für das Standardmenü, weil es in LunchLoop zur Quelle gehört. Vor dem Klick zählen nur Adresse und Menü des betroffenen Kindes; Adresse und Standardmenü der Einstellungen sind während jeder laufenden Bestellung gesperrt (Review LunchLoop #37, nur LunchLoop: homebase hat keine Menüwahl) |
+| Klärung offener Aufträge | Zwei Schutzregeln waren in LunchLoop nicht durch Tests gesichert: laufende Aufträge erst nach den offenen Zeilen lesen; Zeile und Ergebnis gemeinsam speichern. | Regressionstests ergänzt |
+| Vergleichsskript | `seitencheck.py` und `bestandsvergleich.py` sind in LunchLoop entstanden und wurden von homebase übernommen. Sie hatten keinen Vermerk, Änderungen in homebase blieben unbemerkt. | neuer Vermerk „Gegenstück“, das Skript vergleicht ihn wie „Herkunft“ |
+
+### 3.1a Korrekturen aus dem Review, in beiden Apps gleich (LunchLoop #37, homebase #60)
+
+| Bereich | Schwäche in beiden Apps | Korrektur |
+|---|---|---|
+| Klick-Diagnose | Skript- und Konsolenfehler der Seite gingen als bereinigter freier Text in den Grund und damit in Protokoll und Auftragsergebnis; der Text kann Namen oder Beträge der Portalseite enthalten (P1). | nur eine Fehlerart aus fester Liste wie `TypeError` oder `ReferenceError`, sonst „Fehler ohne bekannte Art“; kein Wort aus dem Text der Seite (`_fehlerart`) |
+| Löschfrist | Abgeschlossene Zeilen eines Auftrags wurden einzeln gelöscht, auch wenn eine andere Zeile noch offen war; `klaeren` verlor dann bestätigte Tage im Ergebnis (P2). | Zeilen und Ergebnis eines Auftrags werden nur gemeinsam gelöscht, wenn keine Zeile mehr offen ist und seine letzte Änderung (auch eine späte Klärung) älter als ein Jahr ist |
+| Klick-Diagnose | Eine gesendete Anfrage ohne Antwort bis zum Ende der Beobachtung erschien als „keine Anfrage“ (P2). | jede Anfrage zählt ab dem Senden („ohne Antwort“), Antwort oder Fehler ersetzen den Eintrag |
+
+### 3.2 LunchLoop ist weiter (homebase übernimmt es mit dem gemeinsamen Kern in Paket 3)
+
+Diese Unterschiede bleiben bis zur Umstellung bewusst bestehen. Beide Fassungen sind sicher: Wo homebase strenger ist, zeigt es
+„Stand unbekannt“ statt eines Erfolgs.
+
+| Bereich | homebase heute | LunchLoop (Ziel) |
+|---|---|---|
+| Anderes bestelltes Menü | „Stand unbekannt“ | zählt als bestellt, wenn genau ein bekanntes Mittagsmenü eindeutig ausgewählt ist |
+| Lesen | – | `angebote` und `bestellt_menue` je Tag; jede Menüzelle trägt ihren eindeutig gelesenen Stand |
+| Woche ohne Ausgabe | Standardzeile fehlt: Seitenfehler | sichtbare Standardzeile mit „Keine Ausgabe“ an jedem Tag bleibt lesbar, wenn andere Menüs angeboten werden (`seitencheck.wochenseite(standardzeile_ohne_ausgabe)`) |
+| Klick | prüft den Stand des Standardmenüs | klickt nie, wenn irgendeine Menüzelle des Tages unbekannt markiert ist; storniert nur das bestellte Menü |
+| Nachlesen | vergleicht nur den Status | vergleicht Status und bestelltes Menü; ein anderes Menü als gesendet ist nie bestätigt |
+| Klärung (`buchen.klaeren`) | ohne Menü; Einträge vergangener Wochen bleiben offen | prüft das gesendete Menü; schließt Einträge vergangener Wochen ohne Nachweis als „nicht gebucht“ |
+| Speicher | ohne Menüspalten | `abruf_essen.menues`, `buchungen.menue` (beim Start nachgerüstet) |
+| Anbieter | Adresse und Menü fest im Code | Adresse und Menü als Einstellung; ein Wechsel entwertet den gelesenen Stand |
+| Zeitraum | höchstens 92 Tage je Vorschau | 1 bis 12 Wochen oder eigener Zeitraum bis 12 Wochen |
+| Vorschau | ohne Guthabenwarnung | Guthabenwarnung je Kind mit Abrufstand |
+| Kombinierte Aktion, ungelesene Tage | gibt es nicht | vorhanden, aber im Browser gesteuert (siehe 4.1) |
+
+### 3.3 Dauerhaft app-spezifisch
+
+| homebase | LunchLoop |
+|---|---|
+| Keine Menüwahl: bestellt wird immer das Standardmenü „Tagesessen Kita“ (Entscheidung des Nutzers vom 20.12.2026); der Kern bekommt es fest als Standardmenü jedes Kindes, ohne Menü je Tag | Standardmenü je Kind, abweichendes Menü je Tag (`menue_von`, `menues`, `menue_je_tag`) |
+| Essensstatus mit Familienplan (`regeln.essensstatus`: „Abholung klären“, „kein Essen geplant“), Ausnahmen, Kalender | Wochentage je Kind statt Familienplan |
+| Schalter `HOMEBASE_BUCHEN`, Beispielbetrieb mit Simulator, Rollen, Küchentablet, Server-Zugänge, Zeitplan | Windows-Anmeldespeicher, Aufgabenplanung, Installer, Update-Hinweis, Benachrichtigung |
+| Speicher mit Familie und Kalendertabellen (Löschfrist auch für Kalender), Sperrreihenfolge beim Speichern des Profils | eigenes kleineres Schema |
+| Texte „homebase“, „Betreuung“; Markierungen `data-homebase-*` | Texte „LunchLoop“, „Kita“; Markierungen `data-lunchloop-*` |
+
+Texte und Markierungen werden in Paket 2 zu Parametern des Kerns, damit der Code gleich bleibt.
+
+## 4. Kritische Prüfung des Zielkonzepts
+
+Das Konzept bleibt technisch sinnvoll. Die Prüfung des Codes ergibt fünf Präzisierungen. Keine widerspricht dem Konzept.
+
+1. **Ungelesene Tage und kombinierte Aktion laufen in LunchLoop im Browser.** `lesenDannBestellen` und `vorschauBeides` in
+   `lunchloop/static/app.js` lesen, holen eine neue Vorschau und senden nacheinander. Das Konzept verlangt, dass der Server liest
+   und entscheidet. Für homebase ist das Pflicht (Rechte prüft der Server, Küchentablet, Fernzugang). Paket 2 verlagert den Ablauf
+   deshalb in den Kern (`ablauf.py`). Die Oberfläche löst nur noch aus.
+2. **Der Kern hängt an App-Modulen.** `mensamax.py` importiert `einstellungen` (Menü, Adresse), `geheim.GeheimFehler` und `konto`;
+   `buchen.py` und `automatik.py` greifen auf den Speicher der App zu. Paket 2 legt dafür Schnittstellen fest (siehe 5.2).
+3. **Gemeinsame Bestelllogik steckt in `lunchloop/dienst.py`.** Vorschau-Prüfung, Grenze von 200 Kind-Tagen, Guthabenwarnung und
+   Auftragsstand sind dort mit Windows-Dienst, Einstellungen und Server vermischt. Sie gehören in den Kern.
+4. **Einbindung als geprüfte Kopie statt Paketinstallation.** homebase nutzt nur die Standardbibliothek und baut sein Image offline.
+   Eine Installation per pip aus GitHub würde beides ändern. Besser: homebase übernimmt den Kernordner byte-gleich aus einem
+   freigegebenen LunchLoop-Stand und prüft die Gleichheit automatisch (5.3). Das ist keine Verdopplung im Sinne doppelter Pflege:
+   Geändert wird nur in LunchLoop.
+5. **Das Vergleichsskript dreht seine Richtung.** Nach Paket 3 ist LunchLoop die Quelle. `homebase_vergleich.py` wird dann durch
+   die Gleichheitsprüfung in homebase ersetzt; die Herkunftsvermerke der Kerndateien entfallen.
+
+Weitere Beobachtung: Die Übernahme der LunchLoop-Regel „anderes Menü zählt als bestellt“ ändert, was Eltern in homebase sehen
+(heute „Stand unbekannt“). Das ist im Konzept so entschieden und wird in den Release-Notizen von homebase genannt.
+
+## 5. Technischer Plan für die Pakete 2 bis 6
+
+### 5.1 Gemeinsamer Kern (Paket 2, in LunchLoop)
+
+Neuer Ordner `lunchloop/bestellkern/` (Python-Paket, nur Standardbibliothek; Playwright wird wie heute erst beim Lesen geladen).
+Er importiert nichts aus `lunchloop/` außerhalb des Ordners. Ein Test prüft das.
+
+| Datei im Kern | Inhalt (heute) |
+|---|---|
+| `mensamax.py` | `Portal`, `lesen`, `buchen`, `tag_auswerten`, `woche_auswerten`, `dialog_passt`, Fristmeldung, Diagnose (aus `lunchloop/mensamax.py`) |
+| `seitencheck.py`, `bestandsvergleich.py` | unverändert |
+| `buchungen.py` | Aktionsprotokoll: `planen`, `ausfuehren`, `_block`, `klaeren`, `fortschritt`, `offene_wochen`, `ergebnis_erneuern` (aus `lunchloop/buchen.py`) |
+| `automatik.py` | Regeln der Wochenbestellung (unverändert); der Lauf selbst bleibt in der App |
+| `vorschau.py` | `bestell_vorschau`, `_abbestell_vorschau`, `bestell_auswahl`, `bestell_ergebnis_start`, Fristtexte (aus `ansicht.py`), mit Haken `tag_einordnen` für Familienplan bzw. Wochentage |
+| `ablauf.py` (neu) | Prüfung der Bestätigung, Grenze 200 Kind-Tage, Teile zu 40, ungelesene Tage lesen und neu berechnen, kombinierte Aktion (erst abbestellen, nur bei voller Bestätigung bestellen), Guthabenschätzung (aus `dienst.py` und `app.js`) |
+| `regeln.py` | Zeitzone, Status, Frist, `essen_eintrag`, `ist_veraltet`, `MAX_PREIS_CENT` |
+| `konto.py`, `sim.py` | `MensaMaxKonto`, Simulator |
+| `schnittstellen.py` | Verträge für Speicher, Anmeldespeicher und App-Angaben |
+| `VERSION` | Versionsnummer und Änderungshinweis |
+
+App-spezifisch bleiben in LunchLoop `dienst.py`, `server.py`, `speicher.py`, `einstellungen.py`, `geheim.py`, `abruf.py`
+(Steuerung), Windows-Teile und `static/` (bis Paket 4). Die bisherigen Module werden zu dünnen Weiterleitungen, damit Importe und
+Tests ohne Funktionsverlust weiterlaufen.
+
+### 5.2 Schnittstellen
+
+- **App-Angaben** (`App`): Name in Texten („LunchLoop“/„homebase“), Präfix der Markierungen (`data-lunchloop-…`), Text bei fehlendem
+  Kennwort, Wort für die Einrichtung („Kita“/„Betreuung“).
+- **Anbieter**: Anmeldeadresse und Standardmenü je Kind (heute `speicher.anbieter_parameter`). homebase liefert fest Mensahaus und
+  „Tagesessen Kita“ und bietet keine Menüwahl an (Entscheidung des Nutzers vom 20.12.2026). Der Kern muss deshalb ohne Menü je Tag
+  vollständig funktionieren: Ohne Angabe gilt das Standardmenü; ein abweichendes Menü je Tag lehnt homebase auf dem Server ab.
+- **Speicher** (Protokoll-Klasse): die Methoden, die Kern und Tests heute nutzen, u. a. `eine_transaktion`, `buchung_planen`,
+  `buchung_senden`, `buchung_setzen`, `buchungen`, `bestellanfrage_*`, `anfrage_*`, `mensamax_kennzeichen`, `daten`,
+  `essen_speichern`, `seitencheck_*`, `frist_gemeldet`, `aufraeumen`. Beide Apps behalten ihre eigene Datenbank.
+- **Anmeldespeicher**: `lesen(name)`, Fehlerklasse aus dem Kern.
+- **Plan-Haken**: `tag_einordnen(kind, datum) -> (bestellbar, grund)`. LunchLoop: Wochentage; homebase: Familienplan und
+  Ausnahmen. Hinweise wie „Abholung klären“ bleiben in homebase.
+
+### 5.3 Einbindung, Versionen, Tests und Updates
+
+- **Version**: Der Kern trägt eine Versionsnummer (`VERSION`). Jede Änderung im Kern erhöht sie und nennt die Änderung.
+  Freigegeben wird ein Stand durch einen Git-Tag `kern-vX.Y.Z` in LunchLoop.
+- **Gemeinsame Tests**: `tests/kern/` in LunchLoop (Simulator, erfundene Seiten, zwei Kinder). Dazu Vertragstests für den
+  Speicher, die jede App gegen ihre eigene Speicherklasse ausführt.
+- **homebase**: Kopie des Kernordners unter `homebase/bestellkern/` samt `tests/kern/` und `LICENSE`-Hinweis (MIT). Ein Skript
+  `scripts/kern_abgleich.py` übernimmt einen freigegebenen Tag (`--uebernehmen kern-vX.Y.Z`) und prüft in jeder QA, dass die Dateien
+  byte-gleich zum eingetragenen Stand sind. Ein wöchentlicher Lauf meldet neuere Tags, ohne zu aktualisieren. Keine Downloads zur
+  Laufzeit, keine neue Abhängigkeit.
+- **Update**: Änderung in LunchLoop per PR → QA beider Apps → Tag → PR in homebase mit `kern_abgleich.py --uebernehmen`, eigener QA
+  und Review → Merge durch den Nutzer. homebase geht nach dem Merge automatisch in Betrieb (ADR 0006); daher nie ohne grüne
+  Browsertests.
+
+### 5.4 Daten und offene Buchungen
+
+- homebase ergänzt beim Start `abruf_essen.menues` und `buchungen.menue` (wie LunchLoop, `ALTER TABLE` ohne Datenverlust).
+- Offene Einträge ohne Menü gelten als Standardmenü (schon heute so im Kern: `buchung.get("menue") or standard`).
+- Gespeicherte Abrufe ohne `menues` liefern leere `angebote`; Abbestellungen mit gespeichertem Menü bleiben dann offen, bis ein
+  neuer Abruf sie belegt. Nie wird aus einem alten Stand ein Erfolg.
+- Anfragekennungen, Aktionsprotokoll und Automatik-Kennungen (`auto-JJJJ-MM-TT`) behalten Form und Bedeutung.
+
+### 5.5 Rückweg
+
+- Vor jedem Wechsel: Buchen anhalten (`HOMEBASE_BUCHEN` aus, Automatik aus), offene Aufträge klären lassen, dann wechseln.
+- Erste Umstellung (Paket 3): Für den bisherigen homebase-Code gibt es keinen älteren Kerntag, und er verträgt die neuen Spalten
+  nicht ohne Weiteres: `speicher.essen_speichern` schreibt `abruf_essen` ohne Spaltenliste (acht Werte), nach
+  `ALTER TABLE abruf_essen ADD COLUMN menues TEXT` scheitert jeder neue Abruf („9 columns but 8 values“). Deshalb geht Paket 3 ein
+  kleiner homebase-PR voraus (**Rückfallstand**): Alle Schreibzugriffe auf `abruf_essen` und `buchungen` nennen ihre Spalten
+  ausdrücklich, sonst ändert sich nichts. Dieser Stand ist gemergt und als Image (`:main-JJJJMMTT-<commit>`) veröffentlicht, bevor
+  Paket 3 beginnt; er ist der Rückweg der ersten Umstellung.
+- Spätere Kernversionen: Die vorherige Kernversion bleibt als Tag verfügbar. Der Rückweg in homebase ist ein PR mit
+  `kern_abgleich.py --uebernehmen <alter Tag>`.
+- Rückwegtest (Paket 3, danach bei jeder Schemaänderung): Datenbank mit dem neuen Stand migrieren, dann mit dem Rückfallstand bzw.
+  der vorherigen Kernversion einen neuen Simulatorabruf speichern und wieder lesen, offene Aufträge klären. Geprüft wird, dass die
+  Datenbank lesbar bleibt, der Abruf gespeichert wird und keine Buchung wiederholt wird.
+- Oberfläche (Paket 5): Schalter `HOMEBASE_ESSEN_NEU`, standardmäßig aus. Die alte Ansicht bleibt bis Paket 6 erreichbar.
+
+### 5.6 Pakete, Abhängigkeiten und Risiken
+
+| Paket | Inhalt | Hängt ab von | Hauptrisiko und Gegenmaßnahme |
+|---|---|---|---|
+| 2 · Kern bündeln (LunchLoop) | Ordner `bestellkern/`, Schnittstellen 5.2, `ablauf.py` mit serverseitigem Lesen vor dem Bestellen und kombinierter Aktion, Oberfläche ruft nur noch den Server, gemeinsame Tests, Import-Prüfung | Paket 1 | Verhaltensänderung beim Verschieben: alle bestehenden Tests bleiben unverändert grün, neue Tests für `ablauf.py` (40/41 Essen, 200/201 Kind-Tage, Preisänderung nach dem Lesen, Abbruch, Teilerfolg, kombiniert) |
+| 3 · homebase umstellen | Kern übernehmen (5.3), Module aus 3.2 ersetzen, Familienplan als Plan-Haken, Schema ergänzen, `FAMILIENALLTAG-REGELN.md`, `DEVELOPMENT_GUIDELINES.md` Abschnitt 3 und `docs/mensamax-buchen.md` anpassen, Release-Notiz „anderes Menü zählt als bestellt“; keine Menüwahl, Server lehnt ein Menü je Tag ab | Paket 2 (Tag `kern-v1.0.0`) und Rückfallstand (5.5) | Läuft nach dem Merge sofort auf dem Server: vorher Buchen aus, Probelauf im Beispielbetrieb, Rückweg 5.5 erproben |
+| 4 · Oberfläche herauslösen (LunchLoop) | Tafel, Auswahl, Vorschau, Ergebnis, Zwölf-Wochen-Übersicht aus `app.js` in `static/bestellung/` mit eigenem Zustand; Farben und Schrift über CSS-Variablen der App; Planhinweise als Zusatzfeld; Menüwahl als abschaltbarer Teil (homebase ohne Menüwahl) | Paket 2 | Bedienung von LunchLoop ändert sich unbemerkt: bestehende Browsertests unverändert grün, Screenshots Handy und PC |
+| 5 · homebase anbinden | neue Essen-Ansicht hinter `HOMEBASE_ESSEN_NEU` ohne Menüwahl (Menükürzel und „anderes Menü“ werden nur angezeigt), Rücksprung zu Heute/Tag/Woche, Rollen (Küchentablet ohne private Gründe), Vergleich alt/neu mit gleichen Daten | Pakete 3 und 4 | Rechte: Server liefert nur freigegebene Felder; Tests je Rolle |
+| 6 · Freigeben, Doppeltes entfernen | Probelauf beider Apps am Simulator, externe Änderungen im Bestandsvergleich, Rückweg erproben, alte Ansicht und alte Module entfernen, `homebase_vergleich.py` und Herkunftsvermerke entfernen | Paket 5 und Erprobung durch den Nutzer | Zu frühes Entfernen: erst nach Freigabe des Nutzers |
+
+Pakete 3 und 4 können nach Paket 2 parallel laufen. Gemeinsam für alle Pakete: nur Simulator und erfundene Daten, eine buchende
+Installation je MensaMax-Konto, Abnahmefälle aus dem Konzept (Abschnitt „Sechs Arbeitspakete“).
+
+## 6. Offene Punkte für den Nutzer
+
+- Name des Kernordners (`bestellkern`) und Form der Freigabe (Tag `kern-vX.Y.Z`) bestätigen.
+- In homebase bleibt bis Paket 3 die strengere Regel „anderes Menü = Stand unbekannt“.
+- Entschieden am 20.12.2026: homebase braucht keine Bestellung anderer Gerichte. Es bestellt nur „Tagesessen Kita“; die Menüwahl
+  je Kind und je Tag bleibt LunchLoop vorbehalten. Ein anderswo bestelltes Menü erkennt homebase nach Paket 3 trotzdem als
+  „bestellt“ (Leseregel des Konzepts), bietet dort aber kein Ändern des Menüs an.

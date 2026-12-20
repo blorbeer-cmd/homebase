@@ -1,5 +1,7 @@
 # Konzept für homebase
 
+**Entscheidung vom 20.12.2026** · [Gemeinsamer Bestellprozess von Homebase und LunchLoop](docs/gemeinsamer-bestellprozess.md). LunchLoop ist die fachliche Vorlage. Zuerst wird der Kern zusammengeführt, danach die Oberfläche. Frühere Überlegungen zur Aufteilung sind damit entschieden.
+
 **Diskussionsentwurf vom 30. November 2026.** Die Familie soll morgens auf einem Bildschirm erkennen, wer wann welches Kind abholt, ob das Mittagessen geregelt ist und was heute geklärt werden muss. Beide Eltern sollen die wichtigsten Aufgaben auch allein und bei einem Ausfall der Zentrale erledigen können.
 
 Für den Review gehören zum Konzept die [Regeln für Kita, Essen und Betreuung](FAMILIENALLTAG-REGELN.md), die [Designvorgaben](DESIGN.md) und der [klickbare Entwurf](design/homebase.html). Der [Auftrag für Claude Code](CLAUDE.md) beschreibt, worauf der Review eingehen soll und wann die Umsetzung beginnt.

@@ -1,6 +1,15 @@
-# Aktueller Auftrag: MensaMax-Grenze von acht auf zwölf Wochen anheben
+# Aktueller Auftrag: Bestellprozess angleichen (Arbeitspaket 1)
 
-**Auftrag vom 17.12.2026, abends** (Nutzer: „Wie melde ich die Kernänderung?“, „Ja“ zum homebase-PR; Rückmeldung aus LunchLoop PR #19): LunchLoop zeigt, liest und bestellt jetzt bis zu zwölf Wochen im Voraus. Dieselbe Grenze gilt künftig im MensaMax-Kern von homebase: `abruf.MENSAMAX_MAX_WOCHEN_VORAUS` 8 → 12 (Abruf „MensaMax abrufen“ bis 13 Wochen), `automatik.WOCHEN_MAX` 8 → 12 („Wie weit im Voraus“ 1 bis 12), `buchen.offene_wochen` bis zwölf Wochen, Auswahlfelder in der Oberfläche. Wochen, die MensaMax noch nicht zeigt, bleiben „Stand unbekannt“ und werden nie bestellt. Nur Simulator und erfundene Daten, kein Zugriff auf echte Konten. Abschluss als Draft-PR.
+**20.12.2026** · Erstes der sechs Arbeitspakete aus dem [gemeinsamen Bestellprozess](docs/gemeinsamer-bestellprozess.md): Unterschiede
+zwischen homebase und LunchLoop vollständig analysieren und bereinigen. In homebase ändert sich dabei kein Code: Alle homebase-eigenen
+Funktionen und Schutzmechanismen bleiben, Korrekturen gehen nach LunchLoop (LunchLoop PR aus demselben Auftrag). Verbleibende
+Unterschiede mit Grund und der technische Plan für die Pakete 2 bis 6 stehen in [`docs/bestellkern-abgleich.md`](docs/bestellkern-abgleich.md)
+(wortgleich in LunchLoop). Nur Simulator und erfundene Daten.
+
+**Nachtrag 20.12.2026** (Nutzer: „Ja, mache das.“): Die zwei Korrekturen aus dem Review von LunchLoop #37 gelten auch für homebase und
+werden hier übernommen: Die Klick-Diagnose nennt Skript- und Konsolenfehler der Seite nur als Fehlerart aus einer festen Liste und zählt
+gesendete Anfragen auch ohne Antwort; die Löschfrist entfernt Zeilen und Ergebnis eines Auftrags nur gemeinsam, wenn keine Zeile mehr offen
+ist und seine letzte Änderung älter als ein Jahr ist (zweite Review-Runde von LunchLoop #37).
 
 ## Frühere Aufträge
 
