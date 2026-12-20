@@ -44,9 +44,17 @@ selbst weiterentwickelt hat, noch Dateien ohne Vermerk, noch Logik außerhalb de
 |---|---|---|
 | MensaMax-Anbindung | Die Diagnose nach einem Klick ohne erkennbare Wirkung (homebase PR #53: aufgerufene Klickskripte, Anfragen der Seite mit Seitenname und Status, Skriptfehler) fehlte in LunchLoop. | `mensamax.py` jetzt bis auf Menüwahl und Wortwahl gleich; zwei Browsertests aus homebase |
 | Speicherung | homebase löscht gelesene Stände, Protokoll, Hinweise und abgeschlossene Aufträge nach einem Jahr. LunchLoop behielt alles unbegrenzt. | `Speicher.aufraeumen`, höchstens einmal je Stunde beim Klären; offene Aufträge bleiben immer |
-| Buchungsweg | homebase lässt die MensaMax-Zuordnung eines Kindes nicht ändern, solange ein Auftrag für dieses Kind läuft. LunchLoop erlaubte es; der laufende Auftrag brach dann die übrigen Tage mit „Konto geändert“ ab. | `Dienst.kind_speichern` antwortet mit 409, solange das Kind bestellt wird; gilt auch für das Standardmenü, weil es in LunchLoop zur Quelle gehört |
+| Buchungsweg | homebase lässt die MensaMax-Zuordnung eines Kindes nicht ändern, solange ein Auftrag für dieses Kind läuft. LunchLoop erlaubte es; der laufende Auftrag brach dann die übrigen Tage mit „Konto geändert“ ab. | `Dienst.kind_speichern` antwortet mit 409, solange das Kind bestellt wird; gilt auch für das Standardmenü, weil es in LunchLoop zur Quelle gehört. Vor dem Klick zählen nur Adresse und Menü des betroffenen Kindes; Adresse und Standardmenü der Einstellungen sind während jeder laufenden Bestellung gesperrt (Review LunchLoop #37, nur LunchLoop: homebase hat keine Menüwahl) |
 | Klärung offener Aufträge | Zwei Schutzregeln waren in LunchLoop nicht durch Tests gesichert: laufende Aufträge erst nach den offenen Zeilen lesen; Zeile und Ergebnis gemeinsam speichern. | Regressionstests ergänzt |
 | Vergleichsskript | `seitencheck.py` und `bestandsvergleich.py` sind in LunchLoop entstanden und wurden von homebase übernommen. Sie hatten keinen Vermerk, Änderungen in homebase blieben unbemerkt. | neuer Vermerk „Gegenstück“, das Skript vergleicht ihn wie „Herkunft“ |
+
+### 3.1a Korrekturen aus dem Review, in beiden Apps gleich (LunchLoop #37, homebase #60)
+
+| Bereich | Schwäche in beiden Apps | Korrektur |
+|---|---|---|
+| Klick-Diagnose | Skript- und Konsolenfehler der Seite gingen als bereinigter freier Text in den Grund und damit in Protokoll und Auftragsergebnis; der Text kann Namen oder Beträge der Portalseite enthalten (P1). | nur eine Fehlerart aus fester Liste wie `TypeError` oder `ReferenceError`, sonst „Fehler ohne bekannte Art“; kein Wort aus dem Text der Seite (`_fehlerart`) |
+| Löschfrist | Abgeschlossene Zeilen eines Auftrags wurden einzeln gelöscht, auch wenn eine andere Zeile noch offen war; `klaeren` verlor dann bestätigte Tage im Ergebnis (P2). | Zeilen und Ergebnis eines Auftrags werden nur gemeinsam gelöscht, wenn keine Zeile mehr offen ist und seine letzte Änderung (auch eine späte Klärung) älter als ein Jahr ist |
+| Klick-Diagnose | Eine gesendete Anfrage ohne Antwort bis zum Ende der Beobachtung erschien als „keine Anfrage“ (P2). | jede Anfrage zählt ab dem Senden („ohne Antwort“), Antwort oder Fehler ersetzen den Eintrag |
 
 ### 3.2 LunchLoop ist weiter (homebase übernimmt es mit dem gemeinsamen Kern in Paket 3)
 
