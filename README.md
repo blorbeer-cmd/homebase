@@ -9,6 +9,8 @@ ADR 0005).
 per Docker startbar ([docs/etappe-a.md](docs/etappe-a.md)). Der frühere Arbeitstitel war
 „Familienagenda“.
 
+[Gemeinsamer Bestellprozess von Homebase und LunchLoop](docs/gemeinsamer-bestellprozess.md) · Zielbild und geplante Umsetzung in sechs Schritten.
+
 ## Inhalt
 
 | Datei | Inhalt |
