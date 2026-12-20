@@ -877,13 +877,14 @@ class Portal:
                 if b is None or anfrage.resource_type not in ("document", "xhr", "fetch"):
                     return
                 eintrag = f"{anfrage.method} {_seitenname(anfrage.url)} ({ausgang})"
-                stelle = None if gestartet else b["offen"].pop(id(anfrage), None)
-                if stelle is not None:
-                    b["anfragen"][stelle] = eintrag
-                elif len(b["anfragen"]) < 8:
-                    b["anfragen"].append(eintrag)
-                    if gestartet:
+                if gestartet:
+                    if len(b["anfragen"]) < 8:
+                        b["anfragen"].append(eintrag)
                         b["offen"][id(anfrage)] = len(b["anfragen"]) - 1
+                elif (stelle := b["offen"].pop(id(anfrage), None)) is not None:
+                    b["anfragen"][stelle] = eintrag
+                # Antworten und Fehlschläge zählen nur für eine Anfrage, deren Start in dieser Beobachtung erfasst wurde: eine
+                # verspätete Antwort auf einen früheren Klick erscheint nie beim folgenden Klick (Review homebase PR #60).
             except Exception:  # noqa: BLE001 - reine Diagnose
                 pass
 

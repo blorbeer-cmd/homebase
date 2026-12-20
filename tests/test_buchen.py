@@ -1737,6 +1737,28 @@ class KlickablaufImBrowser(unittest.TestCase):
         self.assertNotIn("keine Anfrage", grund)
         self.assertEqual(portal.bestellt, {MONTAG})
 
+    def test_verspaetete_antwort_bleibt_beim_eigenen_klick(self):
+        # Review homebase PR #60 (P2): Die Antwort auf den Montags-POST kommt erst, während der Dienstag beobachtet wird. Sie darf in der Meldung
+        # des Dienstags nicht als Antwort erscheinen; der Dienstag nennt nur seine eigene, noch offene Anfrage.
+        portal = self.portal(bestellt={MONTAG, DIENSTAG})
+        wartend = []
+
+        def antworten(route):
+            if wartend:  # zweite Anfrage (Dienstag): jetzt erst die erste beantworten, die zweite bleibt offen
+                wartend.pop().fulfill(status=201, body="ok", headers={"Access-Control-Allow-Origin": "*"})
+            else:
+                wartend.append(route)
+
+        portal.page.route("https://mensa.test/**", antworten)
+        portal.ablehnen = {MONTAG, DIENSTAG}
+        portal.anfrage_nach_klick = True
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380, DIENSTAG: 380}, "abbestellen")
+        dienstag = ergebnis["tage"][DIENSTAG]["grund"]
+        self.assertIn("Anfragen der Seite danach: POST PlanForm.aspx (ohne Antwort).", dienstag)
+        self.assertNotIn("201", dienstag)
+        self.assertEqual(portal.bestellt, {MONTAG, DIENSTAG})
+
     def test_skriptfehler_stehen_nur_als_datenfreie_fehlerart_in_der_meldung(self):
         # Review LunchLoop PR #37 (P1): Der Grund landet in Protokoll und Auftragsergebnis. Freier Text der Portalseite (Namen, Beträge) aus Skript-
         # oder Konsolenfehlern darf dort nie stehen, nur die Fehlerart.
