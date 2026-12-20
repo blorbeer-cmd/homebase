@@ -407,15 +407,17 @@ _FEHLERARTEN = ("ReferenceError", "TypeError", "SyntaxError", "RangeError", "URI
 
 
 def _fehlerart(text: str, art: str | None = None) -> str:
-    """Datenfreie Kategorie eines Skript- oder Konsolenfehlers der Seite: Fehlerart aus einer festen Liste und bei einem fehlenden
-    Namen nur dessen Bezeichner (wie bei den Klickskripten). Freier Text der Portalseite (Namen, Beträge, Meldungen) wird nie
-    übernommen, weil der Grund in Protokoll und Auftragsergebnis gespeichert wird."""
+    """Datenfreie Kategorie eines Skript- oder Konsolenfehlers der Seite: nur eine Fehlerart aus der festen Liste. Freier Text der
+    Portalseite (Namen, Beträge, Meldungen, auch einzelne Wörter) wird nie übernommen, weil der Grund in Protokoll und
+    Auftragsergebnis gespeichert wird (Review LunchLoop PR #37)."""
+    if art in _FEHLERARTEN:
+        return art
     text = " ".join(str(text or "").split())
-    if m := re.search(r"\b([A-Za-z_$][\w$]{0,40}) is not defined\b", text):
-        return f"{m.group(1)} is not defined"
-    for kandidat in (art, *re.findall(r"\b([A-Za-z]+(?:Error|Exception))\b", text)):
+    for kandidat in re.findall(r"\b([A-Za-z]+(?:Error|Exception))\b", text):
         if kandidat in _FEHLERARTEN:
             return kandidat
+    if re.search(r"\bis not defined\b", text):
+        return "ReferenceError"
     return "Fehler ohne bekannte Art"
 
 
@@ -867,23 +869,32 @@ class Portal:
         beobachtet: dict[date, dict] = {}  # je Tag: Klickskripte, Anfragen und Skriptfehler nach dem Klick (Diagnose)
         beobachtung: list[dict | None] = [None]  # Eintrag des Klicks, der gerade beobachtet wird
 
-        def antwort_merken(antwort) -> None:
+        def anfrage_eintragen(anfrage, ausgang: str, gestartet: bool = False) -> None:
+            # Jede gesendete Anfrage zählt schon beim Start („ohne Antwort“); Antwort oder endgültiger Fehler ersetzen den Eintrag
+            # (Review LunchLoop PR #37: eine hängende Anfrage ist nicht „keine Anfrage“).
             b = beobachtung[0]
             try:
-                if b is None or len(b["anfragen"]) >= 8 or antwort.request.resource_type not in ("document", "xhr", "fetch"):
+                if b is None or anfrage.resource_type not in ("document", "xhr", "fetch"):
                     return
-                b["anfragen"].append(f"{antwort.request.method} {_seitenname(antwort.url)} ({antwort.status})")
+                eintrag = f"{anfrage.method} {_seitenname(anfrage.url)} ({ausgang})"
+                stelle = None if gestartet else b["offen"].pop(id(anfrage), None)
+                if stelle is not None:
+                    b["anfragen"][stelle] = eintrag
+                elif len(b["anfragen"]) < 8:
+                    b["anfragen"].append(eintrag)
+                    if gestartet:
+                        b["offen"][id(anfrage)] = len(b["anfragen"]) - 1
+            except Exception:  # noqa: BLE001 - reine Diagnose
+                pass
+
+        def antwort_merken(antwort) -> None:
+            try:
+                anfrage_eintragen(antwort.request, str(antwort.status))
             except Exception:  # noqa: BLE001 - reine Diagnose
                 pass
 
         def anfrage_gescheitert(anfrage) -> None:
-            b = beobachtung[0]
-            try:
-                if b is None or len(b["anfragen"]) >= 8 or anfrage.resource_type not in ("document", "xhr", "fetch"):
-                    return
-                b["anfragen"].append(f"{anfrage.method} {_seitenname(anfrage.url)} (gescheitert)")
-            except Exception:  # noqa: BLE001 - reine Diagnose
-                pass
+            anfrage_eintragen(anfrage, "gescheitert")
 
         def fehler_merken(text, art=None) -> None:
             b = beobachtung[0]
@@ -911,6 +922,7 @@ class Portal:
                     navigationen[0] += 1
             except Exception:  # noqa: BLE001 - ohne Zählung wird nur kürzer gewartet
                 pass
+            anfrage_eintragen(anfrage, "ohne Antwort", gestartet=True)
 
         lauscher = (("response", antwort_merken), ("requestfailed", anfrage_gescheitert), ("pageerror", skriptfehler),
                     ("console", konsole), ("request", anfrage_zaehlen))
@@ -1015,7 +1027,7 @@ class Portal:
                         aufrufer = _aufrufer_text(knopf.evaluate(_AUFRUFER, timeout=1000))
                     except Exception:  # noqa: BLE001 - reine Diagnose
                         aufrufer = ""
-                    beobachtet[tag] = beobachtung[0] = {"aufrufer": aufrufer, "anfragen": [], "fehler": []}
+                    beobachtet[tag] = beobachtung[0] = {"aufrufer": aufrufer, "anfragen": [], "offen": {}, "fehler": []}
                     try:  # Markiert die Zelle der alten Seite: Erst wenn sie verschwunden ist, ist ein Neuladen fertig.
                         knopf.evaluate(_KLICK_MARKIEREN, timeout=1000)
                     except Exception:  # noqa: BLE001 - ohne Markierung wird nur nicht auf das Neuladen gewartet
