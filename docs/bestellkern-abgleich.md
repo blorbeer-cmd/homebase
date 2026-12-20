@@ -164,9 +164,17 @@ Tests ohne Funktionsverlust weiterlaufen.
 ### 5.5 Rückweg
 
 - Vor jedem Wechsel: Buchen anhalten (`HOMEBASE_BUCHEN` aus, Automatik aus), offene Aufträge klären lassen, dann wechseln.
-- Kern: Die vorherige Kernversion bleibt als Tag verfügbar. Der Rückweg in homebase ist ein PR mit `kern_abgleich.py
-  --uebernehmen <alter Tag>`. Die neuen Spalten stören eine ältere Version nicht (sie liest sie nicht). Ein Test prüft, dass die
-  Datenbank nach Hin- und Rückweg lesbar ist und keine Buchung wiederholt wird.
+- Erste Umstellung (Paket 3): Für den bisherigen homebase-Code gibt es keinen älteren Kerntag, und er verträgt die neuen Spalten
+  nicht ohne Weiteres: `speicher.essen_speichern` schreibt `abruf_essen` ohne Spaltenliste (acht Werte), nach
+  `ALTER TABLE abruf_essen ADD COLUMN menues TEXT` scheitert jeder neue Abruf („9 columns but 8 values“). Deshalb geht Paket 3 ein
+  kleiner homebase-PR voraus (**Rückfallstand**): Alle Schreibzugriffe auf `abruf_essen` und `buchungen` nennen ihre Spalten
+  ausdrücklich, sonst ändert sich nichts. Dieser Stand ist gemergt und als Image (`:main-JJJJMMTT-<commit>`) veröffentlicht, bevor
+  Paket 3 beginnt; er ist der Rückweg der ersten Umstellung.
+- Spätere Kernversionen: Die vorherige Kernversion bleibt als Tag verfügbar. Der Rückweg in homebase ist ein PR mit
+  `kern_abgleich.py --uebernehmen <alter Tag>`.
+- Rückwegtest (Paket 3, danach bei jeder Schemaänderung): Datenbank mit dem neuen Stand migrieren, dann mit dem Rückfallstand bzw.
+  der vorherigen Kernversion einen neuen Simulatorabruf speichern und wieder lesen, offene Aufträge klären. Geprüft wird, dass die
+  Datenbank lesbar bleibt, der Abruf gespeichert wird und keine Buchung wiederholt wird.
 - Oberfläche (Paket 5): Schalter `HOMEBASE_ESSEN_NEU`, standardmäßig aus. Die alte Ansicht bleibt bis Paket 6 erreichbar.
 
 ### 5.6 Pakete, Abhängigkeiten und Risiken
@@ -174,7 +182,7 @@ Tests ohne Funktionsverlust weiterlaufen.
 | Paket | Inhalt | Hängt ab von | Hauptrisiko und Gegenmaßnahme |
 |---|---|---|---|
 | 2 · Kern bündeln (LunchLoop) | Ordner `bestellkern/`, Schnittstellen 5.2, `ablauf.py` mit serverseitigem Lesen vor dem Bestellen und kombinierter Aktion, Oberfläche ruft nur noch den Server, gemeinsame Tests, Import-Prüfung | Paket 1 | Verhaltensänderung beim Verschieben: alle bestehenden Tests bleiben unverändert grün, neue Tests für `ablauf.py` (40/41 Essen, 200/201 Kind-Tage, Preisänderung nach dem Lesen, Abbruch, Teilerfolg, kombiniert) |
-| 3 · homebase umstellen | Kern übernehmen (5.3), Module aus 3.2 ersetzen, Familienplan als Plan-Haken, Schema ergänzen, `FAMILIENALLTAG-REGELN.md`, `DEVELOPMENT_GUIDELINES.md` Abschnitt 3 und `docs/mensamax-buchen.md` anpassen, Release-Notiz „anderes Menü zählt als bestellt“; keine Menüwahl, Server lehnt ein Menü je Tag ab | Paket 2 (Tag `kern-v1.0.0`) | Läuft nach dem Merge sofort auf dem Server: vorher Buchen aus, Probelauf im Beispielbetrieb, Rückweg 5.5 erproben |
+| 3 · homebase umstellen | Kern übernehmen (5.3), Module aus 3.2 ersetzen, Familienplan als Plan-Haken, Schema ergänzen, `FAMILIENALLTAG-REGELN.md`, `DEVELOPMENT_GUIDELINES.md` Abschnitt 3 und `docs/mensamax-buchen.md` anpassen, Release-Notiz „anderes Menü zählt als bestellt“; keine Menüwahl, Server lehnt ein Menü je Tag ab | Paket 2 (Tag `kern-v1.0.0`) und Rückfallstand (5.5) | Läuft nach dem Merge sofort auf dem Server: vorher Buchen aus, Probelauf im Beispielbetrieb, Rückweg 5.5 erproben |
 | 4 · Oberfläche herauslösen (LunchLoop) | Tafel, Auswahl, Vorschau, Ergebnis, Zwölf-Wochen-Übersicht aus `app.js` in `static/bestellung/` mit eigenem Zustand; Farben und Schrift über CSS-Variablen der App; Planhinweise als Zusatzfeld; Menüwahl als abschaltbarer Teil (homebase ohne Menüwahl) | Paket 2 | Bedienung von LunchLoop ändert sich unbemerkt: bestehende Browsertests unverändert grün, Screenshots Handy und PC |
 | 5 · homebase anbinden | neue Essen-Ansicht hinter `HOMEBASE_ESSEN_NEU` ohne Menüwahl (Menükürzel und „anderes Menü“ werden nur angezeigt), Rücksprung zu Heute/Tag/Woche, Rollen (Küchentablet ohne private Gründe), Vergleich alt/neu mit gleichen Daten | Pakete 3 und 4 | Rechte: Server liefert nur freigegebene Felder; Tests je Rolle |
 | 6 · Freigeben, Doppeltes entfernen | Probelauf beider Apps am Simulator, externe Änderungen im Bestandsvergleich, Rückweg erproben, alte Ansicht und alte Module entfernen, `homebase_vergleich.py` und Herkunftsvermerke entfernen | Paket 5 und Erprobung durch den Nutzer | Zu frühes Entfernen: erst nach Freigabe des Nutzers |
