@@ -215,8 +215,14 @@ Bestellablauf im Dienst. homebase bleibt bis Paket 3 unverändert. Abweichungen 
 
 Neue Server-Wege in LunchLoop: `POST /api/bestellen` mit `lesen` (erst lesen, dann bestellen; Antwort 409 mit `neu_bestaetigen`,
 wenn erst eine neue Vorschau bestätigt werden muss), `POST /api/bestellen/beides` (Kennungen `<Kennung>-ab` und `<Kennung>-be`),
-`POST /api/bestellen/lesen-abbrechen`. Schließt die Familie das Fenster, während gelesen wird, bricht das Lesen ab und es wird
-nichts gesendet. Hat das Bestellen schon begonnen, läuft es zu Ende; das Ergebnis erscheint dann als Hinweis.
+`POST /api/bestellen/abbrechen`.
+
+Abbrechen eines laufenden Auftrags (Entscheidung des Nutzers vom 20.12.2026): Schließen des Fensters oder der App bricht nichts
+ab; der Auftrag läuft zu Ende, und das Ergebnis erscheint als Hinweis. Abbrechen geht nur ausdrücklich mit „Bestellung
+abbrechen“ (`POST /api/bestellen/abbrechen`, auch für beide Teile der kombinierten Aktion). Während des Lesens wird dann nichts
+gesendet. Beim Senden bleiben schon gesendete Tage bestehen; jeder weitere Tag bekommt vor seinem Klick den Grund
+`ablauf.ABGEBROCHEN_GRUND` und wird nicht gesendet, der Bestellteil der kombinierten Aktion entfällt. Das Ergebnis ist der Bericht.
+Ein noch nicht eingetroffener Auftrag wird verworfen und sendet nie. homebase übernimmt den Abbruch in Paket 3.
 
 ## 6. Offene Punkte für den Nutzer
 
