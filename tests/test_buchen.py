@@ -2690,6 +2690,34 @@ class OberflaecheBuchen(BuchenBasis):
         self.assertEqual(fenster.get_by_text(re.compile("Keine lesbare Rückmeldung")).count(), 0)
         self.assertEqual(self.anbieter.bestellt, set())
 
+    def test_schnellzugriff_nennt_einen_inzwischen_bestellten_tag(self):
+        if not self.BUCHEN:
+            self.skipTest("nur mit eingeschaltetem Buchen")
+        # Review des Nutzers (Codex, P2): Nach dem Öffnen der Bestätigung direkt in MensaMax bestellt. Der Kern führt den Tag als
+        # „übersprungen“; der Schnellzugriff nennt ihn mit Grund statt einer leeren Liste.
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/tag/2026-12-04")
+        seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember: Nicht bestellt")).click()
+        seite.get_by_role("dialog", name="Anna · Freitag, 4. Dezember").get_by_role("button", name="Essen für Anna bestellen").click()
+        fenster = seite.get_by_role("dialog", name="Bestellen · Freitag, 4. Dezember")
+        knopf = fenster.get_by_role("button", name="Bestellen", exact=True)
+        knopf.wait_for()
+        self.anbieter.bestellt.add(("anna", FREITAG))
+        knopf.click()
+        fenster.get_by_text("– Anna: Übersprungen – schon bestellt").wait_for()
+        self.assertEqual(self.anbieter.gesendet, [])
+        # Derselbe Fall im Tagesdialog (Tag bearbeiten) für Ben: „Übersprungen“ statt „Nicht gebucht: –“.
+        seite.keyboard.press("Escape")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 4. Dezember")
+        dialog.locator(".schnell > li", has_text="Ben: Nicht bestellt").get_by_role("button", name="Bestellen", exact=True).click()
+        jetzt = dialog.get_by_role("button", name="Jetzt bestellen")
+        jetzt.wait_for()
+        self.anbieter.bestellt.add(("ben", FREITAG))
+        jetzt.click()
+        dialog.get_by_text("– Übersprungen: schon bestellt").wait_for()
+        self.assertEqual(self.anbieter.gesendet, [])
+
     def zu_alt(self):
         """Der gespeicherte Stand gilt danach als zu alt (Stand unbekannt), ohne dass der Tag vergeht."""
         status, _ = self.api("PUT", "/api/einstellungen", {"mensamax_max_alter_stunden": 1})

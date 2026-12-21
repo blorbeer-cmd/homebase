@@ -2974,8 +2974,11 @@ function essenAuftragBeginnen() {
 function einzelRueckmeldung(e, aktion) {
   const ok = aktion === "bestellen" ? "Gebucht" : "Abbestellt";
   const nein = aktion === "bestellen" ? "Nicht gebucht" : "Nicht abbestellt";
+  // Paket 3: „Stand unbekannt“ zählt wie unklar; beim Klick schon bestellte Tage führt der Kern als „übersprungen“.
+  const unklar = [...e.unklar, ...(e.stand_unbekannt ?? [])];
   return e.gebucht.length ? `✓ ${ok}${e.simulation === false ? " (von MensaMax bestätigt)" : " (Simulation)"}`
-    : e.unklar.length ? `? Unklar: ${e.unklar[0].grund}` : `✕ ${nein}: ${e.nicht_gebucht[0]?.grund || "–"}`;
+    : unklar.length ? `? Unklar: ${unklar[0].grund}`
+      : e.uebersprungen?.length ? `– Übersprungen: ${e.uebersprungen[0].grund}` : `✕ ${nein}: ${e.nicht_gebucht[0]?.grund || "–"}`;
 }
 
 function essenAuftragBeenden(auftrag) {
@@ -5657,7 +5660,8 @@ async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, 
     const zeilen = [
       ...e.gebucht.map((z) => el("li", { class: "ok" }, `✓ ${z.name}: ${ok}${e.simulation === false ? "" : e.simulation ? " (Simulation)" : ""}${zusatz}`)),
       ...e.nicht_gebucht.map((z) => el("li", { class: "problem" }, `✕ ${z.name}: ${ab ? "Nicht abbestellt" : "Nicht bestellt"} – ${z.grund || "–"}${zusatz}`)),
-      ...e.unklar.map((z) => el("li", { class: "problem" }, `? ${z.name}: ${z.grund || "Stand unklar"}${zusatz}`)),
+      ...[...e.unklar, ...(e.stand_unbekannt ?? [])].map((z) => el("li", { class: "problem" }, `? ${z.name}: ${z.grund || "Stand unklar"}${zusatz}`)),
+      ...(e.uebersprungen ?? []).map((z) => el("li", {}, `– ${z.name}: Übersprungen – ${z.grund || "–"}${zusatz}`)),
     ];
     // Bestellfrist vorbei und homebase hat in MensaMax „Nein“ gewählt: erst nach eigener Bestätigung „Ja“ (nie automatisch).
     const fristKinder = ab && !trotz.length && nochmal ? [...new Set(e.nicht_gebucht.filter((z) => FRIST_NEIN.test(z.grund || "")).map((z) => z.kind))] : [];
