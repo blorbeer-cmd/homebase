@@ -29,7 +29,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import ansicht, daten as daten_modul, mensamax_sim, regeln, speicher as speicher_modul, zugang
 from . import abruf as abruf_modul, automatik as automatik_modul, buchen as buchen_modul, einrichten, familie as familie_modul, geheim as geheim_modul
-from .bestellkern import regeln as kern_regeln, steuerung
+from .bestellkern import ablauf as kern_ablauf, steuerung
 from .quellen import google_kalender, konfiguration, mensamax
 from .ansicht import ELTERN, FAMILIE
 from .regeln import Einstellungen
@@ -1209,11 +1209,18 @@ def bestaetigung_eingabe(eingabe) -> tuple[frozenset, int]:
     if "konto_stand" in b and (not isinstance(b["konto_stand"], str) or len(b["konto_stand"]) > 64):
         raise ValueError("Ungültige Bestätigung.")
     paare = set()
+    abbestellen = eingabe.get("aktion") == "abbestellen"
     for t in b["tage"]:
         # "preis_cent" (Einzelpreis der Vorschau, auch null) ist optional; im Lesebetrieb verlangt der Server ihn (bestaetigte_preise).
-        if not isinstance(t, dict) or not {"kind", "datum"} <= set(t) <= {"kind", "datum", "preis_cent"} \
-                or not all(isinstance(t[w], str) for w in ("kind", "datum")):
+        # "menue" nur beim Abbestellen: das bestellte Menü, das die Vorschau gezeigt hat (homebase bestellt selbst nie ein Menü).
+        if not isinstance(t, dict) or not {"kind", "datum"} <= set(t) <= {"kind", "datum", "preis_cent", "menue"} \
+                or not all(isinstance(t[w], str) for w in ("kind", "datum")) or ("menue" in t and not abbestellen):
             raise ValueError("Ungültige Bestätigung.")
+        if "menue" in t:
+            try:
+                kern_ablauf.menue_name(t["menue"])
+            except ValueError:
+                raise ValueError("Ungültige Bestätigung.") from None
         preis = t.get("preis_cent")
         if "preis_cent" in t and preis is not None and (not isinstance(preis, int) or isinstance(preis, bool) or not 0 <= preis <= 10_000_000):
             raise ValueError("Ungültige Bestätigung.")
@@ -1232,13 +1239,14 @@ def bestaetigte_preise(eingabe) -> dict | None:
     return {(t["kind"], t["datum"]): t["preis_cent"] for t in tage}
 
 
-def kern_eingabe(eingabe, daten: dict):
+def kern_eingabe(eingabe):
     """Bestätigung in der Form der Oberfläche von homebase (Einzelpreise in den Tagen) in die Form des Bestellkerns übersetzen
     (Aktion und Einzelpreise eigens). Die Form wird zuerst wie bisher geprüft. Eine Bestätigung schon in der Form des Kerns bleibt
     unverändert. Sie prüft der Kern selbst.
 
-    Abbestellen: Der Kern bindet das gelesene bestellte Menü an die Bestätigung. Die Oberfläche von homebase zeigt keine Menüs
-    (Paket 5); bis dahin gilt das zuletzt gelesene Menü des Tages (daten), wie bisher nur der Tag."""
+    Abbestellen: Der Kern bindet das bestellte Menü an die Bestätigung. Maßgeblich ist das Menü, das die Vorschau gezeigt hat und
+    die Oberfläche mit der Bestätigung zurückschickt, nie das inzwischen gelesene: Wurde das Menü seitdem in MensaMax gewechselt,
+    passt die Vorschau nicht mehr, und es wird nichts gesendet (neue Bestätigung nötig)."""
     if not isinstance(eingabe, dict) or not isinstance(eingabe.get("bestaetigt"), dict):
         return eingabe
     b = eingabe["bestaetigt"]
@@ -1248,15 +1256,7 @@ def kern_eingabe(eingabe, daten: dict):
     aktion = eingabe.get("aktion", "bestellen")
 
     def tag(t):
-        zeile = {"kind": t["kind"], "datum": t["datum"]}
-        if aktion == "abbestellen":
-            try:
-                eintrag = kern_regeln.essen_eintrag(daten, t["kind"], date.fromisoformat(t["datum"]))
-            except ValueError:
-                raise ValueError("Ungültige Bestätigung.") from None
-            if eintrag and isinstance(eintrag.get("bestellt_menue"), str) and eintrag["bestellt_menue"]:
-                zeile["menue"] = eintrag["bestellt_menue"]
-        return zeile
+        return {"kind": t["kind"], "datum": t["datum"], **({"menue": t["menue"]} if "menue" in t else {})}
     neu = {"tage": [tag(t) for t in b["tage"]], "summe_cent": b["summe_cent"], "aktion": aktion}
     if "konto_stand" in b:
         neu["konto_stand"] = b["konto_stand"]
@@ -1749,7 +1749,7 @@ class Anfrage(BaseHTTPRequestHandler):
             return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
         if z.echt:
             try:
-                eingabe = kern_eingabe(eingabe, z.speicher.daten())
+                eingabe = kern_eingabe(eingabe)
             except ValueError as fehler:
                 return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
             # Die Kontozuordnung braucht nur der Durchgang mit ungelesenen Tagen („lesen“), wie die Vorschau
@@ -1790,8 +1790,7 @@ class Anfrage(BaseHTTPRequestHandler):
         try:
             eingabe = self._koerper()
             if isinstance(eingabe, dict):
-                daten = z.speicher.daten()
-                eingabe = {**eingabe, **{aktion: kern_eingabe({**teil, "aktion": aktion}, daten)
+                eingabe = {**eingabe, **{aktion: kern_eingabe({**teil, "aktion": aktion})
                                          for aktion in ("abbestellen", "bestellen") if isinstance(teil := eingabe.get(aktion), dict)}}
         except ValueError as fehler:
             return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))

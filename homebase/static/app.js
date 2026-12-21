@@ -2880,7 +2880,9 @@ async function vorschauLaden(anfrage, ziel, meldung, knopf, freigeben = () => { 
 // Was die Vorschau ausführen würde: genau diese Kind-Tag-Paare und diese Summe prüft der Server beim Senden.
 function bestaetigungAus(v) {
   return {
-    tage: v.kinder.flatMap((k) => k.tage.filter((t) => t.art === v.aktion).map((t) => ({ kind: k.kind, datum: t.datum, preis_cent: t.preis_cent ?? null }))),
+    // Abbestellen: das Menü, das die Vorschau gezeigt hat. Wurde es seitdem in MensaMax gewechselt, sendet der Server nichts.
+    tage: v.kinder.flatMap((k) => k.tage.filter((t) => t.art === v.aktion).map((t) => ({ kind: k.kind, datum: t.datum, preis_cent: t.preis_cent ?? null,
+      ...(v.aktion === "abbestellen" && t.menue ? { menue: t.menue } : {}) }))),
     summe_cent: v.summe_cent,
     ...(v.konto_stand && { konto_stand: v.konto_stand }),  // echtes MensaMax: gilt nur für die Zuordnung der Vorschau
   };

@@ -35,8 +35,8 @@ class KernServer(BuchenBasis):
         self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=30))
 
     def bestaetigung(self, v):
-        tage = [{"kind": k["kind"], "datum": t["datum"], "preis_cent": t["preis_cent"]} for k in v["kinder"] for t in k["tage"]
-                if t["art"] == v["aktion"]]
+        tage = [{"kind": k["kind"], "datum": t["datum"], "preis_cent": t["preis_cent"], **({"menue": t["menue"]} if "menue" in t else {})}
+                for k in v["kinder"] for t in k["tage"] if t["art"] == v["aktion"]]
         return {"tage": tage, "konto_stand": v.get("konto_stand"), "summe_cent": v["summe_cent"]}
 
 
@@ -188,3 +188,49 @@ class StandLaden(KernServer):
         with patch.object(speicher, "daten", daten_dann_abruf):
             self.zustand.daten_neu_laden()
         self.assertEqual(self.essen("anna", FREITAG)["status"], "bestellt")
+
+
+class AbbestellenMitMenue(KernServer):
+    def menue_lesen(self, menue):
+        self.anbieter.bestellt_menue = {("anna", FREITAG): menue}
+        self.zustand._letzter_mensamax = None  # Mindestabstand zwischen zwei Abrufen von Hand gilt im Test nicht
+        status, _ = self.api("POST", "/api/quellen/mensamax/abrufen", {"woche": MO.isoformat()})
+        self.assertEqual(status, 202)
+        self.abwarten()
+        self.zustand.auffrischen()
+
+    def test_inzwischen_gewechseltes_menue_wird_nicht_abbestellt(self):
+        # Review des Nutzers (Codex, P1): Die alte Vorschau zeigte „Tagesessen Kita“. Nach einem Menüwechsel in MensaMax zum selben
+        # Preis darf die alte Bestätigung das neu bestellte Essen nicht abbestellen.
+        self.anbieter.zeilen = {"Allergikeressen": ("Seelachs", 380)}
+        self.anbieter.bestellt = {("anna", FREITAG)}
+        self.menue_lesen("Tagesessen Kita")
+        alt = self.vorschau(("anna", FREITAG), aktion="abbestellen")
+        self.assertEqual(alt["kinder"][0]["tage"][0].get("menue"), "Tagesessen Kita")
+        self.menue_lesen("Allergikeressen")
+        koerper = {**self.tage(("anna", FREITAG), aktion="abbestellen"), "anfrage_id": "menue-ab-0001", "bestaetigt": self.bestaetigung(alt)}
+        status, antwort = self.api("POST", "/api/essen/bestellen", koerper)
+        self.assertNotEqual(status, 201, antwort)
+        self.assertEqual(self.anbieter.gesendet, [])
+        # Wiederholt mit derselben Kennung: weiterhin nichts gesendet.
+        self.api("POST", "/api/essen/bestellen", koerper)
+        self.assertEqual(self.anbieter.gesendet, [])
+        # Eine Bestätigung ohne Menü (ältere Oberfläche) bindet nicht an das inzwischen gelesene Menü: ebenfalls nichts gesendet.
+        ohne = {**self.bestaetigung(alt), "tage": [{k: w for k, w in t.items() if k != "menue"} for t in self.bestaetigung(alt)["tage"]]}
+        status, antwort = self.api("POST", "/api/essen/bestellen", {**koerper, "anfrage_id": "menue-ab-0002", "bestaetigt": ohne})
+        self.assertNotEqual(status, 201, antwort)
+        self.assertEqual(self.anbieter.gesendet, [])
+        # Mit neuer Vorschau wird das gewechselte Menü abbestellt.
+        neu = self.vorschau(("anna", FREITAG), aktion="abbestellen")
+        self.assertEqual(neu["kinder"][0]["tage"][0].get("menue"), "Allergikeressen")
+        status, antwort = self.api("POST", "/api/essen/bestellen", {**koerper, "anfrage_id": "menue-ab-0003", "bestaetigt": self.bestaetigung(neu)})
+        self.assertEqual(status, 201, antwort)
+        self.assertEqual(len(self.anbieter.gesendet), 1)
+
+    def test_menue_in_der_bestaetigung_nur_beim_abbestellen(self):
+        v = self.vorschau(("anna", FREITAG))
+        b = self.bestaetigung(v)
+        b["tage"][0]["menue"] = "Tagesessen Kita"
+        status, antwort = self.api("POST", "/api/essen/bestellen", {**self.tage(("anna", FREITAG)), "anfrage_id": "menue-be-0001", "bestaetigt": b})
+        self.assertEqual(status, 400, antwort)
+        self.assertEqual(self.anbieter.gesendet, [])

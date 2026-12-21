@@ -208,8 +208,8 @@ class BuchenBasis(test_api.ServerTest):
     def senden(self, *paare, aktion="bestellen", anfrage_id="auftrag-0001", vorschau=None, nur=None, zusatz=None):
         """Vorschau holen und genau diese bestätigen (nur: Teilmenge der bestätigten Paare)."""
         v = vorschau or self.vorschau(*paare, aktion=aktion)
-        tage = [{"kind": k["kind"], "datum": t["datum"], "preis_cent": t["preis_cent"]} for k in v["kinder"] for t in k["tage"]
-                if t["art"] == aktion]
+        tage = [{"kind": k["kind"], "datum": t["datum"], "preis_cent": t["preis_cent"], **({"menue": t["menue"]} if "menue" in t else {})}
+                for k in v["kinder"] for t in k["tage"] if t["art"] == aktion]  # wie bestaetigungAus in app.js
         if nur is not None:
             tage = [t for t in tage if (t["kind"], date.fromisoformat(t["datum"])) in nur]
         koerper = {**self.tage(*paare, aktion=aktion), "anfrage_id": anfrage_id,
