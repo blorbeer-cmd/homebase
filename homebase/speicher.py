@@ -477,7 +477,9 @@ class Speicher:
                 return False
             self._bestand_vergleichen(db, kind, tage, konto, zeit)
             for t in tage:
-                db.execute("INSERT OR REPLACE INTO abruf_essen VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                # Spalten ausdrücklich nennen: Spätere Stände ergänzen Spalten (Rückfallstand, bestellkern-abgleich.md 5.5).
+                db.execute("INSERT OR REPLACE INTO abruf_essen (kind, datum, abgerufen, status, gericht, preis_cent, hinweis, konto) "
+                           "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                            (kind, t["datum"].isoformat(), zeit, t.get("status"), t.get("gericht"), t.get("preis_cent"),
                             t.get("hinweis"), konto))
             if guthaben_cent is not None:
