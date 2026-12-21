@@ -257,3 +257,31 @@ Ist die Automatik wirksam, nennt das Menü „Abrufen und Datenstand“ neben de
 Wochenbestellung. Die Nachbereitung eines Laufs liest und schreibt sein Ergebnis in einer Transaktion, damit eine gleichzeitige
 Klärung (Bestätigung nach einem Abruf) nicht überschrieben wird. Im Beispielbetrieb gibt es die Karte nicht. Gebuchte Tage stehen wie jeder Abruf in Heute, Tag und Woche. Push-Nachrichten gibt es noch
 nicht (Erinnerungen, Etappe D).
+
+## 8. Gemeinsamer Bestellkern (seit Paket 3)
+
+Stand 21.12.2026. Lesen, Vorschau, Klick, Aktionsprotokoll, Automatik-Regeln und die Steuerung der Aufträge kommen aus dem
+gemeinsamen Bestellkern von homebase und LunchLoop (`homebase/bestellkern/`, byte-gleiche Kopie aus LunchLoop, Stand in
+`scripts/kern_stand.json`, Plan und Abweichungen in `docs/bestellkern-abgleich.md`). Die Abschnitte 2 bis 7 gelten weiter. Neu oder
+geändert:
+
+- **Nur „Tagesessen Kita“.** Der Server lehnt ein Menü je Tag in Vorschau und Bestellung ab (400). Ein anderes Menü der Einrichtung,
+  das in MensaMax schon bestellt ist, zählt beim Lesen als „bestellt“ (bisher „Stand unbekannt“); abbestellt wird es mit dem
+  gelesenen Menü. Ein unbekannter Menüname bleibt „Stand unbekannt“.
+- **Familienplan als Plan-Haken.** Schließtag, Krankheit, keine Betreuung, „isst nicht mit“ und Essen nicht über MensaMax lassen den
+  Tag mit Grund aus. Fehlt der Wochenrhythmus oder ist die Betreuungszeit geändert, steht der Tag als „prüfen“ in der Vorschau.
+- **Ungelesene Tage in einem Durchgang** (`POST /api/essen/bestellen` mit `lesen`, Entscheidung des Nutzers vom 21.12.2026): Je Woche
+  wird gelesen, gleich geklickt und nachgelesen. Jeder Preis, den MensaMax vor dem Klick zeigt, gilt; eine Abweichung steht danach als
+  Hinweis am Tag (Spalte `buchungen.preis_hinweis`, mit „gesendet“ gespeichert).
+- **Bestellen und Abbestellen in einem Zug** (`POST /api/essen/beides` mit `anfrage_id`, `abbestellen` und `bestellen`): Erst der
+  Auftrag `<Kennung>-ab`, nur wenn MensaMax jede Abbestellung bestätigt, der Auftrag `<Kennung>-be`. Zusammen höchstens 200
+  Kind-Tage.
+- **Bestellung abbrechen** (`POST /api/essen/abbrechen` mit `anfrage_id`, Eltern und Küchentablet): Schließen der App bricht nichts
+  ab. Nach dem Abbruch bleiben gesendete Tage bestehen; jeder weitere Tag wird nicht gesendet und nennt den Abbruch als Grund.
+- **Jede Ablehnung ohne Versand ist endgültig:** Die Kennung wird verworfen, eine verspätete Kopie sendet nie ohne neue Bestätigung.
+  Dasselbe gilt für eine belegte Browser-Sperre (409); ein neuer Versuch braucht eine neue Kennung.
+- **Stand unbekannt statt alter Stand:** Ein nicht gesendeter Tag, dessen Stand MensaMax nicht lesen ließ (Seite unbekannt, Browser
+  ausgefallen), steht im Ergebnis unter „unklar“ mit „Stand unbekannt“. Ein gesendeter Tag mit „nicht gebucht“ gilt nur dann als
+  „nicht bestellt“, wenn ein Abruf nach dem Senden ihn belegt (normalerweise das Nachlesen nach dem Klick), sonst als „Stand unbekannt“.
+- Die neuen Wege gibt es nur mit echtem MensaMax (`HOMEBASE_BUCHEN=ein`); die Oberfläche nutzt sie erst mit der neuen Essen-Ansicht
+  (Paket 5). Im Beispielbetrieb antworten sie mit 409.
