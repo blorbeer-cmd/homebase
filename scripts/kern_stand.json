@@ -1,7 +1,7 @@
 {
   "quelle": "blorbeer-cmd/lunchloop",
-  "stand": "65a498e",
-  "commit": "65a498e1d2065fa2229a088bb66a0c9ec3a1dcc6",
+  "stand": "338309547e3afff3301e4d8b638351305439079f",
+  "commit": "338309547e3afff3301e4d8b638351305439079f",
   "version": "1.2.0",
   "dateien": {
     "homebase/bestellkern/AENDERUNGEN.md": "6e08372b17b5652043022d859ec991bbe754ac34811791364a792cc09608b164",
@@ -33,7 +33,7 @@
     "tests/kern/test_dialog.py": "75aff06f20f47c6257ba8e29a673a3ece6be41c6cd8411958ff917d0791b5d3e",
     "tests/kern/test_grenzen.py": "cffc1d61b91118716a14ac71f73545ae81924851b5fe1ffcf15622085687a05c",
     "tests/kern/test_klickablauf.py": "dddc25d300f0425ad04d8d682892656e7b6338a33694637ba74abf9c8adb32e4",
-    "tests/kern/test_plan_haken.py": "6f3ef24cfb730779d9b83f9d79d8a6dbac3497cb19196796525b05dd24622dc6",
+    "tests/kern/test_plan_haken.py": "f49374af7ad199db54a38835e5d5069059a2160411ec09f14f8f1965d9dbded3",
     "tests/kern/test_regeln.py": "6c2ca1e365a63efcfa605548deef9daf9214cc2adc5626548988a4e0681657b3",
     "tests/kern/test_seitencheck.py": "704bd54e0fe2d94fba1377036f386e851d1df9a843996abad5e33cedc0348a21",
     "tests/kern/test_simulator.py": "145501f42a325b7501f145907f0dce75469f60cf39f2e8b319c4dac5a02f91a4",

@@ -60,6 +60,23 @@ class PlanHaken(unittest.TestCase):
         self.assertEqual({(k["kind"], t["datum"]) for k in d["kinder"] for t in k["tage"] if t["art"] == "bestellen"},
                          {("ben", "2026-12-08")})
 
+    def test_gelesener_schliesstag_geht_einem_unklaren_plan_vor(self):
+        # „Keine Ausgabe“ laut MensaMax ist belastbar: ausgelassen mit dem Grund von MensaMax, nicht „Plan unklar“.
+        for kind in ("anna", "ben"):
+            self.eintrag(kind, DIENSTAG).update(status=regeln.KEIN_ANGEBOT, gericht=None, preis_cent=None,
+                                                keine_ausgabe="Keine Ausgabe (Schließtag)")
+        v = vorschau.bestell_vorschau(self.daten, self.paare, JETZT, regeln.Einstellungen(),
+                                      einordnen=lambda k, t: ("pruefen", "Plan unklar – bitte entscheiden"))
+        arten = self.arten(v)
+        for kind in ("anna", "ben"):
+            self.assertEqual(arten[(kind, "2026-12-08")], ("ausgelassen", "Keine Ausgabe (Schließtag)"))
+            self.assertEqual(arten[(kind, "2026-12-07")], ("pruefen", "Plan unklar – bitte entscheiden"))
+        self.assertEqual((v["anzahl"], v["summe_cent"]), (0, 0))
+        # Ohne unklaren Plan bleibt der Schließtag genauso ausgelassen, die übrigen Tage werden bestellt.
+        v = vorschau.bestell_vorschau(self.daten, self.paare, JETZT, regeln.Einstellungen(), einordnen=lambda k, t: None)
+        self.assertEqual(self.arten(v)[("ben", "2026-12-08")], ("ausgelassen", "Keine Ausgabe (Schließtag)"))
+        self.assertEqual(v["anzahl"], 2)
+
     def test_ungueltige_antwort_des_hakens_bestellt_nie(self):
         for antwort in ("", ("bestellen", "x"), ("pruefen", ""), 1):
             with self.subTest(antwort=antwort), self.assertRaises(ValueError):
