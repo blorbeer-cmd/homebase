@@ -1,5 +1,6 @@
 """„MensaMax abrufen“ in der Webansicht: Hintergrundabruf der angezeigten Woche (nur Simulatoren, erfundene Daten)."""
 
+import importlib.util
 import json
 import re
 import threading
@@ -692,7 +693,7 @@ class LesedienstMitFortschritt(unittest.TestCase):
         gelesen, fortschritt = [], []
 
         class Portal:
-            def __init__(self, seite, konto, kennwort, start_url):
+            def __init__(self, seite, konto, kennwort, start_url, menue=None):
                 self.kind = konto.kind
                 if anmeldung:
                     anmeldung(konto.kind)
@@ -825,7 +826,7 @@ class LesedienstMitFortschritt(unittest.TestCase):
         ablage = geheim.Speicherintern({konten[0].geheimnis: "erfunden"})
 
         class Portal:
-            def __init__(self, seite, konto, kennwort, start_url):
+            def __init__(self, seite, konto, kennwort, start_url, menue=None):
                 pass
 
             def woche_lesen(self, w):
@@ -911,7 +912,7 @@ class Abhaengigkeiten(MensaMaxBasis):
     PRUEFUNG_ERSETZEN = False
 
     def test_fehlendes_playwright_wird_sofort_und_mit_befehl_gemeldet(self):
-        with patch.object(abruf.importlib.util, "find_spec", return_value=None):
+        with patch.object(importlib.util, "find_spec", return_value=None):
             status, antwort = self.starten("2026-12-04")
             self.assertEqual(status, 409)
             self.assertIn("Playwright fehlt", antwort["fehler"])
@@ -920,7 +921,7 @@ class Abhaengigkeiten(MensaMaxBasis):
         self.assertEqual(self.lesen.aufrufe, [])
         with abruf.allein(self.zustand.datenordner):  # Sperre nicht belegt geblieben
             pass
-        with patch.object(abruf.importlib.util, "find_spec", return_value=object()):
+        with patch.object(importlib.util, "find_spec", return_value=object()):
             self.assertEqual(self.starten("2026-12-04")[0], 202)  # keine Pause durch den Fehlstart
         self.abwarten()
 
@@ -928,14 +929,14 @@ class Abhaengigkeiten(MensaMaxBasis):
         def ohne_pywin32():
             raise abruf.geheim_modul.GeheimFehler("pywin32 fehlt. Bitte 'python -m pip install -r requirements.txt' ausführen.")
         self.zustand.geheim_fabrik = ohne_pywin32
-        with patch.object(abruf.importlib.util, "find_spec", return_value=object()):
+        with patch.object(importlib.util, "find_spec", return_value=object()):
             status, antwort = self.starten("2026-12-04")
         self.assertEqual(status, 409)
         self.assertIn("pywin32 fehlt", antwort["fehler"])
         self.assertEqual(self.lesen.aufrufe, [])
 
     def test_kommandozeile_meldet_fehlendes_playwright_vor_dem_lesen(self):
-        with patch.object(abruf.importlib.util, "find_spec", return_value=None):
+        with patch.object(importlib.util, "find_spec", return_value=None):
             with self.assertRaisesRegex(abruf.AbrufFehler, "python -m pip install -r requirements.txt"):
                 abruf.playwright_pruefen()
 

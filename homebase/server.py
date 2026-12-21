@@ -29,6 +29,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import ansicht, daten as daten_modul, mensamax_sim, regeln, speicher as speicher_modul, zugang
 from . import abruf as abruf_modul, automatik as automatik_modul, buchen as buchen_modul, einrichten, familie as familie_modul, geheim as geheim_modul
+from .bestellkern import regeln as kern_regeln, steuerung
 from .quellen import google_kalender, konfiguration, mensamax
 from .ansicht import ELTERN, FAMILIE
 from .regeln import Einstellungen
@@ -50,8 +51,8 @@ CODE_NUR_INTERN = "Zugangscodes gibt es nur im Heimnetz. Am Fernzugang meldest d
 ACCESS_ABMELDEN = "/cdn-cgi/access/logout"  # beendet die Cloudflare-Sitzung (Adresse der Anwendung, siehe access.ABMELDEN)
 
 
-class AuftragVerworfen(Exception):
-    """Ein Auftrag mit dieser Kennung wurde schon als "unbekannt" gemeldet und darf nicht mehr laufen."""
+# Paket 3: Laufende Aufträge, Vorschau und Bestellen bei echtem MensaMax steuert der gemeinsame Bestellkern (steuerung.Bestellsteuerung).
+AuftragVerworfen = steuerung.AuftragVerworfen
 
 
 verbindungs_kennung = speicher_modul.verbindungs_kennung
@@ -62,8 +63,12 @@ verbindungs_kennung = speicher_modul.verbindungs_kennung
 FRIST_NEIN_ANFANG = "Bestellfrist in MensaMax abgelaufen"
 
 
-class Zustand:
-    """Laufzeitdaten des Servers: Daten, Einstellungen, Zugangscodes und Sitzungen."""
+class Zustand(steuerung.Bestellsteuerung):
+    """Laufzeitdaten des Servers: Daten, Einstellungen, Zugangscodes und Sitzungen. Das Bestellen bei echtem MensaMax steuert der
+    gemeinsame Bestellkern (steuerung.Bestellsteuerung); homebase bestellt immer das Standardmenü (Entscheidung des Nutzers vom
+    20.12.2026)."""
+
+    MENUEWAHL = False
 
     def __init__(self, daten: dict, codes: dict[str, str], jetzt_fest: datetime | None = None,
                  datenordner: Path | str | None = None, iterationen: int = zugang.ITERATIONEN,
@@ -137,11 +142,8 @@ class Zustand:
         self.fehlversuche: dict[str, list[float]] = {}
         self.sperre = threading.Lock()
         self.aendern_sperre = threading.Lock()
-        self.schreib_sperre = threading.Lock()
-        # Anfrage-Kennung -> laufende Versuche je betroffenem (Kind, Tag). Mehrere Versuche mit derselben Kennung
-        # (z. B. erneutes Senden, während der erste noch läuft) zählen einzeln; erst nach dem letzten endet "läuft".
-        self._laufend: dict[str, list[list[tuple[str, str]]]] = {}
-        self._laufend_sperre = threading.Lock()
+        # Schreibsperre, laufende Aufträge (je Kennung die Versuche mit ihren Kind-Tag-Paaren), Abbruchwünsche: gemeinsamer Kern
+        self._steuerung_starten()
         # "Jetzt abrufen" (Google): ein Abruf zur Zeit in diesem Prozess, höchstens einer je Minute.
         self.abruf_sperre = threading.Lock()
         self._letzter_handabruf: float | None = None  # zeit.monotonic() des letzten Starts
@@ -359,6 +361,14 @@ class Zustand:
                 self.daten = self.speicher.daten()
                 self._abruf_version = version
         self.buchungen_klaeren()
+
+    def daten_neu_laden(self) -> None:
+        """Nach einem Auftrag: gespeicherte Stände neu laden. Offene Aufträge klärt der Hintergrund wie bisher (buchungen_klaeren);
+        ein eben unklar gebliebener Tag wird nicht sofort ein zweites Mal gelesen."""
+        if self.echt and self.speicher is not None:
+            with self.schreib_sperre:
+                self.daten = self.speicher.daten()
+                self._abruf_version = self.speicher.abruf_version()
 
     def hintergrund_starten(self, intervall: float = 60.0) -> None:
         """Lesebetrieb: Prüft offene Buchungen ab sofort und danach in Abständen, auch ohne dass jemand die App öffnet (E5:
@@ -925,65 +935,54 @@ class Zustand:
             self.sitzungen.pop(token or "", None)
 
     # --- Laufende Essensaufträge ------------------------------------------------
-    @contextmanager
-    def auftrag_laufend(self, anfrage_id: str, paare: list[tuple[str, date]]):
-        """Markiert einen Versuch als laufend, bis er beendet ist (auch bei Fehlern). Unter der Sperre geschieht
-        kein Datenbankzugriff; ob die Kennung verworfen ist, prüft die Buchung in ihrer eigenen Transaktion."""
-        with self._laufend_sperre:
-            versuch = [(kind, tag.isoformat()) for kind, tag in paare]
-            self._laufend.setdefault(anfrage_id, []).append(versuch)
-        try:
-            yield
-        finally:
-            with self._laufend_sperre:
-                versuche = self._laufend[anfrage_id]
-                versuche.remove(versuch)
-                if not versuche:
-                    del self._laufend[anfrage_id]
+    # --- Angaben für den gemeinsamen Bestellkern (steuerung.Bestellsteuerung) -------------------------------------------------
+    @property
+    def kanal(self) -> str | None:
+        return os.environ.get("HOMEBASE_BROWSER_KANAL", "msedge") or None
 
-    def auftrag_laeuft(self, anfrage_id: str) -> bool:
-        with self._laufend_sperre:
-            return anfrage_id in self._laufend
+    def bestell_kinder(self) -> list[str]:
+        """Alle Kinder der Familie, in ihrer Reihenfolge (ohne MensaMax-Konto zeigt die Vorschau „Stand unbekannt“)."""
+        return [k["id"] for k in self.daten["kinder"]]
+
+    def bestell_einordnen(self):
+        """Familienplan als Plan-Haken (ansicht.plan_haken): Wochenrhythmus, Ausnahmen und Schließtage."""
+        return ansicht.plan_haken(self.speicher.daten())
+
+    def vor_klick_plan(self, kind: str, tag: date) -> str | None:
+        """Unmittelbar vor dem Klick: Der Familienplan muss das Essen an diesem Tag noch vorsehen."""
+        plan = regeln.gueltiger_plan(self.speicher.daten(), kind, tag)
+        if not plan.plan_bekannt or not plan.essen_geplant or plan.essen_unklar:
+            return "Wochenrhythmus oder Ausnahme wurde inzwischen geändert – nichts gesendet."
+        return None
+
+    @contextmanager
+    def browser_belegen(self):
+        """Dieselbe Sperre wie jeder Abruf (abruf.allein): nie zwei Browserläufe gleichzeitig, auch nicht mit dem Zeitplan-Dienst.
+        Ist sie belegt, meldet abruf.AbrufBelegt das sofort (nichts gesendet)."""
+        with abruf_modul.allein(self.datenordner):
+            yield
 
     def auftrag_klaeren(self, anfrage_id: str) -> tuple[str, dict | None]:
-        """Stand eines Auftrags: ("laeuft", None), ("fertig", Ergebnis) oder ("unbekannt", None).
-        "unbekannt" ist endgültig: Die Kennung wird dauerhaft in der Datenbank verworfen, ein später
-        eintreffender Versuch damit nie ausgeführt (auch nach einem Neustart). Ohne Datenordner gibt es keine
-        Aufträge.
-
-        Abstimmung mit einer Buchung derselben Kennung: Ist ein Versuch angemeldet, gilt "läuft". Sonst liest
-        speicher.anfrage_klaeren Ergebnis und Sperre in einer Schreibtransaktion; die Buchung prüft die Sperre in
-        der Transaktion, in der sie ihr Ergebnis speichert. Die Datenbank ordnet beide: Entweder sieht die Klärung
-        das gespeicherte Ergebnis ("fertig") oder die Buchung sieht die Sperre (abgelehnt, nichts gebucht)."""
+        """Stand eines Auftrags: ("laeuft", None), ("fertig", Ergebnis) oder ("unbekannt", None); "unbekannt" ist endgültig (die Kennung
+        wird verworfen). Bei echtem MensaMax entscheidet der Kern; ohne Datenordner gibt es keine Aufträge, im Beispielbetrieb gilt das
+        gespeicherte Ergebnis des Simulators."""
+        if self.speicher is not None and self.echt:
+            return super().auftrag_klaeren(anfrage_id)
         with self._laufend_sperre:
-            if anfrage_id in self._laufend:
+            if anfrage_id in self._laufend or anfrage_id in self._vorgemerkt:
                 return "laeuft", None
         if self.speicher is None:
             return "unbekannt", None
-        # Protokollzeilen prüfen und die Kennung verwerfen in EINER Transaktion: Die Planung eines Auftrags (gleiche Sperre) kommt
-        # entweder vorher (dann gibt es Zeilen) oder nachher (dann sieht sie die verworfene Kennung und sendet nichts).
-        with self.speicher.eine_transaktion():
-            if self.echt and self.speicher.buchungen(anfrage_id):
-                # Echte Buchung mit Aktionsprotokoll: nie "unbekannt", auch nicht nach einem Neustart. Offene Tage stehen im
-                # Ergebnis als "unklar".
-                return "fertig", self.buchung_ergebnis(anfrage_id)
-            ergebnis = self.speicher.anfrage_klaeren(anfrage_id, self.jetzt())
+        ergebnis = self.speicher.anfrage_klaeren(anfrage_id, self.jetzt())
         return ("fertig", ergebnis) if ergebnis is not None else ("unbekannt", None)
 
-    def buchung_ergebnis(self, anfrage_id: str) -> dict:
-        """Ergebnis eines echten Buchungsauftrags aus dem Aktionsprotokoll (gespeichert oder, nach einem Abbruch, neu aufgebaut)."""
-        ergebnis = self.speicher.bestellanfrage_laden(anfrage_id)
-        if ergebnis is None or any(b["zustand"] in ("geplant", "gesendet") for b in self.speicher.buchungen(anfrage_id)):
-            ergebnis = buchen_modul.ergebnis_erneuern(self.speicher, self.speicher.daten(), anfrage_id, ergebnis, self.jetzt())
-        return ergebnis
-
     def laufende_paare(self) -> set[tuple[str, str]]:
-        """Kind-Tag-Paare, deren Stand unbekannt ist: laufende Aufträge und (bei echtem Buchen) offene Einträge des Aktionsprotokolls."""
+        """Kind-Tag-Paare, deren Stand unbekannt ist: laufende Aufträge und (bei echten Daten) offene Einträge des Aktionsprotokolls,
+        auch bei ausgeschaltetem Buchen (offene Aktionen verbergen wir nie)."""
+        if self.echt and self.speicher is not None:
+            return super().laufende_paare()
         with self._laufend_sperre:
-            paare = {paar for versuche in self._laufend.values() for versuch in versuche for paar in versuch}
-        if self.echt and self.speicher is not None:  # auch bei ausgeschaltetem Buchen: Offene Aktionen verbergen wir nie
-            paare |= {(b["kind"], b["datum"]) for b in self.speicher.buchungen(nur_offen=True)}
-        return paare
+            return {paar for versuche in self._laufend.values() for versuch in versuche for paar in versuch}
 
     def unklare_paare(self) -> set[tuple[str, str]]:
         """Tage, deren Auftrag nicht mehr läuft, aber nicht geklärt ist (gesendet oder unklar im Aktionsprotokoll)."""
@@ -992,13 +991,15 @@ class Zustand:
         laufend = self.laufende_auftraege()
         return {(b["kind"], b["datum"]) for b in self.speicher.buchungen(nur_offen=True) if b["anfrage_id"] not in laufend}
 
-    def laufende_auftraege(self) -> set[str]:
-        with self._laufend_sperre:
-            return set(self._laufend)
+    def bestell_konten(self, eingabe):
+        """Die Oberfläche von homebase sendet die Kontozuordnung nicht mit: Dann gilt die jetzige Zuordnung aller Kinder (wie bisher
+        prüft die Bestätigung der Vorschau das Konto beim Senden)."""
+        if not isinstance(eingabe, dict) or "konten" in eingabe:
+            return eingabe
+        kennzeichen = self.speicher.mensamax_kennzeichen()
+        return {**eingabe, "konten": {k: buchen_modul.konto_stand(kennzeichen, [k]) for k in self.bestell_kinder()}}
 
-    def auftrag_versuche(self, anfrage_id: str) -> int:
-        with self._laufend_sperre:
-            return len(self._laufend.get(anfrage_id, []))
+
 def einstellungen_als_json(einst: Einstellungen) -> dict:
     return {
         "mensamax_max_alter_stunden": einst.mensamax_max_alter_stunden,
@@ -1226,6 +1227,39 @@ def bestaetigte_preise(eingabe) -> dict | None:
     return {(t["kind"], t["datum"]): t["preis_cent"] for t in tage}
 
 
+def kern_eingabe(eingabe, daten: dict):
+    """Bestätigung in der Form der Oberfläche von homebase (Einzelpreise in den Tagen) in die Form des Bestellkerns übersetzen
+    (Aktion und Einzelpreise eigens). Die Form wird zuerst wie bisher geprüft. Eine Bestätigung schon in der Form des Kerns bleibt
+    unverändert. Sie prüft der Kern selbst.
+
+    Abbestellen: Der Kern bindet das gelesene bestellte Menü an die Bestätigung. Die Oberfläche von homebase zeigt keine Menüs
+    (Paket 5); bis dahin gilt das zuletzt gelesene Menü des Tages (daten), wie bisher nur der Tag."""
+    if not isinstance(eingabe, dict) or not isinstance(eingabe.get("bestaetigt"), dict):
+        return eingabe
+    b = eingabe["bestaetigt"]
+    if "preise" in b or "aktion" in b:
+        return eingabe
+    bestaetigung_eingabe(eingabe)
+    aktion = eingabe.get("aktion", "bestellen")
+
+    def tag(t):
+        zeile = {"kind": t["kind"], "datum": t["datum"]}
+        if aktion == "abbestellen":
+            try:
+                eintrag = kern_regeln.essen_eintrag(daten, t["kind"], date.fromisoformat(t["datum"]))
+            except ValueError:
+                raise ValueError("Ungültige Bestätigung.") from None
+            if eintrag and isinstance(eintrag.get("bestellt_menue"), str) and eintrag["bestellt_menue"]:
+                zeile["menue"] = eintrag["bestellt_menue"]
+        return zeile
+    neu = {"tage": [tag(t) for t in b["tage"]], "summe_cent": b["summe_cent"], "aktion": aktion}
+    if "konto_stand" in b:
+        neu["konto_stand"] = b["konto_stand"]
+    if all("preis_cent" in t for t in b["tage"]):
+        neu["preise"] = [{"kind": t["kind"], "datum": t["datum"], "preis_cent": t["preis_cent"]} for t in b["tage"]]
+    return {**eingabe, "bestaetigt": neu}
+
+
 def oberflaeche_version() -> str:
     """Undurchsichtige Kennung der ausgelieferten Oberfläche; ändert sie sich, bietet die Seite Neuladen an."""
     merkmale = sorted((f.name, f.stat().st_mtime_ns, f.stat().st_size) for f in STATIC.iterdir() if f.suffix in STATIC_TYPEN)
@@ -1241,7 +1275,6 @@ class Anfrage(BaseHTTPRequestHandler):
 
     def handle_one_request(self):
         self._koerper_gelesen = False
-        self._zurueckhalten = None
         self.command = None
         try:
             super().handle_one_request()
@@ -1299,12 +1332,6 @@ class Anfrage(BaseHTTPRequestHandler):
         self.end_headers()
 
     def _json(self, status: int, inhalt: dict, extra: dict | None = None):
-        if self._zurueckhalten is not None:  # Antwort erst senden, wenn der Auftrag nicht mehr als laufend gilt
-            self._zurueckhalten.append((status, inhalt, extra))
-            return None
-        return self._json_senden(status, inhalt, extra)
-
-    def _json_senden(self, status: int, inhalt: dict, extra: dict | None = None):
         roh = json.dumps(inhalt, ensure_ascii=False).encode("utf-8")
         kopf = {"Cache-Control": "no-store"}
         if self.zustand._rolle(self._konto()) is not None:  # nur für angemeldete Geräte
@@ -1373,7 +1400,7 @@ class Anfrage(BaseHTTPRequestHandler):
             laenge = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             raise ValueError("Ungültige Länge.") from None
-        grenze = 64 * 1024 if self.path in ("/api/essen/vorschau", "/api/essen/bestellen") else MAX_KOERPER
+        grenze = {"/api/essen/vorschau": 64 * 1024, "/api/essen/bestellen": 64 * 1024, "/api/essen/beides": 128 * 1024}.get(self.path, MAX_KOERPER)
         if laenge <= 0 or laenge > grenze:
             raise ValueError("Anfrage ist leer oder zu groß.")
         self._koerper_gelesen = True
@@ -1408,8 +1435,12 @@ class Anfrage(BaseHTTPRequestHandler):
     def do_GET(self):  # noqa: N802
         teile = urlsplit(self.path)
         if teile.path.startswith("/api/"):
-            self.zustand.auffrischen()
-            return self._api_get(teile.path, parse_qs(teile.query))
+            abfrage = parse_qs(teile.query)
+            # Der Fortschritt eines laufenden Auftrags liest nur das Aktionsprotokoll. Ohne Auffrischen wartet er nicht auf die
+            # Schreibsperre, die der Kern während eines einzelnen Klicks hält (klick_sperre).
+            if not (teile.path == "/api/essen/auftrag" and abfrage.get("fortschritt") == ["1"]):
+                self.zustand.auffrischen()
+            return self._api_get(teile.path, abfrage)
         return self._statisch(teile.path)
 
     def do_POST(self):  # noqa: N802
@@ -1449,6 +1480,14 @@ class Anfrage(BaseHTTPRequestHandler):
             if self._alltag_pruefen() is None:
                 return None
             return self._bestellen()
+        if pfad == "/api/essen/beides":
+            if self._alltag_pruefen() is None:
+                return None
+            return self._beides()
+        if pfad == "/api/essen/abbrechen":
+            if self._alltag_pruefen() is None:
+                return None
+            return self._bestellung_abbrechen()
         if pfad in ("/api/ausnahmen", "/api/ausnahmen/vorschau"):
             konto = self._alltag_pruefen()
             if konto is None:
@@ -1655,21 +1694,24 @@ class Anfrage(BaseHTTPRequestHandler):
         return ansicht.zeitraum_paare([k for k in bekannt if k in kinder], von, bis, wochentage)
 
     def _bestell_vorschau(self):
-        """Essen für einen Zeitraum oder eine Auswahl: nur Vorschau mit Anzahl und Preis."""
+        """Essen für einen Zeitraum oder eine Auswahl: nur Vorschau mit Anzahl und Preis. Mit echten Daten über den Bestellkern."""
         z = self.zustand
         try:
             eingabe = self._koerper()
+            if z.echt:  # ein Menü je Tag lehnt der Kern ab (Zustand.MENUEWAHL)
+                status, vorschau = z.vorschau(z.bestell_konten(eingabe))
+                if status == HTTPStatus.OK:
+                    vorschau["echt_buchen"] = bool(z.buchen)  # der Hinweis der Vorschau folgt dem Server, nicht dem Stand der Seite
+                return self._json(status, vorschau)
             aktion = bestell_aktion(eingabe)
             paare = self._bestell_paare(eingabe, extra={"aktion"})
         except ValueError as fehler:
             return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
-        vorschau = ansicht.bestell_vorschau(z.daten, paare, z.jetzt(), z.einstellungen, aktion, echt=z.echt,
+        vorschau = ansicht.bestell_vorschau(z.daten, paare, z.jetzt(), z.einstellungen, aktion, echt=False,
                                             frist_gemeldet=z.frist_gemeldet())
-        if z.echt:  # die Vorschau gilt für die jetzige MensaMax-Zuordnung dieser Kinder
-            vorschau["konto_stand"] = buchen_modul.konto_stand(z.speicher.mensamax_kennzeichen(), [k["kind"] for k in vorschau["kinder"]])
         if vorschau["anzahl"] > 200:
             return self._fehler(HTTPStatus.BAD_REQUEST, "Bitte die Auswahl auf höchstens 200 Essen verkleinern.")
-        vorschau["echt_buchen"] = bool(z.echt and z.buchen)  # der Hinweis der Vorschau folgt dem Server, nicht dem Stand der Seite
+        vorschau["echt_buchen"] = False
         return self._json(HTTPStatus.OK, vorschau)
 
     def _auftrag_status(self, abfrage: dict):
@@ -1690,124 +1732,98 @@ class Anfrage(BaseHTTPRequestHandler):
         return self._json(HTTPStatus.OK, {"status": status})
 
     def _bestellen(self):
-        """Bestellt im MensaMax-Simulator, liest nach und meldet je Tag gebucht, nicht gebucht oder unklar.
-        Dieselbe Anfrage-Kennung liefert das gespeicherte Ergebnis und bucht nichts erneut."""
+        """Bestellt oder bestellt ab und meldet je Tag gebucht, nicht gebucht oder unklar. Dieselbe Anfrage-Kennung liefert das
+        gespeicherte Ergebnis und bucht nichts erneut. Mit echten Daten über den Bestellkern (auch ungelesene Tage mit „lesen“, siehe
+        steuerung.Bestellsteuerung), sonst im MensaMax-Simulator des Beispielbetriebs."""
         z = self.zustand
         if z.speicher is None:
             return self._fehler(HTTPStatus.CONFLICT, "Bestellen (Simulation) ist erst möglich, wenn ein Datenordner eingerichtet ist (HOMEBASE_DATENORDNER).")
         try:
             eingabe = self._koerper()
+        except ValueError as fehler:
+            return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+        if z.echt:
+            try:
+                eingabe = kern_eingabe(eingabe, z.speicher.daten())
+            except ValueError as fehler:
+                return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+            # Die Kontozuordnung braucht nur der Durchgang mit ungelesenen Tagen („lesen“), wie die Vorschau
+            status, ergebnis = z.bestellen(z.bestell_konten(eingabe) if isinstance(eingabe, dict) and eingabe.get("lesen") else eingabe)
+            z.daten_neu_laden()
+            return self._json(status, ergebnis)
+        try:
             anfrage_id = eingabe.get("anfrage_id") if isinstance(eingabe, dict) else None
             if not isinstance(anfrage_id, str) or not 8 <= len(anfrage_id) <= 64:
                 raise ValueError("Anfrage-Kennung fehlt.")
             if anfrage_id.startswith(automatik_modul.PRAEFIX):
                 raise ValueError(AUTO_KENNUNG)
+            if eingabe.get("lesen"):
+                raise ValueError("Ungelesene Tage gibt es nur mit echtem MensaMax.")
             aktion = bestell_aktion(eingabe)
             bestaetigt = bestaetigung_eingabe(eingabe)
-            preise = bestaetigte_preise(eingabe)
-            konto = eingabe["bestaetigt"].get("konto_stand")
-            if z.echt and (preise is None or konto is None):  # bei echtem Geld bindet die Bestätigung Einzelpreise und Konto
-                raise ValueError("Bitte die Vorschau neu anzeigen und bestätigen (Einzelpreise oder Konto fehlen).")
-            trotz_frist = trotz_frist_eingabe(eingabe, aktion, bestaetigt[0])
+            trotz_frist_eingabe(eingabe, aktion, bestaetigt[0])
             paare = self._bestell_paare(eingabe, extra={"anfrage_id", "aktion", "bestaetigt", "trotz_frist"})
         except ValueError as fehler:
             return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
-        # Ab hier gilt der Auftrag als laufend: Jeder Abruf zeigt die betroffenen Tage als "Stand unbekannt",
-        # bis das Ergebnis gespeichert und der Datenstand aktualisiert ist (auch während er auf die Sperre wartet).
-        # Betroffen sind nur die bestätigten Kind-Tag-Paare; ausgelassene Tage im Zeitraum bleiben unverändert.
+        # Ab hier gilt der Auftrag als laufend: Jeder Abruf zeigt die betroffenen Tage als "Stand unbekannt", bis das Ergebnis
+        # gespeichert und der Datenstand aktualisiert ist. Die Antwort geht erst hinaus, wenn der Auftrag nicht mehr als laufend gilt.
         betroffen = [(kind, tag) for kind, tag in paare if (kind, tag.isoformat()) in bestaetigt[0]]
-        # Die Antwort geht erst hinaus, wenn der Auftrag nicht mehr als laufend gilt: Wer nach der Antwort den Stand des
-        # Auftrags abfragt, erhält "fertig" und nicht noch "läuft".
-        gehalten = []
-        self._zurueckhalten = gehalten
         try:
             with z.auftrag_laufend(anfrage_id, betroffen):
-                if z.echt:
-                    self._bestellen_echt(anfrage_id, aktion, bestaetigt, paare, preise, konto, trotz_frist)
-                else:
-                    self._bestellen_ausfuehren(anfrage_id, aktion, bestaetigt, paare)
+                status, inhalt = self._bestellen_ausfuehren(anfrage_id, aktion, bestaetigt, paare)
         except AuftragVerworfen:
-            self._zurueckhalten = None
             return self._fehler(HTTPStatus.CONFLICT, "Dieser Auftrag kam zu spät an und wurde bereits als nicht angekommen "
                                 "gemeldet. Es wurde nichts gesendet. Bitte die Vorschau neu anzeigen und erneut bestätigen.")
-        finally:
-            self._zurueckhalten = None
-        for status, inhalt, extra in gehalten[-1:]:
-            return self._json_senden(status, inhalt, extra)
-        return None
+        return self._json(status, inhalt)
 
-    def _bestellen_echt(self, anfrage_id, aktion, bestaetigt, paare, preise, konto, trotz_frist=frozenset()):
-        """Bestellt oder bestellt ab bei echtem MensaMax (siehe docs/mensamax-buchen.md). Die Anfrage läuft, bis das Ergebnis
-        gespeichert ist; geht die Antwort verloren, klärt die Oberfläche über die Kennung. Keine Schreibsperre während des
-        Browserlaufs."""
+    def _beides(self):
+        """Abbestellen und bestellen in einem Zug (nur echtes MensaMax, Bestellkern): erst abbestellen, und nur wenn MensaMax jede
+        Abbestellung bestätigt hat, bestellen."""
         z = self.zustand
-        with z.schreib_sperre:
-            beantwortet = self._frueherer_auftrag(anfrage_id)
-        if beantwortet:
-            return None
+        if not z.echt or z.speicher is None:
+            return self._fehler(HTTPStatus.CONFLICT, "Bestellen und Abbestellen in einem Zug gibt es nur mit echtem MensaMax.")
         try:
-            abruf_modul.playwright_pruefen()  # fehlende Programme und Zugänge sofort melden, vor jeder Planung
-            geheim = z.geheim()
-            with abruf_modul.allein(z.datenordner):  # dieselbe Sperre wie jeder Abruf: nie zwei Browserläufe gleichzeitig
-                with z.schreib_sperre:
-                    if self._frueherer_auftrag(anfrage_id):
-                        return None
-                    vorschau = ansicht.bestell_vorschau(z.daten, paare, z.jetzt(), z.einstellungen, aktion, echt=True,
-                                                        frist_gemeldet=z.frist_gemeldet())
-                    aktuelle_preise = {(k["kind"], t["datum"]): t["preis_cent"] for k in vorschau["kinder"] for t in k["tage"]
-                                       if t["art"] == aktion}
-                    konten = z.speicher.mensamax_kennzeichen()  # einmal gelesen: Prüfung und Planung sehen dieselbe Zuordnung
-                    if (ansicht.bestell_auswahl(vorschau) != bestaetigt or aktuelle_preise != preise
-                            or buchen_modul.konto_stand(konten, [k["kind"] for k in vorschau["kinder"]]) != konto):
-                        return self._fehler(HTTPStatus.CONFLICT, "Der Stand hat sich seit der Vorschau geändert. "
-                                            "Es wurde nichts gesendet. Bitte die Vorschau neu anzeigen und erneut bestätigen.")
-                    with z.speicher.eine_transaktion():
-                        if z.speicher.anfrage_verworfen(anfrage_id):
-                            raise AuftragVerworfen(anfrage_id)
-                        ergebnis, senden = buchen_modul.planen(z.speicher, anfrage_id, aktion, vorschau, bestaetigt[0], z.jetzt(), konten)
-                if senden:  # ohne Schreibsperre: der Browserlauf dauert
-                    kanal = os.environ.get("HOMEBASE_BROWSER_KANAL", "msedge") or None
-                    ergebnis = buchen_modul.ausfuehren(z.speicher, geheim, anfrage_id, aktion, ergebnis, senden, z.jetzt, kanal,
-                                                       z.buchen_fn or buchen_modul.mensamax.buchen,
-                                                       lambda kind, tag: buchen_modul.frist_grund(z.einstellungen, aktion, tag, z.jetzt()),
-                                                       trotz_frist=trotz_frist)
-        except buchen_modul.BuchungAbgelehnt as fehler:
-            return self._fehler(HTTPStatus.CONFLICT, f"{fehler} Es wurde nichts gesendet.")
-        except (abruf_modul.AbrufFehler, geheim_modul.GeheimFehler) as fehler:
-            return self._fehler(HTTPStatus.CONFLICT, f"{fehler} Es wurde nichts gesendet.")
-        z.auffrischen()
-        return self._json(HTTPStatus.CREATED, {**ergebnis, "wiederholt": False})
+            eingabe = self._koerper()
+            if isinstance(eingabe, dict):
+                daten = z.speicher.daten()
+                eingabe = {**eingabe, **{aktion: kern_eingabe({**teil, "aktion": aktion}, daten)
+                                         for aktion in ("abbestellen", "bestellen") if isinstance(teil := eingabe.get(aktion), dict)}}
+        except ValueError as fehler:
+            return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+        status, ergebnis = z.beides(eingabe)
+        z.daten_neu_laden()
+        return self._json(status, ergebnis)
 
-    def _frueherer_auftrag(self, anfrage_id) -> bool:
-        """Beantwortet eine Kennung, die schon bekannt ist, und gibt dann True zurück (der Aufrufer endet sofort, `_json` liefert
-        nichts zurück). False: neuer Auftrag, es wurde nicht geantwortet. Führt nie ein zweites Mal aus."""
+    def _bestellung_abbrechen(self):
+        """„Bestellung abbrechen“ (Entscheidung des Nutzers vom 20.12.2026): vor dem ersten Klick wird nichts gesendet, danach bleiben
+        gesendete Tage, jeder weitere wird übersprungen. Schließen der Seite bricht nichts ab."""
         z = self.zustand
-        if z.speicher.anfrage_verworfen(anfrage_id):
-            raise AuftragVerworfen(anfrage_id)
-        if z.auftrag_versuche(anfrage_id) > 1:  # derselbe Auftrag läuft noch (erneutes Senden): Antwort ist nicht das Ergebnis
-            self._json(HTTPStatus.ACCEPTED, {"status": "laeuft", "anfrage_id": anfrage_id})
-            return True
-        if z.speicher.buchungen(anfrage_id) or z.speicher.bestellanfrage_laden(anfrage_id) is not None:
-            self._json(HTTPStatus.OK, {**z.buchung_ergebnis(anfrage_id), "wiederholt": True})
-            return True
-        return False
+        if not z.echt or z.speicher is None:
+            return self._fehler(HTTPStatus.CONFLICT, "Abbrechen gibt es nur bei Bestellungen mit echtem MensaMax.")
+        try:
+            eingabe = self._koerper()
+        except ValueError as fehler:
+            return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+        if not isinstance(eingabe, dict) or set(eingabe) != {"anfrage_id"}:
+            return self._fehler(HTTPStatus.BAD_REQUEST, "Anfrage-Kennung fehlt.")
+        return self._json(*z.bestellung_abbrechen(eingabe["anfrage_id"]))
 
-    def _bestellen_ausfuehren(self, anfrage_id, aktion, bestaetigt, paare):
+    def _bestellen_ausfuehren(self, anfrage_id, aktion, bestaetigt, paare) -> tuple[HTTPStatus, dict]:
+        """Beispielbetrieb: bucht im Simulator, liest nach und speichert das Ergebnis mit der Kennung (Rückgabe: Status, Inhalt)."""
         z = self.zustand
         with z.schreib_sperre:
             if z.speicher.anfrage_verworfen(anfrage_id):  # frühe, klare Meldung; verbindlich ist die Prüfung unten
                 raise AuftragVerworfen(anfrage_id)
             frueher = z.speicher.bestellanfrage_laden(anfrage_id)
             if frueher is not None:
-                return self._json(HTTPStatus.OK, {**frueher, "wiederholt": True})
+                return HTTPStatus.OK, {**frueher, "wiederholt": True}
             # Nur ausführen, was die Vorschau gezeigt hat: gleiche Kind-Tag-Paare, gleiche Summe. Prüfung und
             # Ausführung nutzen denselben Zeitpunkt und dieselben Einstellungen (Fristen).
             jetzt, einst = z.jetzt(), z.einstellungen
             aktuell = ansicht.bestell_auswahl(ansicht.bestell_vorschau(z.daten, paare, jetzt, einst, aktion,
                                                                        frist_gemeldet=z.frist_gemeldet()))
             if aktuell != bestaetigt:
-                return self._fehler(HTTPStatus.CONFLICT, "Der Stand hat sich seit der Vorschau geändert. "
-                                    "Es wurde nichts gesendet. Bitte die Vorschau neu anzeigen und erneut bestätigen.")
+                return HTTPStatus.CONFLICT, {"fehler": steuerung.STAND_GEAENDERT}
             # Simulatorbuchungen und Ergebnis werden gemeinsam gespeichert oder gemeinsam verworfen.
             try:
                 with z.speicher.eine_transaktion():
@@ -1818,10 +1834,10 @@ class Anfrage(BaseHTTPRequestHandler):
                                                  jetzt, einst, aktion, nur=bestaetigt[0])
                     z.speicher.bestellanfrage_speichern(anfrage_id, ergebnis, jetzt)
             except sqlite3.Error:
-                return self._fehler(HTTPStatus.INTERNAL_SERVER_ERROR, "Speichern fehlgeschlagen. Es wurde nichts gebucht "
-                                    "(Simulation). Bitte erneut versuchen.")
+                return HTTPStatus.INTERNAL_SERVER_ERROR, {"fehler": "Speichern fehlgeschlagen. Es wurde nichts gebucht (Simulation). "
+                                                                       "Bitte erneut versuchen."}
             z.daten = z.speicher.daten()
-        return self._json(HTTPStatus.CREATED, {**ergebnis, "wiederholt": False})
+        return HTTPStatus.CREATED, {**ergebnis, "wiederholt": False}
 
     def _termin_umplanen(self, termin_id: str, speichern: bool):
         """Termin auf neues Datum und neue Uhrzeit legen (Kalender-Simulator). Vorschau zeigt die Folgen."""

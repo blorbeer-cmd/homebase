@@ -236,6 +236,20 @@ def pruefen(roh: dict) -> dict:
             if not isinstance(e["preis_cent"], int) or not 0 <= e["preis_cent"] <= MAX_PREIS_CENT:
                 raise DatenFehler(f"{ort}: Preis ungültig")
             eintrag["preis_cent"] = e["preis_cent"]
+        # Menüs des Tages aus dem gemeinsamen Bestellkern (Paket 3): angebote und bestelltes Menü. homebase bestellt nur das
+        # Standardmenü, erkennt aber ein anderes bestelltes Mittagsmenü als „bestellt“ (Leseregel des Kerns).
+        if "angebote" in e:
+            angebote = e["angebote"]
+            if not isinstance(angebote, list) or len(angebote) > 20 or not all(
+                    isinstance(x, dict) and isinstance(x.get("menue"), str) and len(x["menue"]) <= 60
+                    and (x.get("preis_cent") is None or (isinstance(x["preis_cent"], int) and 0 <= x["preis_cent"] <= MAX_PREIS_CENT))
+                    and (x.get("gericht") is None or (isinstance(x["gericht"], str) and len(x["gericht"]) <= 300))
+                    and x.get("stand") in (None, "bestellt", "nicht_bestellt") for x in angebote):
+                raise DatenFehler(f"{ort}: Menüs ungültig")
+            eintrag["angebote"] = [{"menue": x["menue"], "gericht": x.get("gericht"), "preis_cent": x.get("preis_cent"),
+                                    "stand": x.get("stand")} for x in angebote]
+            bestellt = e.get("bestellt_menue")
+            eintrag["bestellt_menue"] = bestellt if isinstance(bestellt, str) and len(bestellt) <= 60 else None
         if "sim" in e:  # nur Beispieldaten: Verhalten des MensaMax-Simulators
             if e["sim"] not in ("abgelehnt", "keine_antwort"):
                 raise DatenFehler(f"{ort}: unbekanntes Simulator-Verhalten '{e['sim']}'")

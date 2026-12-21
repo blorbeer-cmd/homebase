@@ -10,7 +10,17 @@ from __future__ import annotations
 from datetime import date, datetime, time, timedelta
 
 from . import regeln
+from .bestellkern import vorschau as _kern
 from .regeln import Einstellungen
+
+# Paket 3: Vorschau und Ergebnis des Bestellens kommen aus dem gemeinsamen Bestellkern (homebase/bestellkern/vorschau.py); der
+# Familienplan wirkt über den Plan-Haken plan_haken.
+MAX_BESTELLTAGE = _kern.MAX_BESTELLTAGE
+zeitraum_paare = _kern.zeitraum_paare
+bestell_auswahl = _kern.bestell_auswahl
+bestell_ergebnis_start = _kern.bestell_ergebnis_start
+frist_regel = _kern.frist_regel
+_frist_text = _kern._frist_text
 
 ELTERN = "eltern"
 FAMILIE = "familie"
@@ -443,18 +453,6 @@ def ausnahme_tage(ausnahme: dict) -> list[date]:
     return [ausnahme["von"] + timedelta(days=i) for i in range((ausnahme["bis"] - ausnahme["von"]).days + 1)]
 
 
-def _frist_text(tag_: date, aktion: str, jetzt: datetime, einst: Einstellungen) -> str:
-    """Bis wann bestellt bzw. abbestellt werden kann – oder dass die Frist fehlt oder abgelaufen ist."""
-    grenze = regeln.frist(tag_, getattr(einst, f"{aktion}_tage_vorher"), getattr(einst, f"{aktion}_bis"))
-    wort = "Abbestellen" if aktion == "abbestellen" else "Bestellen"
-    if grenze is None:
-        return f"{wort[:-2]}frist ist nicht hinterlegt (Profil → Einstellungen)."
-    zeitpunkt = f"{WOCHENTAG_NAMEN[grenze.weekday()]}, {grenze.day}.{grenze.month}. {uhr(grenze.timetz())}"
-    if regeln.frist_abgelaufen(jetzt, grenze):
-        return f"{wort[:-2]}frist abgelaufen ({zeitpunkt}); bitte mit der Betreuung klären."
-    return f"{wort} möglich bis {zeitpunkt}."
-
-
 def essen_in_bearbeitung(antwort: dict, laufend: set[tuple[str, str]], unklar: set[tuple[str, str]] = frozenset()) -> dict:
     """Kennzeichnet Essen, für die gerade ein Auftrag läuft, als "Stand unbekannt" (statt des alten Stands)
     und ersetzt deren Essenshinweis. Erst das gespeicherte Ergebnis zeigt wieder einen bestätigten Stand."""
@@ -489,15 +487,6 @@ def essen_in_bearbeitung(antwort: dict, laufend: set[tuple[str, str]], unklar: s
 
     besuchen(antwort)
     return antwort
-
-
-def frist_regel(aktion: str, einst: Einstellungen) -> str | None:
-    """Die hinterlegte Kita-Frist als Satz, z. B. "Bestellfrist: 1 Tag vorher bis 08:14 Uhr." """
-    tage, bis = getattr(einst, f"{aktion}_tage_vorher"), getattr(einst, f"{aktion}_bis")
-    if tage is None or bis is None:
-        return None
-    vorlauf = "am selben Tag" if tage == 0 else "1 Tag vorher" if tage == 1 else f"{tage} Tage vorher"
-    return f"{'Abbestellfrist' if aktion == 'abbestellen' else 'Bestellfrist'}: {vorlauf} bis {uhr(bis)} Uhr."
 
 
 def vorschau(vorher: dict, nachher: dict, tage: list[date], jetzt: datetime, einst: Einstellungen, betrachter: str | None = None,
@@ -574,144 +563,6 @@ def vorschau(vorher: dict, nachher: dict, tage: list[date], jetzt: datetime, ein
 
 
 # ---------- Bestellen und Abbestellen für einen Zeitraum oder einzelne Tage (MensaMax-Simulator) ----------
-MAX_BESTELLTAGE = 92
-
-
-def zeitraum_paare(kinder: list[str], von: date, bis: date, wochentage: list[str]) -> list[tuple[str, date]]:
-    return [(k, von + timedelta(days=i)) for k in kinder for i in range((bis - von).days + 1)
-            if regeln.wochentag_kuerzel(von + timedelta(days=i)) in wochentage]
-
-
-def bestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime, einst: Einstellungen,
-                     aktion: str = "bestellen", echt: bool = False, frist_gemeldet: frozenset = frozenset()) -> dict:
-    """Welche Essen zu bestellen bzw. abzubestellen wären, je Kind, mit Preis und Grund für Auslassungen.
-
-    echt=True (Buchen bei echtem MensaMax): Bestellt wird nur, was MensaMax als Gericht mit bekanntem Preis anzeigt; ohne Gericht
-    oder Preis ist ein Klick nicht möglich bzw. nicht prüfbar."""
-    if aktion == "abbestellen":
-        return _abbestell_vorschau(daten, paare, jetzt, einst, frist_gemeldet)
-    namen = {k["id"]: k["name"] for k in daten["kinder"]}
-    reihenfolge = [k["id"] for k in daten["kinder"]]
-    ergebnis = []
-    for kind_id in [k for k in reihenfolge if any(p[0] == k for p in paare)]:
-        tage, summe, ohne_preis = [], 0, 0
-        zaehler = {"bestellen": 0, "bestellt": 0, "pruefen": 0, "ausgelassen": 0}
-        kind_daten = next((k for k in daten["kinder"] if k["id"] == kind_id), {})
-        kind_essen = kind_daten.get("essen", True)
-        for tag_ in sorted({t for k, t in paare if k == kind_id}):
-            plan = regeln.gueltiger_plan(daten, kind_id, tag_)
-            eintrag = regeln.essen_eintrag(daten, kind_id, tag_)
-            essen = regeln.essensstatus(plan, eintrag, jetzt, einst)
-            grenze = regeln.frist(tag_, einst.bestellen_tage_vorher, einst.bestellen_bis)
-            if regeln.tag_vergangen(tag_, jetzt):
-                art, text = "pruefen", "Tag liegt in der Vergangenheit – keine Änderung mehr möglich"
-            elif not plan.plan_bekannt:
-                art, text = "pruefen", "kein Wochenrhythmus hinterlegt"
-            elif not plan.essen_geplant:
-                grund = plan.schliesstag or ("krank" if plan.krank else f"keine {BETREUUNG}" if not plan.kita
-                                         else "Essen wird für dieses Kind nicht über MensaMax bestellt" if not kind_essen else "isst nicht mit")
-                art, text = "ausgelassen", grund
-            elif essen.status == regeln.BESTELLT:
-                art, text = "bestellt", "schon bestellt"
-            elif essen.status == regeln.UNBEKANNT:
-                art, text = "pruefen", "Stand unbekannt – vorher in MensaMax prüfen"
-            elif essen.status == regeln.KEIN_ANGEBOT and eintrag and eintrag.get("keine_ausgabe"):
-                # Schließtag laut MensaMax mit belastbarem Stand (veraltet wäre er oben "Stand unbekannt"): ausgelassen, mit Grund.
-                art, text = "ausgelassen", eintrag["keine_ausgabe"]
-            elif plan.essen_unklar:
-                art, text = "pruefen", "Betreuungszeit geändert: zur Mittagszeit nicht in der Betreuung – bitte entscheiden"
-            elif grenze is not None and regeln.frist_abgelaufen(jetzt, grenze):
-                art, text = "pruefen", "Bestellfrist abgelaufen"
-            elif echt and essen.status == regeln.KEIN_ANGEBOT:
-                art, text = "pruefen", "MensaMax bietet für diesen Tag noch kein Menü an – Bestellen nicht möglich"
-            elif echt and (eintrag is None or eintrag.get("preis_cent") is None):
-                art, text = "pruefen", "Preis in MensaMax nicht erkennbar – bitte dort prüfen"
-            else:
-                art = "bestellen"
-                text = "noch kein Gericht angezeigt, Bestellen möglich" if essen.status == regeln.KEIN_ANGEBOT else "wird bestellt"
-                preis = eintrag.get("preis_cent") if eintrag else None
-                if preis is None:
-                    ohne_preis += 1
-                else:
-                    summe += preis
-            zaehler[art] += 1
-            preis_tag = eintrag.get("preis_cent") if eintrag else None
-            tage.append({"datum": tag_.isoformat(), "titel": datum_lang(tag_), "art": art, "text": text, "preis_cent": preis_tag,
-                         "frist": _frist_text(tag_, "bestellen", jetzt, einst) if grenze is not None else None})
-        ergebnis.append({"kind": kind_id, "name": namen[kind_id], "summe_cent": summe, "ohne_preis": ohne_preis,
-                         **zaehler, "tage": tage})
-    return {
-        "kinder": ergebnis,
-        "anzahl": sum(k["bestellen"] for k in ergebnis),
-        "summe_cent": sum(k["summe_cent"] for k in ergebnis),
-        "ohne_preis": sum(k["ohne_preis"] for k in ergebnis),
-        "frist_bekannt": einst.bestellen_tage_vorher is not None,
-        "frist_regel": frist_regel("bestellen", einst),
-        "aktion": "bestellen",
-    }
-
-
-def _abbestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime, einst: Einstellungen,
-                        frist_gemeldet: frozenset = frozenset()) -> dict:
-    """Abbestellen ist unabhängig vom Kita-Plan möglich (z. B. Urlaub); nur bestellte Essen zählen.
-
-    frist_gemeldet: (Kind, ISO-Datum), für die MensaMax beim letzten Abbestellen „Bestellfrist ist bereits abgelaufen“ gemeldet hat
-    (speicher.frist_gemeldet). Sie gelten auch ohne hinterlegte Bestellfrist als „Bestellfrist vorbei“."""
-    namen = {k["id"]: k["name"] for k in daten["kinder"]}
-    reihenfolge = [k["id"] for k in daten["kinder"]]
-    ergebnis = []
-    for kind_id in [k for k in reihenfolge if any(p[0] == k for p in paare)]:
-        tage, summe, ohne_preis = [], 0, 0
-        zaehler = {"abbestellen": 0, "pruefen": 0, "ausgelassen": 0}
-        for tag_ in sorted({t for k, t in paare if k == kind_id}):
-            eintrag = regeln.essen_eintrag(daten, kind_id, tag_)
-            grenze = regeln.frist(tag_, einst.abbestellen_tage_vorher, einst.abbestellen_bis)
-            preis = eintrag.get("preis_cent") if eintrag else None
-            # Maßgeblich ist allein der Stand des Anbieters, nicht der Kita-Plan: ohne belastbaren
-            # Stand (fehlt, Abruffehler, zu alt) bleibt der Tag "zu prüfen".
-            max_alter = timedelta(hours=einst.mensamax_max_alter_stunden)
-            if regeln.tag_vergangen(tag_, jetzt):
-                art, text = "pruefen", "Tag liegt in der Vergangenheit – keine Änderung mehr möglich"
-            elif eintrag is None or eintrag["abruf_fehler"] or regeln.ist_veraltet(eintrag["abgerufen"], jetzt, max_alter):
-                art, text = "pruefen", "Stand unbekannt – vorher in MensaMax prüfen"
-            elif eintrag.get("status") != regeln.BESTELLT:
-                art, text = "ausgelassen", "nichts bestellt"
-            elif grenze is not None and regeln.frist_abgelaufen(jetzt, grenze):
-                art, text = "pruefen", "Abbestellfrist abgelaufen"
-            else:
-                art, text = "abbestellen", "wird abbestellt"
-                if preis is None:
-                    ohne_preis += 1
-                else:
-                    summe += preis
-            zaehler[art] += 1
-            # Ist die Bestellfrist schon vorbei, fragt MensaMax beim Stornieren nach (danach kein erneutes Bestellen): Die
-            # Bestätigung in homebase nennt das vorher (docs/mensamax-buchen.md).
-            best_grenze = regeln.frist(tag_, einst.bestellen_tage_vorher, einst.bestellen_bis)
-            tage.append({"datum": tag_.isoformat(), "titel": datum_lang(tag_), "art": art, "text": text, "preis_cent": preis,
-                         "frist": _frist_text(tag_, "abbestellen", jetzt, einst) if grenze is not None else None,
-                         "bestellfrist_vorbei": art == "abbestellen" and (
-                             (best_grenze is not None and regeln.frist_abgelaufen(jetzt, best_grenze))
-                             or (kind_id, tag_.isoformat()) in frist_gemeldet)})
-        ergebnis.append({"kind": kind_id, "name": namen[kind_id], "summe_cent": summe, "ohne_preis": ohne_preis,
-                         **zaehler, "tage": tage})
-    return {
-        "kinder": ergebnis,
-        "anzahl": sum(k["abbestellen"] for k in ergebnis),
-        "summe_cent": sum(k["summe_cent"] for k in ergebnis),
-        "ohne_preis": sum(k["ohne_preis"] for k in ergebnis),
-        "frist_bekannt": einst.abbestellen_tage_vorher is not None,
-        "frist_regel": frist_regel("abbestellen", einst),
-        "aktion": "abbestellen",
-    }
-
-
-def bestell_auswahl(vorschau_: dict) -> tuple[frozenset, int]:
-    """Kind-Tag-Paare, die eine Vorschau ausführen würde, und ihre Summe (zum Abgleich beim Senden)."""
-    paare = frozenset((k["kind"], t["datum"]) for k in vorschau_["kinder"] for t in k["tage"] if t["art"] == vorschau_["aktion"])
-    return paare, vorschau_["summe_cent"]
-
-
 def ausnahme_tage_ab(daten: dict, ab: date) -> list[date]:
     """Alle Tage ab einem Datum, an denen Ausnahmen der Kinder gelten (für die Prüfung neuer Rhythmen)."""
     tage = {t for a in daten["ausnahmen"] if "kind" in a for t in ausnahme_tage(a) if t >= ab}
@@ -733,52 +584,35 @@ def termin_zeitpunkt(start: datetime, ende: datetime) -> str:
     return f"{datum_lang(start.date())}, {uhr(start.timetz())}–{uhr(ende.timetz())}"
 
 
-def bestell_ergebnis_start(vorschau: dict, aktion: str, nur: frozenset | None) -> tuple[dict, list[dict]]:
-    """Ergebnisgrundlage einer Vorschau: schon Erledigtes und nicht Sendbares stehen fest (Zähler, "nicht gebucht" mit Grund).
-    Zurück: (Ergebnis ohne gebuchte und unklare Tage, die zu sendenden Zeilen mit kind, name, datum, titel, preis_cent).
-    nur: Kind-Tag-Paare der bestätigten Vorschau; andere Tage werden nie gesendet."""
-    erlaubt = lambda kind, t: nur is None or (kind, t["datum"]) in nur  # noqa: E731
-    ergebnis = {"simulation": True, "aktion": aktion, "gebucht": [], "nicht_gebucht": [], "unklar": [], "summe_cent": 0,
-                "schon_bestellt": 0, "ohne_essen": 0}
-    senden = []
-    for kind in vorschau["kinder"]:
-        for t in kind["tage"]:
-            zeile = {"kind": kind["kind"], "name": kind["name"], "datum": t["datum"], "titel": t["titel"]}
-            if t["art"] == "bestellt" or (aktion == "abbestellen" and t["art"] == "ausgelassen"):
-                ergebnis["schon_bestellt"] += 1  # bzw. beim Abbestellen: war nicht bestellt
-            elif t["art"] == "ausgelassen":
-                ergebnis["ohne_essen"] += 1
-            elif t["art"] == "pruefen":
-                ergebnis["nicht_gebucht"].append({**zeile, "grund": t["text"]})
-            elif not erlaubt(kind["kind"], t):
-                ergebnis["nicht_gebucht"].append({**zeile, "grund": "Nicht in der bestätigten Vorschau – nicht gesendet."})
-            else:
-                senden.append({**zeile, "preis_cent": t["preis_cent"]})
-    return ergebnis, senden
+def plan_haken(daten: dict):
+    """Plan-Haken für den Bestellkern (vorschau.bestell_vorschau, einordnen): Familienplan mit Wochenrhythmus und Ausnahmen.
+    Rückgabe je Kind und Tag: None (Essen geplant), ein Grund (Tag auslassen) oder ("pruefen", Text) (Plan unklar, nicht bestellen)."""
+    essen = {k["id"]: k.get("essen", True) for k in daten["kinder"]}
+
+    def einordnen(kind: str, tag_: date):
+        plan = regeln.gueltiger_plan(daten, kind, tag_)
+        if not plan.plan_bekannt:
+            return "pruefen", "kein Wochenrhythmus hinterlegt"
+        if not plan.essen_geplant:
+            return plan.schliesstag or ("krank" if plan.krank else f"keine {BETREUUNG}" if not plan.kita
+                                        else "Essen wird für dieses Kind nicht über MensaMax bestellt" if not essen.get(kind, True)
+                                        else "isst nicht mit")
+        if plan.essen_unklar:
+            return "pruefen", "Betreuungszeit geändert: zur Mittagszeit nicht in der Betreuung – bitte entscheiden"
+        return None
+    return einordnen
+
+
+def bestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime, einst: Einstellungen,
+                     aktion: str = "bestellen", echt: bool = False, frist_gemeldet: frozenset = frozenset()) -> dict:
+    """Vorschau des Bestellkerns mit dem Familienplan (plan_haken). echt=False (Beispielbetrieb): Ein Tag ohne Gericht oder Preis
+    ist im Simulator bestellbar."""
+    return _kern.bestell_vorschau(daten, paare, jetzt, einst, aktion, echt=echt, frist_gemeldet=frist_gemeldet,
+                                  einordnen=plan_haken(daten))
 
 
 def bestellen(speicher, simulator, daten: dict, paare: list[tuple[str, date]], anfrage_id: str,
               jetzt: datetime, einst: Einstellungen, aktion: str = "bestellen", nur: frozenset | None = None) -> dict:
-    """Bestellt alle bestellbaren Tage, liest danach jeden Tag erneut und meldet je Tag das Ergebnis.
-
-    Nur bestätigte Tage gelten als gebucht. Ohne Bestätigung heißt es "unklar", nie "gebucht".
-    nur: Kind-Tag-Paare der bestätigten Vorschau; andere Tage werden nie gesendet.
-    """
-    vorschau = bestell_vorschau(daten, paare, jetzt, einst, aktion)
-    ergebnis, senden = bestell_ergebnis_start(vorschau, aktion, nur)
-    senden_fn = simulator.bestellen if aktion == "bestellen" else simulator.abbestellen
-    for z in senden:
-        senden_fn(daten, z["kind"], date.fromisoformat(z["datum"]), anfrage_id, jetzt)
-    neu = speicher.daten()
-    for z in senden:
-        zeile = {k: z[k] for k in ("kind", "name", "datum", "titel")}
-        antwort = simulator.lesen(neu, z["kind"], date.fromisoformat(z["datum"]), aktion)
-        if antwort["bestaetigt"] is True:
-            ergebnis["gebucht"].append({**zeile, "preis_cent": z["preis_cent"]})
-            ergebnis["summe_cent"] += z["preis_cent"] or 0
-        elif antwort["bestaetigt"] is None:
-            ergebnis["unklar"].append({**zeile, "grund": antwort["grund"]})
-        else:
-            ergebnis["nicht_gebucht"].append({**zeile, "grund": antwort["grund"]})
-    ergebnis["ohne_preis"] = sum(1 for g in ergebnis["gebucht"] if g["preis_cent"] is None)
-    return ergebnis
+    """Bestellen im Simulator (Beispielbetrieb) über den Bestellkern, mit dem Familienplan."""
+    return _kern.bestellen(speicher, simulator, daten, paare, anfrage_id, jetzt, einst, aktion, nur, echt=False,
+                           einordnen=plan_haken(daten))

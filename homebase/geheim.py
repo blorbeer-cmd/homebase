@@ -14,12 +14,13 @@ import re
 import tempfile
 from pathlib import Path
 
+from .bestellkern import schnittstellen as _kern_schnittstellen
+
 PRAEFIX = "homebase/"
 _NAME = re.compile(r"^[a-z0-9._@/-]{1,200}$")
 
 
-class GeheimFehler(RuntimeError):
-    """Die Ablage für Zugangsdaten ist nicht nutzbar."""
+GeheimFehler = _kern_schnittstellen.GeheimFehler  # dieselbe Klasse wie im gemeinsamen Bestellkern (mensamax.lesen fängt sie)
 
 
 def _pruefen(name: str) -> str:
