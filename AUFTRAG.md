@@ -1,15 +1,9 @@
-# Aktueller Auftrag: Bestellprozess angleichen (Arbeitspaket 1)
+# Aktueller Auftrag: Stand von Arbeitspaket 2 festhalten
 
-**20.12.2026** · Erstes der sechs Arbeitspakete aus dem [gemeinsamen Bestellprozess](docs/gemeinsamer-bestellprozess.md): Unterschiede
-zwischen homebase und LunchLoop vollständig analysieren und bereinigen. In homebase ändert sich dabei kein Code: Alle homebase-eigenen
-Funktionen und Schutzmechanismen bleiben, Korrekturen gehen nach LunchLoop (LunchLoop PR aus demselben Auftrag). Verbleibende
-Unterschiede mit Grund und der technische Plan für die Pakete 2 bis 6 stehen in [`docs/bestellkern-abgleich.md`](docs/bestellkern-abgleich.md)
-(wortgleich in LunchLoop). Nur Simulator und erfundene Daten.
-
-**Nachtrag 20.12.2026** (Nutzer: „Ja, mache das.“): Die zwei Korrekturen aus dem Review von LunchLoop #37 gelten auch für homebase und
-werden hier übernommen: Die Klick-Diagnose nennt Skript- und Konsolenfehler der Seite nur als Fehlerart aus einer festen Liste und zählt
-gesendete Anfragen auch ohne Antwort; die Löschfrist entfernt Zeilen und Ergebnis eines Auftrags nur gemeinsam, wenn keine Zeile mehr offen
-ist und seine letzte Änderung älter als ein Jahr ist (zweite Review-Runde von LunchLoop #37).
+**20.12.2026** · Zweites der sechs Arbeitspakete aus dem [gemeinsamen Bestellprozess](docs/gemeinsamer-bestellprozess.md): Der gemeinsame
+Bestellkern entsteht in LunchLoop (LunchLoop PR #38). In homebase ändert sich dabei kein Code; homebase übernimmt den Kern erst in Paket 3
+und bekommt keine Menüwahl. Hier wird nur [`docs/bestellkern-abgleich.md`](docs/bestellkern-abgleich.md) wortgleich mit LunchLoop
+gehalten (neuer Abschnitt 5.7: Stand nach Paket 2 und Abweichungen vom Plan). Nur Simulator und erfundene Daten.
 
 ## Frühere Aufträge
 
