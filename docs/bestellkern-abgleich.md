@@ -239,7 +239,7 @@ vor dem Klick gilt, ein abweichender oder unbekannter steht als Hinweis am best�
 Buchung ist der gelesene. Preis und Hinweis werden mit „gesendet“ vor dem Klick gespeichert (`speicher.buchung_senden(preis_cent=…,
 preis_hinweis=…)`, neue Spalte `preis_hinweis`), damit sie auch nach einem Ausfall des Browsers bei der späteren Klärung gelten; homebase
 braucht dieselbe Spalte in Paket 3. Schon bestellte Tage stehen unter „übersprungen“. Ein nicht gesendeter Tag hält spätere Teile zu 40 Essen nicht auf;
-ein gesendeter, aber nicht bestätigter Tag stoppt sie wie bisher. Alle anderen Sperren vor dem Klick bleiben. homebase übernimmt den
+ein gesendeter, aber nicht bestätigter Tag stoppt sie wie bisher, eine geänderte Seite stoppt sie dauerhaft. Alle anderen Sperren vor dem Klick bleiben. homebase übernimmt den
 Durchgang mit dem Kern in Paket 3 (homebase bestellt auch dann nur „Tagesessen Kita“).
 
 ## 6. Offene Punkte für den Nutzer
