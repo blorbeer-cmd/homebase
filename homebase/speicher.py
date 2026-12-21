@@ -191,11 +191,13 @@ def _menues_lesen(roh) -> dict:
 
 
 def _offene_sendungen_beruecksichtigen(db, eintraege: list[dict]) -> None:
-    """Wie LunchLoop (gemeinsamer Bestellkern, Paket 3): Wurde für ein Kind und einen Tag gesendet und der Ausgang ist noch offen
-    (gesendet oder unklar), ist ein Abruf von vor dem Senden überholt. Der Stand gilt als unbekannt, bis ein späterer Abruf gelingt oder
-    der Eintrag geklärt ist (auch nach einem Neustart). eintraege: Rohform mit Datum und Abrufzeit als Text."""
+    """Wie LunchLoop (gemeinsamer Bestellkern, Paket 3): Wurde für ein Kind und einen Tag gesendet, ist ein Abruf von vor dem Senden
+    überholt. Der Stand gilt als unbekannt, bis ein späterer Abruf gelingt (auch nach einem Neustart). Das gilt für offene Einträge
+    (gesendet, unklar) und ebenso für gesendete Einträge, die ohne Nachweis als „nicht gebucht“ geschlossen wurden (Woche vorbei, Konto
+    geändert; wie `steuerung._ohne_nachweis`): Der alte Abruf zeigt nur den Stand vor dem Senden. eintraege: Rohform mit Datum und
+    Abrufzeit als Text."""
     gesendet = {}
-    for kind, datum, zeit in db.execute("SELECT kind, datum, gesendet FROM buchungen WHERE zustand IN ('gesendet', 'unklar') "
+    for kind, datum, zeit in db.execute("SELECT kind, datum, gesendet FROM buchungen WHERE zustand IN ('gesendet', 'unklar', 'nicht_gebucht') "
                                         "AND gesendet IS NOT NULL").fetchall():
         neu = datetime.fromisoformat(zeit).astimezone(timezone.utc)  # Zeitachse UTC: Wanduhr ist in der Herbststunde doppelt
         gesendet[(kind, datum)] = max(neu, gesendet.get((kind, datum), neu))

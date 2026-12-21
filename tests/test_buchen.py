@@ -916,6 +916,27 @@ class Neustart(BuchenBasis):
         self.assertEqual(self.zustaende(), {("anna", "2026-12-04"): "bestaetigt"})  # der Anbieter hatte bestellt
         self.assertEqual(self.essen("anna", FREITAG)["status"], regeln.BESTELLT)
 
+    def test_ohne_nachweis_geschlossene_sendung_bleibt_stand_unbekannt(self):
+        # Review PR #64: Bleibt eine Sendung bis zum Wochenwechsel offen, schließt die Klärung sie als „nicht gebucht“ (manuell). Der Abruf
+        # von VOR dem Senden darf den Tag danach nicht als „nicht bestellt“ zeigen; erst ein späterer Abruf belegt ihn.
+        self.zustand.speicher.buchung_planen("absturz-0005", "bestellen", [("anna", "2026-12-04", 380)], JETZT, self.zustand.speicher.mensamax_kennzeichen())
+        self.zustand.speicher.buchung_senden("absturz-0005", "anna", "2026-12-04", JETZT)  # Absturz nach dem Senden, kein Abruf danach
+        self.zustand.jetzt_fest = JETZT + timedelta(days=4)  # Montag: die Woche ist vorbei, das erlaubte Höchstalter des Abrufs gilt noch
+        self.neuer_zustand()
+        self.zustand._nachlesen_zeit = time.monotonic()  # kein automatisches Nachlesen
+        status, _ = self.api("PUT", "/api/einstellungen", {"mensamax_max_alter_stunden": 168})
+        self.assertEqual(status, 200)
+        self.zustand.auffrischen()
+        self.assertEqual(self.zustaende(), {("anna", "2026-12-04"): "nicht_gebucht"})
+        self.assertEqual(self.essen("anna", FREITAG)["status"], regeln.UNBEKANNT)
+        status, antwort = self.api("GET", "/api/woche?datum=2026-12-04")
+        tag = next(t for t in antwort["tage"] if t["datum"] == "2026-12-04")
+        self.assertEqual(next(k["essen"]["status"] for k in tag["kinder"] if k["id"] == "anna"), regeln.UNBEKANNT)
+        self.assertEqual(self.anbieter.gesendet, [])
+        # Ein Abruf nach dem Senden belegt den Stand wieder.
+        self.stand_lesen(self.zustand.jetzt())
+        self.assertEqual(self.essen("anna", FREITAG)["status"], regeln.NICHT_BESTELLT)
+
     def test_nachlesen_per_knopf(self):
         self.anbieter.nach_senden_defekt = {("anna", FREITAG)}
         self.senden(("anna", FREITAG))
