@@ -646,6 +646,24 @@ class Fehlerfaelle(BuchenBasis):
         self.assertEqual(self.zustaende(), {("anna", "2026-12-04"): "nicht_gebucht"})
 
 
+class Rueckfallstand(BuchenBasis):
+    """Rückweg aus Paket 3 (docs/bestellkern-abgleich.md 5.5): Der gemeinsame Bestellkern ergänzt Spalten in `abruf_essen` und
+    `buchungen`. Dieser Stand muss eine so ergänzte Datenbank weiter lesen und beschreiben, ohne eine Buchung zu wiederholen."""
+
+    def test_ergaenzte_spalten_stoeren_abruf_vorschau_und_bestellung_nicht(self):
+        with closing(speicher_modul.sqlite3.connect(self.zustand.speicher.pfad)) as db, db:
+            for tabelle, spalte in (("abruf_essen", "menues"), ("buchungen", "menue"), ("buchungen", "preis_hinweis")):
+                db.execute(f"ALTER TABLE {tabelle} ADD COLUMN {spalte} TEXT")
+        self.stand_lesen(JETZT - timedelta(minutes=30))  # neuer Abruf nach der Ergänzung
+        status, e = self.senden(("anna", FREITAG), ("ben", FREITAG))
+        self.assertEqual(status, 201, e)
+        self.assertEqual(self.zustaende(), {("anna", "2026-12-04"): "bestaetigt", ("ben", "2026-12-04"): "bestaetigt"})
+        self.assertEqual(self.essen("anna", FREITAG)["status"], regeln.BESTELLT)
+        status, zweite = self.senden(("anna", FREITAG), ("ben", FREITAG))
+        self.assertEqual((status, zweite["wiederholt"]), (200, True))
+        self.assertEqual(len(self.anbieter.gesendet), 2)
+
+
 class Wiederholung(BuchenBasis):
     def test_wiederholte_ausfuehrung_bucht_nicht_doppelt(self):
         status, erste = self.senden(("anna", FREITAG))

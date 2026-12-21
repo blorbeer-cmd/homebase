@@ -209,17 +209,17 @@ Bestellablauf im Dienst. homebase bleibt bis Paket 3 unverändert. Abweichungen 
 | Präfix der Markierungen als App-Angabe | feste neutrale Markierungen `data-bestellkern-…` | Die Markierungen sieht nur die geöffnete MensaMax-Seite; ein gemeinsamer Name hält den Kern byte-gleich und spart eine Angabe. |
 | Plan-Haken `tag_einordnen(kind, datum) -> (bestellbar, grund)` | `bestell_vorschau(einordnen=…)` mit `einordnen(kind, datum) -> Grund oder None` | gleiche Wirkung, eine Angabe weniger; ohne Haken gelten die Wochentage des Kindes |
 | Guthabenschätzung in `ablauf.py` | bleibt in `static/app.js` | Sie ist reine Anzeige vor der Bestätigung und gehört zur Oberfläche; sie zieht in Paket 4 mit nach `static/bestellung/`. |
-| Ungelesene Tage und kombinierte Aktion in `ablauf.py` | Regeln in `ablauf.py` (`lesen_eingabe`, `lesen_wochen`, `nach_dem_lesen`, `beides_weiter`), Steuerung mit Sperren und Auftragskennungen in `Dienst` | Die Steuerung braucht Browser-Sperre, Schreibsperre und laufende Aufträge der App. In Paket 3 wird sie zusammen mit dem Server von homebase als gemeinsame Klasse in den Kern gezogen, damit sie nicht doppelt entsteht. |
+| Ungelesene Tage und kombinierte Aktion in `ablauf.py` | Regeln in `ablauf.py` (`lesen_eingabe`, `lesen_wochen`, `beides_weiter`) und seit Kern 1.1.0 `vorschau.durchgang_vorschau`, Steuerung mit Sperren und Auftragskennungen in `Dienst` | Die Steuerung braucht Browser-Sperre, Schreibsperre und laufende Aufträge der App. In Paket 3 wird sie zusammen mit dem Server von homebase als gemeinsame Klasse in den Kern gezogen, damit sie nicht doppelt entsteht. |
 | alte Module als dünne Weiterleitungen | `lunchloop/<modul>.py` ersetzt sich durch das Kernmodul (`sys.modules`) | Alte Importe und Test-Patches treffen dasselbe Modul; entfällt in Paket 6. |
 | App-Angaben mit Name, Einrichtung, Kennworttext | zusätzlich Text „neu installieren“ und Weg „Trotzdem abbestellen“ | Beide Texte standen fest im Kern und nennen die App. |
 
-Neue Server-Wege in LunchLoop: `POST /api/bestellen` mit `lesen` (erst lesen, dann bestellen; Antwort 409 mit `neu_bestaetigen`,
-wenn erst eine neue Vorschau bestätigt werden muss), `POST /api/bestellen/beides` (Kennungen `<Kennung>-ab` und `<Kennung>-be`),
+Neue Server-Wege in LunchLoop: `POST /api/bestellen` mit `lesen` (ungelesene Tage in einem Durchgang, siehe unten),
+`POST /api/bestellen/beides` (Kennungen `<Kennung>-ab` und `<Kennung>-be`),
 `POST /api/bestellen/abbrechen`.
 
 Abbrechen eines laufenden Auftrags (Entscheidung des Nutzers vom 20.12.2026): Schließen des Fensters oder der App bricht nichts ab;
 der Auftrag läuft zu Ende, und das Ergebnis erscheint als Hinweis. Abbrechen geht nur ausdrücklich mit „Bestellung abbrechen“ (`POST
-/api/bestellen/abbrechen`, auch für beide Teile der kombinierten Aktion). Während des Lesens wird dann nichts gesendet. Beim Senden
+/api/bestellen/abbrechen`, auch für beide Teile der kombinierten Aktion). Vor dem ersten Klick wird dann nichts gesendet. Beim Senden
 bleiben schon gesendete Tage bestehen; jeder weitere Tag bekommt vor seinem Klick den Grund `ablauf.ABGEBROCHEN_GRUND` und wird nicht
 gesendet, der Bestellteil der kombinierten Aktion entfällt. Das Ergebnis ist der Bericht. Ein noch nicht eingetroffener Auftrag und
 ein noch nicht gestarteter Teil der kombinierten Aktion werden vor der Bestätigung des Abbruchs dauerhaft verworfen und senden nie,
@@ -232,6 +232,18 @@ ab, sind beide Kennungen gesperrt. Parallele Kopien derselben kombinierten Aktio
 eine verspätete Kopie sendet nie ohne neue Bestätigung (homebase übernimmt das in Paket 3). Einen Ausgang ohne Eintrag unter
 „Meldungen“ (nichts gesendet) hält der Dienst vor (`GET /api/status`, Feld `abschluesse`; `POST /api/abschluesse/quittieren`), bis
 die Oberfläche ihn gezeigt hat, auch nach dem Schließen des App-Fensters.
+
+Ungelesene Tage in einem Durchgang (Kern 1.1.0, Entscheidung des Nutzers vom 21.12.2026: „Bestelle alles, was geht.
+Preisabweichungen etc. sind akzeptabel, weise nur danach darauf hin.“): Bisher las der Dienst erst alle betroffenen Wochen und sendete
+nur, wenn die neue Vorschau zur Bestätigung passte (`nach_dem_lesen`, sonst neue Bestätigung). Jetzt plant `vorschau.durchgang_vorschau`
+nur nach Regeln ohne MensaMax-Stand (Tag vorbei, Wochentag bzw. Plan-Haken, Bestellfrist, offene Aktion), und
+`buchungen.ausfuehren(durchgang=True)` liest je Woche, klickt gleich und liest nach (`Portal.buchen_woche(preis_offen=True)`): Jeder Preis
+vor dem Klick gilt, ein abweichender oder unbekannter steht als Hinweis am bestätigten Tag (`buchungen.preis_hinweis`), der Preis der
+Buchung ist der gelesene. Preis und Hinweis werden mit „gesendet“ vor dem Klick gespeichert (`speicher.buchung_senden(preis_cent=…,
+preis_hinweis=…)`, neue Spalte `preis_hinweis`), damit sie auch nach einem Ausfall des Browsers bei der späteren Klärung gelten; homebase
+braucht dieselbe Spalte in Paket 3. Schon bestellte Tage stehen unter „übersprungen“. Ein nicht gesendeter Tag hält spätere Teile zu 40 Essen nicht auf;
+ein gesendeter, aber nicht bestätigter Tag stoppt sie wie bisher, eine geänderte Seite stoppt sie dauerhaft. Alle anderen Sperren vor dem Klick bleiben. homebase übernimmt den
+Durchgang mit dem Kern in Paket 3 (homebase bestellt auch dann nur „Tagesessen Kita“).
 
 ## 6. Offene Punkte für den Nutzer
 

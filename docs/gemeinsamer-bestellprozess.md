@@ -27,7 +27,7 @@ Fachliche Vorlage sind [LunchLoops Bedienkonzept](https://github.com/blorbeer-cm
 | Zeitraum | 1, 2, 4, 8 oder 12 Wochen sowie ein eigener Zeitraum bis zwölf Wochen. Die bisherige Homebase-Grenze von 92 Tagen entfällt. MensaMax wird höchstens bis zwölf Wochen nach der laufenden Woche gelesen. Spätere Tage heißen „Noch nicht bestellbar“. |
 | Auswahl | Kästchen je Tag, Woche, Kind und für alle ersetzen die getrennte Wochen- und Zeitraumbestellung. Keine zusätzlichen Knöpfe „Alle offenen“ oder „Alle bestellten“. |
 | Menü | Jedes Kind hat ein Standardmenü. Die Auswahl kann je Tag abweichen. Genau ein eindeutig ausgewähltes anderes Mittagsmenü zählt als bestellt. Bei unklarer Zuordnung bleibt der Stand unbekannt. Homebase bestellt nur das Standardmenü „Tagesessen Kita“ und bietet keine Menüwahl an (Entscheidung des Nutzers vom 20.12.2026). |
-| Ungelesene Tage | Nur bei „Bestellen“ dürfen lesbare Tage mit „Preis nach dem Lesen“ vorgemerkt werden. Der Server liest nach Zustimmung genau die betroffenen Wochen und berechnet die Vorschau neu. Er sendet nur für die bestätigte Auswahl, soweit die Tage offen und alle Preise bekannt sind. Bei Abweichungen wie einem geänderten bekannten Preis oder zusätzlichen Tagen ist vor dem Versand eine neue Bestätigung nötig. Schlägt das Lesen fehl oder wird es abgebrochen, wird nichts gesendet. |
+| Ungelesene Tage | Nur bei „Bestellen“ dürfen lesbare Tage mit „Preis laut MensaMax“ vorgemerkt werden. Nach Zustimmung bestellt der Server in einem Durchgang: je Woche die Seite lesen und gleich jeden gewählten Tag klicken, den MensaMax offen anbietet, danach nachlesen (Entscheidung des Nutzers vom 21.12.2026: „Bestelle alles, was geht. Preisabweichungen etc. sind akzeptabel, weise nur danach darauf hin.“). Das gilt im selben Auftrag auch für die sicheren Tage. Ein abweichender oder unbekannter Preis hält nicht auf; das Ergebnis nennt ihn am bestätigten Tag. Schon bestellte, nicht angebotene oder unklare Tage werden nicht gesendet und stehen mit Grund im Ergebnis. Es gibt nur diese bestätigte Auswahl, nie zusätzliche Tage. Geänderte Seite, unbekannte Rückfrage, Frist, Pause und Kontowechsel stoppen weiterhin vor dem Klick. Wird vor dem ersten Klick abgebrochen, geht nichts raus. |
 | Kombinierte Aktion | Zuerst abbestellen. Nur wenn MensaMax jede Abbestellung bestätigt hat, darf der Bestellteil starten. Ungelesene Tage bleiben bei der kombinierten Aktion ausgeschlossen. |
 | Vorschau | Die Abwahl per Häkchen verändert zunächst nur die Vorschau. Beim Schließen mit Änderungen fragt die App, ob sie die Abwahl übernehmen soll. Schließen sendet nie. Bestätigen und Abbrechen bleiben erreichbar. |
 | Anzahl und Fortschritt | Bis 200 Kind-Tage je Bestätigung. Ein Kind an einem Datum zählt einmal. Pro Browserlauf höchstens 40 Essen. Den Fortschritt anzeigen und jeden Teil speichern. Fehlt eine Bestätigung, bleiben spätere Teile ungesendet. Bereits bestätigte Essen und Kosten bleiben im Ergebnis erhalten. |
@@ -60,7 +60,7 @@ Beispiel mit erfundenen Daten. Die Beträge beziehen sich nur auf die zwei marki
 ☐ alle           ☐ Kind A                       ☐ Kind B
 Mo 12.   ☐       ☑ Offen · Tagesessen 3,50 €     Bestellt · K
 Di 13.   ☐       Keine Kita (Schließtag)         ☑ Offen · Tagesessen 3,50 €
-Mi 14.   ☐       Abholung klären                 ☐ Stand unbekannt · Preis nach dem Lesen
+Mi 14.   ☐       Abholung klären                 ☐ Stand unbekannt · Preis laut MensaMax
 
 Nächste 12 Wochen  ■ ■ □ ? · ■ ■ ■ □ □ …
 ~~~
@@ -107,7 +107,7 @@ Jedes Paket erhält eine eigene Prüfung und Abnahme. Die folgende Reihenfolge t
 | 5 · Homebase anbinden | Neue Ansicht hinter einem standardmäßig ausgeschalteten Schalter. Mit zwei Kindern über vier Wochen, Ausnahmen, ungelesenen Tagen und Rücksprung auf Handy, Tablet und PC erproben. Alte und neue Ansicht mit gleichen Daten lesend vergleichen. Gewollte Unterschiede bei Menüs, ungelesenen Tagen und Zeitraum separat testen. |
 | 6 · Freigeben und Doppelstrukturen entfernen | Beide Apps am Simulator prüfen, externe Änderungen im Bestandsvergleich erkennen und den Rückweg erproben. Schrittweise freigeben. Die alte Ansicht und doppelte Logik erst nach erfolgreicher Erprobung entfernen. |
 
-Zur Abnahme gehören 40 und 41 Essen, 200 Kind-Tage und die Ablehnung von 201, lange Menünamen, Doppelklick, Preisänderung nach dem Lesen, parallele Automatik, Abbruch nach Versand, Speicherfehler, Teilerfolg und kombinierte Aktionen. Außerdem veraltete Daten, unklare Menüs, Fristwarnung, geänderte Anbieterseite, Rollen, Offline-Anzeige und Gerätewechsel prüfen.
+Zur Abnahme gehören 40 und 41 Essen, 200 Kind-Tage und die Ablehnung von 201, lange Menünamen, Doppelklick, Preisänderung im Durchgang (bestellt und gemeldet), parallele Automatik, Abbruch nach Versand, Speicherfehler, Teilerfolg und kombinierte Aktionen. Außerdem veraltete Daten, unklare Menüs, Fristwarnung, geänderte Anbieterseite, Rollen, Offline-Anzeige und Gerätewechsel prüfen.
 
 ## Abgrenzung und Prüfgrundlage
 
