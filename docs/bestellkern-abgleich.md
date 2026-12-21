@@ -236,7 +236,9 @@ nur, wenn die neue Vorschau zur Bestätigung passte (`nach_dem_lesen`, sonst neu
 nur nach Regeln ohne MensaMax-Stand (Tag vorbei, Wochentag bzw. Plan-Haken, Bestellfrist, offene Aktion), und
 `buchungen.ausfuehren(durchgang=True)` liest je Woche, klickt gleich und liest nach (`Portal.buchen_woche(preis_offen=True)`): Jeder Preis
 vor dem Klick gilt, ein abweichender oder unbekannter steht als Hinweis am bestätigten Tag (`buchungen.preis_hinweis`), der Preis der
-Buchung ist der gelesene. Schon bestellte Tage stehen unter „übersprungen“. Ein nicht gesendeter Tag hält spätere Teile zu 40 Essen nicht auf;
+Buchung ist der gelesene. Preis und Hinweis werden mit „gesendet“ vor dem Klick gespeichert (`speicher.buchung_senden(preis_cent=…,
+preis_hinweis=…)`, neue Spalte `preis_hinweis`), damit sie auch nach einem Ausfall des Browsers bei der späteren Klärung gelten; homebase
+braucht dieselbe Spalte in Paket 3. Schon bestellte Tage stehen unter „übersprungen“. Ein nicht gesendeter Tag hält spätere Teile zu 40 Essen nicht auf;
 ein gesendeter, aber nicht bestätigter Tag stoppt sie wie bisher. Alle anderen Sperren vor dem Klick bleiben. homebase übernimmt den
 Durchgang mit dem Kern in Paket 3 (homebase bestellt auch dann nur „Tagesessen Kita“).
 
