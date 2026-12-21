@@ -609,6 +609,7 @@ class Fehlerfaelle(BuchenBasis):
         def kaputt(selbst, *args, **kwargs):
             raise speicher_modul.sqlite3.OperationalError("disk I/O error")
 
+        self.zustand._nachlesen_zeit = time.monotonic()  # kein Nachlesen im Hintergrund: geprüft wird der Stand direkt nach dem Auftrag
         with patch.object(speicher_modul.Speicher, "essen_speichern", kaputt):
             status, e = self.senden(("anna", FREITAG))
         self.assertEqual(status, 201, e)
