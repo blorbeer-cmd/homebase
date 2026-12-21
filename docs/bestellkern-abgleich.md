@@ -226,9 +226,11 @@ Ein noch nicht eingetroffener Auftrag wird verworfen und sendet nie. Schon gesen
 homebase übernimmt den Abbruch in Paket 3.
 
 Die kombinierte Aktion prüft beide Teile vollständig (zusammen höchstens 200 Kind-Tage), bevor sie abbestellt; lehnt der Dienst sie
-ab, sind beide Kennungen gesperrt. Einen Ausgang ohne Eintrag unter „Meldungen“ (nichts gesendet) hält der Dienst vor
-(`GET /api/status`, Feld `abschluesse`; `POST /api/abschluesse/quittieren`), bis die Oberfläche ihn gezeigt hat, auch nach dem
-Schließen des App-Fensters.
+ab, sind beide Kennungen gesperrt. Parallele Kopien derselben kombinierten Aktion führen nie gleichzeitig aus; die spätere hört
+„läuft“ und liest nach. Allgemein gilt: Jede Ablehnung eines Auftrags ohne Versand ist endgültig. Die Kennung wird verworfen, und
+eine verspätete Kopie sendet nie ohne neue Bestätigung (homebase übernimmt das in Paket 3). Einen Ausgang ohne Eintrag unter
+„Meldungen“ (nichts gesendet) hält der Dienst vor (`GET /api/status`, Feld `abschluesse`; `POST /api/abschluesse/quittieren`), bis
+die Oberfläche ihn gezeigt hat, auch nach dem Schließen des App-Fensters.
 
 Ungelesene Tage in einem Durchgang (Kern 1.1.0, Entscheidung des Nutzers vom 21.12.2026: „Bestelle alles, was geht.
 Preisabweichungen etc. sind akzeptabel, weise nur danach darauf hin.“): Bisher las der Dienst erst alle betroffenen Wochen und sendete
