@@ -14,7 +14,8 @@ Prüfsummen in `scripts/kern_stand.json`.
         Review wie bei jeder Änderung.
 
     python3 scripts/kern_abgleich.py --neuere --quelle <LunchLoop-Checkout>
-        meldet freigegebene Tags `kern-vX.Y.Z`, die neuer sind als der eingetragene Stand, ohne etwas zu ändern.
+        meldet freigegebene Tags `kern-vX.Y.Z`, die neuer sind als der eingetragene Stand, ohne etwas zu ändern. Exitcode 0: kein
+        neuerer Tag; 3: neuerer Tag gefunden (Meldung „Neuere Kern-Stände in LunchLoop“); 1: Prüfung ausgefallen (Meldung „FEHLER: …“).
 
 Nur Standardbibliothek; keine Downloads zur Laufzeit der App.
 """
@@ -36,6 +37,7 @@ ORDNER = {"homebase/bestellkern": "lunchloop/bestellkern", "tests/kern": "tests/
 # App-eigene Dateien in den gemeinsamen Ordnern
 EIGENE = {"tests/kern/app.py"}
 TAG = re.compile(r"^kern-v(\d+)\.(\d+)\.(\d+)$")
+NEUERE_GEFUNDEN = 3  # eigener Exitcode, damit ein Fund nicht wie ein Fehler (1) aussieht
 
 
 def _relevant(pfad: str) -> bool:
@@ -149,7 +151,7 @@ def neuere(quelle: Path) -> int:
         return 0
     print(f"Neuere Kern-Stände in LunchLoop (homebase hat {stand['version']}): "
           + ", ".join(tag for _, tag in sorted(tags)))
-    return 1
+    return NEUERE_GEFUNDEN
 
 
 def main(argv: list[str] | None = None) -> int:
