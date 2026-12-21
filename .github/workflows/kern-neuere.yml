@@ -1,0 +1,28 @@
+name: Neuere Kernversion
+
+# Meldet einmal je Woche, ob LunchLoop einen neueren freigegebenen Bestellkern (Tag kern-vX.Y.Z) hat als homebase
+# (scripts/kern_stand.json, docs/bestellkern-abgleich.md Abschnitt 5.3). Ändert nichts: Ein roter Lauf heißt nur
+# „neuere Version vorhanden“; übernommen wird sie per PR mit scripts/kern_abgleich.py --uebernehmen.
+# Liest nur das öffentliche Repo LunchLoop (ohne Zugangsdaten).
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  neuere:
+    name: Neuere Kernversion in LunchLoop?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+      - name: LunchLoop-Tags holen
+        run: git clone --quiet --bare --filter=blob:none https://github.com/blorbeer-cmd/LunchLoop.git "$RUNNER_TEMP/lunchloop"
+      - name: Mit dem übernommenen Stand vergleichen
+        run: python3 scripts/kern_abgleich.py --neuere --quelle "$RUNNER_TEMP/lunchloop"
