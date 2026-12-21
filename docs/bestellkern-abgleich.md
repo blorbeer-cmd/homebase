@@ -222,7 +222,13 @@ ab; der Auftrag läuft zu Ende, und das Ergebnis erscheint als Hinweis. Abbreche
 abbrechen“ (`POST /api/bestellen/abbrechen`, auch für beide Teile der kombinierten Aktion). Vor dem ersten Klick wird dann nichts
 gesendet. Beim Senden bleiben schon gesendete Tage bestehen; jeder weitere Tag bekommt vor seinem Klick den Grund
 `ablauf.ABGEBROCHEN_GRUND` und wird nicht gesendet, der Bestellteil der kombinierten Aktion entfällt. Das Ergebnis ist der Bericht.
-Ein noch nicht eingetroffener Auftrag wird verworfen und sendet nie. homebase übernimmt den Abbruch in Paket 3.
+Ein noch nicht eingetroffener Auftrag wird verworfen und sendet nie. Schon gesendete Tage mit unklarem Ausgang bleiben „unklar“.
+homebase übernimmt den Abbruch in Paket 3.
+
+Die kombinierte Aktion prüft beide Teile vollständig (zusammen höchstens 200 Kind-Tage), bevor sie abbestellt; lehnt der Dienst sie
+ab, sind beide Kennungen gesperrt. Einen Ausgang ohne Eintrag unter „Meldungen“ (nichts gesendet) hält der Dienst vor
+(`GET /api/status`, Feld `abschluesse`; `POST /api/abschluesse/quittieren`), bis die Oberfläche ihn gezeigt hat, auch nach dem
+Schließen des App-Fensters.
 
 Ungelesene Tage in einem Durchgang (Kern 1.1.0, Entscheidung des Nutzers vom 21.12.2026: „Bestelle alles, was geht.
 Preisabweichungen etc. sind akzeptabel, weise nur danach darauf hin.“): Bisher las der Dienst erst alle betroffenen Wochen und sendete
