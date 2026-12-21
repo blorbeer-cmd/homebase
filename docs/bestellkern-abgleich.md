@@ -198,6 +198,41 @@ Tests ohne Funktionsverlust weiterlaufen.
 Pakete 3 und 4 können nach Paket 2 parallel laufen. Gemeinsam für alle Pakete: nur Simulator und erfundene Daten, eine buchende
 Installation je MensaMax-Konto, Abnahmefälle aus dem Konzept (Abschnitt „Sechs Arbeitspakete“).
 
+### 5.7 Stand nach Paket 2 (LunchLoop PR #38)
+
+Paket 2 ist in LunchLoop umgesetzt, in zwei Schritten in einem PR: erst der Kernordner ohne Änderung im Verhalten, danach der
+Bestellablauf im Dienst. homebase bleibt bis Paket 3 unverändert. Abweichungen vom Plan in 5.1 und 5.2, jeweils mit Grund:
+
+| Plan | Umsetzung | Grund |
+|---|---|---|
+| `abruf.py` bleibt app-spezifisch | `abruf.py` liegt im Kern | `buchungen.py` braucht `mensamax_speichern`, und `abruf.py` hängt von nichts aus der App ab. Die Steuerung (Zeitplan, Abrufstatus) bleibt in `dienst.py`. |
+| Präfix der Markierungen als App-Angabe | feste neutrale Markierungen `data-bestellkern-…` | Die Markierungen sieht nur die geöffnete MensaMax-Seite; ein gemeinsamer Name hält den Kern byte-gleich und spart eine Angabe. |
+| Plan-Haken `tag_einordnen(kind, datum) -> (bestellbar, grund)` | `bestell_vorschau(einordnen=…)` mit `einordnen(kind, datum) -> Grund oder None` | gleiche Wirkung, eine Angabe weniger; ohne Haken gelten die Wochentage des Kindes |
+| Guthabenschätzung in `ablauf.py` | bleibt in `static/app.js` | Sie ist reine Anzeige vor der Bestätigung und gehört zur Oberfläche; sie zieht in Paket 4 mit nach `static/bestellung/`. |
+| Ungelesene Tage und kombinierte Aktion in `ablauf.py` | Regeln in `ablauf.py` (`lesen_eingabe`, `lesen_wochen`, `nach_dem_lesen`, `beides_weiter`), Steuerung mit Sperren und Auftragskennungen in `Dienst` | Die Steuerung braucht Browser-Sperre, Schreibsperre und laufende Aufträge der App. In Paket 3 wird sie zusammen mit dem Server von homebase als gemeinsame Klasse in den Kern gezogen, damit sie nicht doppelt entsteht. |
+| alte Module als dünne Weiterleitungen | `lunchloop/<modul>.py` ersetzt sich durch das Kernmodul (`sys.modules`) | Alte Importe und Test-Patches treffen dasselbe Modul; entfällt in Paket 6. |
+| App-Angaben mit Name, Einrichtung, Kennworttext | zusätzlich Text „neu installieren“ und Weg „Trotzdem abbestellen“ | Beide Texte standen fest im Kern und nennen die App. |
+
+Neue Server-Wege in LunchLoop: `POST /api/bestellen` mit `lesen` (erst lesen, dann bestellen; Antwort 409 mit `neu_bestaetigen`,
+wenn erst eine neue Vorschau bestätigt werden muss), `POST /api/bestellen/beides` (Kennungen `<Kennung>-ab` und `<Kennung>-be`),
+`POST /api/bestellen/abbrechen`.
+
+Abbrechen eines laufenden Auftrags (Entscheidung des Nutzers vom 20.12.2026): Schließen des Fensters oder der App bricht nichts ab;
+der Auftrag läuft zu Ende, und das Ergebnis erscheint als Hinweis. Abbrechen geht nur ausdrücklich mit „Bestellung abbrechen“ (`POST
+/api/bestellen/abbrechen`, auch für beide Teile der kombinierten Aktion). Während des Lesens wird dann nichts gesendet. Beim Senden
+bleiben schon gesendete Tage bestehen; jeder weitere Tag bekommt vor seinem Klick den Grund `ablauf.ABGEBROCHEN_GRUND` und wird nicht
+gesendet, der Bestellteil der kombinierten Aktion entfällt. Das Ergebnis ist der Bericht. Ein noch nicht eingetroffener Auftrag und
+ein noch nicht gestarteter Teil der kombinierten Aktion werden vor der Bestätigung des Abbruchs dauerhaft verworfen und senden nie,
+auch nicht bei einer Wiederholung nach einer Unterbrechung. Schon gesendete Tage mit unklarem Ausgang bleiben „unklar“. homebase
+übernimmt den Abbruch in Paket 3.
+
+Die kombinierte Aktion prüft beide Teile vollständig (zusammen höchstens 200 Kind-Tage), bevor sie abbestellt; lehnt der Dienst sie
+ab, sind beide Kennungen gesperrt. Parallele Kopien derselben kombinierten Aktion führen nie gleichzeitig aus; die spätere hört
+„läuft“ und liest nach. Allgemein gilt: Jede Ablehnung eines Auftrags ohne Versand ist endgültig. Die Kennung wird verworfen, und
+eine verspätete Kopie sendet nie ohne neue Bestätigung (homebase übernimmt das in Paket 3). Einen Ausgang ohne Eintrag unter
+„Meldungen“ (nichts gesendet) hält der Dienst vor (`GET /api/status`, Feld `abschluesse`; `POST /api/abschluesse/quittieren`), bis
+die Oberfläche ihn gezeigt hat, auch nach dem Schließen des App-Fensters.
+
 ## 6. Offene Punkte für den Nutzer
 
 - Name des Kernordners (`bestellkern`) und Form der Freigabe (Tag `kern-vX.Y.Z`) bestätigen.
