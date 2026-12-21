@@ -67,6 +67,16 @@ else
   fail "Review-Skill fehlt (.claude/skills/pr-review oder .agents/skills/pr-review)"
 fi
 
+# --- Gemeinsamer Bestellkern ------------------------------------------------------
+section "Bestellkern byte-gleich mit LunchLoop (scripts/kern_abgleich.py)"
+if command -v python3 >/dev/null 2>&1; then
+  if ! python3 scripts/kern_abgleich.py; then
+    fail "Bestellkern weicht vom übernommenen LunchLoop-Stand ab"
+  fi
+else
+  skip "Bestellkern-Abgleich (python3 nicht gefunden)"
+fi
+
 # --- Python ---------------------------------------------------------------------
 PY=""
 if [ -x .venv/Scripts/python.exe ]; then

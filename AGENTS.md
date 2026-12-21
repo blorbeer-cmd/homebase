@@ -34,6 +34,10 @@ nachts und auf Knopfdruck (`DEVELOPMENT_GUIDELINES.md`, Abschnitt 4).
   Pilot (Google, MensaMax) und Profil-Reiter „Familie“ und „Quellen“, Bedienung in `docs/lesender-pilot.md`
 - `homebase/zeitplan.py`, `docs/server-betrieb.md`: echte Daten auf dem Home-Lab-Server (Schalter `HOMEBASE_SERVER`, Startregel,
   geplante Abrufe, Einrichtung per SSH)
+- `homebase/bestellkern/`, `tests/kern/`, `scripts/kern_abgleich.py`: gemeinsamer Bestellkern, byte-gleiche Kopie aus LunchLoop
+  (Paket 3; nie hier ändern, Stand in `scripts/kern_stand.json`). `homebase/buchen.py`, `automatik.py`, `mensamax_sim.py`,
+  `bestandsvergleich.py`, `quellen/mensamax.py` und `quellen/seitencheck.py` sind Weiterleitungen auf den Kern; die Steuerung der
+  Aufträge erbt `server.Zustand` von `bestellkern.steuerung.Bestellsteuerung`
 - `homebase/buchen.py`, `docs/mensamax-buchen.md`: Bestellen und Abbestellen bei echtem MensaMax (Schalter
   `HOMEBASE_BUCHEN`, standardmäßig aus)
 - `homebase/automatik.py`: automatisch bestellen einmal je Woche (Profil → Einstellungen, standardmäßig aus, wirkt nur mit

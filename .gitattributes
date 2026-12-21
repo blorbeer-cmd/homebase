@@ -3,3 +3,6 @@
 *.yaml text eol=lf
 *.sh text eol=lf
 *.cmd text eol=crlf
+# Gemeinsamer Bestellkern: byte-gleich mit LunchLoop (scripts/kern_abgleich.py), auch in einem Windows-Checkout
+/homebase/bestellkern/** text eol=lf
+/tests/kern/** text eol=lf

@@ -12,10 +12,10 @@ Zusätzliche, optionale Felder der Familiendatei:
 
 from __future__ import annotations
 
-import hashlib
 import re
 from dataclasses import dataclass
 
+from ..bestellkern import konto as _kern_konto
 from ..daten import DatenFehler
 
 _EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}$")
@@ -33,19 +33,8 @@ class GoogleKalender:
     person: str | None = None  # Person des Kalenders ("Gehört zu"), z. B. beim persönlichen Kalender
 
 
-@dataclass(frozen=True)
-class MensaMaxKonto:
-    kind: str
-    projekt: str
-    einrichtung: str
-    benutzer: str
-
-    @property
-    def geheimnis(self) -> str:
-        """Name im Anmeldespeicher. Als Prüfsumme der Angaben immer ein gültiger Name, auch mit Umlauten, "+" oder ":"
-        in den Angaben; Groß- und Kleinschreibung zählen nicht. Die Angaben selbst stehen so nicht im Namen."""
-        angaben = "\n".join(t.strip().casefold() for t in (self.projekt, self.einrichtung, self.benutzer))
-        return "mensamax/" + hashlib.sha256(angaben.encode("utf-8")).hexdigest()
+# Dieselbe Klasse wie im gemeinsamen Bestellkern (gleicher Name im Anmeldespeicher, Paket 3).
+MensaMaxKonto = _kern_konto.MensaMaxKonto
 
 
 @dataclass(frozen=True)

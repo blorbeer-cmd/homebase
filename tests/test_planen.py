@@ -317,7 +317,7 @@ class PlanenApi(ServerTest):
     def test_fristen_werden_gespeichert_und_in_der_vorschau_genannt(self):
         krank = {"ausnahme": {"art": "krank", "kind": "jonas", "von": "2026-12-02", "bis": "2026-12-02"}}
         zeilen = self.json("POST", "/api/ausnahmen/vorschau", krank)["vorschau"]["tage"][0]["aenderungen"]
-        self.assertTrue(any("Abbestellfrist ist nicht hinterlegt" in z for z in zeilen))
+        self.assertTrue(any("Abbestellfrist der Betreuung ist nicht hinterlegt" in z for z in zeilen))
         self.json("PUT", "/api/einstellungen", {"abbestellen_tage_vorher": 1, "abbestellen_bis": "08:00"})
         zeilen = self.json("POST", "/api/ausnahmen/vorschau", krank)["vorschau"]["tage"][0]["aenderungen"]
         self.assertTrue(any("Abbestellen möglich bis Dienstag, 1.12. 08:00" in z for z in zeilen), zeilen)
@@ -600,10 +600,10 @@ class PlanenApi(ServerTest):
         self.json("PUT", "/api/einstellungen", {**self.json("GET", "/api/einstellungen"), "bestellen_tage_vorher": 1, "bestellen_bis": "08:14",
                                                 "abbestellen_tage_vorher": 2, "abbestellen_bis": "09:43"})
         v = self.json("POST", "/api/essen/vorschau", {"tage": [{"kind": "jonas", "datum": "2026-12-08"}]})
-        self.assertEqual(v["frist_regel"], "Bestellfrist: 1 Tag vorher bis 08:14 Uhr.")
+        self.assertEqual(v["frist_regel"], "Bestellfrist der Betreuung: 1 Tag vorher bis 08:14 Uhr.")
         self.assertEqual(v["kinder"][0]["tage"][0]["frist"], "Bestellen möglich bis Montag, 7.12. 08:14.")
         v = self.json("POST", "/api/essen/vorschau", {"aktion": "abbestellen", "tage": [{"kind": "jonas", "datum": "2026-12-08"}]})
-        self.assertEqual(v["frist_regel"], "Abbestellfrist: 2 Tage vorher bis 09:43 Uhr.")
+        self.assertEqual(v["frist_regel"], "Abbestellfrist der Betreuung: 2 Tage vorher bis 09:43 Uhr.")
 
     def test_planung_liefert_alle_rhythmus_versionen(self):
         planung = self.json("GET", "/api/planung")

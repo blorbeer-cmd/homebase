@@ -2,6 +2,13 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Stand von Arbeitspaket 2 festhalten, erledigt (PR #61, #62)
+
+**20.12.2026** · Zweites der sechs Arbeitspakete aus dem [gemeinsamen Bestellprozess](gemeinsamer-bestellprozess.md): Der gemeinsame
+Bestellkern entsteht in LunchLoop (LunchLoop PR #38). In homebase ändert sich dabei kein Code; homebase übernimmt den Kern erst in Paket 3
+und bekommt keine Menüwahl. Hier wird nur [`docs/bestellkern-abgleich.md`](bestellkern-abgleich.md) wortgleich mit LunchLoop
+gehalten (neuer Abschnitt 5.7: Stand nach Paket 2 und Abweichungen vom Plan). Nur Simulator und erfundene Daten.
+
 ## Bestellprozess angleichen (Arbeitspaket 1), erledigt (PR #59, #60)
 
 **20.12.2026** · Erstes der sechs Arbeitspakete aus dem [gemeinsamen Bestellprozess](gemeinsamer-bestellprozess.md): Unterschiede

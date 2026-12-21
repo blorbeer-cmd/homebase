@@ -72,8 +72,10 @@ class Anbieter:
         self.beim_klick = None  # optional: nach dem Speichern von "gesendet", unmittelbar vor dem Klick (Kind, Tag)
         self.frist_meldung: set[tuple[str, date]] = set()  # Stornieren nur nach „Ja“ auf die Fristmeldung (trotz_frist)
         self.trotz: list[list[date]] = []  # trotz_frist (Tage) je Aufruf
+        self.nach_klick = None  # optional: nach den Klicks einer Woche, vor dem Nachlesen (z. B. Uhr weiterstellen)
 
-    def __call__(self, konten, geheim_, auftraege, aktion, vor_senden, kanal=None, klick_sperre=None, trotz_frist=frozenset()):
+    def __call__(self, konten, geheim_, auftraege, aktion, vor_senden, kanal=None, klick_sperre=None, trotz_frist=frozenset(),
+                 start_url=None, menue=None, menue_je_tag=None):
         self.aufrufe.append({"aktion": aktion, "auftraege": auftraege})
         self.trotz.append(sorted(trotz_frist))
         frist_nein: set[tuple[str, date]] = set()
@@ -92,7 +94,8 @@ class Anbieter:
                     bestellt = schluessel in self.bestellt
                     aktuell_preis = self.preise.get(tag, 380)
                     if bestellt == ziel_bestellt:
-                        ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": "MensaMax zeigt schon den Zielzustand – nichts gesendet."}
+                        ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht",  # Texte wie mensamax.buchen_woche
+                                              "grund": mensamax.SCHON_BESTELLT if ziel_bestellt else "MensaMax zeigt schon den Zielzustand – nichts gesendet."}
                     elif aktuell_preis != preis:
                         ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht",
                                               "grund": "Der Preis hat sich seit der Vorschau geändert – nichts gesendet."}
@@ -121,6 +124,8 @@ class Anbieter:
                             elif schluessel not in self.ablehnen:
                                 (self.bestellt.add if ziel_bestellt else self.bestellt.discard)(schluessel)
                         ergebnis_tage[tag] = {"gesendet": True, "ergebnis": "unklar", "grund": "Nach dem Senden nicht bestätigt."}
+                if gesendet and self.nach_klick:
+                    self.nach_klick()
                 woche_ = auswertung(montag, self.bestellt, self.preise, konto.kind)
                 for tag in gesendet:
                     if (konto.kind, tag) in self.nach_senden_defekt:
@@ -153,11 +158,15 @@ class BuchenBasis(test_api.ServerTest):
         self.ordner = tempfile.TemporaryDirectory()
         self.addCleanup(self.ordner.cleanup)
         self.anbieter = Anbieter()
+        # Wie im Betrieb liegt das Nachlesen nach dem Klick zeitlich hinter dem gespeicherten „gesendet“ (sonst gälte ein
+        # geschlossener Tag ohne neueren Abruf als „Stand unbekannt“, Kern 1.2.0).
+        self.anbieter.nach_klick = lambda: setattr(self.zustand, "jetzt_fest", self.zustand.jetzt() + timedelta(seconds=2))
         self.ablage = geheim.Speicherintern()
         self.roh = roh_zwei_kinder()
         self.zustand = server.Zustand(None, dict(test_api.CODES), JETZT, self.ordner.name, basis_roh=self.roh, echt=True,
                                       geheim_fabrik=lambda: self.ablage, buchen=self.BUCHEN, buchen_fn=self.anbieter)
-        for ziel, name, ersatz in ((mensamax, "lesen", self.anbieter.lesen), (abruf, "playwright_pruefen", lambda: None)):
+        for ziel, name, ersatz in ((mensamax, "lesen", self.anbieter.lesen), (abruf, "playwright_pruefen", lambda: None),
+                                   (abruf._kern, "playwright_pruefen", lambda: None)):
             muster = patch.object(ziel, name, ersatz)
             muster.start()
             self.addCleanup(muster.stop)
@@ -199,8 +208,8 @@ class BuchenBasis(test_api.ServerTest):
     def senden(self, *paare, aktion="bestellen", anfrage_id="auftrag-0001", vorschau=None, nur=None, zusatz=None):
         """Vorschau holen und genau diese bestätigen (nur: Teilmenge der bestätigten Paare)."""
         v = vorschau or self.vorschau(*paare, aktion=aktion)
-        tage = [{"kind": k["kind"], "datum": t["datum"], "preis_cent": t["preis_cent"]} for k in v["kinder"] for t in k["tage"]
-                if t["art"] == aktion]
+        tage = [{"kind": k["kind"], "datum": t["datum"], "preis_cent": t["preis_cent"], **({"menue": t["menue"]} if "menue" in t else {})}
+                for k in v["kinder"] for t in k["tage"] if t["art"] == aktion]  # wie bestaetigungAus in app.js
         if nur is not None:
             tage = [t for t in tage if (t["kind"], date.fromisoformat(t["datum"])) in nur]
         koerper = {**self.tage(*paare, aktion=aktion), "anfrage_id": anfrage_id,
@@ -524,7 +533,10 @@ class Fehlerfaelle(BuchenBasis):
         self.anbieter.beim_klick = unterbrechen
         status, e = self.senden(*paare)
         self.assertEqual(status, 201)
-        self.assertEqual((len(e["gebucht"]), len(e["unklar"]), len(e["nicht_gebucht"])), (40, 1, 49))
+        # Gemeinsamer Kern: Ungesendete Tage der Wochen, die nach dem Abbruch nicht mehr lesbar sind, heißen „Stand unbekannt“.
+        self.assertEqual((len(e["gebucht"]), len(e["unklar"]) + len(e["nicht_gebucht"])), (40, 50))
+        self.assertTrue(all(u["grund"].startswith("Stand unbekannt") for u in e["unklar"][1:]), e["unklar"])
+        self.assertEqual(sum(1 for b in self.zeilen() if b["gesendet"]), 41)
         self.assertEqual(e["summe_cent"], 40 * 380)
         self.assertEqual(len(self.anbieter.aufrufe), 2)
 
@@ -542,9 +554,10 @@ class Fehlerfaelle(BuchenBasis):
         self.anbieter.seitenfehler = "Die Bestellmarkierung hat sich geändert."
         status, e = self.senden(("anna", FREITAG), ("ben", FREITAG))
         self.assertEqual(status, 201, e)
-        self.assertEqual((e["gebucht"], e["unklar"]), ([], []))
-        self.assertEqual(len(e["nicht_gebucht"]), 2)
-        self.assertIn("Nichts gesendet", e["nicht_gebucht"][0]["grund"])
+        # Gemeinsamer Kern: Nichts gesendet und der Stand nicht lesbar heißt im Ergebnis „Stand unbekannt“, nie „nicht gebucht“.
+        self.assertEqual((e["gebucht"], e["nicht_gebucht"]), ([], []))
+        self.assertEqual(len(e["unklar"]), 2)
+        self.assertTrue(all(u["grund"].startswith("Stand unbekannt") and "Nichts gesendet" in u["grund"] for u in e["unklar"]), e)
         self.assertEqual(set(self.zustaende().values()), {"nicht_gebucht"})
         self.assertEqual(self.anbieter.gesendet, [])
         # Das gescheiterte Lesen macht den Stand unbekannt (Review-Finding Codex): nie der alte Stand, nie "nicht bestellt".
@@ -562,6 +575,7 @@ class Fehlerfaelle(BuchenBasis):
         self.assertEqual(self.essen("ben", FREITAG)["status"], regeln.NICHT_BESTELLT)
 
     def test_unlesbare_seite_nach_dem_senden_ist_unklar_nie_bestellt(self):
+        self.anbieter.nach_klick = None  # stehende Uhr: das Nachlesen im Hintergrund klärt den Tag hier nicht gleich
         self.anbieter.nach_senden_defekt = {("anna", FREITAG)}
         status, e = self.senden(("anna", FREITAG))
         self.assertEqual(status, 201, e)
@@ -575,7 +589,7 @@ class Fehlerfaelle(BuchenBasis):
         self.assertEqual(next(k["essen"]["status"] for k in tag["kinder"] if k["id"] == "anna"), regeln.UNBEKANNT)
 
     def test_fehlende_zugangsdaten_oder_programme_werden_vor_dem_planen_gemeldet(self):
-        with patch.object(abruf, "playwright_pruefen", side_effect=abruf.AbrufFehler("Playwright fehlt.")):
+        with patch.object(abruf._kern, "playwright_pruefen", side_effect=abruf.AbrufFehler("Playwright fehlt.")):
             status, e = self.senden(("anna", FREITAG))
         self.assertEqual(status, 409)
         self.assertIn("Playwright fehlt", e["fehler"])
@@ -596,6 +610,7 @@ class Fehlerfaelle(BuchenBasis):
         def kaputt(selbst, *args, **kwargs):
             raise speicher_modul.sqlite3.OperationalError("disk I/O error")
 
+        self.zustand._nachlesen_zeit = time.monotonic()  # kein Nachlesen im Hintergrund: geprüft wird der Stand direkt nach dem Auftrag
         with patch.object(speicher_modul.Speicher, "essen_speichern", kaputt):
             status, e = self.senden(("anna", FREITAG))
         self.assertEqual(status, 201, e)
@@ -642,19 +657,27 @@ class Fehlerfaelle(BuchenBasis):
         self.zustand.buchen_fn = kaputt
         status, e = self.senden(("anna", FREITAG))
         self.assertEqual(status, 201, e)
-        self.assertEqual((e["gebucht"], e["unklar"], len(e["nicht_gebucht"])), ([], [], 1))
+        # Gemeinsamer Kern: Nichts gesendet und der Stand nicht lesbar heißt im Ergebnis „Stand unbekannt“, nie „nicht gebucht“.
+        self.assertEqual((e["gebucht"], e["nicht_gebucht"], len(e["unklar"])), ([], [], 1))
+        self.assertTrue(e["unklar"][0]["grund"].startswith("Stand unbekannt"), e)
         self.assertEqual(self.zustaende(), {("anna", "2026-12-04"): "nicht_gebucht"})
 
 
 class Rueckfallstand(BuchenBasis):
-    """Rückweg aus Paket 3 (docs/bestellkern-abgleich.md 5.5): Der gemeinsame Bestellkern ergänzt Spalten in `abruf_essen` und
-    `buchungen`. Dieser Stand muss eine so ergänzte Datenbank weiter lesen und beschreiben, ohne eine Buchung zu wiederholen."""
+    """Rückweg und Übernahme in Paket 3 (docs/bestellkern-abgleich.md 5.5): Der gemeinsame Bestellkern ergänzt Spalten in `abruf_essen`
+    und `buchungen`. Der Stand vor Paket 3 (homebase PR #63) beschreibt so eine Datenbank mit benannten Spalten weiter; dieser Stand
+    ergänzt die Spalten einer älteren Datenbank beim Start selbst und bestellt danach ohne Wiederholung."""
 
-    def test_ergaenzte_spalten_stoeren_abruf_vorschau_und_bestellung_nicht(self):
+    def test_aeltere_datenbank_wird_ergaenzt_und_bestellt_ohne_wiederholung(self):
+        spalten = (("abruf_essen", "menues"), ("buchungen", "menue"), ("buchungen", "preis_hinweis"))
         with closing(speicher_modul.sqlite3.connect(self.zustand.speicher.pfad)) as db, db:
-            for tabelle, spalte in (("abruf_essen", "menues"), ("buchungen", "menue"), ("buchungen", "preis_hinweis")):
-                db.execute(f"ALTER TABLE {tabelle} ADD COLUMN {spalte} TEXT")
-        self.stand_lesen(JETZT - timedelta(minutes=30))  # neuer Abruf nach der Ergänzung
+            for tabelle, spalte in spalten:  # Stand vor Paket 3
+                db.execute(f"ALTER TABLE {tabelle} DROP COLUMN {spalte}")
+        neu = speicher_modul.Speicher(self.zustand.speicher.pfad.parent, self.zustand.speicher.basis, echt=True)
+        with closing(speicher_modul.sqlite3.connect(neu.pfad)) as db:
+            for tabelle, spalte in spalten:
+                self.assertIn(spalte, {z[1] for z in db.execute(f"PRAGMA table_info({tabelle})")})
+        self.stand_lesen(JETZT - timedelta(minutes=30))
         status, e = self.senden(("anna", FREITAG), ("ben", FREITAG))
         self.assertEqual(status, 201, e)
         self.assertEqual(self.zustaende(), {("anna", "2026-12-04"): "bestaetigt", ("ben", "2026-12-04"): "bestaetigt"})
@@ -895,6 +918,27 @@ class Neustart(BuchenBasis):
         self.assertEqual(self.zustaende(), {("anna", "2026-12-04"): "bestaetigt"})  # der Anbieter hatte bestellt
         self.assertEqual(self.essen("anna", FREITAG)["status"], regeln.BESTELLT)
 
+    def test_ohne_nachweis_geschlossene_sendung_bleibt_stand_unbekannt(self):
+        # Review PR #64: Bleibt eine Sendung bis zum Wochenwechsel offen, schließt die Klärung sie als „nicht gebucht“ (manuell). Der Abruf
+        # von VOR dem Senden darf den Tag danach nicht als „nicht bestellt“ zeigen; erst ein späterer Abruf belegt ihn.
+        self.zustand.speicher.buchung_planen("absturz-0005", "bestellen", [("anna", "2026-12-04", 380)], JETZT, self.zustand.speicher.mensamax_kennzeichen())
+        self.zustand.speicher.buchung_senden("absturz-0005", "anna", "2026-12-04", JETZT)  # Absturz nach dem Senden, kein Abruf danach
+        self.zustand.jetzt_fest = JETZT + timedelta(days=4)  # Montag: die Woche ist vorbei, das erlaubte Höchstalter des Abrufs gilt noch
+        self.neuer_zustand()
+        self.zustand._nachlesen_zeit = time.monotonic()  # kein automatisches Nachlesen
+        status, _ = self.api("PUT", "/api/einstellungen", {"mensamax_max_alter_stunden": 168})
+        self.assertEqual(status, 200)
+        self.zustand.auffrischen()
+        self.assertEqual(self.zustaende(), {("anna", "2026-12-04"): "nicht_gebucht"})
+        self.assertEqual(self.essen("anna", FREITAG)["status"], regeln.UNBEKANNT)
+        status, antwort = self.api("GET", "/api/woche?datum=2026-12-04")
+        tag = next(t for t in antwort["tage"] if t["datum"] == "2026-12-04")
+        self.assertEqual(next(k["essen"]["status"] for k in tag["kinder"] if k["id"] == "anna"), regeln.UNBEKANNT)
+        self.assertEqual(self.anbieter.gesendet, [])
+        # Ein Abruf nach dem Senden belegt den Stand wieder.
+        self.stand_lesen(self.zustand.jetzt())
+        self.assertEqual(self.essen("anna", FREITAG)["status"], regeln.NICHT_BESTELLT)
+
     def test_nachlesen_per_knopf(self):
         self.anbieter.nach_senden_defekt = {("anna", FREITAG)}
         self.senden(("anna", FREITAG))
@@ -944,7 +988,11 @@ class RechteUndSchalter(BuchenBasis):
         self.assertEqual(status, 409, e)
         self.assertIn("Abruf läuft", e["fehler"])
         self.assertEqual((self.zeilen(), self.anbieter.aufrufe), ([], []))
-        status, e = self.senden(("anna", FREITAG))  # danach frei: dieselbe Kennung läuft normal
+        # Gemeinsamer Kern: Eine Ablehnung ohne Versand ist endgültig; dieselbe Kennung sendet nie, eine neue läuft normal.
+        status, e = self.senden(("anna", FREITAG))
+        self.assertEqual(status, 409, e)
+        self.assertIn("nichts gesendet", e["fehler"])
+        status, e = self.senden(("anna", FREITAG), anfrage_id="auftrag-0002")
         self.assertEqual(status, 201, e)
 
     def test_umplanen_bleibt_im_lesebetrieb_gesperrt(self):
@@ -2390,6 +2438,29 @@ class OberflaecheBuchen(BuchenBasis):
         seite.evaluate("offeneAuftraegeKlaeren()")  # sonst nach höchstens 20 Sekunden von selbst
         karte.get_by_text("1 gebucht · 0 nicht gebucht · 0 unklar").wait_for()
 
+    def test_inzwischen_in_mensamax_bestellter_tag_steht_im_ergebnis(self):
+        if not self.BUCHEN:
+            self.skipTest("nur mit eingeschaltetem Buchen")
+        # Review des Nutzers (Codex, P2): Seit der Vorschau direkt in MensaMax bestellt. Der Kern führt den Tag als „übersprungen“;
+        # die Ergebniskarte nennt ihn, statt nur „0 gebucht · 0 nicht gebucht · 0 unklar“ zu zeigen.
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/essen/2026-12-07")
+        seite.get_by_role("heading", name="Für einen Zeitraum bestellen oder abbestellen").wait_for()
+        seite.get_by_label("Ben", exact=True).uncheck()
+        seite.locator("#z-von").fill("2026-12-07")
+        seite.locator("#z-bis").fill("2026-12-07")
+        seite.get_by_role("button", name="Vorschau berechnen").click()
+        knopf = seite.get_by_role("button", name="1 Essen bestellen")
+        knopf.wait_for()
+        self.anbieter.bestellt.add(("anna", MONTAG))
+        knopf.click()
+        karte = seite.locator(".ergebnis")
+        karte.get_by_text("0 gebucht · 0 nicht gebucht · 0 unklar · 1 übersprungen").wait_for()
+        gruppe = karte.locator(".ergebnis-gruppe.ueber")
+        self.assertIn("Übersprungen: 1", gruppe.inner_text())
+        self.assertIn("Anna: schon bestellt", gruppe.inner_text())
+        self.assertEqual(self.anbieter.gesendet, [])
+
     def test_schliesstag_ohne_bestellknopf_und_vorschau_folgt_dem_server(self):
         # Review PR #32: Schließtag laut MensaMax („Keine Ausgabe“) zeigt den Grund, aber keinen Bestellknopf.
         a = mensamax.woche_auswerten(woche_geschlossen(MO), MO)
@@ -2418,6 +2489,9 @@ class OberflaecheBuchen(BuchenBasis):
         self.assertNotIn("Simulation", box.inner_text())  # der Server bucht echt; die Seite hält sich noch für Simulation
 
     def test_tag_bearbeiten_bestellen_am_handy_und_unklarer_ausgang(self):
+        # Geprüft wird die Anzeige des unklaren Ausgangs. Mit stehender Uhr klärt das Nachlesen im Hintergrund ihn nicht gleich
+        # (das prüft Neustart.test_unklar_wird_durch_den_naechsten_abruf_geklaert).
+        self.anbieter.nach_klick = None
         seite = self.seite(HANDY)
         ansicht_oeffnen(seite, "#/tag/2026-12-04")
         seite.get_by_role("button", name="Tag bearbeiten").click()
@@ -2615,6 +2689,34 @@ class OberflaecheBuchen(BuchenBasis):
         fenster.get_by_text("✓ Anna: Abbestellt · beim Server nachgelesen").wait_for()
         self.assertEqual(fenster.get_by_text(re.compile("Keine lesbare Rückmeldung")).count(), 0)
         self.assertEqual(self.anbieter.bestellt, set())
+
+    def test_schnellzugriff_nennt_einen_inzwischen_bestellten_tag(self):
+        if not self.BUCHEN:
+            self.skipTest("nur mit eingeschaltetem Buchen")
+        # Review des Nutzers (Codex, P2): Nach dem Öffnen der Bestätigung direkt in MensaMax bestellt. Der Kern führt den Tag als
+        # „übersprungen“; der Schnellzugriff nennt ihn mit Grund statt einer leeren Liste.
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/tag/2026-12-04")
+        seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember: Nicht bestellt")).click()
+        seite.get_by_role("dialog", name="Anna · Freitag, 4. Dezember").get_by_role("button", name="Essen für Anna bestellen").click()
+        fenster = seite.get_by_role("dialog", name="Bestellen · Freitag, 4. Dezember")
+        knopf = fenster.get_by_role("button", name="Bestellen", exact=True)
+        knopf.wait_for()
+        self.anbieter.bestellt.add(("anna", FREITAG))
+        knopf.click()
+        fenster.get_by_text("– Anna: Übersprungen – schon bestellt").wait_for()
+        self.assertEqual(self.anbieter.gesendet, [])
+        # Derselbe Fall im Tagesdialog (Tag bearbeiten) für Ben: „Übersprungen“ statt „Nicht gebucht: –“.
+        seite.keyboard.press("Escape")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 4. Dezember")
+        dialog.locator(".schnell > li", has_text="Ben: Nicht bestellt").get_by_role("button", name="Bestellen", exact=True).click()
+        jetzt = dialog.get_by_role("button", name="Jetzt bestellen")
+        jetzt.wait_for()
+        self.anbieter.bestellt.add(("ben", FREITAG))
+        jetzt.click()
+        dialog.get_by_text("– Übersprungen: schon bestellt").wait_for()
+        self.assertEqual(self.anbieter.gesendet, [])
 
     def zu_alt(self):
         """Der gespeicherte Stand gilt danach als zu alt (Stand unbekannt), ohne dass der Tag vergeht."""
