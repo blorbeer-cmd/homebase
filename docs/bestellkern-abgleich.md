@@ -217,13 +217,14 @@ Neue Server-Wege in LunchLoop: `POST /api/bestellen` mit `lesen` (erst lesen, da
 wenn erst eine neue Vorschau bestätigt werden muss), `POST /api/bestellen/beides` (Kennungen `<Kennung>-ab` und `<Kennung>-be`),
 `POST /api/bestellen/abbrechen`.
 
-Abbrechen eines laufenden Auftrags (Entscheidung des Nutzers vom 20.12.2026): Schließen des Fensters oder der App bricht nichts
-ab; der Auftrag läuft zu Ende, und das Ergebnis erscheint als Hinweis. Abbrechen geht nur ausdrücklich mit „Bestellung
-abbrechen“ (`POST /api/bestellen/abbrechen`, auch für beide Teile der kombinierten Aktion). Während des Lesens wird dann nichts
-gesendet. Beim Senden bleiben schon gesendete Tage bestehen; jeder weitere Tag bekommt vor seinem Klick den Grund
-`ablauf.ABGEBROCHEN_GRUND` und wird nicht gesendet, der Bestellteil der kombinierten Aktion entfällt. Das Ergebnis ist der Bericht.
-Ein noch nicht eingetroffener Auftrag wird verworfen und sendet nie. Schon gesendete Tage mit unklarem Ausgang bleiben „unklar“.
-homebase übernimmt den Abbruch in Paket 3.
+Abbrechen eines laufenden Auftrags (Entscheidung des Nutzers vom 20.12.2026): Schließen des Fensters oder der App bricht nichts ab;
+der Auftrag läuft zu Ende, und das Ergebnis erscheint als Hinweis. Abbrechen geht nur ausdrücklich mit „Bestellung abbrechen“ (`POST
+/api/bestellen/abbrechen`, auch für beide Teile der kombinierten Aktion). Während des Lesens wird dann nichts gesendet. Beim Senden
+bleiben schon gesendete Tage bestehen; jeder weitere Tag bekommt vor seinem Klick den Grund `ablauf.ABGEBROCHEN_GRUND` und wird nicht
+gesendet, der Bestellteil der kombinierten Aktion entfällt. Das Ergebnis ist der Bericht. Ein noch nicht eingetroffener Auftrag und
+ein noch nicht gestarteter Teil der kombinierten Aktion werden vor der Bestätigung des Abbruchs dauerhaft verworfen und senden nie,
+auch nicht bei einer Wiederholung nach einer Unterbrechung. Schon gesendete Tage mit unklarem Ausgang bleiben „unklar“. homebase
+übernimmt den Abbruch in Paket 3.
 
 Die kombinierte Aktion prüft beide Teile vollständig (zusammen höchstens 200 Kind-Tage), bevor sie abbestellt; lehnt der Dienst sie
 ab, sind beide Kennungen gesperrt. Parallele Kopien derselben kombinierten Aktion führen nie gleichzeitig aus; die spätere hört
