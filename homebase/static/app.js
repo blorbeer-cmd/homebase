@@ -3082,6 +3082,9 @@ function erneutSenden({ anfrage, vorschau }) {
 
 function ergebnisKarte(e) {
   const ab = e.aktion === "abbestellen";
+  // Paket 3: Der Kern führt beim Klick schon bestellte Tage als „übersprungen“ und nicht lesbare als „Stand unbekannt“.
+  const ueber = e.uebersprungen ?? [];
+  const unklar = [...e.unklar, ...(e.stand_unbekannt ?? [])];
   const zeile = (z, zusatz) => el("li", {}, `${z.titel} · ${z.name}${zusatz ? `: ${zusatz}` : ""}`);
   const gebuchtPreis = `${euro(e.summe_cent)}${e.ohne_preis ? ` + ${e.ohne_preis} Preis(e) unbekannt` : ""}`;
   const gruppe = (klasse, zeichen, titel, eintraege, zusatz) => eintraege.length
@@ -3102,16 +3105,17 @@ function ergebnisKarte(e) {
       + `gesendet. Für einen neuen Versuch bitte die Vorschau neu berechnen und bestätigen.`) : null,
     e.wiederholt ? el("p", { class: "small muted" }, "Dieser Auftrag war schon gesendet. Es wurde nichts doppelt ausgeführt.") : null,
     el("p", { class: "ergebnis-summe" }, ab
-      ? `${e.gebucht.length} abbestellt · ${e.nicht_gebucht.length} nicht abbestellt · ${e.unklar.length} unklar`
-      : `${e.gebucht.length} gebucht · ${e.nicht_gebucht.length} nicht gebucht · ${e.unklar.length} unklar`),
+      ? `${e.gebucht.length} abbestellt · ${e.nicht_gebucht.length} nicht abbestellt · ${unklar.length} unklar${ueber.length ? ` · ${ueber.length} übersprungen` : ""}`
+      : `${e.gebucht.length} gebucht · ${e.nicht_gebucht.length} nicht gebucht · ${unklar.length} unklar${ueber.length ? ` · ${ueber.length} übersprungen` : ""}`),
     gruppe("ok", "✓", ab ? `Abbestellt: ${e.gebucht.length} Essen · Erstattung ${gebuchtPreis}` : `Gebucht: ${e.gebucht.length} Essen · ${gebuchtPreis}`, e.gebucht, () => null),
     gruppe("nein", "✕", `${ab ? "Nicht abbestellt" : "Nicht gebucht"}: ${e.nicht_gebucht.length}`, e.nicht_gebucht, (z) => z.grund),
-    gruppe("unklar", "?", `Unklar: ${e.unklar.length}`, e.unklar, (z) => z.grund),
+    gruppe("unklar", "?", `Unklar: ${unklar.length}`, unklar, (z) => z.grund),
+    gruppe("ueber", "–", `Übersprungen: ${ueber.length}`, ueber, (z) => z.grund),
     e.schon_bestellt || e.ohne_essen
       ? el("p", { class: "small muted" }, ab ? `Übersprungen: ${e.schon_bestellt} waren nicht bestellt.`
         : `Übersprungen: ${e.schon_bestellt} schon bestellt, ${e.ohne_essen} ohne Essen (keine Betreuung, krank, Schließtag).`)
       : null,
-    e.unklar.length ? el("p", { class: "small" }, `Unklare Tage nicht erneut ${ab ? "abbestellen" : "bestellen"}, sondern erst in MensaMax prüfen.`
+    unklar.length ? el("p", { class: "small" }, `Unklare Tage nicht erneut ${ab ? "abbestellen" : "bestellen"}, sondern erst in MensaMax prüfen.`
       + (e.simulation === false ? " homebase liest sie bei MensaMax nach; solange stehen sie auf „Stand unbekannt“." : "")) : null,
     e.erneut ? erneutSenden(e.erneut) : null);
   schliessen.addEventListener("click", () => { zustand.bestellErgebnis = null; karte.remove(); });

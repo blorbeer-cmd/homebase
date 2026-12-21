@@ -94,7 +94,8 @@ class Anbieter:
                     bestellt = schluessel in self.bestellt
                     aktuell_preis = self.preise.get(tag, 380)
                     if bestellt == ziel_bestellt:
-                        ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": "MensaMax zeigt schon den Zielzustand – nichts gesendet."}
+                        ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht",  # Texte wie mensamax.buchen_woche
+                                              "grund": mensamax.SCHON_BESTELLT if ziel_bestellt else "MensaMax zeigt schon den Zielzustand – nichts gesendet."}
                     elif aktuell_preis != preis:
                         ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht",
                                               "grund": "Der Preis hat sich seit der Vorschau geändert – nichts gesendet."}
@@ -2436,6 +2437,29 @@ class OberflaecheBuchen(BuchenBasis):
         self.assertEqual(self.zustaende(), {("anna", "2026-12-07"): "bestaetigt"})
         seite.evaluate("offeneAuftraegeKlaeren()")  # sonst nach höchstens 20 Sekunden von selbst
         karte.get_by_text("1 gebucht · 0 nicht gebucht · 0 unklar").wait_for()
+
+    def test_inzwischen_in_mensamax_bestellter_tag_steht_im_ergebnis(self):
+        if not self.BUCHEN:
+            self.skipTest("nur mit eingeschaltetem Buchen")
+        # Review des Nutzers (Codex, P2): Seit der Vorschau direkt in MensaMax bestellt. Der Kern führt den Tag als „übersprungen“;
+        # die Ergebniskarte nennt ihn, statt nur „0 gebucht · 0 nicht gebucht · 0 unklar“ zu zeigen.
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/essen/2026-12-07")
+        seite.get_by_role("heading", name="Für einen Zeitraum bestellen oder abbestellen").wait_for()
+        seite.get_by_label("Ben", exact=True).uncheck()
+        seite.locator("#z-von").fill("2026-12-07")
+        seite.locator("#z-bis").fill("2026-12-07")
+        seite.get_by_role("button", name="Vorschau berechnen").click()
+        knopf = seite.get_by_role("button", name="1 Essen bestellen")
+        knopf.wait_for()
+        self.anbieter.bestellt.add(("anna", MONTAG))
+        knopf.click()
+        karte = seite.locator(".ergebnis")
+        karte.get_by_text("0 gebucht · 0 nicht gebucht · 0 unklar · 1 übersprungen").wait_for()
+        gruppe = karte.locator(".ergebnis-gruppe.ueber")
+        self.assertIn("Übersprungen: 1", gruppe.inner_text())
+        self.assertIn("Anna: schon bestellt", gruppe.inner_text())
+        self.assertEqual(self.anbieter.gesendet, [])
 
     def test_schliesstag_ohne_bestellknopf_und_vorschau_folgt_dem_server(self):
         # Review PR #32: Schließtag laut MensaMax („Keine Ausgabe“) zeigt den Grund, aber keinen Bestellknopf.

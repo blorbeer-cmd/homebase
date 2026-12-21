@@ -14,7 +14,7 @@ from unittest.mock import patch
 from homebase.bestellkern import ablauf, steuerung
 from homebase.quellen import mensamax
 
-from . import test_api
+from . import test_api, test_buchen
 from .kern.test_buchen import Anbieter as KernAnbieter
 from .test_buchen import FREITAG, MONTAG, BuchenBasis
 from .test_quellen import MO
@@ -167,3 +167,24 @@ class Beispielbetrieb(test_api.ServerTest):
             antwort, _ = self.anfrage("POST", pfad, {"anfrage_id": "beispiel-0001"}, keks=keks)
             self.assertEqual(antwort.status, 409, pfad)
 
+
+
+class StandLaden(KernServer):
+    def test_abruf_waehrend_des_neuladens_geht_nicht_verloren(self):
+        # Review des Nutzers (Codex, P1): Speichert ein Abruf zwischen dem Laden der Daten und der Abrufversion, darf der Server
+        # nicht bei den alten Daten mit der neuen Version stehen bleiben. auffrischen() muss den neuen Abruf noch laden.
+        self.assertEqual(self.essen("anna", FREITAG)["status"], "nicht_bestellt")
+        speicher = self.zustand.speicher
+        echte_daten = speicher.daten
+
+        def daten_dann_abruf():
+            daten = echte_daten()
+            self.anbieter.bestellt = {("anna", FREITAG)}  # in MensaMax bestellt, der Zeitplandienst speichert genau jetzt
+            for kind in ("anna", "ben"):
+                a = test_buchen.auswertung(MO, self.anbieter.bestellt, self.anbieter.preise, kind)
+                speicher.essen_speichern(kind, a["tage"], a["guthaben_cent"], self.zustand.jetzt(), self.konten[kind])
+            return daten
+
+        with patch.object(speicher, "daten", daten_dann_abruf):
+            self.zustand.daten_neu_laden()
+        self.assertEqual(self.essen("anna", FREITAG)["status"], "bestellt")

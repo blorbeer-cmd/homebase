@@ -362,13 +362,20 @@ class Zustand(steuerung.Bestellsteuerung):
                 self._abruf_version = version
         self.buchungen_klaeren()
 
+    def _stand_laden(self) -> None:
+        """Gespeicherte Stände neu laden (unter schreib_sperre). Die Abrufversion wird vor den Daten gelesen: Speichert ein Abruf
+        dazwischen, gehören die Daten vielleicht schon zum neuen Stand, die Version aber zum alten, und auffrischen() lädt beim
+        nächsten Mal erneut. Umgekehrt bliebe ein neuer Abruf mit alten Daten unbemerkt."""
+        version = self.speicher.abruf_version()
+        self.daten = self.speicher.daten()
+        self._abruf_version = version
+
     def daten_neu_laden(self) -> None:
         """Nach einem Auftrag: gespeicherte Stände neu laden. Offene Aufträge klärt der Hintergrund wie bisher (buchungen_klaeren);
         ein eben unklar gebliebener Tag wird nicht sofort ein zweites Mal gelesen."""
         if self.echt and self.speicher is not None:
             with self.schreib_sperre:
-                self.daten = self.speicher.daten()
-                self._abruf_version = self.speicher.abruf_version()
+                self._stand_laden()
 
     def hintergrund_starten(self, intervall: float = 60.0) -> None:
         """Lesebetrieb: Prüft offene Buchungen ab sofort und danach in Abständen, auch ohne dass jemand die App öffnet (E5:
@@ -405,8 +412,7 @@ class Zustand(steuerung.Bestellsteuerung):
         if self.speicher.buchungen(nur_offen=True):
             if buchen_modul.klaeren(self.speicher, self.daten, self.laufende_auftraege, self.jetzt()):
                 with self.schreib_sperre:
-                    self.daten = self.speicher.daten()
-                    self._abruf_version = self.speicher.abruf_version()
+                    self._stand_laden()
         laufend = self.laufende_auftraege()
         offen = [b for b in self.speicher.buchungen(nur_offen=True) if b["anfrage_id"] not in laufend]
         # Nachlesen ist nur lesend und läuft deshalb auch bei ausgeschaltetem Buchen (Rückweg zu Windows: offene Aufträge klären).
@@ -583,8 +589,7 @@ class Zustand(steuerung.Bestellsteuerung):
                 # Zuerst die Zielwoche lesen: Der geplante Abruf liest nur laufende und nächste Woche.
                 meldungen = abruf_modul.mensamax_abrufen(self.speicher, quellen, geheim, self.jetzt(), kanal, [ziel])
                 with self.schreib_sperre:
-                    self.daten = self.speicher.daten()
-                    self._abruf_version = self.speicher.abruf_version()
+                    self._stand_laden()
                 # Geänderte MensaMax-Seite (Seitencheck, auch aus einem früheren Abruf): nichts automatisch bestellen. Ein späterer Versuch
                 # liest erneut; ist die Seite dann wieder in Ordnung, endet die Pause von selbst (abruf.seite_pruefen).
                 pause = automatik_modul.pause_grund(self.speicher)

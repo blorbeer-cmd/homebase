@@ -853,6 +853,8 @@ input[type="text"] {
 .ergebnis-gruppe.nein .ergebnis-zeichen { border: 2px solid var(--berry); }
 .ergebnis-gruppe.unklar { background: var(--apricot); color: var(--alert); }
 .ergebnis-gruppe.unklar .ergebnis-zeichen { border: 2px dashed var(--alert); }
+.ergebnis-gruppe.ueber { background: var(--stone); color: var(--stone-ink); }
+.ergebnis-gruppe.ueber .ergebnis-zeichen { border: 2px solid var(--stone-ink); }
 
 /* Umschalter Tag | Woche und Reiter in Organisieren */
 .unter-reiter {
