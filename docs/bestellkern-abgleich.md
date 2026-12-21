@@ -179,7 +179,7 @@ Tests ohne Funktionsverlust weiterlaufen.
   ausdrücklich, sonst ändert sich nichts. Dieser Stand ist gemergt und als Image (`:main-JJJJMMTT-<commit>`) veröffentlicht, bevor
   Paket 3 beginnt; er ist der Rückweg der ersten Umstellung.
 - Spätere Kernversionen: Die vorherige Kernversion bleibt als Tag verfügbar. Der Rückweg in homebase ist ein PR mit
-  `kern_abgleich.py --uebernehmen <alter Tag>`.
+  `kern_abgleich.py --uebernehmen <alter Tag> --quelle <LunchLoop-Checkout>`.
 - Rückwegtest (Paket 3, danach bei jeder Schemaänderung): Datenbank mit dem neuen Stand migrieren, dann mit dem Rückfallstand bzw.
   der vorherigen Kernversion einen neuen Simulatorabruf speichern und wieder lesen, offene Aufträge klären. Geprüft wird, dass die
   Datenbank lesbar bleibt, der Abruf gespeichert wird und keine Buchung wiederholt wird.
@@ -249,16 +249,16 @@ Durchgang mit dem Kern in Paket 3 (homebase bestellt auch dann nur „Tagesessen
 
 homebase führt den Kern als byte-gleiche Kopie (`homebase/bestellkern/`, `tests/kern/` ohne `tests/kern/app.py`). `scripts/kern_abgleich.py`
 prüft in jeder QA die Prüfsummen gegen `scripts/kern_stand.json` (übernommener LunchLoop-Stand); `--uebernehmen <Tag oder Commit> --quelle
-<LunchLoop-Checkout>` übernimmt einen neuen Stand, `--neuere` meldet neuere Tags. Abweichungen vom Plan in 5.1 bis 5.5, jeweils mit Grund:
+<LunchLoop-Checkout>` übernimmt einen neuen Stand, `--neuere --quelle <LunchLoop-Checkout>` meldet neuere Tags. Abweichungen vom Plan in 5.1 bis 5.5, jeweils mit Grund:
 
 | Plan | Umsetzung | Grund |
 |---|---|---|
 | Steuerung bleibt app-spezifisch (5.7) | `steuerung.Bestellsteuerung` im Kern; LunchLoop-`Dienst` und homebase-`Zustand` erben davon | Sperren, laufende Aufträge, Abbruch und die Regel „jede Ablehnung ohne Versand ist endgültig“ entstehen so nur einmal. Die App nennt `bestell_kinder()`, `bestell_einordnen()`, `vor_klick_plan()`, `MENUEWAHL` und optional `browser_belegen()`. |
 | Menüwahl als abschaltbarer Teil der Oberfläche (Paket 4) | zusätzlich `MENUEWAHL = False` im Server von homebase | Rechte prüft der Server: Ein Menü je Tag wird abgelehnt, auch wenn eine Oberfläche es schickt. |
 | Plan-Haken liefert Grund oder nichts | auch `("pruefen", Text)` | Fehlender Wochenrhythmus und geänderte Betreuungszeit sind in homebase „prüfen“, nicht „ohne Essen“. Ein gelesener Stand (bestellt, unbekannt, geschlossen) geht vor. |
-| Freigabe nur über Tag `kern-vX.Y.Z` | erste Übernahme vom LunchLoop-Commit des Paket-3-PR | Es gibt noch keinen Tag. Nach dem Merge in LunchLoop wird `kern-v1.2.0` gesetzt und homebase mit `--uebernehmen kern-v1.2.0` auf den Tag umgestellt (gleiche Dateien). |
+| Freigabe nur über Tag `kern-vX.Y.Z` | erste Übernahme vom LunchLoop-Commit des Paket-3-PR | Es gibt noch keinen Tag. Nach dem Merge in LunchLoop wird `kern-v1.2.0` gesetzt und homebase mit `--uebernehmen kern-v1.2.0 --quelle <LunchLoop-Checkout>` auf den Tag umgestellt (gleiche Dateien). |
 | Lizenzhinweis in homebase | `LICENSE` im Kernordner | Die byte-gleiche Kopie nimmt ihn so ohne eigene Datei mit. |
-| Wöchentlicher Lauf meldet neuere Tags | `kern_abgleich.py --neuere` vorhanden, Ablauf in der CI noch nicht | Ohne Tag gibt es nichts zu melden. Der Ablauf (Workflow-Änderung) kommt als eigener kleiner PR mit dem ersten Tag. |
+| Wöchentlicher Lauf meldet neuere Tags | `kern_abgleich.py --neuere --quelle <LunchLoop-Checkout>` vorhanden, Ablauf in der CI noch nicht | Ohne Tag gibt es nichts zu melden. Der Ablauf (Workflow-Änderung) kommt als eigener kleiner PR mit dem ersten Tag. |
 
 In homebase ändert sich für die Familie: Ein anderes Menü der Einrichtung zählt als „bestellt“ (Release-Notiz). Ein nicht gesendeter Tag
 ohne lesbaren Stand heißt „Stand unbekannt“ statt „nicht gebucht“. Eine belegte Browser-Sperre verwirft die Kennung; ein neuer Versuch
