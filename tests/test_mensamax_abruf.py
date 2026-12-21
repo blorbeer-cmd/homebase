@@ -76,7 +76,8 @@ class MensaMaxBasis(AbrufenBasis):
     def setUp(self):
         super().setUp()
         self.lesen = Lesesimulator()
-        ersetzt = [(mensamax, "lesen", self.lesen)] + ([(abruf, "playwright_pruefen", lambda: None)] if self.PRUEFUNG_ERSETZEN else [])
+        ersetzt = [(mensamax, "lesen", self.lesen)] + ([(abruf, "playwright_pruefen", lambda: None), (abruf._kern, "playwright_pruefen", lambda: None)]
+                                                           if self.PRUEFUNG_ERSETZEN else [])
         for gegenstand, name, ersatz in ersetzt:
             muster = patch.object(gegenstand, name, ersatz)
             muster.start()

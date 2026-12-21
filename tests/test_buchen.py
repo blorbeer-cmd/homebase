@@ -164,7 +164,8 @@ class BuchenBasis(test_api.ServerTest):
         self.roh = roh_zwei_kinder()
         self.zustand = server.Zustand(None, dict(test_api.CODES), JETZT, self.ordner.name, basis_roh=self.roh, echt=True,
                                       geheim_fabrik=lambda: self.ablage, buchen=self.BUCHEN, buchen_fn=self.anbieter)
-        for ziel, name, ersatz in ((mensamax, "lesen", self.anbieter.lesen), (abruf, "playwright_pruefen", lambda: None)):
+        for ziel, name, ersatz in ((mensamax, "lesen", self.anbieter.lesen), (abruf, "playwright_pruefen", lambda: None),
+                                   (abruf._kern, "playwright_pruefen", lambda: None)):
             muster = patch.object(ziel, name, ersatz)
             muster.start()
             self.addCleanup(muster.stop)
