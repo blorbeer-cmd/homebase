@@ -1767,6 +1767,7 @@ const REITER_GRUPPEN = ".unter-reiter, .handy-umschalter, .handy-nav";
 const REITER_AKTIV = '[aria-current="page"], input:checked + span';
 const REITER_DAUER = 380, BEWEGUNG_FRIST = 4000;
 let reiterMerker = null;  // { gruppe, von, zeit, start }: Lage der Markierung beim Klick
+let reiterLauf = null;  // { merker, ziel, nach, fertig }: die Markierung, die gerade gleitet
 let tagMerker = null;  // { ziel, auf, von, zeit }: Woche → Tag (auf) oder zurück
 
 const reiterName = (gruppe) => gruppe.getAttribute("aria-label") || gruppe.className;
@@ -1784,6 +1785,7 @@ function reiterMerkenVorher(feld) {
   reiterMerker = alt && !wenigBewegung.matches ? { gruppe: reiterName(gruppe), von: lageIn(gruppe, alt), zeit: Date.now(), start: null } : null;
 }
 // Die Markierung gleitet vom alten zum neuen Reiter. Wird die Ansicht dabei noch einmal gezeichnet, läuft sie an derselben Stelle weiter.
+// Bleibt die Gruppe stehen (Handy-Navigation), gleitet dieselbe Markierung weiter. Sonst endet die alte zuerst, damit das Ziel seine Farbe wieder zeigt.
 function reiterGleiten(gruppe) {
   const m = reiterMerker;
   if (!m || !gruppe.isConnected || reiterName(gruppe) !== m.gruppe) return;
@@ -1792,8 +1794,9 @@ function reiterGleiten(gruppe) {
   const nach = lageIn(gruppe, ziel), vergangen = m.start === null ? 0 : performance.now() - m.start;
   if (Date.now() - m.zeit > BEWEGUNG_FRIST || vergangen >= REITER_DAUER) { reiterMerker = null; return; }
   if (Math.abs(nach.x - m.von.x) < 1 && Math.abs(nach.y - m.von.y) < 1) return;  // noch der alte Reiter
+  if (reiterLauf?.merker === m && reiterLauf.ziel === ziel && Math.abs(reiterLauf.nach.x - nach.x) < 1 && Math.abs(reiterLauf.nach.y - nach.y) < 1) return;
+  reiterLauf?.fertig();
   m.start ??= performance.now();
-  gruppe.querySelector(":scope > .gleiter")?.remove();
   const stil = getComputedStyle(ziel);
   const marke = el("span", { class: "gleiter", "aria-hidden": "true" });
   Object.assign(marke.style, { left: `${nach.x}px`, top: `${nach.y}px`, width: `${nach.b}px`, height: `${nach.h}px`,
@@ -1803,7 +1806,13 @@ function reiterGleiten(gruppe) {
   const lauf = marke.animate([{ transform: `translate(${m.von.x - nach.x}px, ${m.von.y - nach.y}px)`, width: `${m.von.b}px` },
     { transform: "none", width: `${nach.b}px` }], { duration: REITER_DAUER, easing: "cubic-bezier(0.3, 1.4, 0.5, 1)" });
   lauf.currentTime = vergangen;
-  const fertig = () => { marke.remove(); ziel.classList.remove("ankommend"); };
+  const dieser = reiterLauf = { merker: m, ziel, nach, fertig: () => {
+    if (reiterLauf !== dieser) return;
+    reiterLauf = null;
+    marke.remove();
+    ziel.classList.remove("ankommend");
+  } };
+  const fertig = dieser.fertig;
   lauf.finished.then(fertig, fertig);
 }
 // Nach dem Zeichnen: Der Aufrufer hängt die Gruppe erst nach dieser Funktion in die Seite, deshalb im nächsten Mikroschritt.

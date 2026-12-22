@@ -275,6 +275,28 @@ class Bewegung(unittest.TestCase):
                     self.fertig(seite)
                 self.assertEqual(seite.locator(".gleiter, .ankommend, .tag-rahmen").count(), 0)
 
+    def test_markierung_der_handy_navigation_bleibt_beim_nachladen_und_zurueckwechseln_sichtbar(self):
+        # Das Ziel ist während der Bewegung durchsichtig. Daraus darf nie die Farbe der Markierung werden (Review PR #68).
+        seite = self.persoenlich(375, 812)
+        seite.evaluate("""() => { const jetzt = performance.now(); performance.now = () => jetzt; const alt = Element.prototype.animate;
+          Element.prototype.animate = function (...a) { const l = alt.apply(this, a); if (this.classList.contains("gleiter")) l.pause(); return l; }; }""")
+        stand = """() => [...document.querySelectorAll('#handy-nav > .gleiter')].map((g) => getComputedStyle(g).backgroundColor)"""
+        nav = seite.locator("#handy-nav")
+        nav.get_by_role("link", name="Organisieren").click()
+        nav.locator(".gleiter").wait_for(state="attached")
+        farbe = seite.evaluate(stand)
+        self.assertNotEqual(farbe, ["rgba(0, 0, 0, 0)"])
+        seite.evaluate("async () => { document.querySelector('#handy-nav > .gleiter').id = 'erster'; await aktualisieren(); }")
+        self.assertEqual(seite.evaluate(stand), farbe)
+        self.assertEqual(nav.locator("#erster").count(), 1)  # dieselbe Markierung läuft weiter
+        nav.get_by_role("link", name="Übersicht").click()
+        seite.wait_for_function("() => document.querySelector('#handy-nav > .gleiter:not(#erster)')")
+        self.assertEqual(seite.evaluate(stand), farbe)
+        self.assertEqual(nav.locator(".ankommend").count(), 1)
+        seite.evaluate("() => document.getAnimations().forEach((a) => a.finish())")
+        self.fertig(seite)
+        self.assertEqual(nav.locator(".gleiter, .ankommend").count(), 0)
+
 
 if __name__ == "__main__":
     unittest.main()
