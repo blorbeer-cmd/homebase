@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Abgleich des gemeinsamen Bestellkerns mit LunchLoop (Arbeitspaket 3, docs/bestellkern-abgleich.md Abschnitt 5.3).
 
-homebase führt eine byte-gleiche Kopie des Kernordners `lunchloop/bestellkern/` aus LunchLoop unter `homebase/bestellkern/`
-und der gemeinsamen Tests `tests/kern/` (ohne die App-Anbindung `tests/kern/app.py`). Der übernommene Stand steht mit
-Prüfsummen in `scripts/kern_stand.json`.
+homebase führt eine byte-gleiche Kopie des Kernordners `lunchloop/bestellkern/` aus LunchLoop unter `homebase/bestellkern/`,
+der gemeinsamen Tests `tests/kern/` (ohne die App-Anbindung `tests/kern/app.py`) und seit Arbeitspaket 5 der gemeinsamen
+Bestelloberfläche `lunchloop/static/bestellung/` unter `homebase/static/bestellung/`. Der übernommene Stand steht mit Prüfsummen in
+`scripts/kern_stand.json`.
 
     python3 scripts/kern_abgleich.py
         prüft (in jeder QA), dass die Kopie genau dem eingetragenen Stand entspricht: keine Datei fehlt, keine ist dazu-
@@ -33,7 +34,8 @@ from pathlib import Path
 WURZEL = Path(__file__).resolve().parent.parent
 STAND = WURZEL / "scripts" / "kern_stand.json"
 # Ziel in homebase -> Quelle in LunchLoop
-ORDNER = {"homebase/bestellkern": "lunchloop/bestellkern", "tests/kern": "tests/kern"}
+ORDNER = {"homebase/bestellkern": "lunchloop/bestellkern", "tests/kern": "tests/kern",
+          "homebase/static/bestellung": "lunchloop/static/bestellung"}
 # App-eigene Dateien in den gemeinsamen Ordnern
 EIGENE = {"tests/kern/app.py"}
 TAG = re.compile(r"^kern-v(\d+)\.(\d+)\.(\d+)$")
@@ -92,7 +94,7 @@ def pruefen() -> int:
         print(f"FEHLER: Bestellkern weicht vom übernommenen Stand {stand['stand']} ab:")
         for zeile in fehler:
             print(f"  - {zeile}")
-        print("Änderungen am Kern gehören nach LunchLoop (lunchloop/bestellkern/) und kommen mit "
+        print("Änderungen am Kern gehören nach LunchLoop (lunchloop/bestellkern/, lunchloop/static/bestellung/) und kommen mit "
               "`python3 scripts/kern_abgleich.py --uebernehmen <Tag> --quelle <LunchLoop>` zurück.")
         return 1
     print(f"OK: Bestellkern {stand.get('version')} byte-gleich mit LunchLoop {stand['stand']} ({len(ist)} Dateien)")

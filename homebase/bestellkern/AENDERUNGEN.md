@@ -52,3 +52,17 @@ Paket 3: homebase übernimmt den Kern. Damit homebase die Steuerung nicht doppel
   einen leeren Fortschritt.
 - Gemeinsame Tests nutzen „Kita-Sonnenschein“ als erfundene Einrichtung (homebase lehnt Leerzeichen im Kürzel ab).
 - `LICENSE` (MIT) liegt im Kernordner, damit die Kopie in homebase den Lizenzhinweis mitnimmt.
+
+## 1.3.0
+
+Paket 4: Die Bestelloberfläche liegt als eigener Ordner vor und gehört ab jetzt zum Stand des Kerns, damit Server und Oberfläche immer
+zusammenpassen. Die Python-Module sind unverändert.
+
+- Neu `lunchloop/static/bestellung/` (bisher in `static/app.js` und `static/app.css`): Tafel, Auswahl, Vorschau, Ergebnis und
+  Zwölf-Wochen-Übersicht als Module mit eigenem Zustand. Einstieg `index.js`, Vertrag zur App in `README.md` dort. Die Bedienung von
+  LunchLoop bleibt gleich.
+- `menuewahl: false` (homebase) blendet die Menüwahl je Tag aus, passend zu `MENUEWAHL = False` im Server.
+- Neues, freiwilliges Feld `planhinweis` je Tag der Übersicht: Text der App in der Zelle, ohne Einfluss auf das Bestellen.
+- Für die Einbindung abgesichert: Die erste Ansicht lädt einen fehlenden Status selbst oder meldet den Fehler, und der Abgleich baut die
+  Tafel nie unter einem offenen Fenster neu auf, sondern holt das danach nach und erhält den Tastaturfokus. Tage, an denen kein Kind Betreuung hat, erscheinen mit Planhinweis als
+  eigene Zeile ohne Kästchen.
