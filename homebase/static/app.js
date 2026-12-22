@@ -1900,7 +1900,8 @@ function dialogWegziehen(dialog) {
   let zug = null;
   const loslassen = () => { dialog.classList.remove("gezogen"); dialog.style.removeProperty("translate"); };
   dialog.addEventListener("pointerdown", (e) => {
-    if (zug || !e.isPrimary || e.button || !handyBreite.matches || zustand.rolle === "familie" || !e.target.closest(".dialog-head") || e.target.closest("button, a, input")) return;
+    if (zug || !e.isPrimary || e.button || !handyBreite.matches || zustand.rolle === "familie" || e.target.closest("button, a, input")
+      || !e.target.closest(".dialog-head, .kopf") || e.target.closest("dialog") !== dialog) return;
     zug = { id: e.pointerId, y: e.clientY, zeit: e.timeStamp };
     dialog.setPointerCapture(e.pointerId);
   });
@@ -1913,8 +1914,12 @@ function dialogWegziehen(dialog) {
     if (!zug || e.pointerId !== zug.id) return;
     const weg = e.clientY - zug.y, tempo = weg / Math.max(1, e.timeStamp - zug.zeit);
     zug = null;
-    if (e.type === "pointerup" && dialog.open && (weg > 110 || (weg > 30 && tempo > 0.5))) dialogAbbrechen(dialog);
-    loslassen();  // geschlossen gleitet es von hier aus hinaus, offen zurück an seinen Platz
+    const schliessen = e.type === "pointerup" && (weg > 110 || (weg > 30 && tempo > 0.5));
+    // Erst nach dem Loslassen: Eine Rückfrage, die schon während pointerup aufgeht, schlösse der Browser gleich wieder (Klick daneben, closedby="any").
+    setTimeout(() => {
+      if (schliessen && dialog.open) dialogAbbrechen(dialog);
+      loslassen();  // geschlossen gleitet es von hier aus hinaus, offen zurück an seinen Platz
+    });
   };
   dialog.addEventListener("pointerup", ende);
   dialog.addEventListener("pointercancel", ende);
@@ -5525,6 +5530,8 @@ for (const knopf of document.querySelectorAll("[data-schliessen]")) {
 for (const kreuz of document.querySelectorAll(".dialog-kreuz")) kreuz.append(icon("schliessen"));
 const essenDialog = document.getElementById("essen-dialog");
 if (essenDialog) { dialogAussenSchliesst(essenDialog); dialogWegziehen(essenDialog); }
+// Vorschau und Kalender der neuen Essen-Ansicht. Bringt der Bestellkern das Wegziehen selbst mit (ab 1.4.0), entfällt diese Zeile bei der Übernahme.
+for (const id of ["fenster", "kalender"]) dialogWegziehen(document.getElementById(id));
 
 let essenDetailsAnsicht = null;  // {kind, datum} des offenen Detailfensters
 function essenDetailsAuffrischen() {

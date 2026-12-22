@@ -522,6 +522,50 @@ class OberflaecheEssenNeu(EssenNeu):
                     seite.keyboard.press("Escape")
                     fenster.wait_for(state="hidden")
 
+    def ziehen(self, seite, fenster, weg):
+        kopf = seite.locator(f"{fenster} .kopf h2").bounding_box()
+        x, y = kopf["x"] + 5, kopf["y"] + 5
+        seite.mouse.move(x, y)
+        seite.mouse.down()
+        for i in range(1, 9):
+            seite.mouse.move(x, y + weg * i / 8)
+        seite.mouse.up()
+        seite.evaluate("() => new Promise((fertig) => setTimeout(fertig, 50))")  # geschlossen wird erst nach dem Loslassen
+
+    def test_vorschau_und_kalender_lassen_sich_am_handy_wegziehen(self):
+        # Review PR #67: Die neuen Fenster standen als Blatt unten, reagierten aber nicht auf das Ziehen am Kopf (DESIGN.md, „Bewegungen“).
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        for rolle, zu in ((test_api.ELTERN, True), (test_api.FAMILIE, False)):  # am Küchentablet bleiben Fenster in der Mitte stehen
+            with self.subTest(rolle=rolle):
+                seite = self.seite(HANDY, rolle)
+                ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+                self.zelle(seite, "anna", MONTAG).locator("input").check()
+                for oeffnen, name in (("#aktion", "#fenster"), ("#eigener-zeitraum", "#kalender")):
+                    seite.locator(oeffnen).click()
+                    seite.locator(f"{name}[open]").wait_for()
+                    seite.wait_for_function("() => document.getAnimations().length === 0")
+                    self.ziehen(seite, name, 200)
+                    self.assertEqual(seite.locator(name).evaluate("d => d.open"), not zu)
+                    if not zu:
+                        seite.keyboard.press("Escape")
+                    seite.locator(name).wait_for(state="hidden")
+        # Abgewählte Tage: Wie bei Escape kommt erst die Rückfrage, und die Vorschau bleibt offen.
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+        self.zelle(seite, "anna", MONTAG).locator("input").check()
+        seite.locator("#aktion").click()
+        seite.locator("#fenster[open]").wait_for()
+        seite.wait_for_function("() => document.getAnimations().length === 0")
+        seite.locator("#fenster .v-abwahl").first.uncheck()
+        self.ziehen(seite, "#fenster", 200)
+        frage = seite.locator("#abwahl-frage[open]")
+        frage.wait_for()
+        self.assertTrue(seite.locator("#fenster").evaluate("d => d.open"))
+        frage.get_by_role("button", name="Bisherige Auswahl behalten").click()
+        seite.locator("#fenster").wait_for(state="hidden")
+        self.assertTrue(self.zelle(seite, "anna", MONTAG).locator("input").is_checked())
+        self.assertEqual(self.anbieter.gesendet, [])
+
     def test_alte_tafel_nimmt_beim_laden_der_vorauswahl_keine_haken_an(self):
         # Review PR #67: Ein Tipp auf Bens Tag, während die Vorauswahl für Anna noch lädt, kam unbemerkt zur Abbestellung hinzu.
         self.anbieter.bestellt = {("anna", MONTAG), ("ben", MONTAG)}
