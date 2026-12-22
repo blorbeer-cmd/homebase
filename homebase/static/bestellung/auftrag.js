@@ -1,6 +1,7 @@
 /* Bestätigte Aufträge senden, Fortschritt zeigen, abbrechen und bei unklarem Ausgang nachlesen (nie neu senden). */
 import {abrufSperreAnwenden} from "./abruf.js";
 import {auswahlAbziehen, auswahlVerwerfen} from "./auswahl.js";
+import {fortschrittZeigen} from "./bewegung.js";
 import {ergebnisAnzeigen, ergebnisListe, ergebnisZeigen, quittieren} from "./ergebnis.js";
 import {fensterOeffnen} from "./fenster.js";
 import {$, el, kennung, montagVon} from "./grund.js";
@@ -49,7 +50,10 @@ export function lesenFortschritt(id, melden, knopf) {
     try {
       const r = await app.api("GET", "fortschritt/" + encodeURIComponent(id));
       if (fertig || !r.ok) return;
-      if (r.daten.gesamt) knopf.textContent = r.daten.bearbeitet === r.daten.gesamt ? "Ergebnis wird geprüft …" : `${r.daten.bearbeitet} von ${r.daten.gesamt} bearbeitet …`;
+      if (r.daten.gesamt) {
+        knopf.textContent = r.daten.bearbeitet === r.daten.gesamt ? "Ergebnis wird geprüft …" : `${r.daten.bearbeitet} von ${r.daten.gesamt} bearbeitet …`;
+        fortschrittZeigen(knopf, r.daten.bearbeitet, r.daten.gesamt);
+      }
     } catch { /* Nur die Antwort auf den Auftrag entscheidet über den Ausgang. */ }
     finally { if (!fertig && knopf.isConnected) timer = setTimeout(nachsehen, 1500); }
   }
@@ -189,9 +193,10 @@ export async function auftragNachlesen(id, ctx, versuch = 0, stopp = null) {  //
 }
 
 export function bestellFortschritt(id, anzahl, knopf) {
-  if (!(anzahl > 40)) return () => {};
+  if (!(anzahl > 1)) return () => {};
   let fertig = false, timer;
-  knopf.textContent = "0 von " + anzahl + " bearbeitet …";
+  if (anzahl > 40) knopf.textContent = "0 von " + anzahl + " bearbeitet …";  // kleine Aufträge sind oft vor der ersten Abfrage fertig
+  fortschrittZeigen(knopf, 0, anzahl);
   async function nachsehen() {
     try {
       const r = await app.api("GET", "fortschritt/" + encodeURIComponent(id));
@@ -199,6 +204,7 @@ export function bestellFortschritt(id, anzahl, knopf) {
       const stand = r.daten;
       if (!fertig && stand.gesamt === anzahl) {
         knopf.textContent = stand.bearbeitet === anzahl ? "Ergebnis wird geprüft …" : stand.bearbeitet + " von " + anzahl + " bearbeitet …";
+        fortschrittZeigen(knopf, stand.bearbeitet, anzahl);
       }
     } catch { /* Nur die Bestellantwort entscheidet über den Ausgang. */ }
     finally { if (!fertig && knopf.isConnected) timer = setTimeout(nachsehen, 1500); }
@@ -307,16 +313,18 @@ export async function sendenBeides(ab, be, knopf) {
   app.neuLaden();
 }
 
-/* Fortschritt der kombinierten Aktion auf dem Knopf, wenn ein Teil mehr als 40 Essen hat (DESIGN.md): erst das Abbestellen, dann das Bestellen. */
+/* Fortschritt der kombinierten Aktion auf dem Knopf (DESIGN.md): erst das Abbestellen, dann das Bestellen. */
 export function beidesFortschritt(id, anzahlAb, anzahlBe, knopf) {
-  if (!(anzahlAb > 40 || anzahlBe > 40)) return () => {};
+  if (!(anzahlAb + anzahlBe > 1)) return () => {};
   let fertig = false, timer;
+  fortschrittZeigen(knopf, 0, anzahlAb + anzahlBe);
   async function nachsehen() {
     try {
       for (const [endung, anzahl, wort] of [["-be", anzahlBe, "Bestellen"], ["-ab", anzahlAb, "Abbestellen"]]) {
         const r = await app.api("GET", "fortschritt/" + encodeURIComponent(id + endung));
         if (fertig || !r.ok || !r.daten.gesamt || r.daten.gesamt !== anzahl) continue;
         knopf.textContent = `${wort}: ${r.daten.bearbeitet === anzahl ? "Ergebnis wird geprüft" : r.daten.bearbeitet + " von " + anzahl + " bearbeitet"} …`;
+        fortschrittZeigen(knopf, (endung === "-be" ? anzahlAb : 0) + r.daten.bearbeitet, anzahlAb + anzahlBe);
         break;  // der Bestellteil läuft nach dem Abbestellen: sein Stand hat Vorrang
       }
     } catch { /* Nur die Antwort auf den Auftrag entscheidet über den Ausgang. */ }

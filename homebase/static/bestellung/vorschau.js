@@ -2,7 +2,8 @@
 import {abrufLaeuft} from "./abruf.js";
 import {lesenDannBestellen, senden, sendenBeides} from "./auftrag.js";
 import {ausserhalbEintraege, auswahlPruefen, auswahlTage, auswahlVerwerfen} from "./auswahl.js";
-import {fensterOeffnen} from "./fenster.js";
+import {wegziehen} from "./bewegung.js";
+import {fensterAbbrechen, fensterOeffnen} from "./fenster.js";
 import {$, datumKurz, el, euro, kalenderwoche, montagVon} from "./grund.js";
 import {guthabenHinweise, guthabenVorschau, saldo, saldoText} from "./guthaben.js";
 import {auswahlAktualisieren, MAX_TAGE_AUFTRAG} from "./leiste.js";
@@ -19,13 +20,14 @@ export function abwahlFragen(f, anzahl, uebernehmen) {
     if (speichern) uebernehmen();
     f.close();
   };
-  frage.append(el("h2", {id: "abwahl-titel"}, `${anzahl} ${anzahl === 1 ? "Tag" : "Tage"} wirklich abwählen?`),
+  frage.append(el("div", {klasse: "kopf"}, el("h2", {id: "abwahl-titel"}, `${anzahl} ${anzahl === 1 ? "Tag" : "Tage"} wirklich abwählen?`)),
     el("p", {}, "Das ändert nur deine Auswahl. Es wird nichts bestellt oder abbestellt."),
     el("div", {klasse: "zeile"},
       el("button", {klasse: "knopf haupt", type: "button", onclick: () => schliessen(true)}, "Abwahl übernehmen"),
       el("button", {klasse: "knopf", type: "button", onclick: () => schliessen(false)}, "Bisherige Auswahl behalten"), zurueck));
   f.append(frage);
   frage.addEventListener("close", () => frage.remove(), {once: true});
+  wegziehen(frage);  // am Handy ein Blatt wie die Vorschau: wegziehen führt wie Escape zu ihr zurück
   frage.showModal();
   zurueck.focus();
 }
@@ -36,7 +38,7 @@ export function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitrau
   const liste = el("div", {klasse: "v-liste"}, status, hinweis, hinweise);
   const ok = el("button", {klasse: "knopf haupt", type: "button", id: "bestaetigen"});
   const abbrechen = el("button", {klasse: "knopf", type: "button",
-    onclick: () => f.requestClose()}, kuerzen ? "Schließen" : "Abbrechen");
+    onclick: () => fensterAbbrechen(f)}, kuerzen ? "Schließen" : "Abbrechen");
   const titel = ab && be ? "abbestellen und bestellen" : ab ? "abbestellen" : "bestellen";
   const f = fensterOeffnen(kuerzen ? "Auswahl verkleinern" : "Vorschau: " + titel, liste, el("div", {klasse: "zeile v-aktionen"}, kuerzen ? null : ok, abbrechen));
   const konten = zeitraum?.konten || {...zustand.auswahlKonto};

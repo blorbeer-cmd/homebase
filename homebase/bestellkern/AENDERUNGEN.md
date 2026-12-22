@@ -66,3 +66,39 @@ zusammenpassen. Die Python-Module sind unverändert.
 - Für die Einbindung abgesichert: Die erste Ansicht lädt einen fehlenden Status selbst oder meldet den Fehler, und der Abgleich baut die
   Tafel nie unter einem offenen Fenster neu auf, sondern holt das danach nach und erhält den Tastaturfokus. Tage, an denen kein Kind Betreuung hat, erscheinen mit Planhinweis als
   eigene Zeile ohne Kästchen.
+
+## 1.4.0
+
+Bewegungen in der Bestelloberfläche (Auftrag des Nutzers vom 22.12.2026). Die Python-Module sind unverändert.
+
+- Neu `bewegung.js`: Häkchen-Welle, rollende Zahlen, Fortschritt im Knopf, gleitende Zeitraum-Markierung, Fenster am Handy als Blatt von unten zum
+  Wegziehen. Regeln im Abschnitt „Bewegungen“ der `README.md`.
+- Der Bestätigungsknopf zeigt den Fortschritt ab zwei Essen (bisher erst ab 41).
+- Im Ergebnis steht vor bestätigten Tagen ein Haken, vor unklaren ein Fragezeichen.
+- `index.js` lädt `vorschau.js` selbst. Bisher fehlte einer App, die nur `index.js` einbindet, die Vorschau hinter dem Bestellknopf.
+- Die Wochenwahl wächst mit, wenn ihr Datum umbricht (feste Höhe entfällt).
+
+## 1.4.1
+
+Zwölf-Wochen-Übersicht mit Betreuungstagen am Wochenende (Review homebase PR #67). Die Python-Module sind unverändert.
+
+- Hat ein Kind an einem Samstag oder Sonntag Betreuung oder ein bestelltes Essen, zeigt der Wochenblock diesen Tag. Wochenwahl, zugänglicher
+  Name, Datum im Kopf und Legende zählen ihn mit. Alle anderen Wochen bleiben bei Montag bis Freitag.
+- Der Abgleich im Hintergrund baut die Übersicht neu auf, wenn ein solcher Tag in irgendeiner der zwölf Wochen dazukommt oder wegfällt. Ein
+  gewählter Tag, der nicht mehr wählbar ist, fällt auch außerhalb des angezeigten Zeitraums aus der Auswahl.
+- Samstag und Sonntag bleiben beim Umbruch zusammen rechts. Ohne gültigen Stand nennt der zugängliche Name weiter den gezeigten Zeitraum.
+
+## 1.4.2
+
+Rückfrage nach abgewählten Tagen am Handy (Review homebase PR #67). Die Python-Module sind unverändert.
+
+- Die Rückfrage „Tag wirklich abwählen?“ hat jetzt denselben Griff wie die anderen Fenster und lässt sich am Kopf nach unten wegziehen. Das führt
+  wie Escape zur Vorschau zurück, die Häkchen dort bleiben.
+
+## 1.4.3
+
+Fenster schließen auch in Browsern ohne `requestClose()` (Review homebase PR #71). Die Python-Module sind unverändert.
+
+- Wegziehen, Kreuz und „Abbrechen“ der Vorschau gehen über `fensterAbbrechen` (`fenster.js`). Fehlt die Browserfunktion, löst es das Ereignis
+  `cancel` selbst aus; die Rückfrage nach abgewählten Tagen bleibt damit erhalten.
+- Ein weggezogenes Fenster steht nach dem Loslassen nie mehr verschoben da, auch nicht nach einem Fehler.

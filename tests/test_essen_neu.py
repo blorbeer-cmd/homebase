@@ -439,6 +439,22 @@ class OberflaecheEssenNeu(EssenNeu):
                 hinweis.get_by_text(erwartet, exact=False).wait_for()
                 self.assertEqual("nichts abzubestellen" in hinweis.inner_text(), kind == "ben" or tag == gelesen)
 
+    def test_zwoelf_wochen_uebersicht_zeigt_den_betreuten_samstag(self):
+        # Review PR #67: Die Übersicht zeigte und wählte nur Montag bis Freitag (Bestellkern 1.4.1).
+        version = copy.deepcopy(self.zustand.speicher.roh()["wochenrhythmus"][-1])
+        version["kinder"]["anna"]["sa"] = copy.deepcopy(version["kinder"]["anna"]["fr"])
+        self.zustand.speicher.rhythmus_speichern(version, self.zustand.jetzt())
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        samstag = date(2026, 12, 26)
+        for groesse in ((320, 844), HANDY, PC):
+            with self.subTest(groesse=groesse):
+                seite = self.seite(groesse)
+                ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+                quadrat = seite.locator(f'[data-quadrat="anna|{samstag}"]')
+                quadrat.click()
+                self.assertIn("gewaehlt", quadrat.get_attribute("class"))
+                self.assertLessEqual(seite.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
+
     def test_ergebnis_der_pruefung_folgt_dem_familienplan(self):
         # Review PR #67: Wird der ungelesene Samstag erst danach zum Betreuungstag, ändert sich sein Bestellstand nicht („unbekannt“), wohl aber die Aussage.
         samstag = date(2026, 12, 26)
@@ -535,9 +551,11 @@ class OberflaecheEssenNeu(EssenNeu):
     def test_vorschau_und_kalender_lassen_sich_am_handy_wegziehen(self):
         # Review PR #67: Die neuen Fenster standen als Blatt unten, reagierten aber nicht auf das Ziehen am Kopf (DESIGN.md, „Bewegungen“).
         self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
-        for rolle, zu in ((test_api.ELTERN, True), (test_api.FAMILIE, False)):  # am Küchentablet bleiben Fenster in der Mitte stehen
-            with self.subTest(rolle=rolle):
-                seite = self.seite(HANDY, rolle)
+        # Bis 640 px zieht der Bestellkern, darüber bis 759 px homebase (Handy quer); am Küchentablet bleiben Fenster in der Mitte stehen.
+        for rolle, groesse, zu in ((test_api.ELTERN, HANDY, True), (test_api.ELTERN, (700, 844), True), (test_api.FAMILIE, HANDY, False),
+                                   (test_api.FAMILIE, (700, 844), False)):
+            with self.subTest(rolle=rolle, groesse=groesse):
+                seite = self.seite(groesse, rolle)
                 ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
                 self.zelle(seite, "anna", MONTAG).locator("input").check()
                 for oeffnen, name in (("#aktion", "#fenster"), ("#eigener-zeitraum", "#kalender")):
@@ -579,6 +597,25 @@ class OberflaecheEssenNeu(EssenNeu):
         seite.locator("#fenster").wait_for(state="hidden")
         self.assertTrue(self.zelle(seite, "anna", MONTAG).locator("input").is_checked())
         self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_wegziehen_ohne_requestclose_im_browser(self):
+        # Review PR #71: Ohne requestClose() blieb der Kalender am Handy nach dem Wegziehen offen und verschoben (Bestellkern 1.4.3).
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        for groesse in (HANDY, (700, 844)):  # Bestellkern und homebase
+            with self.subTest(groesse=groesse):
+                seite = self.seite(groesse)
+                seite.evaluate("() => { delete HTMLDialogElement.prototype.requestClose; }")
+                ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+                self.zelle(seite, "anna", MONTAG).locator("input").check()
+                for oeffnen, name in (("#eigener-zeitraum", "#kalender"), ("#aktion", "#fenster")):
+                    seite.locator(oeffnen).click()
+                    seite.locator(f"{name}[open]").wait_for()
+                    if name == "#fenster":
+                        seite.locator("#fenster .v-abwahl").first.uncheck()
+                    seite.wait_for_function("() => document.getAnimations().length === 0")
+                    self.ziehen(seite, name, 200)
+                    self.assertEqual(seite.locator(name).evaluate("d => [d.open, d.style.translate]"), [name == "#fenster", ""])
+                seite.locator("#abwahl-frage[open]").wait_for()  # die Rückfrage nach abgewählten Tagen bleibt erhalten
 
     def test_alte_tafel_nimmt_beim_laden_der_vorauswahl_keine_haken_an(self):
         # Review PR #67: Ein Tipp auf Bens Tag, während die Vorauswahl für Anna noch lädt, kam unbemerkt zur Abbestellung hinzu.

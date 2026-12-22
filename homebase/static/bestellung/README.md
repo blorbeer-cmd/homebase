@@ -51,6 +51,17 @@ bestelltes Menü und die Kürzel in der Übersicht werden trotzdem angezeigt. De
 einem Tag kein Kind Betreuung (z. B. Schließtag), bekommt der Tag dafür eine eigene Zeile ohne Kästchen. Ein Hinweis ändert nichts daran, was sich bestellen
 lässt. LunchLoop nutzt das Feld nicht. Die App liefert nur Hinweise, die die angemeldete Person sehen darf.
 
+## Bewegungen
+
+`bewegung.js` und `bestellung.css` enthalten kurze Bewegungen: Häkchen-Welle, rollende Zahlen, Fortschritt im Knopf, Menü aus dem Pfeil, gleitende
+Zeitraum-Markierung und am Handy Fenster als Blatt von unten, das sich am Kopf wegziehen lässt. Dafür gilt:
+
+- Der neue Stand steht sofort in der Seite. Eine Bewegung liegt nur darüber, verzögert nichts und sperrt nichts.
+- Nur eine Handlung der Person löst sie aus (`auswahlAktualisieren({bewegt: true})`), nie ein Abgleich oder Abruf im Hintergrund.
+- Der Knopf zeigt den Anteil bearbeiteter Tage und wird nie ganz voll. Der gezeichnete Haken steht erst im Ergebnis neben Tagen, die MensaMax bestätigt
+  hat; unklare Tage tragen ein Fragezeichen.
+- „Bewegung reduzieren“ lässt nur kurzes Überblenden übrig. Kein Vibrieren, keine Bibliothek.
+
 ## Pfade der API
 
 `GET uebersicht`, `POST vorschau`, `POST bestellen`, `POST bestellen/beides`, `POST bestellen/abbrechen`, `GET auftrag/<Kennung>`,

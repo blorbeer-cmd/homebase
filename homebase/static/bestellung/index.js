@@ -1,7 +1,9 @@
 /* Bestelloberfläche von LunchLoop und homebase: der einzige Einstieg für die App. Vertrag, Pfade und Gestaltung: README.md in diesem Ordner. */
 import {neuaufbauNachholen} from "./ansicht.js";
+import {wegziehen} from "./bewegung.js";
 import {$} from "./grund.js";
 import {auswahlAnpassen, aktionsMenueSchliessen} from "./leiste.js";
+import "./vorschau.js";  // setzt die Vorschaufunktionen in austauschbar; ohne sie hätte der Bestellknopf kein Ziel
 import {verbinden} from "./zustand.js";
 
 export {ansicht, ansichtAbgleichen, ansichtAufgebaut, statusUebernehmen} from "./ansicht.js";
@@ -16,5 +18,6 @@ export function einrichten(angaben) {
   verbinden(angaben);
   document.addEventListener("click", (e) => { if (!e.target.closest?.(".teilknopf")) aktionsMenueSchliessen(); });
   window.addEventListener("resize", auswahlAnpassen);
+  for (const fenster of [$("#fenster"), $("#kalender")]) wegziehen(fenster);
   $("#kalender").addEventListener("close", neuaufbauNachholen);
 }
