@@ -866,6 +866,9 @@ class FernzugangBrowser(unittest.TestCase):
         cls.pw.stop()
 
     def setUp(self):
+        # Zuerst angelegt und damit zuletzt entfernt: Bis der Server beendet ist, kann eine Anfrage der Seite noch in den Datenordner schreiben.
+        self.ordner = tempfile.TemporaryDirectory()
+        self.addCleanup(self.ordner.cleanup)
         d = daten.laden()
         pruefer = access.Pruefer(TEAM, AUD, PERSONEN, holen=Schluesselserver("k1"))
         zustand = self.zustand = server.Zustand(d, dict(CODES), d["demo_jetzt"], access=pruefer)
@@ -1050,9 +1053,7 @@ class FernzugangBrowser(unittest.TestCase):
         self.assertEqual(self.fehler, [])
 
     def planen_einrichten(self):
-        ordner = tempfile.TemporaryDirectory()
-        self.addCleanup(ordner.cleanup)
-        self.zustand.speicher = speicher.Speicher(ordner.name, daten.roh_laden())  # Planen braucht einen Datenordner
+        self.zustand.speicher = speicher.Speicher(self.ordner.name, daten.roh_laden())  # Planen braucht einen Datenordner
         self.zustand.daten = self.zustand.speicher.daten()
 
     def rhythmus_mit_entwurf(self):
