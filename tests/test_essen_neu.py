@@ -7,6 +7,7 @@ selbst prüft LunchLoop. Nur Simulator und erfundene Daten für zwei Kinder.
 from __future__ import annotations
 
 import contextlib
+import copy
 import io
 import json
 import os
@@ -416,6 +417,62 @@ class OberflaecheEssenNeu(EssenNeu):
                 hinweis.get_by_text(erwartet, exact=False).wait_for()
                 self.assertIn("Kein Tag angehakt.", hinweis.inner_text())
                 self.assertNotIn("nichts abzubestellen", hinweis.inner_text())
+
+    def test_betreuung_am_samstag_zaehlt_wie_ein_werktag(self):
+        # Review PR #67: Ein geplanter, noch nicht gelesener Samstag fehlte in den offenen Tagen.
+        version = copy.deepcopy(self.zustand.speicher.roh()["wochenrhythmus"][-1])
+        version["kinder"]["anna"]["sa"] = copy.deepcopy(version["kinder"]["anna"]["fr"])
+        self.zustand.speicher.rhythmus_speichern(version, self.zustand.jetzt())
+        samstag, gelesen = date(2026, 12, 26), date(2026, 12, 12)
+        self.ausnahme(art="krank", kind="anna", datum=samstag.isoformat())
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        self.assertEqual((self.tag("anna", samstag)["status"], self.tag("anna", samstag)["planhinweis"]), ("unbekannt", "Krank"))
+        self.assertEqual(self.tag("anna", gelesen)["status"], "kein_angebot")
+        seite = self.seite(HANDY)
+        hinweis = seite.locator("#essen-neu-hinweis")
+        # Ben hat samstags keine Betreuung, und Annas Samstag am 12.12. ist gelesen: Dort bleibt es bei der Entwarnung.
+        for kind, tag, erwartet in (("anna", samstag, "Für 1 Tag ist der Stand unbekannt."), ("ben", samstag, "nichts abzubestellen"),
+                                    ("anna", gelesen, "nichts abzubestellen")):
+            with self.subTest(kind=kind, tag=tag):
+                ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+                seite.evaluate(f"() => essenZeitraumOeffnen('abbestellen', ['{kind}'], '{tag}', '{tag}')")
+                hinweis.get_by_text(erwartet, exact=False).wait_for()
+                self.assertEqual("nichts abzubestellen" in hinweis.inner_text(), kind == "ben" or tag == gelesen)
+
+    def test_ergebnis_der_pruefung_folgt_dem_stand(self):
+        # Review PR #67: „nichts abzubestellen“ blieb nach einem Verbindungsabbruch und nach einem neuen Stand mit Bestellung stehen.
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        seite = self.seite(HANDY)
+        hinweis = seite.locator("#essen-neu-hinweis")
+        abgleich = "() => { route({ hintergrund: true }); }"
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        seite.evaluate(f"() => essenZeitraumOeffnen('abbestellen', ['anna'], '{MONTAG}', '{MONTAG}')")
+        hinweis.get_by_text("nichts abzubestellen", exact=False).wait_for()
+        seite.context.set_offline(True)
+        seite.evaluate(abgleich)
+        hinweis.get_by_text("Stand unbekannt", exact=False).wait_for()
+        self.assertNotIn("nichts abzubestellen", hinweis.inner_text())
+        seite.context.set_offline(False)  # derselbe Stand wie vorher: Das Ergebnis gilt wieder
+        seite.evaluate(abgleich)
+        hinweis.get_by_text("nichts abzubestellen", exact=False).wait_for()
+        self.anbieter.bestellt = {("ben", MONTAG)}  # betrifft die Prüfung nicht
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=15))
+        seite.evaluate(abgleich)
+        self.zelle(seite, "anna", MONTAG).wait_for()
+        seite.locator(f'[data-quadrat="ben|{MONTAG}"].bestellt').wait_for()
+        self.assertIn("nichts abzubestellen", hinweis.inner_text())
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=10))
+        seite.evaluate(abgleich)
+        hinweis.get_by_text("Der Stand hat sich seit der Prüfung geändert", exact=False).wait_for()
+        self.assertNotIn("nichts abzubestellen", hinweis.inner_text())
+        hinweis.get_by_role("button", name="Erneut prüfen").click()
+        hinweis.get_by_text("1 Tag ist zum Abbestellen angehakt", exact=False).wait_for()
+        self.assertEqual(self.gewaehlt(seite), {f"w-anna|{MONTAG}"})
+        # Blättern zu einer anderen Woche behält das Ergebnis, solange dessen Tage geladen sind.
+        seite.locator(f'.block-kopf[data-montag="{MONTAG + timedelta(weeks=1)}"]').click()
+        self.zelle(seite, "anna", MONTAG).wait_for(state="detached")
+        self.assertIn("1 Tag ist zum Abbestellen angehakt", hinweis.inner_text())
 
     def test_pruefung_nach_ausnahme_betrifft_nur_deren_kinder(self):
         # Review PR #67: Ohne Bestellung für Anna bot die Leiste Bens Essen zum Abbestellen an.
