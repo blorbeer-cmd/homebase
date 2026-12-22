@@ -180,6 +180,7 @@ export async function zeigen(inhalt, { datum, kind, zurueck, vorhaben }) {
     new MutationObserver(() => { nurAnzeigen(); pruefungZeigen(); }).observe($("#essen-neu"), { childList: true, subtree: true });
     window.scrollTo(0, 0);
   }
+  $("#essen-neu").inert = false;  // eine überholte Vorauswahl (vorhabenAnwenden) sperrt nichts mehr
   if (!vorhaben) kinderZurueck();
   pruefung = null;
   const herkunft = datum && Object.hasOwn(RUECKSPRUNG, zurueck || "") ? zurueck : null;
@@ -331,10 +332,20 @@ function pruefbarAb(tage) {
   return homebase.plusTage(montag, -vorlauf);
 }
 
+/* Bis die neue Tafel steht, nimmt die alte keine Eingaben an: Ein Tipp dort käme sonst zur Vorauswahl der Ausnahme hinzu, auch bei einem anderen Kind. */
 async function vorhabenAnwenden(v, aktuell) {
+  $("#essen-neu").inert = true;
+  melden("Die Tage der Ausnahme werden geladen …");
+  let angehakt = false;
+  try { angehakt = await vorhabenLaden(v, aktuell); } finally { if (aktuell()) $("#essen-neu").inert = false; }
+  if (angehakt && aktuell()) $("#aktion")?.focus({ preventScroll: true });
+}
+
+/* Lädt die Tage der Ausnahme und hakt sie an. Liefert, ob es etwas anzuhaken gab. */
+async function vorhabenLaden(v, aktuell) {
   const heute = zustand.status.jetzt.slice(0, 10);
   const von = v.von < heute ? heute : v.von;
-  if (v.bis < heute) { springen(heute); await neuLaden(); melden("Die Ausnahme liegt in der Vergangenheit. Es gibt nichts mehr zu ändern."); return; }
+  if (v.bis < heute) { springen(heute); await neuLaden(); melden("Die Ausnahme liegt in der Vergangenheit. Es gibt nichts mehr zu ändern."); return false; }
   const letzter = homebase.plusTage(homebase.montagVon(von), 7 * WOCHEN - 1);
   const bis = v.bis > letzter ? letzter : v.bis;
   const montag = homebase.montagVon(von);
@@ -349,8 +360,8 @@ async function vorhabenAnwenden(v, aktuell) {
   do {
     const vorher = zustand.uebersicht;
     await neuLaden();
-    if (!aktuell()) return;
-    if (zustand.uebersicht === vorher || !pruefungsTage({ v, von, bis })) return vorhabenUnbekannt(v);
+    if (!aktuell()) return false;
+    if (zustand.uebersicht === vorher || !pruefungsTage({ v, von, bis })) { vorhabenUnbekannt(v); return false; }
   } while (nurKinder(v.kinder));  // beim ersten Laden sind die anderen Kinder erst danach bekannt
   const kaesten = pruefungsTage({ v, von, bis }).filter((t) => t.status === passend(v) && t.waehlbar)
     .map((t) => document.querySelector(`#wochenkarte [data-zeile="${CSS.escape(t.schluessel)}"] .tag-wahl input:not(:disabled)`)).filter(Boolean);
@@ -361,7 +372,7 @@ async function vorhabenAnwenden(v, aktuell) {
   }
   pruefung = { v, von, bis, gezeigt: null };
   pruefungZeigen();
-  if (kaesten.length) $("#aktion")?.focus({ preventScroll: true });
+  return kaesten.length > 0;
 }
 
 /* --- Wechsel der Anmeldung ------------------------------------------------------------------------------------------ */

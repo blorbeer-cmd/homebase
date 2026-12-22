@@ -498,6 +498,45 @@ class OberflaecheEssenNeu(EssenNeu):
         self.zelle(seite, "anna", MONTAG).wait_for(state="detached")
         self.assertIn("1 Tag ist zum Abbestellen angehakt", hinweis.inner_text())
 
+    def test_alte_tafel_nimmt_beim_laden_der_vorauswahl_keine_haken_an(self):
+        # Review PR #67: Ein Tipp auf Bens Tag, während die Vorauswahl für Anna noch lädt, kam unbemerkt zur Abbestellung hinzu.
+        self.anbieter.bestellt = {("anna", MONTAG), ("ben", MONTAG)}
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        anfragen, gehalten, frei = [], [], []
+
+        def halten(route):
+            anfragen.append(route)
+            if len(anfragen) == 1 or frei:
+                route.continue_()
+            else:
+                gehalten.append(route)
+
+        seite.route("**/api/essen/uebersicht?*", halten)
+        seite.evaluate(f"() => essenZeitraumOeffnen('abbestellen', ['anna'], '{MONTAG}', '{MONTAG}')")
+        hinweis = seite.locator("#essen-neu-hinweis")
+        hinweis.get_by_text("Die Tage der Ausnahme werden geladen", exact=False).wait_for()
+        ben = self.zelle(seite, "ben", MONTAG).locator("input")
+        ben.scroll_into_view_if_needed()
+        kasten = ben.bounding_box()
+        seite.mouse.click(kasten["x"] + kasten["width"] / 2, kasten["y"] + kasten["height"] / 2)
+        self.assertFalse(ben.is_checked())
+        self.assertTrue(gehalten)
+        frei.append(True)
+        while gehalten:
+            gehalten.pop().continue_()
+        hinweis.get_by_text("1 Tag ist zum Abbestellen angehakt", exact=False).wait_for()
+        seite.locator("#aktion").click()
+        vorschau = seite.locator("#fenster")
+        vorschau.get_by_text("Anna", exact=False).first.wait_for()
+        self.assertNotIn("Ben", vorschau.inner_text())
+        # Danach ist die Tafel wieder bedienbar.
+        seite.keyboard.press("Escape")
+        self.zelle(seite, "anna", MONTAG).locator("input").uncheck()
+        hinweis.get_by_text("Kein Tag angehakt.", exact=False).wait_for()
+
     def test_pruefung_nach_ausnahme_betrifft_nur_deren_kinder(self):
         # Review PR #67: Ohne Bestellung für Anna bot die Leiste Bens Essen zum Abbestellen an.
         self.anbieter.bestellt = {("ben", MONTAG)}
