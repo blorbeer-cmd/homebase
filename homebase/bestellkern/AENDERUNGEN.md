@@ -94,3 +94,11 @@ Rückfrage nach abgewählten Tagen am Handy (Review homebase PR #67). Die Python
 
 - Die Rückfrage „Tag wirklich abwählen?“ hat jetzt denselben Griff wie die anderen Fenster und lässt sich am Kopf nach unten wegziehen. Das führt
   wie Escape zur Vorschau zurück, die Häkchen dort bleiben.
+
+## 1.4.3
+
+Fenster schließen auch in Browsern ohne `requestClose()` (Review homebase PR #71). Die Python-Module sind unverändert.
+
+- Wegziehen, Kreuz und „Abbrechen“ der Vorschau gehen über `fensterAbbrechen` (`fenster.js`). Fehlt die Browserfunktion, löst es das Ereignis
+  `cancel` selbst aus; die Rückfrage nach abgewählten Tagen bleibt damit erhalten.
+- Ein weggezogenes Fenster steht nach dem Loslassen nie mehr verschoben da, auch nicht nach einem Fehler.

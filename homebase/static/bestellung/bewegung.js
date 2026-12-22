@@ -2,6 +2,7 @@
    Regeln: Der neue Stand steht immer sofort in der Seite, die Bewegung liegt nur darüber und hält nichts auf. Aufrufe kommen ausschließlich aus
    Bedienhandlungen, nie aus einem Abgleich oder Abruf im Hintergrund. Bei „Bewegung reduzieren“ entfällt sie. Menü und Fenster öffnen und schließen
    über bestellung.css. */
+import {fensterAbbrechen} from "./fenster.js";
 import {el} from "./grund.js";
 
 export function ruhig() { return matchMedia("(prefers-reduced-motion: reduce)").matches; }
@@ -107,7 +108,7 @@ export function gleitenFortsetzen(ziel) {
 const GLEITEN = 380;
 
 /* --- Fenster nach unten wegziehen (Handy) --------------------------------------------------------------------------- */
-/* Am Kopf eines Fensters nach unten ziehen schließt es wie das Kreuz. requestClose() löst dieselbe Rückfrage aus wie Esc; bleibt das Fenster dabei
+/* Am Kopf eines Fensters nach unten ziehen schließt es wie das Kreuz, mit derselben Rückfrage wie bei Esc; bleibt das Fenster dabei
    offen, federt es zurück. */
 export function wegziehen(fenster) {
   let zug = null;
@@ -130,8 +131,11 @@ export function wegziehen(fenster) {
     const schliessen = e.type === "pointerup" && (weg > 110 || (weg > 30 && tempo > 0.5));
     // Erst nach dem Loslassen: Eine Rückfrage, die schon während pointerup aufgeht, schlösse der Browser gleich wieder (Klick daneben, closedby="any").
     setTimeout(() => {
-      if (schliessen && fenster.open) fenster.requestClose();
-      loslassen();  // geschlossen gleitet es von hier aus hinaus, offen zurück an seinen Platz
+      try {
+        if (schliessen && fenster.open) fensterAbbrechen(fenster);
+      } finally {
+        loslassen();  // geschlossen gleitet es von hier aus hinaus, offen zurück an seinen Platz
+      }
     });
   };
   fenster.addEventListener("pointerup", ende);

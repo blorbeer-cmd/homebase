@@ -301,9 +301,9 @@ Bestand und bestellen über dieselbe Steuerung, der Schalter lässt sich deshalb
 | Ausnahme speichern | „Abbestellung prüfen“ hakt die betroffenen Tage an und sendet nichts; sind schon Tage ausgewählt, entscheidet eine Rückfrage | Eine Auswahl wird weder unbemerkt ersetzt noch vermischt. |
 | Einziger Einstieg `index.js` | `essen-neu.js` lädt zusätzlich `vorschau.js` | `index.js` lädt die Vorschau in 1.3.0 nicht selbst; in LunchLoop kommt sie über `pruefzugang.js` mit. Behebung im Kern vorgesehen, danach entfällt die Zeile. |
 
-### 5.11 Stand mit Kern 1.4.2 (Bewegungen, Wochenende, Fenster wegziehen)
+### 5.11 Stand mit Kern 1.4.3 (Bewegungen, Wochenende, Fenster wegziehen)
 
-homebase übernimmt die Kernversionen 1.4.0 bis 1.4.2 zusammen, bevor der Nutzer die neue Ansicht einschaltet. An Bestellweg, Rechten und Daten ändert sich nichts.
+homebase übernimmt die Kernversionen 1.4.0 bis 1.4.3 zusammen, bevor der Nutzer die neue Ansicht einschaltet. An Bestellweg, Rechten und Daten ändert sich nichts.
 
 | Thema | Umsetzung | Grund |
 |---|---|---|

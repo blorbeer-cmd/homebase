@@ -598,6 +598,25 @@ class OberflaecheEssenNeu(EssenNeu):
         self.assertTrue(self.zelle(seite, "anna", MONTAG).locator("input").is_checked())
         self.assertEqual(self.anbieter.gesendet, [])
 
+    def test_wegziehen_ohne_requestclose_im_browser(self):
+        # Review PR #71: Ohne requestClose() blieb der Kalender am Handy nach dem Wegziehen offen und verschoben (Bestellkern 1.4.3).
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        for groesse in (HANDY, (700, 844)):  # Bestellkern und homebase
+            with self.subTest(groesse=groesse):
+                seite = self.seite(groesse)
+                seite.evaluate("() => { delete HTMLDialogElement.prototype.requestClose; }")
+                ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+                self.zelle(seite, "anna", MONTAG).locator("input").check()
+                for oeffnen, name in (("#eigener-zeitraum", "#kalender"), ("#aktion", "#fenster")):
+                    seite.locator(oeffnen).click()
+                    seite.locator(f"{name}[open]").wait_for()
+                    if name == "#fenster":
+                        seite.locator("#fenster .v-abwahl").first.uncheck()
+                    seite.wait_for_function("() => document.getAnimations().length === 0")
+                    self.ziehen(seite, name, 200)
+                    self.assertEqual(seite.locator(name).evaluate("d => [d.open, d.style.translate]"), [name == "#fenster", ""])
+                seite.locator("#abwahl-frage[open]").wait_for()  # die Rückfrage nach abgewählten Tagen bleibt erhalten
+
     def test_alte_tafel_nimmt_beim_laden_der_vorauswahl_keine_haken_an(self):
         # Review PR #67: Ein Tipp auf Bens Tag, während die Vorauswahl für Anna noch lädt, kam unbemerkt zur Abbestellung hinzu.
         self.anbieter.bestellt = {("anna", MONTAG), ("ben", MONTAG)}
