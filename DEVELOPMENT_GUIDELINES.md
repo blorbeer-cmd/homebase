@@ -81,8 +81,8 @@ Zustimmung des Nutzers.
   müssen alle drei grün sein. Die CI baut zusätzlich das Container-Image und prüft, dass die API
   ohne Anmeldung nichts liefert.
 - Die Python-Tests (`test_mensa.py`) laufen offline gegen eine lokale Testseite und brauchen
-  Windows und Microsoft Edge. In der CI laufen sie im Job „Tests (Windows)“ zusammen mit allen
-  Tests der Web-App.
+  Windows und Microsoft Edge. In der CI laufen sie im Job „Tests (Windows)“ (Teil 1 von 3) zusammen mit einem Drittel
+  der Tests der Web-App; die Teile 2 und 3 laufen gleichzeitig auf eigenen Rechnern (`python -m tests.teilen`).
 - Schnelle Rückmeldung vor Gründlichkeit am falschen Ort (Stand 12/2026): Der Server läuft unter
   Linux, deshalb prüft jeder PR unter Linux. Browsertests und Docker-Prüfung laufen nach grüner QA
   und bei Code-Änderungen parallel, Browsertests bei PRs erst ab „Ready for review“. Vor jedem Merge
