@@ -120,8 +120,8 @@ Kurz (unter einer halben Sekunde) und nur nach einer Bedienung (Entscheidung des
 
 - Die Markierung eines Reiters, des Umschalters Tag/Woche und der unteren Navigation gleitet zum gewählten Eintrag.
 - Das Menü am Termin wächst aus seinem Knopf „⋯“.
-- Ein Tag klappt aus seiner Zeile in der Woche auf: Ein leerer Rahmen wächst über die Ansicht und gibt sie frei. Zurück zur Woche schrumpft er auf diese Zeile.
-- Fenster kommen am Handy als Blatt von unten; am Kopf nach unten wegziehen schließt sie wie Escape. Am PC und am Küchentablet bleiben sie in der Mitte.
+- Ein Tag klappt aus seiner Zeile in der Woche auf: Ein leerer Rahmen wächst über die Ansicht und gibt sie frei. Zurück zur Woche schrumpft er auf diese Zeile, sofern sie im Bild ist.
+- Fenster kommen am Handy als Blatt von unten; am Kopf nach unten wegziehen schließt sie wie Escape. Am PC und am Küchentablet bleiben sie in der Mitte, am Küchentablet auch bei schmaler Breite.
 
 Eine neue Ansicht steht sofort an ihrem Platz und ist bedienbar, die Bewegung liegt ohne Klickziel darüber. Menüs und Fenster bewegen sich selbst, haben aber sofort
 den Fokus und reagieren auf Escape. Fehlt einem Browser eine Funktion für Bewegungen, entfällt nur die Bewegung. Automatisches Aktualisieren bewegt nichts. „Bewegung reduzieren“ lässt höchstens

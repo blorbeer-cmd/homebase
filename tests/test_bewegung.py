@@ -63,12 +63,12 @@ class Bewegung(unittest.TestCase):
             with self.subTest(breite=breite):
                 seite = self.oeffnen(breite, 850)
                 seite.evaluate("location.hash = '#/woche/2026-11-30'")
-                tag = seite.locator('main a[href="#/tag/2026-12-02"]').first
+                tag = seite.locator('main a[href="#/tag/2026-11-30"]').first
                 tag.wait_for()
                 self.assertEqual(self.bewegt(seite), [])
                 tag.click()
                 seite.wait_for_function("() => window.bewegungen.some((b) => b.was === 'tag-rahmen')")
-                self.assertTrue(seite.url.endswith("#/tag/2026-12-02"))
+                self.assertTrue(seite.url.endswith("#/tag/2026-11-30"))
                 self.fertig(seite)
                 seite.evaluate("window.bewegungen.length = 0")
                 self.zur_woche(seite)
@@ -92,6 +92,51 @@ class Bewegung(unittest.TestCase):
         staende = [seite.evaluate(treffer, zeit) for zeit in (0, 50, 200, 319)]
         self.assertEqual(staende, [staende[0]] * 4)
         self.assertTrue(staende[0][0])
+
+    def test_rahmen_endet_nach_dem_scrollen_am_sichtbaren_ziel(self):
+        seite = self.persoenlich(375, 480)
+        seite.evaluate("""() => { window.ziele = []; const alt = Element.prototype.animate;
+          Element.prototype.animate = function (s, ...a) { if (this.className === "tag-rahmen") window.ziele.push(parseFloat(s.at(-1).top), parseFloat(s.at(-1).height));
+            return alt.call(this, s, ...a); }; }""")
+        self.zur_woche(seite)
+        zeile = seite.locator('.handy-wochenzeile a[href="#/tag/2026-12-04"]').first
+        zeile.scroll_into_view_if_needed()
+        self.assertGreater(seite.evaluate("window.scrollY"), 0)
+        self.fertig(seite)
+        seite.evaluate("window.ziele.length = 0")
+        zeile.click()
+        seite.wait_for_function("() => window.ziele.length === 2")
+        self.assertAlmostEqual(seite.evaluate("window.ziele[0]"), seite.locator(".handy-wischflaeche").bounding_box()["y"], delta=1)
+        self.fertig(seite)
+        # Zurück: Die Woche beginnt oben, die Zeile von Freitag liegt unter dem Bildrand. Dann bewegt sich nichts.
+        seite.evaluate("window.ziele.length = 0")
+        self.zur_woche(seite)
+        zeile.wait_for()
+        self.fertig(seite)
+        self.assertGreater(zeile.bounding_box()["y"], seite.locator("#handy-nav").bounding_box()["y"] - 24)
+        self.assertEqual(seite.evaluate("window.ziele"), [])
+        # Montag ist im Bild: Der Rahmen endet genau auf der Zeile.
+        seite.locator('.handy-wochenzeile a').first.click()
+        seite.wait_for_function("() => window.ziele.length === 2")
+        self.fertig(seite)
+        seite.evaluate("window.ziele.length = 0")
+        self.zur_woche(seite)
+        seite.wait_for_function("() => window.ziele.length === 2")
+        self.assertAlmostEqual(seite.evaluate("window.ziele[0]"), seite.locator(".handy-wochenzeile").first.bounding_box()["y"], delta=1)
+
+    def test_fenster_am_schmalen_kuechentablet_bleibt_in_der_mitte(self):
+        seite = self.seite(FAMILIE, 600, 800, "light")
+        seite.get_by_role("button", name="Tag bearbeiten").first.click()
+        fenster = seite.locator("#tag-dialog")
+        fenster.wait_for()
+        self.fertig(seite)
+        lage = fenster.bounding_box()
+        self.assertLess(lage["width"], 580)  # Rand links und rechts, kein Blatt über die ganze Breite
+        self.assertAlmostEqual(lage["x"] + lage["width"] / 2, 300, delta=10)  # Bildlaufleiste
+        self.assertAlmostEqual(lage["y"] + lage["height"] / 2, 400, delta=1)
+        self.dialog(seite)
+        self.ziehen(seite, 200)
+        self.assertTrue(seite.locator("#probe-dialog").evaluate("(d) => d.open"))
 
     def test_ohne_browserfunktionen_fuer_bewegungen_laeuft_alles_ohne_bewegung(self):
         # Ältere Browser, z. B. Safari vor 17.4, kennen checkVisibility nicht (Review PR #68).

@@ -399,7 +399,7 @@ function sitzungAusblenden() {
   mensaZuruecksetzen();
   tagDialogLaufend = null;
   document.getElementById("appbar").hidden = true;
-  document.body.classList.remove("persoenlicher-zugang");
+  document.body.classList.remove("persoenlicher-zugang", "geraetezugang");
   handyNav.hidden = true;
   standPlatzieren();
   bannerSetzen(null);
@@ -476,6 +476,7 @@ function angemeldet({ rolle, lesebetrieb, buchen, person }) {
 function ansichtsartSetzen() {
   const dashboard = dashboardAktiv();
   document.body.classList.toggle("persoenlicher-zugang", persoenlicheAnsicht());
+  document.body.classList.toggle("geraetezugang", zustand.rolle === "familie");  // Küchentablet: Fenster bleiben auch schmal in der Mitte
   handyNav.hidden = !persoenlicheAnsicht();
   dashboardKnopf.setAttribute("aria-pressed", String(dashboard));
   dashboardKnopf.title = dashboard ? "Dashboard ausschalten (normale Ansicht)" : "Dashboard einschalten (große Übersicht für die Küche)";
@@ -1833,18 +1834,23 @@ function rahmenBewegen(von, nach, schluss) {
   const fertig = () => rahmen.remove();
   lauf.finished.then(fertig, fertig);
 }
+// Eine neue Ansicht beginnt oben: Gescrollt wird erst nach dem Zeichnen, deshalb wird das Ziel im nächsten Mikroschritt gemessen.
 function tagAufklappen() {
   const von = tagWechselHolen(true), flaeche = von && inhalt.querySelector(TAG_FLAECHE);
   if (!flaeche?.animate) return;
   if (wenigBewegung.matches) { flaeche.animate([{ opacity: 0 }, { opacity: 1 }], 140); return; }
-  rahmenBewegen(von, flaeche.getBoundingClientRect(), 0.35);  // wird beim Wachsen durchsichtig und gibt den Tag frei
+  queueMicrotask(() => { if (flaeche.isConnected) rahmenBewegen(von, flaeche.getBoundingClientRect(), 0.35); });  // wird beim Wachsen durchsichtig und gibt den Tag frei
 }
 function tagZuklappen(datum) {
   const von = tagWechselHolen(false);
   const zeile = von && inhalt.querySelector(`:is(.handy-wochenzeile, .woche > .tag) a[href="#/tag/${datum}"]`)?.closest("li");
   if (!zeile?.animate) return;
   if (wenigBewegung.matches) { inhalt.querySelector(TAG_FLAECHE)?.animate([{ opacity: 0 }, { opacity: 1 }], 140); return; }
-  rahmenBewegen(von, zeile.getBoundingClientRect(), 0.9);
+  queueMicrotask(() => {
+    if (!zeile.isConnected) return;
+    const r = zeile.getBoundingClientRect(), unten = hatFlaeche(handyNav) ? handyNav.getBoundingClientRect().top : document.documentElement.clientHeight;
+    if (Math.min(r.bottom, unten) - Math.max(r.top, 0) >= 24) rahmenBewegen(von, r, 0.9);  // sonst liegt die Zeile außerhalb des Bildes
+  });
 }
 document.addEventListener("click", (ereignis) => {
   if (ereignis.defaultPrevented || ereignis.button || ereignis.ctrlKey || ereignis.metaKey || ereignis.shiftKey) return;
@@ -1864,7 +1870,7 @@ function dialogWegziehen(dialog) {
   let zug = null;
   const loslassen = () => { dialog.classList.remove("gezogen"); dialog.style.removeProperty("translate"); };
   dialog.addEventListener("pointerdown", (e) => {
-    if (zug || !e.isPrimary || e.button || !handyBreite.matches || !e.target.closest(".dialog-head") || e.target.closest("button, a, input")) return;
+    if (zug || !e.isPrimary || e.button || !handyBreite.matches || zustand.rolle === "familie" || !e.target.closest(".dialog-head") || e.target.closest("button, a, input")) return;
     zug = { id: e.pointerId, y: e.clientY, zeit: e.timeStamp };
     dialog.setPointerCapture(e.pointerId);
   });

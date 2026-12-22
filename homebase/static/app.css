@@ -706,25 +706,25 @@ dialog {
   background: var(--sheet); color: var(--ink);
 }
 dialog::backdrop { background: var(--scrim); }
-/* Am PC blendet ein Fenster in der Mitte ein. Am Handy kommt es als Blatt von unten und lässt sich am Kopf nach unten wegziehen (app.js,
+/* Am PC und am Küchentablet (.geraetezugang, auch wenn es schmal ist) blendet ein Fenster in der Mitte ein. Am Handy kommt es als Blatt von unten und lässt sich am Kopf nach unten wegziehen (app.js,
    dialogWegziehen). close() wirkt immer sofort; das Hinausgleiten ist nur Ausklang und nimmt keine Klicks an. */
 dialog[open], dialog[open]::backdrop { transition: opacity 0.16s; }
 @starting-style { dialog[open], dialog[open]::backdrop { opacity: 0; } }
 @media (max-width: 759px) {
-  dialog {
+  :where(body:not(.geraetezugang)) dialog {
     width: 100%; max-width: 100%; margin: auto 0 0; max-height: calc(100dvh - var(--space-5)); padding: var(--space-4) var(--space-4) max(var(--space-4), env(safe-area-inset-bottom));
     border-width: 1px 0 0; border-radius: 22px 22px 0 0;
     translate: 0 100%; pointer-events: none; transition: translate 0.2s ease-in, display 0.2s allow-discrete, overlay 0.2s allow-discrete;
   }
-  dialog[open] { translate: 0 0; pointer-events: auto; transition: translate 0.34s cubic-bezier(0.2, 0.8, 0.2, 1); }
-  dialog::backdrop { opacity: 0; transition: opacity 0.2s, display 0.2s allow-discrete, overlay 0.2s allow-discrete; }
-  dialog[open]::backdrop { opacity: 1; }
-  dialog.gezogen { transition: none; }
-  dialog .dialog-head { position: relative; padding-top: var(--space-2); touch-action: none; user-select: none; }
-  dialog .dialog-head::before { content: ""; position: absolute; top: -8px; left: calc(50% - 22px); width: 44px; height: 5px; border-radius: 999px; background: var(--field-edge); }
+  :where(body:not(.geraetezugang)) dialog[open] { translate: 0 0; pointer-events: auto; transition: translate 0.34s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  :where(body:not(.geraetezugang)) dialog::backdrop { opacity: 0; transition: opacity 0.2s, display 0.2s allow-discrete, overlay 0.2s allow-discrete; }
+  :where(body:not(.geraetezugang)) dialog[open]::backdrop { opacity: 1; }
+  :where(body:not(.geraetezugang)) dialog.gezogen { transition: none; }
+  :where(body:not(.geraetezugang)) dialog .dialog-head { position: relative; padding-top: var(--space-2); touch-action: none; user-select: none; }
+  :where(body:not(.geraetezugang)) dialog .dialog-head::before { content: ""; position: absolute; top: -8px; left: calc(50% - 22px); width: 44px; height: 5px; border-radius: 999px; background: var(--field-edge); }
   @starting-style {
-    dialog[open] { opacity: 1; translate: 0 100%; }
-    dialog[open]::backdrop { opacity: 0; }
+    :where(body:not(.geraetezugang)) dialog[open] { opacity: 1; translate: 0 100%; }
+    :where(body:not(.geraetezugang)) dialog[open]::backdrop { opacity: 0; }
   }
 }
 /* „Bewegung reduzieren“: nur noch kurzes Überblenden */
@@ -910,6 +910,7 @@ input[type="text"] {
 }
 .tag-bearbeiten:hover { background: var(--lilac); }
 @media (min-width: 760px) { #tag-dialog { width: min(640px, calc(100% - 24px)); } }
+.geraetezugang #tag-dialog { width: min(640px, calc(100% - 24px)); }
 .dialog-abschnitt { display: grid; gap: var(--space-2); padding: var(--space-3) 0; border-top: 1px solid var(--edge); }
 .dialog-abschnitt h3 { font-size: var(--text-m); }
 .dialog-abschnitt .hinweise { margin: 0; }
