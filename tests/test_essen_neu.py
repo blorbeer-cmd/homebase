@@ -369,6 +369,77 @@ class OberflaecheEssenNeu(EssenNeu):
         self.assertEqual(seite.locator("#essen-neu input[type=checkbox]:visible:not(.chip input)").count(), 0)
         self.assertFalse(seite.locator("#aktion").is_visible())
 
+    def test_ohne_buchen_ist_die_uebersicht_nur_anzeige(self):
+        # Review PR #67: Tagesquadrate und Wochenwahl ließen sich im Lesemodus anwählen.
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        self.zustand.buchen = False
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+        quadrat = seite.locator(f'#essen-neu [data-quadrat="anna|{MONTAG}"]')
+        knoepfe = seite.locator(".wochenbloecke button:not(.block-kopf)")
+        quadrat.wait_for()
+
+        def nur_anzeige():
+            self.assertEqual(knoepfe.count(), 0)
+            self.assertEqual(seite.locator(".wochenbloecke [aria-pressed]").count(), 0)
+            self.assertIn("Bestellt", quadrat.get_attribute("title"))
+
+        nur_anzeige()
+        quadrat.click()
+        self.assertEqual(seite.locator(".sq.gewaehlt").count(), 0)
+        seite.locator(".wochenbloecke .block-kopf").nth(2).click()  # zur Woche springen geht weiter, auch nach dem Neuaufbau
+        self.zelle(seite, "anna", MONTAG).wait_for(state="detached")
+        nur_anzeige()
+        # Wird Buchen ein- und wieder ausgeschaltet, folgt die Übersicht; eine Auswahl von dazwischen bleibt nicht zurück.
+        self.zustand.buchen = True
+        seite.evaluate("() => { route({ hintergrund: true }); }")
+        seite.locator(f'button[data-quadrat="anna|{MONTAG}"]').click()
+        seite.locator(f'button[data-quadrat="anna|{MONTAG}"][aria-pressed=true]').wait_for()
+        self.zustand.buchen = False
+        seite.evaluate("() => { route({ hintergrund: true }); }")
+        seite.locator(f'span[data-quadrat="anna|{MONTAG}"]').wait_for()
+        nur_anzeige()
+        self.assertEqual(seite.locator(".sq.gewaehlt").count(), 0)
+
+    def test_noch_nicht_abrufbare_tage_nie_entwarnung(self):
+        # Review PR #67: Hinter der Grenze von MensaMax (laufende Woche plus zwölf Wochen) ist der Stand offen. Der 15.03.2027 ist ein Montag.
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        seite = self.seite(HANDY)
+        hinweis = seite.locator("#essen-neu-hinweis")
+        for von, bis, erwartet in (("2027-03-15", "2027-03-15", "Für 1 Tag ist der Stand unbekannt, weil MensaMax ihn noch nicht zeigt. Prüfen geht ab Mo., 21.12."),
+                                   ("2027-03-15", "2027-03-22", "Prüfen geht ab Mo., 21.12. für die erste Woche, danach Woche für Woche."),
+                                   (UNGELESEN.isoformat(), UNGELESEN.isoformat(), "Für 1 Tag ist der Stand unbekannt. Bitte MensaMax abrufen")):
+            with self.subTest(von=von, bis=bis):
+                ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+                seite.evaluate(f"() => essenZeitraumOeffnen('abbestellen', ['anna'], '{von}', '{bis}')")
+                hinweis.get_by_text(erwartet, exact=False).wait_for()
+                self.assertIn("Kein Tag angehakt.", hinweis.inner_text())
+                self.assertNotIn("nichts abzubestellen", hinweis.inner_text())
+
+    def test_pruefung_nach_ausnahme_betrifft_nur_deren_kinder(self):
+        # Review PR #67: Ohne Bestellung für Anna bot die Leiste Bens Essen zum Abbestellen an.
+        self.anbieter.bestellt = {("ben", MONTAG)}
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        self.ausnahme(art="krank", kind="anna", datum=MONTAG.isoformat())
+        for vorher in (False, True):
+            with self.subTest(schon_geladen=vorher):
+                seite = self.seite(HANDY)
+                if vorher:
+                    ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+                    self.zelle(seite, "ben", MONTAG).wait_for()
+                    ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+                seite.evaluate(f"() => essenZeitraumOeffnen('abbestellen', ['anna'], '{MONTAG}', '{MONTAG}')")
+                seite.locator("#essen-neu-hinweis").get_by_text("nichts abzubestellen", exact=False).wait_for()
+                self.assertTrue(seite.locator("#aktion").is_disabled())
+                self.assertNotIn("Ben", seite.locator("#auswahlsumme").inner_text())
+                self.assertTrue(seite.evaluate("() => document.querySelector('#modus-abbestellen').disabled"))
+                # Beim nächsten gewöhnlichen Öffnen ist Ben wieder da, und nichts wird von selbst zum Abbestellen angeboten.
+                ansicht_oeffnen(seite, f"#/woche/{MONTAG}")
+                ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+                self.zelle(seite, "ben", MONTAG).wait_for()
+                self.assertNotIn("abbestellen", seite.locator("#aktion").inner_text())
+
     def test_andere_anmeldung_sieht_keine_auswahl_der_vorigen(self):
         seite = self.seite()
         ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
