@@ -151,9 +151,10 @@ export async function zeigen(inhalt, { datum, kind, zurueck, vorhaben }) {
   const herkunft = datum && Object.hasOwn(RUECKSPRUNG, zurueck || "") ? zurueck : null;
   $(".essen-neu-kopf").replaceChildren(...[
     herkunft && el("a", { klasse: "nav-btn ghost", id: "essen-zurueck", href: homebase.ruecksprung(herkunft, datum) }, RUECKSPRUNG[herkunft]),
-    el("p", { id: "essen-neu-hinweis", role: "status", hidden: true })].filter(Boolean));
+    el("div", { id: "essen-neu-hinweis", role: "status", hidden: true })].filter(Boolean));
   if (!await statusLaden()) {
     if (aktuell() && !ansichtAufgebaut()) await neuLaden();  // zeigt „nicht geladen“ mit „Erneut laden“
+    if (aktuell() && vorhaben) vorhabenUnbekannt(vorhaben);
     return;
   }
   if (!aktuell()) return;
@@ -184,11 +185,11 @@ function tagZeigen(kind, datum) {
   zelle.querySelector("input:not(:disabled)")?.focus({ preventScroll: true });
 }
 
-function melden(text) {
-  const p = $("#essen-neu-hinweis");
-  if (!p) return;
-  p.hidden = !text;
-  p.textContent = text || "";
+function melden(text, knopf = null) {
+  const hinweis = $("#essen-neu-hinweis");
+  if (!hinweis) return;
+  hinweis.hidden = !text;
+  hinweis.replaceChildren(...(text ? [el("p", {}, text)] : []), ...(knopf ? [knopf] : []));
 }
 
 /* --- Nach einer Ausnahme ------------------------------------------------------------------------------------------- */
@@ -210,6 +211,12 @@ async function vorhabenPruefen(v, aktuell) {
   behalten.focus();
 }
 
+/* Ohne geladenen Stand gibt es keine Aussage darüber, ob etwas bestellt ist. */
+function vorhabenUnbekannt(v) {
+  melden(`Stand unbekannt: homebase konnte die Bestellungen nicht laden. Ob nach der Ausnahme etwas ${v.aktion === "abbestellen" ? "abzubestellen" : "zu bestellen"} ist, ist noch offen.`,
+    el("button", { klasse: "ghost", type: "button", onclick: () => zeigen($("#inhalt"), { vorhaben: v }) }, "Erneut prüfen"));
+}
+
 async function vorhabenAnwenden(v, aktuell) {
   const heute = zustand.status.jetzt.slice(0, 10);
   const von = v.von < heute ? heute : v.von;
@@ -221,8 +228,13 @@ async function vorhabenAnwenden(v, aktuell) {
   Object.assign(zustand, { von: montag, eigen: { von, bis }, spanne, fensterVon: null, wochen: WOCHEN });
   zustand.wochentageAus.clear();
   for (const id of v.kinder) zustand.kinderAus.delete(id);
+  const vorher = zustand.uebersicht;
   await neuLaden();
   if (!aktuell()) return;
+  // Nur ein eben geladener, vollständiger Stand erlaubt eine Aussage. Nach einem Fehler bleibt in zustand.uebersicht der alte Stand oder nichts.
+  const anzahl = Math.round((Date.parse(bis) - Date.parse(von)) / 86400000) + 1;
+  const vollstaendig = v.kinder.every((id) => zustand.uebersicht?.kinder.find((k) => k.id === id)?.tage.filter((t) => t.datum >= von && t.datum <= bis).length === anzahl);
+  if (zustand.uebersicht === vorher || zustand.unbekannt || !vollstaendig) return vorhabenUnbekannt(v);
   const passend = v.aktion === "abbestellen" ? "bestellt" : "nicht_bestellt";
   const tage = (zustand.uebersicht?.kinder || []).filter((k) => v.kinder.includes(k.id))
     .flatMap((k) => k.tage.filter((t) => t.datum >= von && t.datum <= bis).map((t) => ({ ...t, name: k.name, schluessel: `${k.id}|${t.datum}` })));

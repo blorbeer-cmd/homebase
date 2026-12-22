@@ -296,6 +296,29 @@ class OberflaecheEssenNeu(EssenNeu):
         seite.get_by_role("button", name="Abbestellung prüfen, alte Auswahl aufheben").click()
         hinweis.get_by_text("nichts abzubestellen", exact=False).wait_for()
 
+    def test_ohne_geladenen_stand_nie_entwarnung(self):
+        # Review PR #67: Scheitert Status oder Übersicht, ist offen, ob etwas bestellt ist, auch wenn vorher schon ein Stand geladen war.
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        stoerung = {"status": 503, "content_type": "application/json", "body": '{"fehler": "Testfehler"}'}
+        for pfad, vorher in (("uebersicht", False), ("uebersicht", True), ("status", False), ("status", True)):
+            with self.subTest(pfad=pfad, vorher=vorher):
+                seite = self.seite(HANDY)
+                hinweis = seite.locator("#essen-neu-hinweis")
+                if vorher:
+                    ansicht_oeffnen(seite, f"#/organisieren/essen/{DIENSTAG + timedelta(weeks=1)}")
+                    ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+                muster = f"**/api/essen/{pfad}*"
+                seite.route(muster, lambda route: route.fulfill(**stoerung))
+                seite.evaluate(f"() => essenZeitraumOeffnen('abbestellen', ['anna'], '{MONTAG}', '{MONTAG}')")
+                hinweis.get_by_text("Stand unbekannt", exact=False).wait_for()
+                self.assertNotIn("Laut letztem Stand", hinweis.inner_text())
+                self.assertEqual(self.gewaehlt(seite), set())
+                seite.unroute(muster)
+                hinweis.get_by_role("button", name="Erneut prüfen").click()
+                hinweis.get_by_text("1 Tag ist zum Abbestellen angehakt", exact=False).wait_for()
+                self.assertEqual(self.gewaehlt(seite), {f"w-anna|{MONTAG}"})
+
     def test_vorhandene_auswahl_wird_nie_vermischt(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
         self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))

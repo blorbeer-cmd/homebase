@@ -13,6 +13,7 @@
 
 .essen-neu-kopf { display: grid; justify-items: start; gap: var(--space-3); }
 .essen-neu-kopf > * { margin-bottom: var(--space-3); }
+#essen-neu-hinweis:not([hidden]) { display: grid; justify-items: start; gap: var(--space-2); }
 #essen-neu-hinweis { padding: var(--space-3) var(--space-4); border-radius: var(--radius-s); background: var(--lilac); color: var(--ink); }
 #essen-neu-lesen { margin-bottom: var(--space-3); }
 #essen-neu { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
