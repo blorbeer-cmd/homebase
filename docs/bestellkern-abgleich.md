@@ -267,6 +267,25 @@ braucht eine neue Kennung (die Oberfläche erzeugt sie mit jeder neuen Vorschau)
 (`abschluesse`) bleiben LunchLoop vorbehalten; homebase zeigt Ergebnisse wie bisher über die Auftragskennung. Rückweg der ersten
 Umstellung ist der Rückfallstand aus homebase PR #63 (5.5); sein Test speichert einen Abruf auf einer Datenbank mit den neuen Spalten.
 
+### 5.9 Stand nach Paket 4 (Bestelloberfläche in LunchLoop herausgelöst, Kern 1.3.0)
+
+Tafel, Auswahl, Vorschau, Ergebnis und Zwölf-Wochen-Übersicht liegen in LunchLoop unter `lunchloop/static/bestellung/` als JavaScript-Module
+ohne Framework, mit eigenem Zustand und eigener Gestaltung (`bestellung.css`). `app.js` enthält nur noch den Rahmen von LunchLoop: Status, Navigation,
+Einstellungen, Automatik und Meldungen. Die Bedienung von LunchLoop bleibt gleich: Die vorhandenen Browsertests sind unverändert, und 72 Ansichten
+(Handy und PC, hell und dunkel) haben vor und nach dem Umbau denselben Text, dieselben Maße und dieselbe Gestaltung.
+
+Was eine App beisteuert (Texte, Weg zum Server, Menüwahl ja oder nein, CSS-Variablen), steht in der `README.md` des Ordners. homebase bekommt
+in diesem Paket nur diese Dokumentation. Abweichungen und Ergänzungen zum Plan in 5.6, jeweils mit Grund:
+
+| Plan | Umsetzung | Grund |
+|---|---|---|
+| Oberfläche als eigener Ordner | JavaScript-Module mit einem Einstieg (`index.js`) | Die Namen der Bestelloberfläche stoßen in homebase nicht mit dem vorhandenen `app.js` zusammen; homebase kann sie erst bei Bedarf laden (`HOMEBASE_ESSEN_NEU`). |
+| Menüwahl als abschaltbarer Teil | Angabe `menuewahl: false` | Es gibt dann keine Auswahl je Tag, und es wird kein Menü gesendet. Ein anders bestelltes Menü und die Menükürzel werden weiter angezeigt. Der Server lehnt ein Menü je Tag unabhängig davon ab (5.8). |
+| Planhinweise als Zusatzfeld | freiwilliges Feld `planhinweis` (Text) je Kind und Tag in der Übersicht | Der Hinweis wird nur angezeigt; ob ein Tag bestellt werden darf, entscheidet weiter der Plan-Haken im Server. Welche Hinweise eine Rolle sehen darf, entscheidet ebenfalls der Server (Paket 5). |
+| Farben und Schrift über CSS-Variablen | alle Regeln gelten nur innerhalb der Klasse `bestellung` | Die Gestaltung verändert die übrige App nicht. homebase fehlen dafür noch `--sq-rand`, `--sky-ink` und `--schatten` (Paket 5). |
+| Freigabe des Kerns über Tags | Die Oberfläche gehört zum selben Stand (`VERSION` 1.3.0, Tag `kern-v1.3.0` nach dem Merge) | Server und Oberfläche passen so immer zusammen. `scripts/kern_abgleich.py` in homebase nimmt den Ordner in Paket 5 auf. |
+| – | `lunchloop/static/pruefzugang.js` | Die vorhandenen Browsertests rufen Funktionen der Seite direkt auf. Module machen sie nicht mehr von selbst sichtbar; diese Datei gibt genau die benötigten frei. Sie gehört nicht zum gemeinsamen Ordner. |
+
 ## 6. Offene Punkte für den Nutzer
 
 - Name des Kernordners (`bestellkern`) und Form der Freigabe (Tag `kern-vX.Y.Z`) bestätigen.
