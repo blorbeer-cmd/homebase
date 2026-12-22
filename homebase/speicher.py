@@ -19,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import bestandsvergleich, daten as daten_modul, familie as familie_modul, regeln
+from .bestellkern import anbieter as kern_anbieter
 from .quellen import konfiguration
 
 DATEI = "homebase.sqlite3"
@@ -71,6 +72,8 @@ CREATE TABLE IF NOT EXISTS buchungen (
     grund TEXT,
     konto TEXT,
     manuell INTEGER NOT NULL DEFAULT 0,
+    menue TEXT,
+    preis_hinweis TEXT,
     geplant TEXT NOT NULL,
     gesendet TEXT,
     beendet TEXT,
@@ -85,6 +88,7 @@ CREATE TABLE IF NOT EXISTS abruf_essen (
     preis_cent INTEGER,
     hinweis TEXT,
     konto TEXT,
+    menues TEXT,
     PRIMARY KEY (kind, datum, abgerufen)
 );
 CREATE TABLE IF NOT EXISTS hinweise (
@@ -172,6 +176,39 @@ class GoogleVerbindungGeaendert(daten_modul.DatenFehler):
     """Ein neu gewählter Google-Kalender stammt aus der Liste einer inzwischen ersetzten Verbindung."""
 
 
+def _menues_lesen(roh) -> dict:
+    """Menüs eines Tages aus der Datenbank (wie LunchLoop): angebote ([{menue, gericht, preis_cent, stand}]) und bestellt_menue;
+    unlesbar oder aus einem Abruf vor Paket 3 heißt keine Angabe."""
+    try:
+        wert = json.loads(roh) if roh else {}
+        angebote = [{"menue": str(a["menue"])[:60], "gericht": a.get("gericht"), "preis_cent": a.get("preis_cent"),
+                     "stand": a.get("stand") if a.get("stand") in ("bestellt", "nicht_bestellt") else None}
+                    for a in wert.get("angebote", []) if isinstance(a, dict) and isinstance(a.get("menue"), str)]
+        bestellt = wert.get("bestellt")
+    except (ValueError, TypeError, AttributeError, KeyError):
+        return {}
+    return {"angebote": angebote, "bestellt_menue": bestellt if isinstance(bestellt, str) else None} if angebote else {}
+
+
+def _offene_sendungen_beruecksichtigen(db, eintraege: list[dict]) -> None:
+    """Wie LunchLoop (gemeinsamer Bestellkern, Paket 3): Wurde für ein Kind und einen Tag gesendet, ist ein Abruf von vor dem Senden
+    überholt. Der Stand gilt als unbekannt, bis ein späterer Abruf gelingt (auch nach einem Neustart). Das gilt für offene Einträge
+    (gesendet, unklar) und ebenso für gesendete Einträge, die ohne Nachweis als „nicht gebucht“ geschlossen wurden (Woche vorbei, Konto
+    geändert; wie `steuerung._ohne_nachweis`): Der alte Abruf zeigt nur den Stand vor dem Senden. eintraege: Rohform mit Datum und
+    Abrufzeit als Text."""
+    gesendet = {}
+    for kind, datum, zeit in db.execute("SELECT kind, datum, gesendet FROM buchungen WHERE zustand IN ('gesendet', 'unklar', 'nicht_gebucht') "
+                                        "AND gesendet IS NOT NULL").fetchall():
+        neu = datetime.fromisoformat(zeit).astimezone(timezone.utc)  # Zeitachse UTC: Wanduhr ist in der Herbststunde doppelt
+        gesendet[(kind, datum)] = max(neu, gesendet.get((kind, datum), neu))
+    for e in eintraege:
+        zeit = gesendet.get((e["kind"], e["datum"]))
+        if zeit is not None and not e.get("abruf_fehler") and regeln.lokal(datetime.fromisoformat(e["abgerufen"])).astimezone(timezone.utc) <= zeit:
+            e["abruf_fehler"] = True
+            for feld in ("status", "gericht", "preis_cent", "keine_ausgabe", "angebote", "bestellt_menue"):
+                e.pop(feld, None)
+
+
 class Speicher:
     def __init__(self, ordner: Path | str, basis_roh: dict, echt: bool = False):
         """echt=True: Lesebetrieb mit echten Quellen. Essen, Guthaben und Termine kommen dann nur aus den
@@ -187,7 +224,9 @@ class Speicher:
             # Frühere Stände dieses Branches ohne Quellenangabe: Spalte ergänzen (leere Quelle passt zu nichts).
             for tabelle, spalte in (("abruf_essen", "konto"), ("abruf_guthaben", "konto"), ("abruf_kalender", "quelle"),
                                     ("abruf_kalender", "unklar"), ("abruf_kalender", "entfaellt"),
-                                    ("ausnahmen", "gruppe")):  # gruppe: Anfrage einer Ausnahme für mehrere Kinder
+                                    ("ausnahmen", "gruppe"),  # gruppe: Anfrage einer Ausnahme für mehrere Kinder
+                                    # Gemeinsamer Bestellkern (Paket 3): Menüs je Tag, gesendetes Menü und Preishinweis des Durchgangs
+                                    ("abruf_essen", "menues"), ("buchungen", "menue"), ("buchungen", "preis_hinweis")):
                 if spalte not in {z[1] for z in db.execute(f"PRAGMA table_info({tabelle})")}:
                     db.execute(f"ALTER TABLE {tabelle} ADD COLUMN {spalte} TEXT")
             stand = db.execute("SELECT wert FROM meta WHERE schluessel = 'schema'").fetchone()
@@ -297,7 +336,7 @@ class Speicher:
         with self._verbindung() as db:
             for kind, konto in konten.items():
                 essen += db.execute("""
-                    SELECT e.kind, e.datum, e.abgerufen, e.status, e.gericht, e.preis_cent, e.hinweis FROM abruf_essen e
+                    SELECT e.kind, e.datum, e.abgerufen, e.status, e.gericht, e.preis_cent, e.hinweis, e.menues FROM abruf_essen e
                     WHERE e.kind = ? AND e.konto = ? AND e.abgerufen = (SELECT abgerufen FROM abruf_essen
                           WHERE kind = e.kind AND datum = e.datum AND konto = e.konto
                           ORDER BY julianday(abgerufen) DESC LIMIT 1)
@@ -312,7 +351,7 @@ class Speicher:
         kinder = {k["id"] for k in roh.get("kinder", [])}
         bekannt = kinder | {p["id"] for p in roh.get("personen", [])}
         eintraege = []
-        for kind, datum, abgerufen, status, gericht, preis, hinweis in essen:
+        for kind, datum, abgerufen, status, gericht, preis, hinweis, menues in essen:
             if kind not in kinder:
                 continue
             eintrag = {"kind": kind, "datum": datum, "abgerufen": abgerufen}
@@ -326,7 +365,10 @@ class Speicher:
                 eintrag.update(status=status, gericht=gericht)
                 if preis is not None:
                     eintrag["preis_cent"] = preis
+                eintrag.update(_menues_lesen(menues))
             eintraege.append(eintrag)
+        with self._verbindung() as db:
+            _offene_sendungen_beruecksichtigen(db, eintraege)
         roh["essen"] = {"quelle": "MensaMax", "eintraege": eintraege,
                         "guthaben": [{"kind": k, "betrag_cent": b, "abgerufen": a} for k, b, a in guthaben if k in kinder]}
         termine, entfaellt = [], []
@@ -436,6 +478,11 @@ class Speicher:
             return {z[0].removeprefix("mensamax_zuordnung/"): z[1] for z in db.execute(
                 "SELECT schluessel, wert FROM meta WHERE schluessel LIKE 'mensamax_zuordnung/%'")}
 
+    def anbieter_parameter(self) -> dict:
+        """Adresse und Menü je Kind für den Bestellkern. homebase bestellt nur bei Mensahaus und immer das Standardmenü
+        „Tagesessen Kita“ (Entscheidung des Nutzers vom 20.12.2026): keine Menüwahl, nichts davon ist einstellbar."""
+        return {"start_url": kern_anbieter.START_URL, "menue": {k["id"]: kern_anbieter.MENUE for k in self.familie()["kinder"]}}
+
     def mensamax_stand(self) -> tuple[tuple, dict[str, str]]:
         """(Konten, Kennzeichen je Kind) aus demselben Datenbankstand. Der Abruf liest genau diese Konten und speichert
         mit diesem Kennzeichen; ändert sich die Zuordnung inzwischen, passt es nicht mehr und nichts wird gespeichert."""
@@ -478,10 +525,11 @@ class Speicher:
             self._bestand_vergleichen(db, kind, tage, konto, zeit)
             for t in tage:
                 # Spalten ausdrücklich nennen: Spätere Stände ergänzen Spalten (Rückfallstand, bestellkern-abgleich.md 5.5).
-                db.execute("INSERT OR REPLACE INTO abruf_essen (kind, datum, abgerufen, status, gericht, preis_cent, hinweis, konto) "
-                           "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                menues = json.dumps({"angebote": t["angebote"], "bestellt": t.get("bestellt_menue")}) if t.get("angebote") else None
+                db.execute("INSERT OR REPLACE INTO abruf_essen (kind, datum, abgerufen, status, gericht, preis_cent, hinweis, konto, menues) "
+                           "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                            (kind, t["datum"].isoformat(), zeit, t.get("status"), t.get("gericht"), t.get("preis_cent"),
-                            t.get("hinweis"), konto))
+                            t.get("hinweis"), konto, menues))
             if guthaben_cent is not None:
                 db.execute("INSERT OR REPLACE INTO abruf_guthaben VALUES (?, ?, ?, ?)", (kind, zeit, guthaben_cent, konto))
             self._version_erhoehen(db)
@@ -712,31 +760,39 @@ class Speicher:
         return json.loads(zeile[0]) if zeile else None
 
     # --- Buchungen bei echtem MensaMax (Aktionsprotokoll) ----------------------------
-    def buchung_planen(self, anfrage_id: str, aktion: str, zeilen: list[tuple[str, str, int | None]], jetzt: datetime,
+    def buchung_planen(self, anfrage_id: str, aktion: str, zeilen: list[tuple], jetzt: datetime,
                        konten: dict[str, str] | None = None) -> str | None:
         """Legt je Kind und Tag einen Eintrag "geplant" an (alles oder nichts). Gibt einen Grund zurück, wenn nichts geplant wurde:
         Für ein Kind und einen Tag ist noch eine andere Aktion offen. Dieselbe Kennung legt nie zweimal an (sie führt nie ein
-        zweites Mal aus)."""
+        zweites Mal aus). zeilen: (Kind, Datum, Preis) oder (Kind, Datum, Preis, Menü); das Menü bleibt gespeichert, damit das
+        spätere Nachlesen nur genau dieses Menü als Erfolg bestätigt (homebase sendet immer das Standardmenü)."""
         zeit = jetzt.isoformat(timespec="seconds")
         with self.sperre, self._verbindung() as db:
             if db.execute("SELECT 1 FROM buchungen WHERE anfrage_id = ?", (anfrage_id,)).fetchone():
                 return "Diese Kennung wurde schon verwendet."
-            for kind, datum, _ in zeilen:
+            for kind, datum, *_ in zeilen:
                 offen = db.execute("SELECT 1 FROM buchungen WHERE kind = ? AND datum = ? AND zustand IN ('geplant', 'gesendet', 'unklar')",
                                    (kind, datum)).fetchone()
                 if offen:
                     return (f"Für {datum} ist noch eine Bestellung oder Abbestellung offen. Bitte zuerst warten, bis homebase sie "
                             "bei MensaMax geklärt hat (Abruf), oder in MensaMax prüfen.")
-            for kind, datum, preis in zeilen:
-                db.execute("INSERT INTO buchungen (anfrage_id, kind, datum, aktion, preis_cent, zustand, konto, geplant) "
-                           "VALUES (?, ?, ?, ?, ?, 'geplant', ?, ?)", (anfrage_id, kind, datum, aktion, preis, (konten or {}).get(kind), zeit))
+            for kind, datum, preis, *menue in zeilen:
+                db.execute("INSERT INTO buchungen (anfrage_id, kind, datum, aktion, preis_cent, zustand, konto, menue, geplant) "
+                           "VALUES (?, ?, ?, ?, ?, 'geplant', ?, ?, ?)",
+                           (anfrage_id, kind, datum, aktion, preis, (konten or {}).get(kind), menue[0] if menue else None, zeit))
         return None
 
-    def buchung_senden(self, anfrage_id: str, kind: str, datum: str, jetzt: datetime) -> None:
-        """"geplant" -> "gesendet", unmittelbar bevor der Klick ausgelöst wird. Ohne diesen Zustand wird nie gesendet."""
+    def buchung_senden(self, anfrage_id: str, kind: str, datum: str, jetzt: datetime, preis_cent: int | None | object = ...,
+                       preis_hinweis: str | None = None) -> None:
+        """"geplant" -> "gesendet", unmittelbar bevor der Klick ausgelöst wird. Ohne diesen Zustand wird nie gesendet.
+        preis_cent (nur angegeben im Durchgang mit ungelesenen Tagen, Kern 1.1.0): der Preis, den MensaMax vor dem Klick zeigte; er
+        ersetzt den Preis der Vorschau im selben Schritt, zusammen mit dem Hinweis auf eine Abweichung (preis_hinweis)."""
+        preis = () if preis_cent is ... else (preis_cent, preis_hinweis)
+        setzen = ", preis_cent = ?, preis_hinweis = ?" if preis else ""
         with self.sperre, self._verbindung() as db:
-            geaendert = db.execute("UPDATE buchungen SET zustand = 'gesendet', gesendet = ? WHERE anfrage_id = ? AND kind = ? AND datum = ? "
-                                   "AND zustand = 'geplant'", (jetzt.isoformat(timespec="seconds"), anfrage_id, kind, datum)).rowcount
+            geaendert = db.execute(f"UPDATE buchungen SET zustand = 'gesendet', gesendet = ?{setzen} WHERE anfrage_id = ? AND kind = ? "
+                                   "AND datum = ? AND zustand = 'geplant'",
+                                   (jetzt.isoformat(timespec="seconds"), *preis, anfrage_id, kind, datum)).rowcount
         if geaendert != 1:
             raise RuntimeError("Buchung nicht im Zustand 'geplant'.")
 
@@ -761,9 +817,11 @@ class Speicher:
         if nur_offen:
             bedingung.append("zustand IN ('geplant', 'gesendet', 'unklar')")
         with self._verbindung() as db:
-            zeilen = db.execute("SELECT anfrage_id, kind, datum, aktion, preis_cent, zustand, grund, konto, manuell, geplant, gesendet, beendet FROM buchungen"
+            zeilen = db.execute("SELECT anfrage_id, kind, datum, aktion, preis_cent, zustand, grund, konto, manuell, geplant, gesendet, beendet, "
+                                "menue, preis_hinweis FROM buchungen"
                                 + (" WHERE " + " AND ".join(bedingung) if bedingung else "") + " ORDER BY geplant, kind, datum", werte).fetchall()
-        felder = ("anfrage_id", "kind", "datum", "aktion", "preis_cent", "zustand", "grund", "konto", "manuell", "geplant", "gesendet", "beendet")
+        felder = ("anfrage_id", "kind", "datum", "aktion", "preis_cent", "zustand", "grund", "konto", "manuell", "geplant", "gesendet", "beendet",
+                  "menue", "preis_hinweis")
         return [dict(zip(felder, z)) for z in zeilen]
 
     def frist_gemeldet(self, grund_anfang: str) -> frozenset[tuple[str, str]]:

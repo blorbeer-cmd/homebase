@@ -53,7 +53,15 @@ Zustimmung des Nutzers.
 - Status des Essens: „bestellt“, „nicht bestellt“ (nur nach erfolgreichem Abruf), „kein Angebot“,
   „Stand unbekannt“. Ein Abruffehler erzeugt nie „nicht bestellt“.
 - Kostenpflichtige oder ändernde Aktionen: vorher Vorschau mit Kind, Tagen und Preis; danach
-  erneut lesen; wiederholte Ausführung erzeugt keine zweite Buchung.
+  erneut lesen; wiederholte Ausführung erzeugt keine zweite Buchung. Ausnahme ungelesene Tage
+  (Entscheidung des Nutzers vom 21.12.2026, seit Paket 3 auch in homebase): Die Vorschau nennt Kind und
+  Tage mit „Preis laut MensaMax“; bestellt wird in einem Durchgang zum Preis, den MensaMax beim Klick
+  zeigt, und das Ergebnis meldet jede Abweichung.
+- Bestellt wird nur „Tagesessen Kita“; ein Menü je Tag lehnt der Server ab (Entscheidung des Nutzers vom
+  20.12.2026). Ein anderswo bestelltes Menü der Einrichtung zählt beim Lesen als „bestellt“.
+- Der gemeinsame Bestellkern (`homebase/bestellkern/`) ist eine byte-gleiche Kopie aus LunchLoop und wird
+  hier nie direkt geändert, sondern in LunchLoop und dann mit `scripts/kern_abgleich.py --uebernehmen`
+  übernommen (`docs/bestellkern-abgleich.md`, Abschnitt 5.3).
 - Anbieterseiten können sich ändern: Unbekannte Seitenstruktur stoppt Änderungen und meldet
   einen unklaren Zustand.
 

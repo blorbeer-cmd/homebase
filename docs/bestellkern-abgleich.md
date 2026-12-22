@@ -179,7 +179,7 @@ Tests ohne Funktionsverlust weiterlaufen.
   ausdrücklich, sonst ändert sich nichts. Dieser Stand ist gemergt und als Image (`:main-JJJJMMTT-<commit>`) veröffentlicht, bevor
   Paket 3 beginnt; er ist der Rückweg der ersten Umstellung.
 - Spätere Kernversionen: Die vorherige Kernversion bleibt als Tag verfügbar. Der Rückweg in homebase ist ein PR mit
-  `kern_abgleich.py --uebernehmen <alter Tag>`.
+  `kern_abgleich.py --uebernehmen <alter Tag> --quelle <LunchLoop-Checkout>`.
 - Rückwegtest (Paket 3, danach bei jeder Schemaänderung): Datenbank mit dem neuen Stand migrieren, dann mit dem Rückfallstand bzw.
   der vorherigen Kernversion einen neuen Simulatorabruf speichern und wieder lesen, offene Aufträge klären. Geprüft wird, dass die
   Datenbank lesbar bleibt, der Abruf gespeichert wird und keine Buchung wiederholt wird.
@@ -245,10 +245,51 @@ braucht dieselbe Spalte in Paket 3. Schon bestellte Tage stehen unter „übersp
 ein gesendeter, aber nicht bestätigter Tag stoppt sie wie bisher, eine geänderte Seite stoppt sie dauerhaft. Alle anderen Sperren vor dem Klick bleiben. homebase übernimmt den
 Durchgang mit dem Kern in Paket 3 (homebase bestellt auch dann nur „Tagesessen Kita“).
 
+### 5.8 Stand nach Paket 3 (homebase übernimmt den Kern, Kern 1.2.0)
+
+homebase führt den Kern als byte-gleiche Kopie (`homebase/bestellkern/`, `tests/kern/` ohne `tests/kern/app.py`). `scripts/kern_abgleich.py`
+prüft in jeder QA die Prüfsummen gegen `scripts/kern_stand.json` (übernommener LunchLoop-Stand); `--uebernehmen <Tag oder Commit> --quelle
+<LunchLoop-Checkout>` übernimmt einen neuen Stand, `--neuere --quelle <LunchLoop-Checkout>` meldet neuere Tags. Abweichungen vom Plan in 5.1 bis 5.5, jeweils mit Grund:
+
+| Plan | Umsetzung | Grund |
+|---|---|---|
+| Steuerung bleibt app-spezifisch (5.7) | `steuerung.Bestellsteuerung` im Kern; LunchLoop-`Dienst` und homebase-`Zustand` erben davon | Sperren, laufende Aufträge, Abbruch und die Regel „jede Ablehnung ohne Versand ist endgültig“ entstehen so nur einmal. Die App nennt `bestell_kinder()`, `bestell_einordnen()`, `vor_klick_plan()`, `MENUEWAHL` und optional `browser_belegen()`. |
+| Menüwahl als abschaltbarer Teil der Oberfläche (Paket 4) | zusätzlich `MENUEWAHL = False` im Server von homebase | Rechte prüft der Server: Ein Menü je Tag wird abgelehnt, auch wenn eine Oberfläche es schickt. |
+| Plan-Haken liefert Grund oder nichts | auch `("pruefen", Text)` | Fehlender Wochenrhythmus und geänderte Betreuungszeit sind in homebase „prüfen“, nicht „ohne Essen“. Ein gelesener Stand (bestellt, unbekannt, geschlossen) geht vor. |
+| Freigabe nur über Tag `kern-vX.Y.Z` | erste Übernahme vom LunchLoop-Commit des Paket-3-PR, danach auf den Tag umgestellt | Beim Bau gab es noch keinen Tag. Nach dem Merge in LunchLoop wurde `kern-v1.2.0` auf den Merge von PR #40 (`e7e6978`) gesetzt und homebase mit `--uebernehmen kern-v1.2.0 --quelle <LunchLoop-Checkout>` umgestellt (homebase PR #65, gleiche Dateien). |
+| Lizenzhinweis in homebase | `LICENSE` im Kernordner | Die byte-gleiche Kopie nimmt ihn so ohne eigene Datei mit. |
+| Wöchentlicher Lauf meldet neuere Tags | Ablauf „Neuere Kernversion“ in homebase (`.github/workflows/kern-neuere.yml`, montags und auf Knopfdruck, ab dem Merge von homebase PR #65) mit `kern_abgleich.py --neuere --quelle <LunchLoop-Checkout>`. Ein Fund ist rot mit der Warnung „Neuere Kernversion“ und der Meldung „Neuere Kern-Stände in LunchLoop“ (Exitcode 3); rot mit „Prüfung ausgefallen“ oder „FEHLER: …“ (Exitcode 1) heißt nur, dass der Vergleich nicht lief | Eigener kleiner PR nach Paket 3. Der Ablauf liest nur das öffentliche Repo LunchLoop und ändert nichts. |
+
+In homebase ändert sich für die Familie: Ein anderes Menü der Einrichtung zählt als „bestellt“ (Release-Notiz). Ein nicht gesendeter Tag
+ohne lesbaren Stand heißt „Stand unbekannt“ statt „nicht gebucht“. Eine belegte Browser-Sperre verwirft die Kennung; ein neuer Versuch
+braucht eine neue Kennung (die Oberfläche erzeugt sie mit jeder neuen Vorschau). Neue Server-Wege `POST /api/essen/bestellen` mit `lesen`,
+`POST /api/essen/beides` und `POST /api/essen/abbrechen` nutzt die Oberfläche erst ab Paket 5. Abschlüsse ohne Meldung
+(`abschluesse`) bleiben LunchLoop vorbehalten; homebase zeigt Ergebnisse wie bisher über die Auftragskennung. Rückweg der ersten
+Umstellung ist der Rückfallstand aus homebase PR #63 (5.5); sein Test speichert einen Abruf auf einer Datenbank mit den neuen Spalten.
+
+### 5.9 Stand nach Paket 4 (Bestelloberfläche in LunchLoop herausgelöst, Kern 1.3.0)
+
+Tafel, Auswahl, Vorschau, Ergebnis und Zwölf-Wochen-Übersicht liegen in LunchLoop unter `lunchloop/static/bestellung/` als JavaScript-Module
+ohne Framework, mit eigenem Zustand und eigener Gestaltung (`bestellung.css`). `app.js` enthält nur noch den Rahmen von LunchLoop: Status, Navigation,
+Einstellungen, Automatik und Meldungen. Die Bedienung von LunchLoop bleibt gleich: Die vorhandenen Browsertests sind unverändert, und 72 Ansichten
+(Handy und PC, hell und dunkel) haben vor und nach dem Umbau denselben Text, dieselben Maße und dieselbe Gestaltung.
+
+Was eine App beisteuert (Texte, Weg zum Server, Menüwahl ja oder nein, CSS-Variablen), steht in der `README.md` des Ordners. homebase bekommt
+in diesem Paket nur diese Dokumentation. Abweichungen und Ergänzungen zum Plan in 5.6, jeweils mit Grund:
+
+| Plan | Umsetzung | Grund |
+|---|---|---|
+| Oberfläche als eigener Ordner | JavaScript-Module mit einem Einstieg (`index.js`) | Die Namen der Bestelloberfläche stoßen in homebase nicht mit dem vorhandenen `app.js` zusammen; homebase kann sie erst bei Bedarf laden (`HOMEBASE_ESSEN_NEU`). |
+| Menüwahl als abschaltbarer Teil | Angabe `menuewahl: false` | Es gibt dann keine Auswahl je Tag, und es wird kein Menü gesendet. Ein anders bestelltes Menü und die Menükürzel werden weiter angezeigt. Der Server lehnt ein Menü je Tag unabhängig davon ab (5.8). |
+| Planhinweise als Zusatzfeld | freiwilliges Feld `planhinweis` (Text) je Kind und Tag in der Übersicht | Der Hinweis wird nur angezeigt; ob ein Tag bestellt werden darf, entscheidet weiter der Plan-Haken im Server. Welche Hinweise eine Rolle sehen darf, entscheidet ebenfalls der Server (Paket 5). |
+| Farben und Schrift über CSS-Variablen | alle Regeln gelten nur innerhalb der Klasse `bestellung` | Die Gestaltung verändert die übrige App nicht. homebase fehlen dafür noch `--sq-rand`, `--sky-ink` und `--schatten` (Paket 5). |
+| Freigabe des Kerns über Tags | Die Oberfläche gehört zum selben Stand (`VERSION` 1.3.0, Tag `kern-v1.3.0` nach dem Merge) | Server und Oberfläche passen so immer zusammen. `scripts/kern_abgleich.py` in homebase nimmt den Ordner in Paket 5 auf. |
+| – | `lunchloop/static/pruefzugang.js` | Die vorhandenen Browsertests rufen Funktionen der Seite direkt auf. Module machen sie nicht mehr von selbst sichtbar; diese Datei gibt genau die benötigten frei. Sie gehört nicht zum gemeinsamen Ordner. |
+
 ## 6. Offene Punkte für den Nutzer
 
 - Name des Kernordners (`bestellkern`) und Form der Freigabe (Tag `kern-vX.Y.Z`) bestätigen.
-- In homebase bleibt bis Paket 3 die strengere Regel „anderes Menü = Stand unbekannt“.
+- Seit Paket 3 gilt auch in homebase „anderes Menü = bestellt“; nur ein unbekannter Menüname bleibt „Stand unbekannt“.
 - Entschieden am 20.12.2026: homebase braucht keine Bestellung anderer Gerichte. Es bestellt nur „Tagesessen Kita“; die Menüwahl
   je Kind und je Tag bleibt LunchLoop vorbehalten. Ein anderswo bestelltes Menü erkennt homebase nach Paket 3 trotzdem als
   „bestellt“ (Leseregel des Konzepts), bietet dort aber kein Ändern des Menüs an.

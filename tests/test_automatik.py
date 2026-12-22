@@ -691,7 +691,8 @@ class Lauf(AutomatikBasis):
         ergebnis = self.api("GET", "/api/essen/automatik")[1]["ergebnisse"][0]
         self.assertNotIn(("anna", "2026-12-28"), {(n["kind"], n["datum"]) for n in ergebnis["nicht_gebucht"]})
         grund = next(u["grund"] for u in ergebnis["unklar"] if (u["kind"], u["datum"]) == ("anna", "2026-12-28"))
-        self.assertIn("anderer Auftrag offen", grund)
+        # Gemeinsamer Kern (Paket 3): Ein Abruf, der nicht nach dem offenen Senden liegt, zeigt den Tag schon als „Stand unbekannt“.
+        self.assertIn("Stand unbekannt", grund)
 
     def test_terminanzeige_ueberspringt_erledigte_zielwochen(self):
         self.einschalten()
@@ -754,7 +755,8 @@ class Lauf(AutomatikBasis):
         unklar = {(u["kind"], u["datum"]): u["grund"] for u in ergebnis["unklar"]}
         self.assertTrue(werktage <= set(unklar))
         self.assertTrue(unklar[("anna", ZIEL.isoformat())].startswith("Stand unbekannt"))
-        self.assertIn("Wochenrhythmus", unklar[("anna", ZIEL.isoformat())])
+        # Gemeinsamer Kern 1.2.0: Der gelesene Stand („Stand unbekannt“) geht dem unklaren Plan („kein Wochenrhythmus“) vor.
+        self.assertIn("vorher in MensaMax prüfen", unklar[("anna", ZIEL.isoformat())])
 
     def test_ausgelassener_werktag_ohne_lesbaren_stand_heisst_stand_unbekannt_mit_grund(self):
         self.anbieter.lesen_fehler = "MensaMax nicht eindeutig erreichbar."
@@ -864,7 +866,7 @@ class SeitencheckUndHinweise(AutomatikBasis):
     def test_pause_aus_frueherem_abruf_bestellt_auch_im_letzten_versuch_nichts(self):
         self.zustand.speicher.seitencheck_setzen(self.SEITE, JETZT)
         self.einschalten()
-        with patch.object(abruf, "seite_pruefen", lambda *a, **k: None):  # die Pause bleibt, auch wenn MensaMax lesbar ist
+        with patch.object(abruf._kern, "seite_pruefen", lambda *a, **k: None):  # die Pause bleibt, auch wenn MensaMax lesbar ist
             for _ in range(automatik.VERSUCHE - 1):
                 self.assertEqual(self.zustand.automatik_pruefen(), "spaeter")
                 self.spaeter(31)
@@ -1022,6 +1024,9 @@ class OberflaecheAutomatik(AutomatikBasis):
         seite.get_by_role("checkbox", name="Automatisch bestellen").uncheck()  # zweiter Wunsch mit dem neuen Ausgangsstand
         with seite.expect_request(lambda r: r.method == "PUT" and r.url.endswith("/api/essen/automatik")):
             karte.get_by_role("button", name="Automatik speichern").click()
+        ende = time.monotonic() + 5
+        while len(gehalten) < 2 and time.monotonic() < ende:  # der Route-Handler läuft erst nach dem Absenden der Anfrage
+            seite.wait_for_timeout(20)
         self.assertEqual(len(gehalten), 2)
         gehalten[1].continue_()
         karte.get_by_text("Ausgeschaltet", exact=False).wait_for()
