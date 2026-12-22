@@ -275,6 +275,23 @@ class Bewegung(unittest.TestCase):
                     self.fertig(seite)
                 self.assertEqual(seite.locator(".gleiter, .ankommend, .tag-rahmen").count(), 0)
 
+    def test_rahmen_des_tages_endet_beim_naechsten_ansichtswechsel(self):
+        # Der Rahmen hängt am Dokument und darf nicht über der nächsten Ansicht weiterlaufen (Review PR #68).
+        seite = self.persoenlich(375, 812)
+        self.zur_woche(seite)
+        seite.locator(".handy-wochenzeile").first.wait_for()
+        self.fertig(seite)
+        seite.evaluate("""() => { const alt = Element.prototype.animate;
+          Element.prototype.animate = function (...a) { const l = alt.apply(this, a); if (this.className === "tag-rahmen") l.pause(); return l; }; }""")
+        rahmen = seite.locator(".tag-rahmen")
+        seite.locator('.handy-wochenzeile a[href="#/tag/2026-12-02"]').first.click()
+        rahmen.wait_for(state="attached")
+        seite.evaluate("async () => { await aktualisieren(); }")
+        self.assertEqual(rahmen.count(), 1)  # Nachladen derselben Ansicht stört die Bewegung nicht
+        seite.locator("#handy-nav").get_by_role("link", name="Organisieren").click()
+        seite.get_by_role("navigation", name="Organisieren").wait_for()
+        self.assertEqual(rahmen.count(), 0)
+
     def test_markierung_der_handy_navigation_bleibt_beim_nachladen_und_zurueckwechseln_sichtbar(self):
         # Das Ziel ist während der Bewegung durchsichtig. Daraus darf nie die Farbe der Markierung werden (Review PR #68).
         seite = self.persoenlich(375, 812)

@@ -1833,6 +1833,9 @@ function tagWechselHolen(auf) {
   return Date.now() - m.zeit > BEWEGUNG_FRIST ? null : m.von;
 }
 // Der Rahmen liegt ohne Klickziel über der Ansicht. Der Inhalt darunter steht sofort an seinem Platz und ist bedienbar.
+// Er gehört nur zu dieser Ansicht: Beim nächsten Wechsel verschwindet er sofort, statt über der neuen Ansicht zu Ende zu laufen.
+const rahmenBeenden = () => { for (const rahmen of document.querySelectorAll(".tag-rahmen")) rahmen.remove(); };
+window.addEventListener("hashchange", rahmenBeenden);
 function rahmenBewegen(von, nach, schluss) {
   const rahmen = el("div", { class: "tag-rahmen", "aria-hidden": "true" });
   if (!rahmen.animate) return;
