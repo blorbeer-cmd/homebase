@@ -173,6 +173,8 @@ const banner = document.getElementById("banner");
 const handyNav = document.getElementById("handy-nav");
 const dashboardKnopf = document.getElementById("dashboard-knopf");
 dashboardKnopf.addEventListener("click", () => dashboardSetzen(!dashboardAktiv()));
+// Wird das Element gerade dargestellt (nicht „display: none“)? checkVisibility() fehlt in Safari vor 17.4.
+const hatFlaeche = (element) => Boolean(element?.getClientRects().length);
 const handyBreite = matchMedia("(max-width: 759px)");
 // Im Alltag (Ausnahmen, Planen, Essen, Termine, Abrufen) darf jeder Zugang alles, auch das Küchentablet (Entscheidung vom
 // 07.12.2026). Nur Profil (Familie, Quellen, Einstellungen, Codes) bleibt den Eltern vorbehalten. Der Server prüft beides.
@@ -397,7 +399,7 @@ function sitzungAusblenden() {
   mensaZuruecksetzen();
   tagDialogLaufend = null;
   document.getElementById("appbar").hidden = true;
-  document.body.classList.remove("persoenlicher-zugang");
+  document.body.classList.remove("persoenlicher-zugang", "geraetezugang");
   handyNav.hidden = true;
   standPlatzieren();
   bannerSetzen(null);
@@ -474,6 +476,7 @@ function angemeldet({ rolle, lesebetrieb, buchen, person }) {
 function ansichtsartSetzen() {
   const dashboard = dashboardAktiv();
   document.body.classList.toggle("persoenlicher-zugang", persoenlicheAnsicht());
+  document.body.classList.toggle("geraetezugang", zustand.rolle === "familie");  // Küchentablet: Fenster bleiben auch schmal in der Mitte
   handyNav.hidden = !persoenlicheAnsicht();
   dashboardKnopf.setAttribute("aria-pressed", String(dashboard));
   dashboardKnopf.title = dashboard ? "Dashboard ausschalten (normale Ansicht)" : "Dashboard einschalten (große Übersicht für die Küche)";
@@ -681,6 +684,7 @@ function navMarkieren(r) {
   for (const link of document.querySelectorAll("[data-nav]")) {
     if (link.dataset.nav === aktiv) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
   }
+  if (hatFlaeche(handyNav)) reiterGleiten(handyNav);
 }
 
 let routeAbrufNummer = 0;
@@ -714,7 +718,7 @@ function kalenderFokusMerken() {
 let kalenderFokusVerloren = null;
 document.addEventListener("focusout", (ereignis) => {
   const ziel = ereignis.target;
-  kalenderFokusVerloren = !ereignis.relatedTarget && ziel instanceof Element && ziel.isConnected && !ziel.checkVisibility()
+  kalenderFokusVerloren = !ereignis.relatedTarget && ziel instanceof Element && ziel.isConnected && !hatFlaeche(ziel)
     ? kalenderFokusBeschreiben(ziel) : null;
 }, true);
 document.addEventListener("focusin", () => { kalenderFokusVerloren = null; }, true);
@@ -1755,11 +1759,155 @@ function datumWahl(wert, beschriftung, ziel, anzeige = null) {
 }
 let datumAnzeigeZaehler = 0;
 
+// ---------- Bewegungen ----------
+// Kurze Bewegungen nach einer Bedienung (Auftrag des Nutzers vom 22.12.2026, DESIGN.md „Bewegungen“). Der neue Stand steht immer sofort da, die Bewegung
+// liegt nur darüber. Automatisches Aktualisieren löst nie eine aus: Jede beginnt mit einem Klick, der sich Ausgangslage und Ziel merkt, und verfällt nach
+// kurzer Zeit oder wenn eine andere Ansicht erscheint. Bei „Bewegung reduzieren“ wird höchstens überblendet.
+const REITER_GRUPPEN = ".unter-reiter, .handy-umschalter, .handy-nav";
+const REITER_AKTIV = '[aria-current="page"], input:checked + span';
+const REITER_DAUER = 380, BEWEGUNG_FRIST = 4000;
+let reiterMerker = null;  // { gruppe, von, zeit, start }: Lage der Markierung beim Klick
+let reiterLauf = null;  // { merker, ziel, nach, fertig }: die Markierung, die gerade gleitet
+let tagMerker = null;  // { ziel, auf, von, zeit }: Woche → Tag (auf) oder zurück
+
+const reiterName = (gruppe) => gruppe.getAttribute("aria-label") || gruppe.className;
+const lageIn = (gruppe, ziel) => {
+  const g = gruppe.getBoundingClientRect(), z = ziel.getBoundingClientRect();
+  return { x: z.left - g.left - gruppe.clientLeft, y: z.top - g.top - gruppe.clientTop, b: z.width, h: z.height };
+};
+function reiterMerken(gruppe) {
+  const aktiv = gruppe.querySelector(REITER_AKTIV);
+  reiterMerker = aktiv && !wenigBewegung.matches ? { gruppe: reiterName(gruppe), von: lageIn(gruppe, aktiv), zeit: Date.now(), start: null } : null;
+}
+// Bei den Auswahlfeldern Tag/Woche ist beim Wechsel schon der neue Eintrag markiert; die Markierung startet am anderen.
+function reiterMerkenVorher(feld) {
+  const gruppe = feld.closest(REITER_GRUPPEN), alt = gruppe.querySelector("input:not(:checked) + span");
+  reiterMerker = alt && !wenigBewegung.matches ? { gruppe: reiterName(gruppe), von: lageIn(gruppe, alt), zeit: Date.now(), start: null } : null;
+}
+// Die Markierung gleitet vom alten zum neuen Reiter. Wird die Ansicht dabei noch einmal gezeichnet, läuft sie an derselben Stelle weiter.
+// Bleibt die Gruppe stehen (Handy-Navigation), gleitet dieselbe Markierung weiter. Sonst endet die alte zuerst, damit das Ziel seine Farbe wieder zeigt.
+function reiterGleiten(gruppe) {
+  const m = reiterMerker;
+  if (!m || !gruppe.isConnected || reiterName(gruppe) !== m.gruppe) return;
+  const ziel = gruppe.querySelector(REITER_AKTIV);
+  if (!ziel || !ziel.animate) return;
+  const nach = lageIn(gruppe, ziel), vergangen = m.start === null ? 0 : performance.now() - m.start;
+  if (Date.now() - m.zeit > BEWEGUNG_FRIST || vergangen >= REITER_DAUER) { reiterMerker = null; return; }
+  if (Math.abs(nach.x - m.von.x) < 1 && Math.abs(nach.y - m.von.y) < 1) return;  // noch der alte Reiter
+  if (reiterLauf?.merker === m && reiterLauf.ziel === ziel && Math.abs(reiterLauf.nach.x - nach.x) < 1 && Math.abs(reiterLauf.nach.y - nach.y) < 1) return;
+  reiterLauf?.fertig();
+  m.start ??= performance.now();
+  const stil = getComputedStyle(ziel);
+  const marke = el("span", { class: "gleiter", "aria-hidden": "true" });
+  Object.assign(marke.style, { left: `${nach.x}px`, top: `${nach.y}px`, width: `${nach.b}px`, height: `${nach.h}px`,
+    backgroundColor: stil.backgroundColor, boxShadow: stil.boxShadow, borderRadius: stil.borderRadius });
+  gruppe.append(marke);
+  ziel.classList.add("ankommend");
+  const lauf = marke.animate([{ transform: `translate(${m.von.x - nach.x}px, ${m.von.y - nach.y}px)`, width: `${m.von.b}px` },
+    { transform: "none", width: `${nach.b}px` }], { duration: REITER_DAUER, easing: "cubic-bezier(0.3, 1.4, 0.5, 1)" });
+  lauf.currentTime = vergangen;
+  const dieser = reiterLauf = { merker: m, ziel, nach, fertig: () => {
+    if (reiterLauf !== dieser) return;
+    reiterLauf = null;
+    marke.remove();
+    ziel.classList.remove("ankommend");
+  } };
+  const fertig = dieser.fertig;
+  lauf.finished.then(fertig, fertig);
+}
+// Nach dem Zeichnen: Der Aufrufer hängt die Gruppe erst nach dieser Funktion in die Seite, deshalb im nächsten Mikroschritt.
+const reiterSpaeter = (gruppe) => { if (reiterMerker) queueMicrotask(() => reiterGleiten(gruppe)); return gruppe; };
+
+// Woche → Tag: Ein leerer Rahmen wächst aus der Zeile und gibt den Tag frei. Tag → Woche: Er schrumpft auf die Zeile zurück.
+const TAG_FLAECHE = ".handy-wischflaeche, .mit-kalender > :last-child";
+function tagWechselMerken(link, ziel) {
+  tagMerker = null;
+  const zeile = link?.closest(".handy-wochenzeile, .woche > .tag");
+  const flaeche = zeile || inhalt.querySelector(TAG_FLAECHE);
+  if (flaeche) tagMerker = { ziel, auf: Boolean(zeile), von: flaeche.getBoundingClientRect(), zeit: Date.now() };
+}
+function tagWechselHolen(auf) {
+  const m = tagMerker;
+  if (!m || m.ziel !== location.hash || m.auf !== auf) return null;  // gehört zu einer anderen Ansicht; der nächste Klick ersetzt den Merker
+  tagMerker = null;
+  return Date.now() - m.zeit > BEWEGUNG_FRIST ? null : m.von;
+}
+// Der Rahmen liegt ohne Klickziel über der Ansicht. Der Inhalt darunter steht sofort an seinem Platz und ist bedienbar.
+// Er gehört nur zu dieser Ansicht: Beim nächsten Wechsel verschwindet er sofort, statt über der neuen Ansicht zu Ende zu laufen.
+const rahmenBeenden = () => { for (const rahmen of document.querySelectorAll(".tag-rahmen")) rahmen.remove(); };
+window.addEventListener("hashchange", rahmenBeenden);
+function rahmenBewegen(von, nach, schluss) {
+  const rahmen = el("div", { class: "tag-rahmen", "aria-hidden": "true" });
+  if (!rahmen.animate) return;
+  document.body.append(rahmen);
+  const lage = (q) => ({ left: `${q.left}px`, top: `${q.top}px`, width: `${q.width}px`, height: `${Math.max(0, Math.min(q.height, document.documentElement.clientHeight - q.top))}px` });
+  const lauf = rahmen.animate([{ ...lage(von), opacity: 0.9 }, { ...lage(nach), opacity: schluss, offset: 0.75 }, { ...lage(nach), opacity: 0 }],
+    { duration: 320, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
+  const fertig = () => rahmen.remove();
+  lauf.finished.then(fertig, fertig);
+}
+// Eine neue Ansicht beginnt oben: Gescrollt wird erst nach dem Zeichnen, deshalb wird das Ziel im nächsten Mikroschritt gemessen.
+function tagAufklappen() {
+  const von = tagWechselHolen(true), flaeche = von && inhalt.querySelector(TAG_FLAECHE);
+  if (!flaeche?.animate) return;
+  if (wenigBewegung.matches) { flaeche.animate([{ opacity: 0 }, { opacity: 1 }], 140); return; }
+  queueMicrotask(() => { if (flaeche.isConnected) rahmenBewegen(von, flaeche.getBoundingClientRect(), 0.35); });  // wird beim Wachsen durchsichtig und gibt den Tag frei
+}
+function tagZuklappen(datum) {
+  const von = tagWechselHolen(false);
+  const zeile = von && inhalt.querySelector(`:is(.handy-wochenzeile, .woche > .tag) a[href="#/tag/${datum}"]`)?.closest("li");
+  if (!zeile?.animate) return;
+  if (wenigBewegung.matches) { inhalt.querySelector(TAG_FLAECHE)?.animate([{ opacity: 0 }, { opacity: 1 }], 140); return; }
+  queueMicrotask(() => {
+    if (!zeile.isConnected) return;
+    const r = zeile.getBoundingClientRect(), unten = hatFlaeche(handyNav) ? handyNav.getBoundingClientRect().top : document.documentElement.clientHeight;
+    if (Math.min(r.bottom, unten) - Math.max(r.top, 0) >= 24) rahmenBewegen(von, r, 0.9);  // sonst liegt die Zeile außerhalb des Bildes
+  });
+}
+document.addEventListener("click", (ereignis) => {
+  if (ereignis.defaultPrevented || ereignis.button || ereignis.ctrlKey || ereignis.metaKey || ereignis.shiftKey) return;
+  const link = ereignis.target.closest?.("a[href^='#/']");
+  if (!link) return;
+  const gruppe = link.closest(REITER_GRUPPEN);
+  if (gruppe) reiterMerken(gruppe); else reiterMerker = null;
+  const ziel = link.getAttribute("href");
+  tagMerker = null;
+  if (link.closest(".handy-wochenzeile, .woche > .tag") || (gruppe && ziel.startsWith("#/woche/") && ["heute", "tag"].includes(zustand.ansicht?.ansicht))) {
+    tagWechselMerken(link, ziel);
+  }
+});
+
+// Am Handy lassen sich Fenster am Kopf nach unten wegziehen. Das schließt wie Escape: Ein Fenster, das gerade etwas speichert, bleibt offen.
+function dialogWegziehen(dialog) {
+  let zug = null;
+  const loslassen = () => { dialog.classList.remove("gezogen"); dialog.style.removeProperty("translate"); };
+  dialog.addEventListener("pointerdown", (e) => {
+    if (zug || !e.isPrimary || e.button || !handyBreite.matches || zustand.rolle === "familie" || !e.target.closest(".dialog-head") || e.target.closest("button, a, input")) return;
+    zug = { id: e.pointerId, y: e.clientY, zeit: e.timeStamp };
+    dialog.setPointerCapture(e.pointerId);
+  });
+  dialog.addEventListener("pointermove", (e) => {
+    if (!zug || e.pointerId !== zug.id || wenigBewegung.matches) return;
+    dialog.classList.add("gezogen");  // folgt dem Finger ohne Übergang
+    dialog.style.translate = `0 ${Math.max(0, e.clientY - zug.y)}px`;
+  });
+  const ende = (e) => {
+    if (!zug || e.pointerId !== zug.id) return;
+    const weg = e.clientY - zug.y, tempo = weg / Math.max(1, e.timeStamp - zug.zeit);
+    zug = null;
+    if (e.type === "pointerup" && dialog.open && (weg > 110 || (weg > 30 && tempo > 0.5))) dialogAbbrechen(dialog);
+    loslassen();  // geschlossen gleitet es von hier aus hinaus, offen zurück an seinen Platz
+  };
+  dialog.addEventListener("pointerup", ende);
+  dialog.addEventListener("pointercancel", ende);
+  dialog.addEventListener("close", () => { zug = null; loslassen(); });
+}
+
 // Einheitliche Unter-Reiter für alle Bereiche: immer oben links, gleiche Form, springt nicht.
 function unterReiter(beschriftung, eintraege, aktiv) {
-  return el("nav", { class: "unter-reiter", "aria-label": beschriftung },
+  return reiterSpaeter(el("nav", { class: "unter-reiter", "aria-label": beschriftung },
     eintraege.map(([wert, text, href]) => el("a", { href, class: "umschalter-option",
-      "aria-current": aktiv === wert ? "page" : null }, text)));
+      "aria-current": aktiv === wert ? "page" : null }, text))));
 }
 
 function ansichtUmschalter(aktiv, datum, heute) {
@@ -1988,7 +2136,12 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
     [false, true].map((istWoche) => el("label", {}, el("input", {
       class: "visually-hidden", type: "radio", name: "handy-ansicht", checked: istWoche === woche,
       "data-fokus": istWoche ? "handy-woche" : "handy-tag",
-      onchange: () => { location.hash = istWoche ? `#/woche/${datum}` : tagPfad(datum, heute); },
+      onchange: (ereignis) => {
+        reiterMerkenVorher(ereignis.target);
+        const ziel = istWoche ? `#/woche/${datum}` : tagPfad(datum, heute);
+        if (istWoche) tagWechselMerken(null, ziel); else tagMerker = null;
+        location.hash = ziel;
+      },
     }), el("span", {}, istWoche ? "Woche" : "Tag"))));
   // In der Woche ergänzen Pfeile am Datum die Wischgeste. Eine untere Leiste gibt es nur für Tage.
   const wochenPfeil = (richtung, name) => {
@@ -2002,7 +2155,7 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
     woche ? wochenPfeil(-1, "Vorige Woche") : null, oeffnen, woche ? wochenPfeil(1, "Nächste Woche") : null,
     el("button", { class: "ghost handy-heute", type: "button", "data-fokus": "heute-link",
       "aria-current": datum === heute ? "date" : null, onclick: () => waehlen(heute) }, "Heute"),
-    mitUmschalter ? umschalter : null,
+    mitUmschalter ? reiterSpaeter(umschalter) : null,
     el("span", { id: "handy-datum-hilfe", hidden: true }, "Monatskalender"));
   if (!fest) standPlatzieren(kopf);
   if (!fest) wischHinweis(oeffnen, wischEinflugHolen());  // nach einem Wischen leuchtet das neue Datum kurz auf
@@ -2423,6 +2576,7 @@ function zeichneTag(route, daten, offline) {
     const datum = handyDatum(tag.datum, daten.heute, false, offline);
     const tagInhalt = el("div", { class: "handy-tag" }, meinTag(tag, offline, true), haupt);
     inhalt.replaceChildren(datum.kopf, datum.monat, datumWischflaeche(tagInhalt, tag.datum, springen), datum.leiste);
+    tagAufklappen();
     return;
   }
   const morgen = abholKarte(daten.morgen, offline, true, familientablet);
@@ -2435,6 +2589,7 @@ function zeichneTag(route, daten, offline) {
   const kalender = persoenlich ? handyDatum(tag.datum, daten.heute, false, offline, { umschalter: false, fest: true }) : null;
   inhalt.replaceChildren(kopfzeile(ansichtUmschalter("tag", tag.datum, daten.heute), kopf),
     kalender ? mitKalenderSpalte(kalender.monat, inhaltTag) : datumWischflaeche(inhaltTag, tag.datum, springen));
+  tagAufklappen();
 }
 
 // Einzeilige Kopfzeile am PC und Tablet: Tag/Woche, Datum und Titel nebeneinander (bricht bei wenig Platz um).
@@ -2508,6 +2663,7 @@ function zeichneWoche(route, daten, offline) {
       // Die Liste sitzt in einer eigenen Wischfläche, die bis zur unteren Leiste reicht; die Karte selbst bleibt so hoch wie ihr Inhalt.
       datumWischflaeche(el("div", {}, liste, kalenderHinweis ? el("div", { class: "handy-wochenhinweis" }, kalenderHinweis) : null),
         auswahl, springen, true)].filter(Boolean));
+    tagZuklappen(auswahl);
     return;
   }
   const wochenInhalt = el("div", { class: "wochen-inhalt" }, ...[
@@ -2517,6 +2673,7 @@ function zeichneWoche(route, daten, offline) {
   const kalender = persoenlicheAnsicht() ? handyDatum(auswahl, daten.heute, true, offline, { umschalter: false, fest: true }) : null;
   inhalt.replaceChildren(kopfzeile(ansichtUmschalter("woche", auswahl, daten.heute), wochenKopf("Woche", daten, zusammenfassung, "woche")),
     kalender ? mitKalenderSpalte(kalender.monat, wochenInhalt) : datumWischflaeche(wochenInhalt, auswahl, springen, true));
+  tagZuklappen(auswahl);
 }
 
 // ---------- Essen ----------
@@ -3134,6 +3291,7 @@ function dialogHolen(id) {
   if (!dialog) {
     dialog = el("dialog", { id, "aria-labelledby": `${id}-titel` });
     dialogAussenSchliesst(dialog);
+    dialogWegziehen(dialog);
     document.body.append(dialog);
   }
   return dialog;
@@ -3157,10 +3315,13 @@ function dialogAussenSchliesst(dialog) {
   dialog.addEventListener("click", (ereignis) => {
     if (!begannAussen || !aussen(ereignis)) return;
     begannAussen = false;
-    const abbruch = new Event("cancel", { cancelable: true });
-    dialog.dispatchEvent(abbruch);
-    if (!abbruch.defaultPrevented) dialog.close();
+    dialogAbbrechen(dialog);
   });
+}
+function dialogAbbrechen(dialog) {
+  const abbruch = new Event("cancel", { cancelable: true });
+  dialog.dispatchEvent(abbruch);
+  if (!abbruch.defaultPrevented) dialog.close();
 }
 
 // Jede Öffnung des Tagesdialogs hat eine Nummer; Antworten für eine frühere Öffnung werden verworfen.
@@ -3563,14 +3724,17 @@ function menueEinpassen(huelle, menue) {
   menue.style.right = "";
   const rand = 8;
   const rahmen = huelle.closest("dialog")?.getBoundingClientRect() || { left: 0, right: document.documentElement.clientWidth };
-  const r = menue.getBoundingClientRect();
   const h = huelle.getBoundingClientRect();
+  // Layoutmaße statt getBoundingClientRect: Das Menü wächst gerade erst auf seine volle Größe.
+  const links = () => h.left + menue.offsetLeft;
+  const r = { left: links(), right: links() + menue.offsetWidth };
   if (r.left < rahmen.left + rand) {
     menue.style.right = "auto";
     menue.style.left = `${rahmen.left + rand - h.left}px`;
   } else if (r.right > rahmen.right - rand) {
     menue.style.right = `${h.right - (rahmen.right - rand)}px`;
   }
+  menue.style.setProperty("--ursprung", `${h.left + h.width / 2 - links()}px`);  // wächst aus der Mitte des Knopfs
 }
 document.addEventListener("click", (ereignis) => {
   for (const m of document.querySelectorAll(".menue")) {
@@ -4351,7 +4515,7 @@ async function zeichneFamilie(r) {
     el("div", { class: `familie-layout${auswahl ? " mit-detail" : ""}` }, familieListe(geladen, auswahl), detail)].filter(Boolean));
   // Geöffneter Eintrag: Tastatur und Vorleseprogramm landen gleich bei ihm, nicht am Anfang des Hauptbereichs.
   // Am PC stehen Liste und Eintrag nebeneinander: Die Seite bleibt, wo sie war. Auf dem Handy ersetzt der Eintrag die Liste (neue Seite).
-  const listeSichtbar = !stehtSchon ? false : inhalt.querySelector(".familie-liste")?.checkVisibility() === true;
+  const listeSichtbar = !stehtSchon ? false : hatFlaeche(inhalt.querySelector(".familie-liste"));
   if (listeSichtbar) window.scrollTo(0, hoehe);
   if (auswahl && [inhalt, document.body].includes(document.activeElement)) detail.querySelector("#detail-titel")?.focus({ preventScroll: listeSichtbar });
 }
@@ -5340,7 +5504,7 @@ for (const knopf of document.querySelectorAll("[data-schliessen]")) {
 // Fenster (Wunsch des Nutzers vom 07.12. und 08.12.2026): kleines Kreuz statt „Schließen“, ein Tipp neben das Fenster schließt es auch.
 for (const kreuz of document.querySelectorAll(".dialog-kreuz")) kreuz.append(icon("schliessen"));
 const essenDialog = document.getElementById("essen-dialog");
-if (essenDialog) dialogAussenSchliesst(essenDialog);
+if (essenDialog) { dialogAussenSchliesst(essenDialog); dialogWegziehen(essenDialog); }
 
 let essenDetailsAnsicht = null;  // {kind, datum} des offenen Detailfensters
 function essenDetailsAuffrischen() {

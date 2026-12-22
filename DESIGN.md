@@ -114,6 +114,19 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
 - Auf dem Handy stehen Tage und Formulare untereinander. Am Tablet können Tagesablauf und offene Punkte nebeneinander stehen. Die Woche nutzt auf ausreichend breiten Geräten bis zu sieben Spalten (mit fester Kalenderspalte am persönlichen PC höchstens vier). Fokus, lesbare Kontraste und berührbare Schaltflächen sind Teil der Abnahme.
 - Alle Status müssen vorkommen können, auch offline, veraltet, keine Bestellungen, Termin ausgefallen, Aktion geplant, fehlgeschlagen oder bestätigt. Kalender, Push und MensaMax haben jeweils einen eigenen Ergebnisstatus. Auf einem gemeinsam genutzten Gerät bleibt der Anlass privater Termine neutral.
 
+### Bewegungen
+
+Kurz (unter einer halben Sekunde) und nur nach einer Bedienung (Entscheidung des Nutzers vom 22.12.2026):
+
+- Die Markierung eines Reiters, des Umschalters Tag/Woche und der unteren Navigation gleitet zum gewählten Eintrag.
+- Das Menü am Termin wächst aus seinem Knopf „⋯“.
+- Ein Tag klappt aus seiner Zeile in der Woche auf: Ein leerer Rahmen wächst über die Ansicht und gibt sie frei. Zurück zur Woche schrumpft er auf diese Zeile, sofern sie im Bild ist.
+- Fenster kommen am Handy als Blatt von unten; am Kopf nach unten wegziehen schließt sie wie Escape. Am PC und am Küchentablet bleiben sie in der Mitte, am Küchentablet auch bei schmaler Breite.
+
+Eine neue Ansicht steht sofort an ihrem Platz und ist bedienbar, die Bewegung liegt ohne Klickziel darüber. Menüs und Fenster bewegen sich selbst, haben aber sofort
+den Fokus und reagieren auf Escape. Fehlt einem Browser eine Funktion für Bewegungen, entfällt nur die Bewegung. Automatisches Aktualisieren bewegt nichts. „Bewegung reduzieren“ lässt höchstens
+Überblenden übrig. Vibriert wird nie. Die Bewegungen beim Bestellen (Häkchen, Beträge, Fortschritt) kommen mit dem Bestellkern aus LunchLoop.
+
 ## Gestaltungswerte
 
 Verbindliche Werte für die Web-App (`homebase/static/app.css`). Farben sind als Paar „hell / dunkel“
