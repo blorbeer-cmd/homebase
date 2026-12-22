@@ -13,6 +13,7 @@ und `docs/anleitungen/homebase-echte-daten.md`. Hier steht, was homebase dafür 
 | `HOMEBASE_DATEN` | `/daten/familie.json` | Familiendatei mit der Zuordnung der Quellen (im Datenordner, nie im Repo) |
 | `HOMEBASE_GEHEIMORDNER` | `/geheim` | Zugangsdaten (MensaMax-Kennwörter, Google-Zugang) auf dem eigenen Datenträger |
 | `HOMEBASE_BUCHEN` | `aus` | Bestellen und Abbestellen bei echtem MensaMax; bleibt aus, bis Bastian es selbst einschaltet |
+| `HOMEBASE_ESSEN_NEU` | `aus` | Neue Essen-Ansicht für mehrere Tage und Wochen unter Organisieren → Essen (`ein`/`aus`). Ändert weder Rechte noch `HOMEBASE_BUCHEN`; `aus` und Neustart zeigt wieder die bisherige Ansicht |
 
 ## Startregel statt „nur localhost“
 

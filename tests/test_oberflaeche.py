@@ -178,7 +178,7 @@ class OberflaecheA6(unittest.TestCase):
         for breite in (1366, 390):
             with self.subTest(breite=breite):
                 seite = self.persoenliche_handyseite(breite=breite, hoehe=1000, roh_aendern=ohne_abholung)
-                seite.evaluate("location.hash = '#/tag/2026-12-01'")
+                ansicht_oeffnen(seite, "#/tag/2026-12-01")  # „Heute“ hat dieselbe Überschrift: auf die Ansicht warten, nicht auf sie
                 seite.locator("#aufgaben-titel").wait_for()
                 aufgaben = seite.locator(".mein-tag")
                 abholung = aufgaben.locator(".hinweis", has_text="Abholung offen")
@@ -538,7 +538,7 @@ class OberflaecheA6(unittest.TestCase):
         seite = self.persoenliche_handyseite(breite=320)
         for pfad, wurzel in (("#/organisieren/ausnahmen/neu", "form .zeitraum-monat"), ("#/organisieren/essen/zeitraum", ".zeitraum-monat")):
             with self.subTest(pfad=pfad):
-                seite.evaluate("p => { location.hash = p; }", pfad)
+                ansicht_oeffnen(seite, pfad)  # erst messen, wenn die Ansicht steht: Die vorige hat auch einen Kalender
                 tag = seite.locator(f"{wurzel} .handy-datum").first
                 tag.wait_for()
                 box = tag.bounding_box()

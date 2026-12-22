@@ -1,0 +1,71 @@
+# Bestelloberfläche von LunchLoop und homebase
+
+Tafel, Auswahl, Vorschau, Ergebnis und Zwölf-Wochen-Übersicht als eigene Dateien (JavaScript-Module ohne Framework). LunchLoop pflegt sie,
+homebase übernimmt sie ab Paket 5 als byte-gleiche Kopie ([Plan](../../../docs/bestellkern-abgleich.md), Abschnitte 5.6 und 5.9). Sie gehört
+zum Stand des Bestellkerns: Jede Änderung hier erhöht `lunchloop/bestellkern/VERSION` und steht in `AENDERUNGEN.md`.
+
+Regeln für diesen Ordner:
+
+- Kein Import von außerhalb. Alles, was die App beisteuert, kommt über `einrichten()`.
+- Kein App-Name, keine Seitennamen der App und kein Wort für den Betreuungstag in sichtbaren Texten; dafür gibt es die Angaben unten.
+- Entschieden wird auf dem Server. Die Oberfläche zeigt an, fragt nach und sendet nur, was in der Vorschau bestätigt wurde.
+- Inhalte aus der API werden als Text eingesetzt, nie als HTML.
+
+## Einbinden
+
+Die App lädt `index.js` (als Modul oder mit `import()`) und `bestellung.css` und braucht auf der Seite:
+
+- ein Element mit der Klasse `bestellung`, darin die Bestellansicht und die beiden Fenster `<dialog id="fenster" aria-labelledby="fenster-titel">`
+  und `<dialog id="kalender" class="kalender" aria-labelledby="kalender-titel">`,
+- ein Element `#banner`: Hinweise auf fertige Aufträge erscheinen direkt dahinter.
+
+Beim Start ruft sie einmal `einrichten({...})` auf. Fehlt eine Angabe oder ist eine unbekannt, bricht der Aufruf mit einer Meldung ab.
+
+| Angabe | Bedeutung | LunchLoop |
+|---|---|---|
+| `name` | Name der App in Texten | „LunchLoop“ |
+| `tag` | Wort für einen Tag mit Betreuung, Mehrzahl mit „e“ | „Kita-Tag“ |
+| `fristVon` | wessen Bestellfrist gilt | „der Kita“ |
+| `leer` | Text, solange kein Kind eingerichtet ist | Verweis auf „Kinder“ |
+| `spaeter` | wo ein noch offener Ausgang später steht | „LunchLoop später unter „Meldungen“ ansehen“ |
+| `menuewahl` | Menü je Tag wählbar? | `true` (homebase: `false`) |
+| `api(methode, pfad, inhalt)` | Anfrage an den Dienst, liefert `{ok, status, daten}` und wirft nie; `status` 0 heißt „keine eindeutige Antwort“, bei Fehlern steht der Text in `daten.fehler` | `fetch("/api/" + pfad)` |
+| `statusLaden()` | holt den Stand der App, gibt ihn an `statusUebernehmen()` und liefert, ob das gelang | `GET status` |
+| `neuLaden()` | baut die sichtbare Ansicht neu auf | Router |
+| `sichtbar()` | zeigt die App gerade die Bestellansicht? | Adresse `#/woche` |
+
+Reihenfolge beim Start: `einrichten()`, dann den Status laden und mit `statusUebernehmen(daten)` übergeben, dann `ansicht(ziel)`. Die Ansicht braucht
+aus dem Status das heutige Datum (`jetzt`, ISO-Zeit in Europe/Berlin). Fehlt es, ruft sie selbst `statusLaden()` auf; gelingt auch das nicht, zeigt sie
+eine Meldung mit „Erneut laden“ statt der Tafel.
+
+Nach jeder Statusabfrage ruft die App `statusUebernehmen(daten)` auf (ohne gültige Antwort mit `null`). In regelmäßigen Abständen und nach dem Schließen
+von `#fenster` folgt `ansichtAbgleichen(ok)`, solange die Bestellansicht sichtbar ist. Eine eigene Sperre braucht die App dafür nicht: Unter einem offenen
+Fenster, Formular oder Kalender baut die Funktion nichts neu auf und holt es beim nächsten Aufruf nach. Ist `ok` falsch, zeigt sie immer „Stand unbekannt“.
+Deshalb muss das Versprechen von `neuLaden()` erst enden, wenn die Ansicht aufgebaut ist.
+
+**Ohne Menüwahl** (`menuewahl: false`) gibt es keine Auswahl je Tag, und es wird nie ein Menü gesendet: Bestellt wird das Standardmenü. Ein anders
+bestelltes Menü und die Kürzel in der Übersicht werden trotzdem angezeigt. Der Server der App muss ein Menü je Tag zusätzlich selbst ablehnen
+(`MENUEWAHL = False` in der Steuerung des Bestellkerns).
+
+**Planhinweis:** Liefert die App an einem Tag der Übersicht das Feld `planhinweis` (Text), steht er in der Zelle des Kindes. Hat an
+einem Tag kein Kind Betreuung (z. B. Schließtag), bekommt der Tag dafür eine eigene Zeile ohne Kästchen. Ein Hinweis ändert nichts daran, was sich bestellen
+lässt. LunchLoop nutzt das Feld nicht. Die App liefert nur Hinweise, die die angemeldete Person sehen darf.
+
+## Pfade der API
+
+`GET uebersicht`, `POST vorschau`, `POST bestellen`, `POST bestellen/beides`, `POST bestellen/abbrechen`, `GET auftrag/<Kennung>`,
+`GET fortschritt/<Kennung>`, `GET abruf`, `POST abruf`, `POST abschluesse/quittieren`. Ein- und Ausgaben entsprechen dem Bestellkern
+(`steuerung.Bestellsteuerung`). Heißen die Pfade in einer App anders, übersetzt ihre `api`-Funktion.
+
+Aus dem Status liest die Oberfläche `jetzt`, `abrufbar_bis`, `max_essen`, `abruf` und `abschluesse`.
+
+## CSS-Variablen der App
+
+Farben für hell und dunkel, Schriftgrößen, Abstände und Maße kommen aus der App. `bestellung.css` braucht:
+
+- Flächen und Text: `--paper`, `--sheet`, `--ink`, `--muted-ink`, `--edge`, `--field-edge`, `--scrim`, `--schatten`
+- Hauptfarbe: `--plum`, `--on-plum`, `--lilac`
+- Zustände: `--mint`, `--pine`, `--apricot`, `--alert`, `--rose`, `--berry`, `--stone`, `--stone-ink`, `--sky`, `--sky-ink`, `--sq-rand`
+- Schrift und Maße: `--text-s`, `--text-m`, `--text-l`, `--text-xl`, `--space-1` bis `--space-5`, `--radius-s`, `--radius-m`, `--touch`, `--knopf`
+
+Die Schriftart erbt die Oberfläche von der App.

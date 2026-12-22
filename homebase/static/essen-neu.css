@@ -1,0 +1,44 @@
+/* Neue Essen-Ansicht (essen-neu.js): Einbettung der gemeinsamen Bestelloberfläche in homebase. Wird nach app.css und bestellung/bestellung.css geladen. */
+
+/* homebase benutzt einige Klassennamen selbst (app.css). In der Bestelloberfläche gelten nur deren eigene Regeln. */
+.bestellung .woche { grid-template-columns: minmax(0, 1fr); }
+.bestellung span.guthaben { display: inline; }
+.bestellung label { font-weight: inherit; }
+.bestellung .kuerzel { cursor: inherit; }
+.bestellung .kuerzel.klein { min-height: 0; padding: 0; }
+/* Schmale Handys: „Nächste Woche“ und das Datum darunter brauchen drei Zeilen und würden in fester Höhe abgeschnitten. */
+.bestellung .wochenwahl { height: auto; min-height: var(--touch); }
+/* Handy: Der Tabellenkopf reicht wie die Zeilen bis zum rechten Rand. */
+@media (max-width: 560px) { .bestellung .tafel thead { display: block; } }
+
+.essen-neu-kopf { display: grid; justify-items: start; gap: var(--space-3); }
+.essen-neu-kopf > * { margin-bottom: var(--space-3); }
+#essen-neu-hinweis:not([hidden]) { display: grid; justify-items: start; gap: var(--space-2); }
+#essen-neu-hinweis { padding: var(--space-3) var(--space-4); border-radius: var(--radius-s); background: var(--lilac); color: var(--ink); }
+#essen-neu-lesen { margin-bottom: var(--space-3); }
+#essen-neu { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+.mehrere-tage { margin-top: var(--space-3); }
+.mehrere-tage a { display: inline-flex; align-items: center; min-height: var(--touch); font-weight: 600; }
+
+/* Ohne eingeschaltetes Buchen gibt es nichts anzuhaken und keine Aktion (der Server lehnt sie ohnehin ab). */
+#essen-neu.nur-lesen :is(.aktionen, .gruppenwahl, .tag-wahl input, .aufgabe-knoepfe) { display: none; }
+
+/* Der Tag, von dem aus die Ansicht geöffnet wurde: kurz hervorgehoben, nur mit Farbe, ohne Bewegung. */
+#essen-neu tr > * { transition: background-color 0.6s; }
+#essen-neu tr.ziel-tag > * { background-color: var(--lilac); }
+
+/* Hinweis auf einen fertigen Auftrag: steht unter dem Banner, außerhalb der Bestelloberfläche. */
+#ergebnis-hinweis .banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); }
+#ergebnis-hinweis .knopf { min-height: var(--touch); padding: 0 var(--space-4); border: 1px solid currentColor; border-radius: var(--radius-s);
+  background: var(--sheet); font-weight: 600; cursor: pointer; }
+
+/* Ohne Verbindung sind Bestellen und Abbestellen gesperrt; den Grund nennt das Banner als Text. */
+#essen-neu .auswahl-knoepfe[inert] { opacity: 0.5; }
+
+/* Handy: Wie alle Fenster von homebase (app.css, „Bewegungen“) stehen auch Vorschau und Kalender als Blatt am unteren Rand, über die ganze Breite.
+   Am Küchentablet bleiben sie in der Mitte. */
+@media (max-width: 759px) {
+  body:not(.geraetezugang) .bestellung dialog { width: 100%; max-width: 100%; border-width: 1px 0 0; border-radius: 22px 22px 0 0; }
+  body:not(.geraetezugang) .bestellung dialog :is(.kopf, #abwahl-frage > h2) { position: relative; padding-top: var(--space-2); touch-action: none; user-select: none; }
+  body:not(.geraetezugang) .bestellung dialog :is(.kopf, #abwahl-frage > h2)::before { content: ""; position: absolute; top: -8px; left: calc(50% - 22px); width: 44px; height: 5px; border-radius: 999px; background: var(--field-edge); }
+}

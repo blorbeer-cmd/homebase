@@ -38,6 +38,8 @@ nachts und auf Knopfdruck (`DEVELOPMENT_GUIDELINES.md`, Abschnitt 4).
   (Paket 3; nie hier ändern, Stand in `scripts/kern_stand.json`; Ablauf `kern-neuere.yml` meldet wöchentlich neuere Tags). `homebase/buchen.py`, `automatik.py`, `mensamax_sim.py`,
   `bestandsvergleich.py`, `quellen/mensamax.py` und `quellen/seitencheck.py` sind Weiterleitungen auf den Kern; die Steuerung der
   Aufträge erbt `server.Zustand` von `bestellkern.steuerung.Bestellsteuerung`
+- `homebase/static/bestellung/`: gemeinsame Bestelloberfläche, Teil derselben byte-gleichen Kopie (nie hier ändern).
+  `homebase/static/essen-neu.js`, `essen-neu.css`: Anbindung der neuen Essen-Ansicht (Schalter `HOMEBASE_ESSEN_NEU`, standardmäßig aus)
 - `homebase/buchen.py`, `docs/mensamax-buchen.md`: Bestellen und Abbestellen bei echtem MensaMax (Schalter
   `HOMEBASE_BUCHEN`, standardmäßig aus)
 - `homebase/automatik.py`: automatisch bestellen einmal je Woche (Profil → Einstellungen, standardmäßig aus, wirkt nur mit

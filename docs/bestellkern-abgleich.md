@@ -286,6 +286,23 @@ in diesem Paket nur diese Dokumentation. Abweichungen und Ergänzungen zum Plan 
 | Freigabe des Kerns über Tags | Die Oberfläche gehört zum selben Stand (`VERSION` 1.3.0, Tag `kern-v1.3.0` nach dem Merge) | Server und Oberfläche passen so immer zusammen. `scripts/kern_abgleich.py` in homebase nimmt den Ordner in Paket 5 auf. |
 | – | `lunchloop/static/pruefzugang.js` | Die vorhandenen Browsertests rufen Funktionen der Seite direkt auf. Module machen sie nicht mehr von selbst sichtbar; diese Datei gibt genau die benötigten frei. Sie gehört nicht zum gemeinsamen Ordner. |
 
+### 5.10 Stand nach Paket 5 (neue Essen-Ansicht in homebase, Kern 1.3.0)
+
+homebase übernimmt den Kern `kern-v1.3.0` samt `homebase/static/bestellung/` als byte-gleiche Kopie (`scripts/kern_abgleich.py` prüft beides). Die neue
+Ansicht erscheint nur mit `HOMEBASE_ESSEN_NEU=ein` und nur mit echten Daten; ohne den Schalter lädt die Seite nichts davon. `homebase/static/essen-neu.js`
+verbindet sie mit homebase, `essen-neu.css` hebt Regeln auf, die über gleiche Klassennamen aus `app.css` hineinwirken. Beide Ansichten lesen denselben
+Bestand und bestellen über dieselbe Steuerung, der Schalter lässt sich deshalb jederzeit umlegen. In LunchLoop ändert sich nichts.
+
+| Plan | Umsetzung | Grund |
+|---|---|---|
+| Planhinweise je Rolle | ein Text für alle Rollen, nie mit Grund (Schließtag, „Krank“, „Keine Betreuung“, „Isst nicht mit“, „Betreuungszeit prüfen“, „Bringen klären“, „Abholung klären“) | Was keine Rolle in der Bestellansicht sieht, kann dort auch nicht versehentlich erscheinen. |
+| Neue Ansicht hinter dem Schalter | im Beispielbetrieb bleibt die bisherige Ansicht | Die Steuerung des Kerns bestellt nur über MensaMax; der Beispielbetrieb hat einen eigenen Simulator. |
+| Bestellen einzelner Tage | das Essensfenster in Übersicht und Tag bleibt, neu mit „Mehrere Tage bestellen oder abbestellen“ und Rücksprung an dieselbe Stelle | Ein einzelner Tag braucht keine Mehrtagesansicht. |
+| Ausnahme speichern | „Abbestellung prüfen“ hakt die betroffenen Tage an und sendet nichts; sind schon Tage ausgewählt, entscheidet eine Rückfrage | Eine Auswahl wird weder unbemerkt ersetzt noch vermischt. |
+| Einziger Einstieg `index.js` | `essen-neu.js` lädt zusätzlich `vorschau.js` | `index.js` lädt die Vorschau in 1.3.0 nicht selbst; in LunchLoop kommt sie über `pruefzugang.js` mit. Behebung im Kern vorgesehen, danach entfällt die Zeile. |
+
+Offen bis zum Abschluss (Paket 6): Erprobung durch den Nutzer mit eingeschaltetem Schalter, danach entfallen alte Ansicht und Schalter.
+
 ## 6. Offene Punkte für den Nutzer
 
 - Name des Kernordners (`bestellkern`) und Form der Freigabe (Tag `kern-vX.Y.Z`) bestätigen.

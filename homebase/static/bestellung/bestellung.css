@@ -1,0 +1,377 @@
+/* Gestaltung der gemeinsamen Bestelloberfläche von LunchLoop und homebase. Alle Regeln gelten nur innerhalb eines Elements mit der Klasse „bestellung“
+   (in LunchLoop der ganze body), damit sie die übrige App nicht verändern. :where() erhöht die Rangfolge nicht: Eine App kann jede Regel überschreiben, wenn
+   ihre Datei danach geladen wird. Farben, Schrift, Abstände und Maße liefert die App als CSS-Variablen (Liste in README.md); hier stehen keine eigenen
+   Farben (Ausnahme: der neutrale Schatten des Aktionsmenüs). */
+:where(.bestellung) {
+  *, *::before, *::after { box-sizing: border-box; }
+  .muted { color: var(--muted-ink); }
+  .small { font-size: var(--text-s); }
+  [hidden] { display: none !important; }
+  .symbol { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .nur-vorlesen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  h1, h2, h3, p { margin: 0; }
+  h1 { font-size: var(--text-xl); line-height: 1.15; letter-spacing: -0.02em; }
+  h2 { font-size: var(--text-l); font-weight: 650; }
+  h3 { font-size: var(--text-m); font-weight: 650; }
+  button, input, select { font: inherit; color: inherit; max-width: 100%; }
+  a { color: var(--plum); }
+  :focus-visible { outline: 3px solid var(--plum); outline-offset: 2px; }
+
+  /* --- Bausteine ---------------------------------------------------------------------------------------------------- */
+  .karte { background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m); padding: var(--space-4); display: grid; gap: var(--space-3); }
+  .zeile { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+  .zeile.getrennt { justify-content: space-between; }
+
+  .knopf { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--knopf); padding: 0 var(--space-4); border-radius: var(--radius-s); border: 1px solid var(--field-edge); background: var(--sheet); cursor: pointer; font-weight: 550; text-decoration: none; color: var(--ink); white-space: nowrap; }
+  .knopf::before { content: ""; position: absolute; inset: calc((var(--touch) - var(--knopf)) / -2) 0; }
+  .knopf.haupt { background: var(--plum); color: var(--on-plum); border-color: var(--plum); font-weight: 650; }
+  .knopf.gefahr { background: var(--rose); color: var(--berry); border-color: var(--berry); }
+  .knopf.leise { border-color: transparent; background: transparent; color: var(--plum); }
+  .knopf.symbolknopf { width: var(--knopf); padding: 0; }
+  .knopf:disabled { opacity: 0.55; cursor: not-allowed; }
+
+  .status { display: inline-flex; align-items: center; gap: var(--space-1); padding: 2px var(--space-2) 2px 6px; border-radius: 999px; font-size: var(--text-s); font-weight: 550; background: var(--stone); color: var(--stone-ink); white-space: nowrap; }
+  .status .symbol { width: 14px; height: 14px; stroke-width: 2.4; }
+  .status.bestellt { background: var(--mint); color: var(--pine); }
+  .status.unbekannt { background: var(--apricot); color: var(--alert); }
+  .status.nicht_bestellbar { background: transparent; color: var(--muted-ink); box-shadow: inset 0 0 0 1px var(--edge); }
+  .status.kein_angebot { background: transparent; color: var(--muted-ink); box-shadow: inset 0 0 0 1px var(--edge); }
+
+  /* --- Essen -------------------------------------------------------------------------------------------------------- */
+  .seitenkopf { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+  .seitenkopf h1 { margin-right: var(--space-2); }
+  .seitenkopf-rechts { margin-left: auto; display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; justify-content: flex-end; }
+  .wochenwahl { display: inline-flex; align-items: stretch; height: var(--touch); border: 1px solid var(--field-edge); border-radius: var(--radius-s); background: var(--sheet); overflow: hidden; }
+  .wochenwahl button { border: 0; background: none; width: var(--touch); display: grid; place-items: center; cursor: pointer; color: var(--ink); }
+  .wochenwahl button:hover { background: var(--lilac); }
+  .wochenwahl-mitte { display: grid; place-items: center; align-content: center; padding: 0 var(--space-4); min-width: 11rem; border-inline: 1px solid var(--edge); line-height: 1.15; text-align: center; }
+  .wochenwahl-mitte span { font-size: 0.75rem; color: var(--muted-ink); }
+
+  .aufgaben { background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m); }
+  .aufgabe { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--edge); }
+  .aufgabe:first-of-type { border-top: 0; }
+  .aufgabe-symbol { width: 36px; height: 36px; border-radius: var(--radius-s); display: grid; place-items: center; flex: none; background: var(--stone); color: var(--stone-ink); }
+  .aufgabe-symbol.essen { background: var(--lilac); color: var(--plum); }
+  .aufgabe-symbol.frage, .aufgabe-symbol.hinweis { background: var(--apricot); color: var(--alert); }
+  .aufgabe-text { display: grid; min-width: 0; }
+  .aufgabe-knoepfe { margin-left: auto; display: flex; gap: var(--space-2); }
+
+  .kuerzel { width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; font-weight: 700; font-size: 0.75rem; flex: none; }
+  .farbe-0 { background: var(--lilac); color: var(--plum); }
+  .farbe-1 { background: var(--sky); color: var(--sky-ink); }
+  .farbe-2 { background: var(--mint); color: var(--pine); }
+  .farbe-3 { background: var(--apricot); color: var(--alert); }
+
+  .woche { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  .woche-kopf { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+  .woche-kopf .filter { margin-left: auto; }
+  .filterzeile { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-2) var(--space-5); }
+  .chips.filter { align-items: center; gap: var(--space-1) var(--space-2); }
+  .chips-titel { font-size: var(--text-s); font-weight: 650; color: var(--muted-ink); margin-right: var(--space-1); }
+  .chips.filter .chip { min-height: 34px; padding: 0 var(--space-3); gap: var(--space-1); font-size: var(--text-s); }
+  .zellinhalt { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
+  /* Reihenfolge unabhängig vom Aufbau: Kästchen und Status, dann die Menüwahl, dann (nur bei abweichendem Gericht) Gericht mit Preis, zuletzt das bestellte Menü.
+     Das Gericht rückt neben die Menüwahl, wenn der Platz reicht, statt eine eigene Zeile zu belegen: Die Zeile wird nach einer Menüänderung nicht höher als die übrigen. */
+  .zellinhalt > .tag-wahl { order: 1; }
+  .zellinhalt > .menue-wahl { order: 2; min-width: 0; }
+  .zellinhalt > .gericht-zelle { order: 3; flex: 0 1 auto; min-width: 0; padding-left: 0; }
+  .zellinhalt > .menue-bestellt { order: 4; flex-basis: 100%; }
+  .aktionen { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+  .gruppenkasten, .tagzeile input { width: 1.25rem; height: 1.25rem; flex: none; margin: 0; accent-color: var(--plum); }
+  .gruppenwahl { position: relative; isolation: isolate; display: inline-flex; flex: none; width: 1.25rem; height: 1.25rem; cursor: pointer; }
+  .gruppenwahl::before { content: ""; position: absolute; inset: -12px; }
+  .gruppenwahl input { position: relative; z-index: 1; }
+  .tagzeile { display: flex; align-items: center; gap: var(--space-2); }
+  /* Jedes Gruppenkästchen hat 44 px Berührungsfläche (Label plus 12 px ringsum). Kopfzeilen (Spalte, Woche) sind hoch genug, dass die Ziele benachbarter Zeilen nie überlappen; die Tageszeilen bleiben kompakt. */
+  .spaltenkopf, .wochenkopf { min-height: 56px; align-content: center; }  /* 44 px Ziel plus 6 px Luft je Seite für das Tageskästchen der Nachbarzeile */
+  .tafel .wochenzeile th { background: var(--paper); border-top: 1px solid var(--field-edge); padding-block: var(--space-1); }
+  .wochenkopf { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
+  .tafel-rahmen.lang { max-height: min(70vh, 30rem); overflow: auto; }  /* gut eine Woche; die Übersicht darunter rückt nach oben */
+  .tafel-rahmen.lang thead th { position: sticky; top: 0; z-index: 3; }  /* über allen Kästchen der Zeilen, die darunter wegscrollen */
+  .tafel-rahmen.lang .tafel td, .tafel-rahmen.lang .tafel th { padding-block: var(--space-1); }
+  .zelle.aus, .tafel th.aus { opacity: 0.6; }
+  .tafel-rahmen { overflow-x: auto; background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m); }
+  .tafel-leer { padding: var(--space-3) 0; }
+  table { border-collapse: collapse; width: 100%; }
+  td, th { text-align: left; padding: var(--space-2); border-top: 1px solid var(--edge); }
+  .tafel { table-layout: fixed; }
+  .tafel th, .tafel td { padding: var(--space-2) var(--space-4); vertical-align: middle; }
+  .tafel thead th { border-top: 0; background: var(--paper); font-weight: 650; }
+  .tafel thead th:first-child { width: 34%; }
+  .tafel td, .tafel thead th + th { border-left: 1px solid var(--edge); }
+  .spaltenkopf { display: flex; align-items: center; gap: var(--space-2); }
+  .tagkopf { display: table-cell; font-weight: 400; }
+  .tagkopf .datum { display: block; font-weight: 650; }
+  .gericht-zeile { display: block; }
+  .zelle { cursor: pointer; }
+  .zelle.leer { cursor: default; text-align: left; }
+  .zelle.gewaehlt { background: var(--lilac); box-shadow: inset 0 0 0 2px var(--plum); }
+  .zelle.gewaehlt[data-status="bestellt"] { background: var(--rose); box-shadow: inset 0 0 0 2px var(--berry); }
+  .zelle.fest { cursor: default; }
+  .zellkind { display: none; }
+  .frist { display: inline-flex; align-items: center; gap: var(--space-1); }
+  .frist .symbol { width: 13px; height: 13px; }
+  .guthaben, .menue-kopf { display: block; }
+  .tag-wahl { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-height: var(--touch); cursor: pointer; }
+  .tag-wahl input { width: 1.25rem; height: 1.25rem; flex: none; accent-color: var(--plum); }
+  .gericht-zelle { flex-basis: 100%; padding-left: calc(1.25rem + var(--space-3)); }
+  tr.gleich .gericht-zelle { display: none; }
+  .plan-hinweis { display: block; color: var(--alert); font-weight: 650; white-space: pre-line; }  /* Text der App zu einem Tag, in LunchLoop nicht benutzt */
+  .zellinhalt > .plan-hinweis { order: 5; flex-basis: 100%; }
+  .menue-bestellt { display: block; padding-left: calc(1.25rem + var(--space-3)); color: var(--plum); font-weight: 650; }
+  .menue-wahl { margin: 0; }
+  .menue-chip { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 32px; max-width: 100%; padding: 0 var(--space-2); font: inherit; font-size: var(--text-s); color: var(--plum); background: transparent; border: 1px solid var(--edge); border-radius: var(--radius-s); cursor: pointer; }
+  .menue-chip:hover { background: var(--lilac); }
+  .menue-chip .menue-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .menue-chip .symbol { width: 14px; height: 14px; flex: none; }
+  .menue-liste { margin: 0 0 var(--space-3); padding: 0; border: 0; display: grid; gap: var(--space-1); min-width: 0; }
+  .menue-gericht { display: block; }
+  .menue-option { display: flex; gap: var(--space-2); align-items: flex-start; min-height: var(--touch); padding: var(--space-1) var(--space-2); cursor: pointer; border-radius: var(--radius-s); }
+  .menue-option:hover { background: var(--lilac); }
+  .menue-option input { width: 1.1rem; height: 1.1rem; margin-top: 3px; flex: none; accent-color: var(--plum); }
+
+  /* Übersicht der nächsten zwölf Wochen: ein Block je Woche, ein Quadrat je Tag und Kind (bestellte Tage zeigen das Menükürzel). */
+  .wochenbloecke { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.75rem, 1fr)); gap: var(--space-2); }
+  .wochenblock { display: grid; gap: var(--space-1); text-align: left; padding: var(--space-2); background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-s); min-width: 0; }
+  .wochenblock:hover { border-color: var(--field-edge); }
+  .wochenblock.zeigt { border-color: var(--plum); box-shadow: 0 0 0 2px var(--plum); background: var(--lilac); }
+  /* Der Kopf wechselt zur Woche, die Quadrate wählen Tage an oder ab; beides sind echte Knöpfe (Tastatur, Vorleser). */
+  .block-kopf { display: flex; flex-direction: column; gap: 0; white-space: nowrap; align-items: flex-start; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--radius-s); }
+  .block-kopf:hover strong { text-decoration: underline; }
+  .block-zeilen { display: grid; gap: var(--space-1); min-width: 0; }
+  .quadrate { display: flex; gap: 3px; align-items: center; min-width: 0; }
+  .kuerzel.klein { width: 18px; height: 18px; font-size: 0.6875rem; margin-right: 2px; }
+  .block-kopfzeile { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 2px var(--space-1); }
+  button.wochenwahl { display: grid; place-items: center; flex: none; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; font: inherit; color: inherit; }
+  button.wochenwahl:hover { background: var(--lilac); }
+  button.wochenwahl.starr { cursor: default; opacity: 0.45; }
+  .sq { flex: 1; min-width: 0; height: 24px; border-radius: 6px; display: grid; place-items: center; background: var(--sheet); box-shadow: inset 0 0 0 1.5px var(--sq-rand); position: relative; }
+  button.sq { padding: 0; border: 0; font: inherit; color: inherit; cursor: pointer; }
+  button.sq:hover:not(.starr) { filter: brightness(0.94); }
+  button.sq.starr { cursor: default; }
+  .block-kopf:focus-visible, button.sq:focus-visible, button.wochenwahl:focus-visible { outline: 2px solid var(--plum); outline-offset: 2px; }
+  /* Tablet und Handy (und Geräte mit Touch): Wochenblöcke in Fingergröße. Tagesquadrate und Wochenwahl sind mindestens 44 × 44 px, auch bei 320 px Breite
+     (Kürzel 16 px + fünf Quadrate à 44 px + Abstände passen in einen Block); breiter als zwei Blöcke je Zeile braucht es dafür nicht. */
+  @media (max-width: 52rem), (pointer: coarse) {
+    .wochenbloecke { grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 6px; }
+    .wochenblock { padding: 4px 6px; gap: 2px; }
+    .block-kopfzeile { flex-wrap: wrap; align-items: center; }
+    .block-kopf { flex-direction: row; align-items: center; gap: var(--space-2); min-height: var(--touch); }
+    button.wochenwahl { width: 32px; height: var(--touch); margin-right: -4px; }  /* Buchstabe vor den Kästchen: 44 px hoch, 32 px breit (mehr passt bei 320 px nicht neben fünf Quadrate) */
+    .block-zeilen { gap: 4px; }
+    .quadrate { gap: 3px; }
+    .quadrate > button.wochenwahl .kuerzel.klein { width: 20px; height: 20px; font-size: 0.625rem; margin-right: 0; }
+    .sq { flex: 1 0 44px; min-width: 44px; height: var(--touch); }
+  }
+  @media (max-width: 22.5rem) {  /* bis 360 px: etwas weniger Rand, damit Buchstabe und fünf Quadrate à 44 px in einen Block passen */
+    .wochenblock { padding: 4px 3px; }
+    .quadrate { gap: 2px; }
+    .ueberblick .karte { padding: 4px; }
+    button.wochenwahl { width: 28px; }
+  }
+  .sq .symbol { width: 13px; height: 13px; stroke-width: 3; }
+  .menue-kuerzel { font-size: 0.6875rem; font-weight: 700; line-height: 1; letter-spacing: -0.01em; }
+  .sq.bestellt { background: var(--mint); color: var(--pine); box-shadow: none; }
+  .sq.unbekannt { background: var(--apricot); color: var(--alert); box-shadow: none; }
+  .sq.kein { background: transparent; color: var(--muted-ink); box-shadow: none; }
+  .sq.nicht_bestellbar { background: transparent; color: var(--muted-ink); box-shadow: inset 0 0 0 1px var(--edge); }
+  .sq.vorbei { opacity: 0.55; }
+  .sq.heute::after { content: ""; position: absolute; inset: -3px; border: 2px solid var(--ink); border-radius: 8px; }
+  .sq.gewaehlt { box-shadow: 0 0 0 2px var(--plum); }
+  .sq.bestellt.gewaehlt { box-shadow: 0 0 0 2px var(--berry); }
+  .legende { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+  .legenden-punkt { display: inline-flex; align-items: center; gap: var(--space-2); }
+  .legenden-punkt .sq { flex: none; width: 26px; height: 22px; }
+  .ueberblick { display: grid; gap: var(--space-2); }
+
+  .auswahlleiste { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); padding: var(--space-2) var(--space-3); background: var(--paper); border: 1px solid var(--edge); border-radius: var(--radius-s); }
+  .auswahlleiste.aktiv { border-color: var(--plum); }
+  /* Eine Zeile: Anzahl, Verteilung auf die Kinder und der Hinweis auf Tage außerhalb der Ansicht; rechts das rote Kreuz und die Aktionen. Die Leiste hat feste Mindesthöhe,
+     damit nichts springt, wenn der Hinweis erscheint oder verschwindet. Auf schmalen Geräten bleiben zwei Zeilen für den Text reserviert. */
+  .auswahlleiste { min-height: calc(var(--knopf) + 2 * var(--space-2) + 2px); }
+  .auswahl-text { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-width: 0; }
+  .auswahl-text strong { font-size: var(--text-l); }
+  .auswahl-knoepfe .kurz { white-space: pre; line-height: 1.15; }
+  .auswahl-knoepfe .kurz, .platz-knapp .auswahl-knoepfe .lang { display: none; }
+  .platz-knapp .auswahl-knoepfe .kurz { display: inline; }
+  /* Wenn auch die Kurzfassung nicht neben den Text passt, teilen sich Anzahl und Hinweis die erste Zeile. */
+  @media (width > 40rem) {
+    .zweizeilig .auswahl-text { display: grid; grid-template-columns: auto auto; align-content: center; min-height: 4.5rem; }
+    .zweizeilig #auswahlliste-platz { grid-column: 2; grid-row: 1; white-space: nowrap; }
+    .zweizeilig #auswahlsumme { grid-column: 1 / -1; grid-row: 2; }
+  }
+  @media (max-width: 40rem) { .auswahl-text { min-height: 6.5rem; align-content: center; } }
+  /* „Anna 25 / 12“: erst die Tage zum Bestellen, dann die zum Abbestellen; Vorleser und Tooltip nennen es ausgeschrieben, die Farbe ist nur Zusatz. */
+  .zahl-bestellen { color: var(--plum); font-weight: 650; }
+  .zahl-abbestellen { color: var(--berry); font-weight: 650; }
+  .zahl-lesen { color: var(--muted-ink); font-weight: 650; }
+  .nur-vorleser { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .je-kind { position: relative; }
+  .chip-knopf { position: relative; display: inline-flex; align-items: center; gap: var(--space-1); min-height: 32px; padding: 0 var(--space-3); border: 1px solid var(--edge); border-radius: 999px; background: var(--sheet); color: var(--plum); font: inherit; font-size: var(--text-s); font-weight: 600; cursor: pointer; }
+  .chip-knopf::before { content: ""; position: absolute; inset: -6px 0; }
+  .chip-knopf .symbol { width: 14px; height: 14px; }
+  .chip-knopf:hover { background: var(--lilac); }
+  .knopf.kreuz { color: var(--berry); border-color: var(--berry); }
+  .knopf.kreuz .symbol { width: 18px; height: 18px; stroke-width: 2.4; }
+  .knopf.kreuz:hover { background: var(--rose); }
+  .auswahl-knoepfe { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+  .auswahlleiste > .kreuz { margin-left: auto; margin-right: calc(var(--space-4) * -1 + var(--space-2)); }  /* Kreuz und Aktionen sitzen rechts, enger Abstand */
+  /* Ohne Auswahl bleibt der Platz des Kreuzes frei: die Aktionen bleiben rechts und springen nicht, wenn eine Auswahl entsteht. */
+  .auswahlleiste > .kreuz[hidden] { display: inline-flex !important; visibility: hidden; }  /* überstimmt die allgemeine Regel für [hidden] */
+  /* Knopf mit Pfeil: Hauptknopf und Pfeil bilden eine Einheit, das Menü darunter wählt Abbestellen oder beides. */
+  .teilknopf { position: relative; display: inline-flex; }
+  .teilknopf > .knopf:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+  .teilknopf > .pfeil { width: var(--knopf); padding: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; border-left-color: color-mix(in srgb, var(--on-plum) 45%, var(--plum)); }
+  .teilknopf > .pfeil .symbol { width: 18px; height: 18px; stroke-width: 2.4; transition: transform 0.15s; }
+  .teilknopf > .pfeil[aria-expanded="true"] .symbol { transform: rotate(180deg); }
+  @media (prefers-reduced-motion: reduce) { .teilknopf > .pfeil .symbol { transition: none; } }
+  .aktionsmenue { position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: 6; min-width: 16rem; display: grid; padding: var(--space-1); background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-s); box-shadow: 0 6px 20px rgb(0 0 0 / 0.18); }
+  .aktionsmenue .muted { white-space: pre-line; overflow-wrap: anywhere; }
+  .aktionsmenue { width: min(21rem, calc(100vw - 3 * var(--space-4))); max-height: 60vh; overflow-y: auto; }
+  .aktionsmenue[hidden] { display: none; }
+  .menue-eintrag { display: grid; justify-items: start; gap: 0; min-height: var(--touch); padding: var(--space-1) var(--space-3); border: 0; border-radius: var(--radius-s); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+  .menue-eintrag:hover:not(:disabled), .menue-eintrag:focus-visible { background: var(--lilac); }
+  .menue-eintrag[aria-checked="true"] strong::before { content: "✓ "; color: var(--plum); }
+  .menue-eintrag:disabled { opacity: 0.55; cursor: not-allowed; }
+  .vorschau-teil { margin: var(--space-3) 0 var(--space-1); font-size: var(--text-m, 1rem); }
+  .vorschau-teil.abbestellen { color: var(--berry); }
+  #auswahlliste-platz:empty { display: none; }
+  .auswahlliste ul { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: grid; gap: var(--space-1); max-height: 40vh; overflow: auto; }
+  .auswahlliste summary { cursor: pointer; min-height: var(--touch); display: flex; align-items: center; color: var(--plum); font-weight: 600; font-size: var(--text-s); }
+
+  @media (max-width: 899px) {
+    .seitenkopf h1 { flex-basis: 100%; }
+    .wochenwahl { flex: 1; }
+    .wochenwahl-mitte { flex: 1; min-width: 0; padding: 0 var(--space-2); }
+    .seitenkopf-rechts { margin-left: 0; flex-basis: 100%; justify-content: flex-start; }
+    #abrufstand { flex-basis: 100%; order: 3; }
+    .chips.filter .chip { min-height: var(--touch); }
+    .aufgabe { flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+    .aufgabe-text { flex: 1 1 10rem; min-width: 0; }
+    .aufgabe-knoepfe { flex-basis: 100%; margin-left: calc(36px + var(--space-3)); }
+  }
+  @media (max-width: 560px) {
+    .tafel, .tafel tbody { display: block; }
+    .tafel thead tr, .tafel tbody tr { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--space-2); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--edge); }
+    .tafel thead tr { border-top: 0; background: var(--paper); }
+    .tafel th, .tafel td { padding: 0; border: 0; }
+    .tafel thead .tagspalte { grid-column: 1 / -1; margin-bottom: var(--space-1); }
+    .tafel tbody tr.wochenzeile th { grid-column: 1 / -1; }
+    .tafel-rahmen.lang { max-height: none; overflow: visible; }
+    .tafel-rahmen.lang thead th { position: static; }
+    .tafel tbody .tagkopf { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); margin-bottom: var(--space-1); }
+    .tafel td { border: 1px solid var(--edge); border-radius: var(--radius-s); padding: var(--space-2); }
+    .tafel td.zelle.leer { border-style: dashed; }
+    .zellkind { display: inline-grid; width: 22px; height: 22px; font-size: 0.6875rem; }
+    .spaltenkopf { flex-wrap: wrap; gap: 0 var(--space-2); }
+    /* Handy: ein Block je Zeile, die Übersicht rückt näher an den Rand, damit fünf Quadrate à 44 px auch bei 320 px passen. */
+    .wochenbloecke { grid-template-columns: minmax(0, 1fr); }
+    .ueberblick .karte { padding: var(--space-2); }
+    .gericht-zelle, .menue-wahl, .menue-bestellt { padding-left: 0; }
+    .tafel td { min-width: 0; }
+    .menue-option { padding-left: 0; padding-right: 0; }
+    .auswahl-text { flex: 1 1 0; }
+    .auswahlleiste > .kreuz { margin: 0; }  /* am Handy oben rechts neben dem Text */
+    .auswahl-knoepfe { width: 100%; flex-wrap: nowrap; }
+    .auswahl-knoepfe .teilknopf { flex: 1 1 0; min-width: 0; }
+    .auswahl-knoepfe .teilknopf > .knopf:first-child { flex: 1 1 0; min-width: 0; padding: 0 var(--space-2); }
+    .auswahl-knoepfe .teilknopf > .pfeil { flex: 0 0 var(--touch); width: var(--touch); padding: 0; }
+    .aktionsmenue { right: 0; left: auto; min-width: min(16rem, calc(100vw - 2 * var(--space-4))); }
+    .auswahl-knoepfe .lang { display: none; }
+    .auswahl-knoepfe .kurz { display: inline; }
+  }
+
+  /* --- Fenster und Seitenleiste ------------------------------------------------------------------------------------- */
+  dialog { width: min(36rem, calc(100vw - 2 * var(--space-4))); max-height: calc(100vh - 2 * var(--space-4)); overflow: auto; background: var(--sheet); color: var(--ink); border: 1px solid var(--edge); border-radius: var(--radius-m); padding: var(--space-4); }
+  dialog::backdrop { background: var(--scrim); }
+  dialog .kopf { display: flex; justify-content: space-between; align-items: start; gap: var(--space-3); margin-bottom: var(--space-3); }
+  .chips { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .chips legend { font-size: var(--text-s); font-weight: 650; color: var(--muted-ink); margin-bottom: var(--space-2); padding: 0; }
+  .chip { position: relative; display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--touch); padding: 0 var(--space-4); border: 1px solid var(--field-edge); border-radius: 999px; cursor: pointer; font-weight: 550; }
+  .chip input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+  .chip::before { content: ""; width: 0.9rem; height: 0.9rem; border-radius: 50%; border: 1.5px solid currentColor; }
+  .chip:has(input:checked)::before { border: 0; width: 0.95rem; height: 0.55rem; border-radius: 0; border-left: 2.5px solid currentColor; border-bottom: 2.5px solid currentColor; transform: rotate(-45deg) translate(1px, -2px); }
+  .chip:has(input:checked) { background: var(--lilac); border-color: var(--plum); color: var(--plum); }
+  .chip:has(input:focus-visible) { outline: 3px solid var(--plum); outline-offset: 2px; }
+  /* Kalender für „Eigener Zeitraum“: zwei Monate nebeneinander (am Handy untereinander). */
+  dialog.kalender[open] { width: min(44rem, calc(100vw - 2 * var(--space-4))); display: grid; gap: var(--space-3); }
+  .kalender .kopf { margin: 0; }
+  .kal-wrap { position: relative; }
+  .kal-leiste { position: absolute; inset: 0 0 auto 0; display: flex; justify-content: space-between; pointer-events: none; z-index: 1; }
+  .kal-leiste .knopf { pointer-events: auto; padding: 0 var(--space-3); }
+  .kal-monate { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(19.25rem, 100%), 1fr)); gap: var(--space-4); }  /* schmaler als ein Monat darf das Raster schrumpfen, ohne seitlich zu scrollen */
+  .kal-name { display: grid; place-items: center; min-height: var(--touch); }
+  .kal-raster { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0; }
+  .kal-kopf { text-align: center; padding-bottom: 2px; }
+  .kal-tag { min-height: var(--touch); border: 0; border-radius: var(--radius-s); background: none; color: var(--ink); font: inherit; cursor: pointer; }
+  .kal-tag:hover:not(:disabled) { background: var(--lilac); }
+  .kal-tag:disabled { color: var(--muted-ink); opacity: 0.45; cursor: not-allowed; }
+  .kal-tag.heute { box-shadow: inset 0 0 0 1.5px var(--ink); }
+  .kal-tag.im-bereich { background: var(--lilac); color: var(--plum); border-radius: 0; }
+  .kal-tag.rand, .kal-tag.rand:hover:not(:disabled) { background: var(--plum); color: var(--sheet); font-weight: 700; border-radius: var(--radius-s); }
+  .kal-tag:focus-visible { outline: 3px solid var(--plum); outline-offset: 1px; position: relative; z-index: 1; }
+  .kal-status { margin: 0; padding: var(--space-2) var(--space-3); background: var(--paper); border-radius: var(--radius-s); min-height: 2.5rem; }
+  .kal-unten { position: sticky; bottom: calc(-1 * var(--space-4)); display: grid; gap: var(--space-2); background: var(--sheet); padding: var(--space-2) 0 var(--space-4); margin-bottom: calc(-1 * var(--space-4)); }  /* am Handy bleiben Zeitraum und Knöpfe beim Blättern sichtbar */
+  @media (max-width: 40rem) { dialog.kalender[open] { width: calc(100vw - 8px); padding: var(--space-3); } }  /* sieben Spalten à mindestens 44 px */
+  @media (max-width: 24rem) { dialog.kalender[open] { width: 100vw; max-width: 100vw; margin-inline: 0; padding-inline: 2px; border-inline-width: 0; border-radius: 0; } }  /* 320 px: sieben Spalten à 44 px = 308 px */
+  .kal-fuss { display: flex; justify-content: flex-end; gap: var(--space-2); }
+  .kal-knopf { font: inherit; background: none; color: inherit; }
+  .kal-knopf::before { content: none; }
+  .kal-knopf .symbol { width: 1rem; height: 1rem; }
+  .kal-knopf.aktiv { background: var(--lilac); border-color: var(--plum); color: var(--plum); }
+  .schliessen { min-width: var(--touch); min-height: var(--touch); border: 0; background: none; font-size: 1.4rem; cursor: pointer; color: var(--ink); }
+  .meldung { padding: var(--space-3); border-radius: var(--radius-s); background: var(--apricot); color: var(--alert); }
+  .meldung.gut { background: var(--mint); color: var(--pine); }
+  .meldung.schlecht { background: var(--rose); color: var(--berry); }
+
+  .ohneverbindung .status { font-style: italic; }  /* volle Deckkraft: der Text braucht 4,5:1 */
+
+  .ueberblick-kopf { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); }
+  .gruppenwahl.leer { visibility: hidden; }
+
+  /* Vorschau vor dem Bestellen: Spalten oben bündig, Preis rechts, Knöpfe mit Abstand zur Tabelle. */
+  .vorschau-tabelle { width: 100%; margin-bottom: var(--space-4); border-collapse: collapse; }
+  .vorschau-tabelle th, .vorschau-tabelle td { padding: var(--space-2) var(--space-3) var(--space-2) 0; text-align: left; vertical-align: top; border-top: 1px solid var(--edge); }
+  .vorschau-tabelle thead th { border-top: 0; padding-top: 0; font-size: var(--text-s); font-weight: 600; color: var(--muted-ink); }
+  .vorschau-tabelle .v-kind span, .vorschau-tabelle .v-aktion span { display: block; }
+  .vorschau-tabelle .v-tag { white-space: nowrap; }
+  .vorschau-tabelle .v-preis { padding-right: 0; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  @media (max-width: 36rem) {
+    .vorschau-tabelle thead { display: none; }
+    .vorschau-tabelle tr { display: grid; grid-template-columns: 1fr auto; column-gap: var(--space-3); border-top: 1px solid var(--edge); padding: var(--space-2) 0; }
+    .vorschau-tabelle td { padding: 2px 0; border: 0; }
+    .vorschau-tabelle .v-kind { grid-column: 1; grid-row: 1; }
+    .vorschau-tabelle .v-preis { grid-column: 2; grid-row: 1; }
+    .vorschau-tabelle .v-tag { grid-column: 1 / -1; grid-row: 2; }
+    .vorschau-tabelle .v-aktion { grid-column: 1 / -1; grid-row: 3; }
+  }
+  .textknopf { display: inline-flex; align-items: center; min-height: var(--touch); padding: 0; font: inherit; font-size: var(--text-s); font-weight: 600; color: var(--plum); background: none; border: 0; cursor: pointer; text-align: left; }
+  .textknopf .unterstrichen { text-decoration: underline; }
+  /* Nur die Liste scrollt. Auch lange Bestätigungen dürfen am Handy umbrechen. */
+  dialog[open]:has(.v-liste) { display: flex; flex-direction: column; overflow: hidden; max-height: calc(100dvh - var(--space-4)); }
+  /* Die Leiste überlappt den Listenrand. Am Ende und beim Tastaturfokus bleibt die letzte Zeile frei. */
+  .v-aktionen {
+    position: relative; flex: none; margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0;
+    padding: var(--space-2); background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m);
+    box-shadow: 0 -4px 16px var(--schatten);
+  }
+  .v-aktionen .knopf { white-space: normal; min-width: 0; padding-block: var(--space-2); }
+  .v-aktionen .haupt { flex: 1 1 9rem; }
+  .v-liste { padding-bottom: var(--space-4); scroll-padding-bottom: var(--space-4); overflow: auto; overflow-wrap: anywhere; }
+  .v-wahl { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: var(--touch); cursor: pointer; }
+  .v-preis .v-wahl { justify-content: end; min-width: var(--touch); }
+  .v-woche .v-wahl { font-size: var(--text-s); color: var(--plum); }
+  .v-liste tr:has(.v-abwahl:checked) .v-aus, .v-liste tr:has(.v-abwahl:not(:checked)) .v-ein { display: none; }
+  .v-liste tr:has(.v-abwahl:not(:checked)) { color: var(--muted-ink); background: var(--paper); }
+  #abwahl-frage p { margin: var(--space-2) 0 var(--space-4); }
+  #abwahl-frage .knopf { white-space: normal; }
+  @media (max-width: 36rem) { #abwahl-frage .knopf { width: 100%; } }
+  .v-liste .v-gruppe { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+  .v-liste .v-woche th { padding: 0; grid-column: 1 / -1; }
+  .v-liste #lesen-tabelle .v-preis { white-space: normal; max-width: 7rem; }
+  @media (max-height: 22rem) {
+    dialog[open]:has(.v-liste) { padding-block: var(--space-1); }
+    dialog:has(.v-liste) .kopf { margin-bottom: 0; }
+    .v-aktionen { padding-block: var(--space-1); }
+  }
+}

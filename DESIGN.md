@@ -106,6 +106,19 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
 | **Wochenrhythmus** | Eigene Seite unter Profil → Einstellungen („Wochenrhythmus“-Zeile, „‹ Einstellungen“ im Kopf); die alte Adresse unter Organisieren leitet dorthin um. Zuerst steht die **Woche**: je Tag eine Zeile mit den Betreuungszeiten (Kinder mit gleichem Tag zusammen, „Mila + Jonas 7:45–14:30“), darunter wer bringt und abholt und das Essen, dazu in derselben Form die Arbeitszeiten („Mama 8:00–14:00“, darunter „arbeitet“); ungespeicherte Tage tragen „Geändert“. Ein Tipp öffnet den **Tag** mit „‹ Woche“, Pfeilen zum vorherigen und nächsten Wochentag und dem Wochentag als Titel; waagerechtes Wischen über die Felder wechselt ebenfalls den Tag (Montag und Sonntag sind die Ränder). Eingaben bleiben beim Wechsel zwischen Woche und Tagen erhalten. **Uhrzeiten** sind Textfelder mit Direkteingabe („8“, „815“, „8:15“, „8.15“) und einer Vorschlagsliste im Viertelstundenraster; eine ungültige Eingabe springt auf den letzten Wert zurück und nennt den Grund. Ein neuer Kita-Tag übernimmt die Werte des Tages davor statt fester Zeiten. Im Tag übernimmt „Dieser Tag wie …“ (ein Feld oben) einen anderen Tag komplett, bei mehreren Kindern „Wie Jonas“ den Tag des anderen Kindes, und „Übertragen …“ öffnet eine Auswahl der Wochentage („Mo–Fr wählen“ als Abkürzung), auf die der Tag kopiert wird; alles ändert nur den Entwurf. Am Handy steht „Woche speichern“ als Leiste über der Navigation. Ohne konkrete Datumsangaben. Die ganze Woche lässt sich bearbeiten und gemeinsam speichern. Je Elternteil und Wochentag gibt es Arbeitsblöcke, je Kind Betreuung, Mittagsteilnahme und Bring-, Abhol- und Betreuungsregeln. Ein Gültigkeitsbeginn ist eine Einstellung für die Wochenregel. Einzelne Ausnahmen haben ihr eigenes Datum. |
 | **Essen verwalten** | Gericht, tatsächlicher Bestellstatus und relevantes Guthaben. Der Änderungsablauf verlangt eine eindeutige Auswahl von Kind, Zeitraum und Aktion. Vor einer Bestellung sind Anzahl und Gesamtpreis sichtbar. |
 
+### Neue Essen-Ansicht (Schalter `HOMEBASE_ESSEN_NEU`, standardmäßig aus)
+
+Mit dem Schalter zeigt Organisieren → Essen die gemeinsame Bestelloberfläche von homebase und LunchLoop: Zeitraum von einer bis zwölf Wochen, Tafel
+mit Kästchen je Kind und Tag, eine Aktionsleiste, Vorschau und Ergebnis, darunter die nächsten zwölf Wochen. Gestaltet wird sie in LunchLoop. Für
+homebase gilt zusätzlich:
+
+- Keine Menüwahl. Planhinweise stehen als kurzer Text am Tag, ohne Grund und für alle Rollen gleich.
+- Kommt man aus dem Essensfenster, steht oben „‹ Zurück zu Heute“, „zum Tag“ oder „zur Woche“. Der Tag ist in Sicht und kurz farbig hervorgehoben, ohne
+  Bewegung. Zurück geht es an dieselbe Stelle der Seite.
+- „Abbestellung prüfen“ nach einer Ausnahme hakt Tage nur an. Eine Zeile über der Ansicht nennt Zeitraum, Anzahl und Tage mit unbekanntem Stand.
+- Ohne Verbindung steht überall „Stand unbekannt“, die Aktionen sind gesperrt, und das Banner nennt den Grund.
+- Ist Buchen ausgeschaltet, fehlen Kästchen und Aktionen; ein Satz erklärt es.
+
 ## Visuelle Regeln
 
 - Die Ansichten teilen sich dieselbe Schrift, Linienführung, Icons und Abstände. Der helle Entwurf kombiniert warmen Hintergrund, dunkle Schrift und gedecktes Violett für Navigation und primäre Aktionen. Im dunklen Entwurf liegt die Schrift auf gedämpften dunklen Flächen. „Systemdesign“, „Hell“ und „Dunkel“ stehen als Auswahl zur Verfügung.

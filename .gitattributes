@@ -6,3 +6,4 @@
 # Gemeinsamer Bestellkern: byte-gleich mit LunchLoop (scripts/kern_abgleich.py), auch in einem Windows-Checkout
 /homebase/bestellkern/** text eol=lf
 /tests/kern/** text eol=lf
+/homebase/static/bestellung/** text eol=lf
