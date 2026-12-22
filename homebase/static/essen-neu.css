@@ -39,6 +39,6 @@
    Am Küchentablet bleiben sie in der Mitte. */
 @media (max-width: 759px) {
   body:not(.geraetezugang) .bestellung dialog { width: 100%; max-width: 100%; border-width: 1px 0 0; border-radius: 22px 22px 0 0; }
-  body:not(.geraetezugang) .bestellung dialog .kopf { position: relative; padding-top: var(--space-2); touch-action: none; user-select: none; }
-  body:not(.geraetezugang) .bestellung dialog .kopf::before { content: ""; position: absolute; top: -8px; left: calc(50% - 22px); width: 44px; height: 5px; border-radius: 999px; background: var(--field-edge); }
+  body:not(.geraetezugang) .bestellung dialog :is(.kopf, #abwahl-frage > h2) { position: relative; padding-top: var(--space-2); touch-action: none; user-select: none; }
+  body:not(.geraetezugang) .bestellung dialog :is(.kopf, #abwahl-frage > h2)::before { content: ""; position: absolute; top: -8px; left: calc(50% - 22px); width: 44px; height: 5px; border-radius: 999px; background: var(--field-edge); }
 }

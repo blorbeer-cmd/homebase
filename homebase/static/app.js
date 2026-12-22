@@ -1901,7 +1901,7 @@ function dialogWegziehen(dialog) {
   const loslassen = () => { dialog.classList.remove("gezogen"); dialog.style.removeProperty("translate"); };
   dialog.addEventListener("pointerdown", (e) => {
     if (zug || !e.isPrimary || e.button || !handyBreite.matches || zustand.rolle === "familie" || e.target.closest("button, a, input")
-      || !e.target.closest(".dialog-head, .kopf") || e.target.closest("dialog") !== dialog) return;
+      || !e.target.closest(".dialog-head, .kopf, #abwahl-frage > h2") || e.target.closest("dialog") !== dialog) return;
     zug = { id: e.pointerId, y: e.clientY, zeit: e.timeStamp };
     dialog.setPointerCapture(e.pointerId);
   });
@@ -5532,6 +5532,10 @@ const essenDialog = document.getElementById("essen-dialog");
 if (essenDialog) { dialogAussenSchliesst(essenDialog); dialogWegziehen(essenDialog); }
 // Vorschau und Kalender der neuen Essen-Ansicht. Bringt der Bestellkern das Wegziehen selbst mit (ab 1.4.0), entfällt diese Zeile bei der Übernahme.
 for (const id of ["fenster", "kalender"]) dialogWegziehen(document.getElementById(id));
+// Die Rückfrage nach abgewählten Tagen legt der Bestellkern erst beim Öffnen in die Vorschau; auch in 1.4.0 lässt sie sich noch nicht wegziehen.
+new MutationObserver((aenderungen) => {
+  for (const { addedNodes } of aenderungen) for (const knoten of addedNodes) if (knoten.id === "abwahl-frage") dialogWegziehen(knoten);
+}).observe(document.getElementById("fenster"), { childList: true });
 
 let essenDetailsAnsicht = null;  // {kind, datum} des offenen Detailfensters
 function essenDetailsAuffrischen() {

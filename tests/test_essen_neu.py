@@ -523,7 +523,7 @@ class OberflaecheEssenNeu(EssenNeu):
                     fenster.wait_for(state="hidden")
 
     def ziehen(self, seite, fenster, weg):
-        kopf = seite.locator(f"{fenster} .kopf h2").bounding_box()
+        kopf = seite.locator(f"{fenster} h2").first.bounding_box()
         x, y = kopf["x"] + 5, kopf["y"] + 5
         seite.mouse.move(x, y)
         seite.mouse.down()
@@ -561,6 +561,20 @@ class OberflaecheEssenNeu(EssenNeu):
         frage = seite.locator("#abwahl-frage[open]")
         frage.wait_for()
         self.assertTrue(seite.locator("#fenster").evaluate("d => d.open"))
+        # Auch die Rückfrage lässt sich wegziehen und führt wie Escape zur Vorschau zurück (Review PR #67); ein kurzer Zug schließt sie nicht.
+        seite.wait_for_function("() => document.getAnimations().length === 0")
+        self.ziehen(seite, "#abwahl-frage", 20)
+        self.assertEqual(frage.count(), 1)
+        self.ziehen(seite, "#abwahl-frage", 200)
+        self.assertEqual(seite.locator("#abwahl-frage").count(), 0)
+        self.assertTrue(seite.locator("#fenster").evaluate("d => d.open"))
+        self.assertFalse(seite.locator("#fenster .v-abwahl").first.is_checked())
+        self.ziehen(seite, "#fenster", 200)  # eine neue Rückfrage: auch sie ist angebunden
+        frage.wait_for()
+        seite.wait_for_function("() => document.getAnimations().length === 0")
+        self.ziehen(seite, "#abwahl-frage", 200)
+        self.assertEqual(seite.locator("#abwahl-frage").count(), 0)
+        self.ziehen(seite, "#fenster", 200)
         frage.get_by_role("button", name="Bisherige Auswahl behalten").click()
         seite.locator("#fenster").wait_for(state="hidden")
         self.assertTrue(self.zelle(seite, "anna", MONTAG).locator("input").is_checked())
