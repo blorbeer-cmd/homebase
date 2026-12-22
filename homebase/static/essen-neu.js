@@ -2,6 +2,7 @@
    Übersetzung der API-Pfade, der Stand für die Kopfzeile, Rücksprünge und die Vorauswahl nach einer Ausnahme. Tafel, Auswahl, Vorschau und Ergebnis
    gehören der gemeinsamen Oberfläche und werden in LunchLoop geändert (docs/bestellkern-abgleich.md). Entschieden wird immer auf dem Server. */
 import { $, ansicht, ansichtAbgleichen, ansichtAufgebaut, datumKurz, einrichten, el, fensterOeffnen, statusUebernehmen, zustand } from "./bestellung/index.js";
+import { KUERZEL_TAG } from "./bestellung/grund.js";
 import "./bestellung/vorschau.js";  // index.js lädt die Bestellvorschau in Kern 1.3.0 nicht von selbst (docs/bestellkern-abgleich.md, 5.10)
 
 const ABGLEICH_MS = 30 * 1000;
@@ -159,6 +160,7 @@ export async function zeigen(inhalt, { datum, kind, zurueck, vorhaben }) {
   }
   if (!aktuell()) return;
   if (!vorhaben) springen(datum || zustand.status.jetzt.slice(0, 10));
+  if (herkunft && !vorhaben) einblenden(kind, datum);
   await neuLaden();
   if (!aktuell()) return;
   if (vorhaben) await vorhabenPruefen(vorhaben, aktuell);
@@ -170,6 +172,13 @@ function springen(datum) {
   const von = zustand.eigen?.von || zustand.von, bis = zustand.eigen?.bis || (zustand.von && homebase.plusTage(zustand.von, 7 * zustand.spanne - 1));
   if (von && von <= datum && datum <= bis) return;
   Object.assign(zustand, { von: homebase.montagVon(datum), eigen: null, fensterVon: null, wochen: WOCHEN });
+}
+
+/* Der Tag und das Kind, von denen aus die Ansicht geöffnet wurde, sind immer zu sehen, auch wenn ihr Wochentag oder das Kind vorher abgewählt war.
+   Andere Filter und die Auswahl bleiben. */
+function einblenden(kind, datum) {
+  zustand.wochentageAus.delete(KUERZEL_TAG[new Date(datum + "T12:00:00").getDay()]);
+  if (kind) zustand.kinderAus.delete(kind);
 }
 
 /* Den Tag (und das Kind), von dem aus die Ansicht geöffnet wurde, in Sicht holen und kurz hervorheben. */
@@ -276,5 +285,9 @@ export function zuruecksetzen() {
   zeigenNr++;
   document.body.classList.remove("ohneverbindung");
   $("#ergebnis-hinweis")?.remove();
-  for (const id of ["#fenster", "#kalender"]) $(id).replaceChildren();
+  // Erst schließen (innere Rückfragen zuerst), dann leeren: Ein leerer, noch offener Dialog würde die ganze Seite sperren.
+  for (const id of ["#fenster", "#kalender"]) {
+    for (const dialog of [...$(id).querySelectorAll("dialog[open]"), $(id)]) dialog.close();
+    $(id).replaceChildren();
+  }
 }

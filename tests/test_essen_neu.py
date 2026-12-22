@@ -146,16 +146,21 @@ class Planhinweise(EssenNeu):
 
 class Ausgaenge(EssenNeu):
     def test_abgelehnter_auftrag_bleibt_bis_zum_quittieren(self):
-        self.anbieter.seitenfehler = "Unbekannter Seitenaufbau."
-        self.senden(("anna", FREITAG), anfrage_id="ausgang-0001")
-        kennungen = lambda: [a["anfrage_id"] for a in self.api("GET", "/api/essen/status")[1]["abschluesse"]]  # noqa: E731
-        vorher = kennungen()
+        def ablehnen(kennung, kind):  # die Vorschau gilt nicht mehr: 409, nichts gesendet
+            vorschau = {**self.vorschau((kind, FREITAG)), "konto_stand": "x" * 64}
+            status, inhalt = self.senden((kind, FREITAG), anfrage_id=kennung, vorschau=vorschau)
+            self.assertEqual(status, 409, inhalt)
+            return inhalt["fehler"]
+
+        hinweise = lambda: [(a["id"], a["text"]) for a in self.api("GET", "/api/essen/status")[1]["abschluesse"]]  # noqa: E731
+        erster, zweiter = ("ausgang-0001", ablehnen("ausgang-0001", "anna")), ("ausgang-0002", ablehnen("ausgang-0002", "ben"))
+        self.assertEqual(hinweise(), [erster, zweiter])
         self.assertEqual(self.api("POST", "/api/essen/abschluesse/quittieren", {"anfrage_id": "ausgang-0001"})[0], 200)
-        self.assertNotIn("ausgang-0001", kennungen())
+        self.assertEqual(hinweise(), [zweiter])  # nur der gezeigte Hinweis verschwindet
         self.zustand.essen_neu = False  # ohne den Schalter merkt sich der Server nichts, was niemand quittiert
-        self.senden(("ben", FREITAG), anfrage_id="ausgang-0002")
-        self.assertNotIn("ausgang-0002", kennungen())
-        self.assertLessEqual(len(vorher), 1)
+        ablehnen("ausgang-0003", "anna")
+        self.assertEqual(hinweise(), [zweiter])
+        self.assertEqual(self.anbieter.gesendet, [])
 
     def test_200_tage_passen_in_eine_anfrage(self):
         tage = [{"kind": kind, "datum": (MO + timedelta(days=i)).isoformat(), "preis_cent": 380} for kind in ("anna", "ben") for i in range(100)]
@@ -385,6 +390,51 @@ class OberflaecheEssenNeu(EssenNeu):
         seite.evaluate("() => { route({ hintergrund: true }); }")
         seite.locator("#essen-neu").wait_for(state="detached")
         seite.get_by_role("heading", name="Mittagessen der Woche").wait_for()
+
+    def test_schalter_aus_schliesst_offene_fenster(self):
+        # Review PR #67: Ein geleertes, aber noch offenes Fenster sperrte die bisherige Ansicht.
+        def vorschau(seite):
+            self.zelle(seite, "anna", MONTAG).locator("input").check()
+            seite.locator("#aktion").click()
+            seite.locator("#bestaetigen").wait_for()
+
+        def rueckfrage(seite):
+            vorschau(seite)
+            seite.locator("#fenster input:checked").first.uncheck()
+            seite.locator("#fenster .schliessen").click()
+            seite.locator("#abwahl-frage").wait_for()
+
+        def kalender(seite):
+            seite.get_by_role("button", name="Eigener Zeitraum").click()
+            seite.locator("#kalender").wait_for()
+
+        for oeffnen in (vorschau, rueckfrage, kalender):
+            with self.subTest(fenster=oeffnen.__name__):
+                self.zustand.essen_neu = True
+                seite = self.seite(HANDY)
+                ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+                self.zelle(seite, "anna", MONTAG).wait_for()
+                oeffnen(seite)
+                self.zustand.essen_neu = False
+                seite.evaluate("() => { route({ hintergrund: true }); }")
+                seite.get_by_role("heading", name="Mittagessen der Woche").wait_for()
+                self.assertEqual(seite.locator("dialog:modal").count(), 0)
+
+    def test_link_zeigt_tag_und_kind_trotz_filter(self):
+        # Review PR #67: Der verlinkte Tag war unsichtbar, wenn sein Wochentag (oder das Kind) in der Ansicht abgewählt war.
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+        self.zelle(seite, "anna", DIENSTAG).locator("input").check()
+        for chip in ("mo", "mi"):
+            seite.locator(f'[data-wochentag="{chip}"]').uncheck()
+        seite.locator('[data-kind-chip="ben"]').click()
+        self.zelle(seite, "ben", MONTAG).wait_for(state="hidden")
+        ansicht_oeffnen(seite, f"#/woche/{MONTAG}")
+        seite.locator('#inhalt .kuerzel[aria-label^="Ben, Montag"]').first.click()
+        seite.get_by_role("link", name="Mehrere Tage bestellen oder abbestellen").click()
+        self.zelle(seite, "ben", MONTAG).wait_for()
+        self.assertEqual(self.gewaehlt(seite), {f"w-anna|{DIENSTAG}"})
+        self.assertFalse(seite.locator('[data-wochentag="mi"]').is_checked())  # andere Filter bleiben
 
 
 if __name__ == "__main__":
