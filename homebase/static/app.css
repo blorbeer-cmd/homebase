@@ -22,6 +22,9 @@
   --ocean: light-dark(#155870, #a9def0);
   --pale-denim: light-dark(#e0e7fb, #2e3958);
   --denim-ink: light-dark(#263c79, #c9d4fc);
+  --sky-ink: light-dark(#1f5268, #b5e0f2);  /* nur Bestelloberfläche (bestellung/), Werte wie in LunchLoop */
+  --sq-rand: light-dark(#c9c5bb, #6a6c82);
+  --schatten: light-dark(rgb(30 30 50 / 7%), rgb(0 0 0 / 35%));
   --stone: light-dark(#ece9e2, #38332c);
   --stone-ink: light-dark(#51463a, #e8dac7);
 

@@ -1,0 +1,264 @@
+/* Neue Essen-Ansicht (HOMEBASE_ESSEN_NEU, Paket 5): verbindet die gemeinsame Bestelloberfläche in bestellung/ mit homebase. Hier stehen nur die
+   Übersetzung der API-Pfade, der Stand für die Kopfzeile, Rücksprünge und die Vorauswahl nach einer Ausnahme. Tafel, Auswahl, Vorschau und Ergebnis
+   gehören der gemeinsamen Oberfläche und werden in LunchLoop geändert (docs/bestellkern-abgleich.md). Entschieden wird immer auf dem Server. */
+import { $, ansicht, ansichtAbgleichen, ansichtAufgebaut, datumKurz, einrichten, el, fensterOeffnen, statusUebernehmen, zustand } from "./bestellung/index.js";
+import "./bestellung/vorschau.js";  // index.js lädt die Bestellvorschau in Kern 1.3.0 nicht von selbst (docs/bestellkern-abgleich.md, 5.10)
+
+const ABGLEICH_MS = 30 * 1000;
+const WOCHEN = 12;  // Fenster der Übersicht und längster Zeitraum
+const RUECKSPRUNG = { heute: "‹ Zurück zu Heute", tag: "‹ Zurück zum Tag", woche: "‹ Zurück zur Woche" };
+
+let homebase = null;       // Anbindung an app.js: api, Datumshilfen und Meldungen (starten)
+let anfang = null;         // Zustand der Oberfläche vor der ersten Anzeige, für einen Wechsel der Anmeldung
+let kette = Promise.resolve();
+let statusNr = 0;
+let statusLauf = null;
+let zeigenNr = 0;
+
+/* Einmal je Seitenaufruf. */
+export function starten(anbindung) {
+  homebase = anbindung;
+  anfang = structuredClone(zustand);
+  einrichten({
+    name: "homebase", tag: "Betreuungstag", fristVon: "der Betreuung", menuewahl: false,
+    leer: "Noch kein Kind mit Essen über MensaMax. Einrichten geht unter Profil → Familie.",
+    spaeter: "homebase später erneut öffnen: Der Tag bleibt „Stand unbekannt“, bis MensaMax ihn bestätigt",
+    api, statusLaden, neuLaden, sichtbar: homebase.sichtbar,
+  });
+  $("#fenster").addEventListener("close", () => { if (aufgebaut()) abgleichen(); });
+  setInterval(() => { if (!document.hidden && aufgebaut()) abgleichen(); }, ABGLEICH_MS);
+}
+
+const aufgebaut = () => homebase.sichtbar() && Boolean($("#essen-neu")) && ansichtAufgebaut();
+
+/* --- API ----------------------------------------------------------------------------------------------------------- */
+const PFADE = {
+  "POST vorschau": "/api/essen/vorschau", "POST bestellen": "/api/essen/bestellen", "POST bestellen/beides": "/api/essen/beides",
+  "POST bestellen/abbrechen": "/api/essen/abbrechen", "POST abschluesse/quittieren": "/api/essen/abschluesse/quittieren",
+  "GET abruf": "/api/quellen/mensamax/abruf", "POST abruf": "/api/quellen/mensamax/abrufen", "GET status": "/api/essen/status",
+};
+function pfadFuer(methode, pfad) {
+  const fest = PFADE[`${methode} ${pfad}`];
+  if (fest) return fest;
+  if (methode === "GET" && pfad.startsWith("uebersicht?")) return `/api/essen/${pfad}`;
+  if (methode === "GET" && pfad.startsWith("auftrag/")) return `/api/essen/auftrag?id=${pfad.slice("auftrag/".length)}`;
+  if (methode === "GET" && pfad.startsWith("fortschritt/")) return `/api/essen/auftrag?fortschritt=1&id=${pfad.slice("fortschritt/".length)}`;
+  throw new Error(`Unbekannter Pfad der Bestelloberfläche: ${methode} ${pfad}`);
+}
+
+/* Liefert immer {ok, status, daten}; status 0 heißt: keine eindeutige Antwort. Gehört die Antwort zu einer beendeten Anmeldung, kommt sie nie
+   (wie bei api() in app.js); zuruecksetzen() beginnt dann eine neue Ladekette. */
+async function api(methode, pfad, inhalt) {
+  const ziel = pfadFuer(methode, pfad);
+  if (methode === "POST" && navigator.onLine === false) {  // gar nicht erst senden: Der Ausgang ist dann eindeutig
+    return { ok: false, status: 409, daten: { fehler: "Keine Verbindung zum homebase-Server. Es wurde nichts gesendet." } };
+  }
+  const koerper = ziel === PFADE["POST abruf"] ? { woche: inhalt.datum, anzahl: inhalt.wochen } : inhalt;
+  let antwort;
+  try {
+    antwort = await homebase.api(ziel, koerper === undefined ? { method: methode } : { method: methode, body: JSON.stringify(koerper) });
+  } catch (fehler) {
+    if (homebase.nichtAngemeldet(fehler)) { homebase.anmelden(); return new Promise(() => {}); }
+    // Eine Ablehnung zählt nur, wenn sie erkennbar von homebase stammt; alles andere (Netz, vorgeschalteter Server) ist unklar.
+    const eindeutig = fehler.lesbar && Number.isInteger(fehler.status);
+    return { ok: false, status: eindeutig ? fehler.status : 0, daten: { ...(eindeutig ? fehler.daten : {}), fehler: fehler.message } };
+  }
+  if (!antwort.daten || typeof antwort.daten !== "object") {
+    return { ok: false, status: 0, daten: { fehler: "Die Antwort von homebase kam unvollständig an." } };
+  }
+  return { ok: true, status: antwort.status, daten: antwort.daten };
+}
+
+/* --- Stand der App ------------------------------------------------------------------------------------------------- */
+async function statusLaden() {
+  const nr = ++statusNr;  // nur die jüngste Abfrage zählt: Eine verspätete Antwort überschreibt keinen neueren Fehler
+  const lauf = statusAnwenden(nr);
+  statusLauf = lauf;
+  let ergebnis = await lauf;
+  while (ergebnis === null) ergebnis = await statusLauf;
+  return ergebnis;
+}
+
+async function statusAnwenden(nr) {
+  const r = await api("GET", "status");
+  if (nr !== statusNr) return null;
+  if (!r.ok) {
+    if (homebase.sichtbar()) homebase.stoerung(r.status !== 0);  // ruft verbindungWeg() auf oder blendet die Ansicht ganz aus
+    else statusUebernehmen(null);
+    return false;
+  }
+  if (!homebase.standGilt(r.daten)) return new Promise(() => {});  // anderer Zugang (Seite lädt neu) oder Schalter aus (bisherige Ansicht)
+  statusUebernehmen(r.daten);
+  aktionenSperren(false);
+  if (homebase.sichtbar()) bannerZeigen(r.daten);
+  $("#essen-neu")?.classList.toggle("nur-lesen", !r.daten.buchen);
+  const hinweis = $("#essen-neu-lesen");
+  if (hinweis) hinweis.hidden = r.daten.buchen;
+  return true;
+}
+
+function bannerZeigen(status) {
+  const texte = [];
+  if (status.seitencheck) texte.push(`MensaMax hat seine Seite geändert. Bestellen und Automatik sind pausiert: ${status.seitencheck.text}`);
+  if (status.offene_buchungen) {
+    texte.push(`${status.offene_buchungen} ${status.offene_buchungen === 1 ? "Tag ist" : "Tage sind"} noch nicht von MensaMax bestätigt. homebase liest nach.`);
+  }
+  homebase.banner(texte.join(" ") || null);
+}
+
+/* Ankreuzen geht auch ohne Verbindung (die Auswahl bleibt für später), Bestellen und Abbestellen nicht. */
+function aktionenSperren(gesperrt) { $("#essen-neu .auswahl-knoepfe")?.toggleAttribute("inert", gesperrt); }
+
+/* Ohne Verbindung (oder bei einem Serverfehler) gilt nichts Angezeigtes mehr als aktuell: überall „Stand unbekannt“, Bestellen gesperrt. */
+export function verbindungWeg(serverfehler) {
+  statusUebernehmen(null);
+  if (!aufgebaut()) return;
+  ansichtAbgleichen(false);
+  aktionenSperren(true);
+  homebase.banner(`${serverfehler ? "homebase kann den Stand gerade nicht laden." : "Offline – keine Verbindung zum homebase-Server."} Stand unbekannt, Bestellen ist gesperrt.`);
+}
+
+export async function abgleichen() {
+  const ok = await statusLaden();
+  if (homebase.sichtbar() && $("#essen-neu")) await ansichtAbgleichen(ok);
+}
+
+/* --- Aufbau -------------------------------------------------------------------------------------------------------- */
+/* Eine Anzeige nach der anderen. Das Versprechen endet erst, wenn die Ansicht steht (Vertrag in bestellung/README.md). */
+function neuLaden() {
+  const lauf = kette.then(async () => {
+    const ziel = $("#essen-neu");
+    if (!ziel || !homebase.sichtbar()) return;
+    await ansicht(ziel);
+    aktionenSperren(document.body.classList.contains("ohneverbindung"));
+    if (zustand.von) homebase.datumMerken(zustand.von, homebase.plusTage(zustand.von, 7 * zustand.spanne - 1));
+  });
+  kette = lauf.catch(() => {});
+  return lauf;
+}
+
+/* Zeigt die Ansicht im Hauptbereich. datum: Tag aus der Adresse (ohne Angabe heute); kind und zurueck: Herkunft eines Rücksprungs;
+   vorhaben: Vorauswahl nach einer Ausnahme {aktion, kinder, von, bis}. */
+export async function zeigen(inhalt, { datum, kind, zurueck, vorhaben }) {
+  const nr = ++zeigenNr;
+  const aktuell = () => nr === zeigenNr && homebase.sichtbar() && Boolean($("#essen-neu"));
+  if (!$("#essen-neu")) {
+    inhalt.replaceChildren(homebase.reiter(), el("div", { klasse: "essen-neu-kopf" }),
+      el("p", { klasse: "small muted", id: "essen-neu-lesen", hidden: true }, "homebase liest MensaMax hier nur. Bestellen und Abbestellen sind auf dem Server ausgeschaltet."),
+      el("div", { klasse: "bestellung", id: "essen-neu" }, el("p", { klasse: "state", role: "status" }, "Lädt …")));
+    window.scrollTo(0, 0);
+  }
+  const herkunft = datum && Object.hasOwn(RUECKSPRUNG, zurueck || "") ? zurueck : null;
+  $(".essen-neu-kopf").replaceChildren(...[
+    herkunft && el("a", { klasse: "nav-btn ghost", id: "essen-zurueck", href: homebase.ruecksprung(herkunft, datum) }, RUECKSPRUNG[herkunft]),
+    el("p", { id: "essen-neu-hinweis", role: "status", hidden: true })].filter(Boolean));
+  if (!await statusLaden()) {
+    if (aktuell() && !ansichtAufgebaut()) await neuLaden();  // zeigt „nicht geladen“ mit „Erneut laden“
+    return;
+  }
+  if (!aktuell()) return;
+  if (!vorhaben) springen(datum || zustand.status.jetzt.slice(0, 10));
+  await neuLaden();
+  if (!aktuell()) return;
+  if (vorhaben) await vorhabenPruefen(vorhaben, aktuell);
+  else if (herkunft) tagZeigen(kind, datum);
+}
+
+/* Den Zeitraum wechseln, wenn er den Tag nicht enthält. Eine Auswahl an anderen Tagen bleibt und steht in der Leiste als „außerhalb“. */
+function springen(datum) {
+  const von = zustand.eigen?.von || zustand.von, bis = zustand.eigen?.bis || (zustand.von && homebase.plusTage(zustand.von, 7 * zustand.spanne - 1));
+  if (von && von <= datum && datum <= bis) return;
+  Object.assign(zustand, { von: homebase.montagVon(datum), eigen: null, fensterVon: null, wochen: WOCHEN });
+}
+
+/* Den Tag (und das Kind), von dem aus die Ansicht geöffnet wurde, in Sicht holen und kurz hervorheben. */
+function tagZeigen(kind, datum) {
+  const zellen = [...document.querySelectorAll("#wochenkarte [data-zeile], #wochenkarte [data-planhinweis]")]
+    .filter((z) => (z.dataset.zeile || z.dataset.planhinweis).split("|")[1] === datum);
+  const zelle = zellen.find((z) => (z.dataset.zeile || z.dataset.planhinweis).split("|")[0] === kind) || zellen[0];
+  if (!zelle) return;
+  const zeile = zelle.closest("tr");
+  zeile.classList.add("ziel-tag");
+  setTimeout(() => zeile.classList.remove("ziel-tag"), 2500);
+  zeile.scrollIntoView({ block: "center" });
+  zelle.querySelector("input:not(:disabled)")?.focus({ preventScroll: true });
+}
+
+function melden(text) {
+  const p = $("#essen-neu-hinweis");
+  if (!p) return;
+  p.hidden = !text;
+  p.textContent = text || "";
+}
+
+/* --- Nach einer Ausnahme ------------------------------------------------------------------------------------------- */
+/* „Abbestellung prüfen“: Die betroffenen Tage werden angehakt, gesendet wird nichts. Eine vorhandene Auswahl wird nie unbemerkt ersetzt und nie mit
+   den neuen Tagen vermischt: Dann entscheidet die Familie. */
+async function vorhabenPruefen(v, aktuell) {
+  const n = zustand.auswahl.size;
+  if (!n) return vorhabenAnwenden(v, aktuell);
+  const wort = v.aktion === "abbestellen" ? "Abbestellung" : "Bestellung";
+  const behalten = el("button", { klasse: "knopf", type: "button", id: "vorhaben-behalten", onclick: () => $("#fenster").close() }, "Auswahl behalten");
+  fensterOeffnen("Es sind schon Tage ausgewählt",
+    el("p", {}, `${n} ${n === 1 ? "Tag ist" : "Tage sind"} schon angehakt. Für die ${wort} nach der Ausnahme braucht es eine eigene Auswahl. Gesendet wird dabei nichts.`),
+    el("div", { klasse: "zeile" }, el("button", { klasse: "knopf haupt", type: "button", id: "vorhaben-neu", onclick: async () => {
+      $("#fenster").close();
+      zustand.auswahl.clear();
+      zustand.aktionModus = null;
+      await vorhabenAnwenden(v, aktuell);
+    } }, `${wort} prüfen, alte Auswahl aufheben`), behalten));
+  behalten.focus();
+}
+
+async function vorhabenAnwenden(v, aktuell) {
+  const heute = zustand.status.jetzt.slice(0, 10);
+  const von = v.von < heute ? heute : v.von;
+  if (v.bis < heute) { springen(heute); await neuLaden(); melden("Die Ausnahme liegt in der Vergangenheit. Es gibt nichts mehr zu ändern."); return; }
+  const letzter = homebase.plusTage(homebase.montagVon(von), 7 * WOCHEN - 1);
+  const bis = v.bis > letzter ? letzter : v.bis;
+  const montag = homebase.montagVon(von);
+  const spanne = Math.round((Date.parse(homebase.montagVon(bis)) - Date.parse(montag)) / (7 * 86400000)) + 1;
+  Object.assign(zustand, { von: montag, eigen: { von, bis }, spanne, fensterVon: null, wochen: WOCHEN });
+  zustand.wochentageAus.clear();
+  for (const id of v.kinder) zustand.kinderAus.delete(id);
+  await neuLaden();
+  if (!aktuell()) return;
+  const passend = v.aktion === "abbestellen" ? "bestellt" : "nicht_bestellt";
+  const tage = (zustand.uebersicht?.kinder || []).filter((k) => v.kinder.includes(k.id))
+    .flatMap((k) => k.tage.filter((t) => t.datum >= von && t.datum <= bis).map((t) => ({ ...t, schluessel: `${k.id}|${t.datum}` })));
+  zustand.aktionModus = v.aktion;
+  let gewaehlt = 0;
+  for (const t of tage.filter((x) => x.status === passend)) {
+    const kasten = document.querySelector(`#wochenkarte [data-zeile="${CSS.escape(t.schluessel)}"] .tag-wahl input:not(:disabled)`);
+    if (!kasten || kasten.checked) continue;
+    kasten.checked = true;
+    kasten.dispatchEvent(new Event("change"));  // derselbe Weg wie ein Tipp auf das Kästchen
+    gewaehlt++;
+  }
+  const unbekannt = tage.filter((t) => t.status === "unbekannt" && (t.gewaehlt || t.planhinweis)).length;
+  const wort = v.aktion === "abbestellen" ? "abbestellen" : "bestellen";
+  const zeitraum = von === bis ? datumKurz(von) : `${datumKurz(von)} bis ${datumKurz(bis)}`;
+  melden([
+    gewaehlt ? `${zeitraum}: ${gewaehlt} ${gewaehlt === 1 ? "Tag ist" : "Tage sind"} zum ${v.aktion === "abbestellen" ? "Abbestellen" : "Bestellen"} angehakt. Gesendet wird erst nach der Vorschau.`
+      : `${zeitraum}: Laut letztem Stand gibt es nichts zu ${wort === "bestellen" ? "bestellen" : "abbestellen"}.`,
+    unbekannt ? `Für ${unbekannt} ${unbekannt === 1 ? "Tag" : "Tage"} ist der Stand unbekannt. Bitte MensaMax abrufen (Knopf oben rechts) und danach noch einmal prüfen.` : "",
+    bis !== v.bis ? "Gezeigt werden die ersten zwölf Wochen der Ausnahme." : "",
+  ].filter(Boolean).join(" "));
+  if (gewaehlt) $("#aktion")?.focus({ preventScroll: true });
+}
+
+/* --- Wechsel der Anmeldung ------------------------------------------------------------------------------------------ */
+/* Nichts aus der alten Anmeldung bleibt: weder Auswahl und Stand noch Fenster und Hinweise. Laufende Nummern steigen weiter, damit verspätete Antworten
+   verfallen. Schon gesendete Aufträge laufen auf dem Server weiter; er nennt ihren Ausgang nach der nächsten Anmeldung. */
+export function zuruecksetzen() {
+  if (!anfang) return;
+  const { dialogNr, zeilenNr } = zustand;
+  Object.assign(zustand, structuredClone(anfang), { dialogNr: dialogNr + 1, zeilenNr: zeilenNr + 1 });
+  kette = Promise.resolve();
+  statusNr++;
+  statusLauf = new Promise(() => {});  // wer noch auf den alten Stand wartet, bekommt ihn nicht mehr
+  zeigenNr++;
+  document.body.classList.remove("ohneverbindung");
+  $("#ergebnis-hinweis")?.remove();
+  for (const id of ["#fenster", "#kalender"]) $(id).replaceChildren();
+}

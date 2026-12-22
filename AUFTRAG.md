@@ -1,13 +1,12 @@
-# Aktueller Auftrag: homebase auf den gemeinsamen Bestellkern umstellen (Arbeitspaket 3)
+# Aktueller Auftrag: Neue Essen-Ansicht in homebase einbauen (Arbeitspaket 5)
 
-**21.12.2026** · Drittes der sechs Arbeitspakete aus dem [gemeinsamen Bestellprozess](docs/gemeinsamer-bestellprozess.md), Plan in
-[`docs/bestellkern-abgleich.md`](docs/bestellkern-abgleich.md), Abschnitt 5: homebase übernimmt den Bestellkern aus LunchLoop als
-byte-gleiche Kopie (`homebase/bestellkern/`, `tests/kern/`, geprüft von `scripts/kern_abgleich.py`). Die eigenen Module für Lesen,
-Vorschau und Buchen werden Weiterleitungen auf den Kern, der Familienplan wird Plan-Haken, und die Steuerung der Aufträge kommt als
-gemeinsame Klasse in den Kern, statt doppelt zu entstehen. Neu im Server: ungelesene Tage in einem Durchgang, Bestellen und
-Abbestellen in einem Zug und „Bestellung abbrechen“. homebase bekommt keine Menüwahl: Es bestellt nur „Tagesessen Kita“, der Server
-lehnt ein Menü je Tag ab. Die Oberfläche bleibt in diesem Paket unverändert (neue Ansicht: Paket 5). Rückweg ist der Rückfallstand
-aus PR #63. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+**22.12.2026** · Fünftes der sechs Arbeitspakete aus dem [gemeinsamen Bestellprozess](docs/gemeinsamer-bestellprozess.md): homebase übernimmt
+den Bestellkern 1.3.0 mit der gemeinsamen Bestelloberfläche (`homebase/static/bestellung/`) als byte-gleiche Kopie und zeigt sie unter
+Organisieren → Essen, wenn `HOMEBASE_ESSEN_NEU=ein` gesetzt ist. Ohne den Schalter bleibt die bisherige Ansicht unverändert; er ist auch der
+Rückweg. Ohne Menüwahl. Der Familienplan steht als Planhinweis ohne Gründe an den Tagen; nach einer Ausnahme öffnet „Abbestellung prüfen“ die
+Ansicht mit den betroffenen Tagen, und aus dem Essensfenster geht es zu mehreren Tagen und an dieselbe Stelle zurück. Stand in
+[`docs/bestellkern-abgleich.md`](docs/bestellkern-abgleich.md), Abschnitt 5.10 (wortgleich in LunchLoop). Nur Simulator und erfundene Daten,
+kein Merge durch Claude.
 
 ## Frühere Aufträge
 

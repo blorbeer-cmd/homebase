@@ -1,0 +1,346 @@
+"""Paket 5: neue Essen-Ansicht hinter dem Schalter HOMEBASE_ESSEN_NEU (homebase/static/essen-neu.js mit der gemeinsamen Bestelloberfläche).
+
+Geprüft wird die Anbindung: Schalter, Übersicht und Status je Rolle, Planhinweise ohne Gründe und die Bedienung im Browser. Die Bestelloberfläche
+selbst prüft LunchLoop. Nur Simulator und erfundene Daten für zwei Kinder.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import unittest
+from datetime import date, timedelta
+from unittest.mock import patch
+
+from homebase import server
+
+from . import test_api
+from .hilfen import ansicht_oeffnen, ausnahme_kinder_waehlen, ausnahme_tage_waehlen
+from .test_bestellkern_server import UNGELESEN, KernServer
+from .test_buchen import DIENSTAG, FREITAG, HANDY, MONTAG, PC, PFLICHT, browser_starten, sync_playwright
+from .test_quellen import MO
+
+TABLET = (820, 1180)
+DONNERSTAG = date(2026, 12, 10)
+GEHEIM = "Magen-Darm streng geheim"  # erfundener Krankheitsgrund: darf nie in der Bestellansicht stehen
+
+
+class EssenNeu(KernServer):
+    def setUp(self):
+        super().setUp()
+        self.zustand.essen_neu = True
+
+    def uebersicht(self, wochen=4, von=MO, keks="eltern"):
+        status, antwort = self.api("GET", f"/api/essen/uebersicht?von={von.isoformat()}&wochen={wochen}", keks=keks)
+        self.assertEqual(status, 200, antwort)
+        return antwort
+
+    def tag(self, kind, datum, **angaben):
+        kinder = {k["id"]: k for k in self.uebersicht(**angaben)["kinder"]}
+        return next(t for t in kinder[kind]["tage"] if t["datum"] == datum.isoformat())
+
+    def ausnahme(self, **ausnahme):
+        self.zustand.speicher.ausnahme_anlegen(ausnahme, f"ausnahme-{len(self.zustand.speicher.daten()['ausnahmen'])}", self.zustand.jetzt())
+        self.zustand.auffrischen()
+        self.zustand.daten_neu_laden()
+
+
+class Schalter(EssenNeu):
+    def test_standardmaessig_aus_und_nur_mit_echten_daten(self):
+        self.assertFalse(server.Zustand(None, dict(test_api.CODES), None, self.ordner.name, basis_roh=self.roh, echt=True,
+                                        geheim_fabrik=lambda: self.ablage).essen_neu)
+        beispiel = server.Zustand(server.daten_modul.laden(), dict(test_api.CODES), essen_neu=True)
+        self.assertFalse(beispiel.essen_neu)  # Beispielbetrieb behält die bisherige Ansicht
+
+    def test_unbekannter_wert_verhindert_den_start(self):
+        meldung = io.StringIO()
+        umgebung = {"HOMEBASE_CODE_ELTERN": test_api.CODES[test_api.ELTERN], "HOMEBASE_CODE_FAMILIE": test_api.CODES[test_api.FAMILIE],
+                    "HOMEBASE_ESSEN_NEU": "ja"}
+        with patch.dict(os.environ, umgebung, clear=True), patch.object(server, "erzeugen") as erzeugen, contextlib.redirect_stderr(meldung):
+            self.assertEqual(server.main(), 2)
+        erzeugen.assert_not_called()
+        self.assertIn("HOMEBASE_ESSEN_NEU", meldung.getvalue())
+
+    def test_schalter_steht_in_sitzung_tag_woche_und_status(self):
+        for an in (True, False):
+            self.zustand.essen_neu = an
+            for pfad in ("/api/sitzung", f"/api/tag?datum={FREITAG}", f"/api/woche?datum={FREITAG}", "/api/essen/status"):
+                with self.subTest(an=an, pfad=pfad):
+                    self.assertIs(self.api("GET", pfad)[1]["essen_neu"], an)
+
+    def test_schalter_schaltet_das_buchen_nicht_ein(self):
+        self.zustand.buchen = False
+        self.assertFalse(self.api("GET", "/api/essen/status")[1]["buchen"])
+        for pfad in ("vorschau", "bestellen", "beides"):
+            self.assertEqual(self.api("POST", f"/api/essen/{pfad}", self.tage(("anna", FREITAG)))[0], 409)
+        self.assertEqual(self.anbieter.gesendet, [])
+
+
+class Uebersicht(EssenNeu):
+    def test_vier_wochen_zwei_kinder_wie_die_bisherige_ansicht(self):
+        self.anbieter.bestellt = {("anna", FREITAG), ("ben", MONTAG)}
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        antwort = self.uebersicht()
+        self.assertEqual(([k["id"] for k in antwort["kinder"]], [len(k["tage"]) for k in antwort["kinder"]]), (["anna", "ben"], [28, 28]))
+        neu = {(k["id"], t["datum"]): t for k in antwort["kinder"] for t in k["tage"]}
+        verglichen = 0
+        for woche in range(4):
+            for alt_tag in self.api("GET", f"/api/woche?datum={MO + timedelta(weeks=woche)}")[1]["tage"]:
+                for kind in alt_tag["kinder"]:
+                    zelle = neu[(kind["id"], alt_tag["datum"])]
+                    if not zelle["gewaehlt"]:
+                        continue
+                    self.assertEqual(zelle["status"], kind["essen"]["status"], (kind["id"], alt_tag["datum"]))
+                    verglichen += 1
+        self.assertEqual(verglichen, 40)  # zwei Kinder, vier Wochen, Montag bis Freitag
+        self.assertEqual(neu[("anna", UNGELESEN.isoformat())]["status"], "unbekannt")  # nie gelesen ist nie „nicht bestellt“
+
+    def test_lesen_startet_keinen_abruf_bei_mensamax(self):
+        self.uebersicht(12)
+        self.api("GET", "/api/essen/status")
+        self.assertEqual(self.anbieter.lesen_aufrufe, [])
+
+    def test_offener_auftrag_ist_stand_unbekannt(self):
+        self.anbieter.nach_senden_defekt = {("anna", FREITAG)}
+        self.senden(("anna", FREITAG))
+        self.assertEqual((self.tag("anna", FREITAG)["status"], self.tag("ben", FREITAG)["status"]), ("unbekannt", "nicht_bestellt"))
+        self.assertEqual(self.api("GET", "/api/essen/status")[1]["offene_buchungen"], 1)
+
+    def test_ungueltige_angaben(self):
+        for abfrage in ("wochen=0", "wochen=13", "wochen=viele", "von=2026-13-01&wochen=1", "von=2099-12-31&wochen=12"):
+            with self.subTest(abfrage=abfrage):
+                self.assertEqual(self.api("GET", f"/api/essen/uebersicht?{abfrage}")[0], 400)
+
+    def test_ohne_anmeldung_nichts(self):
+        for pfad in ("/api/essen/uebersicht?wochen=1", "/api/essen/status"):
+            self.assertEqual(self.api("GET", pfad, keks=None)[0], 401)
+        self.assertEqual(self.api("POST", "/api/essen/abschluesse/quittieren", {"anfrage_id": "x-0001"}, keks=None)[0], 401)
+
+
+class Planhinweise(EssenNeu):
+    def test_krank_und_verzicht_ohne_grund_fuer_jede_rolle(self):
+        self.ausnahme(art="krank", kind="anna", datum=MONTAG.isoformat(), notiz=GEHEIM)
+        self.ausnahme(art="essen_verzicht", kind="ben", datum=MONTAG.isoformat())
+        tablet = self.anmelden(test_api.FAMILIE)
+        for keks in (self.eltern, tablet):
+            antwort = self.uebersicht(keks=keks)
+            self.assertNotIn(GEHEIM, json.dumps(antwort, ensure_ascii=False))
+            tage = {k["id"]: {t["datum"]: t for t in k["tage"]}[MONTAG.isoformat()] for k in antwort["kinder"]}
+            self.assertEqual((tage["anna"]["planhinweis"], tage["anna"]["gewaehlt"]), ("Krank", False))
+            self.assertEqual((tage["ben"]["planhinweis"], tage["ben"]["gewaehlt"]), ("Isst nicht mit", False))
+        self.assertEqual(self.uebersicht(), self.uebersicht(keks=tablet))
+
+    def test_offene_abholung_ohne_termin_und_person(self):
+        self.ausnahme(art="dienstreise", person="mama", von=MONTAG.isoformat(), bis=DIENSTAG.isoformat(), notiz=GEHEIM)
+        antwort = json.dumps(self.uebersicht(), ensure_ascii=False)
+        self.assertNotIn(GEHEIM, antwort)
+        self.assertNotIn("Mama", antwort)
+        self.assertIn("klären", " ".join(t.get("planhinweis", "") for k in json.loads(antwort)["kinder"] for t in k["tage"]))
+
+    def test_normaler_tag_und_wochenende_ohne_hinweis(self):
+        self.assertNotIn("planhinweis", self.tag("anna", DIENSTAG))
+        self.assertNotIn("planhinweis", self.tag("anna", MONTAG + timedelta(days=5)))
+
+
+class Ausgaenge(EssenNeu):
+    def test_abgelehnter_auftrag_bleibt_bis_zum_quittieren(self):
+        self.anbieter.seitenfehler = "Unbekannter Seitenaufbau."
+        self.senden(("anna", FREITAG), anfrage_id="ausgang-0001")
+        kennungen = lambda: [a["anfrage_id"] for a in self.api("GET", "/api/essen/status")[1]["abschluesse"]]  # noqa: E731
+        vorher = kennungen()
+        self.assertEqual(self.api("POST", "/api/essen/abschluesse/quittieren", {"anfrage_id": "ausgang-0001"})[0], 200)
+        self.assertNotIn("ausgang-0001", kennungen())
+        self.zustand.essen_neu = False  # ohne den Schalter merkt sich der Server nichts, was niemand quittiert
+        self.senden(("ben", FREITAG), anfrage_id="ausgang-0002")
+        self.assertNotIn("ausgang-0002", kennungen())
+        self.assertLessEqual(len(vorher), 1)
+
+    def test_200_tage_passen_in_eine_anfrage(self):
+        tage = [{"kind": kind, "datum": (MO + timedelta(days=i)).isoformat(), "preis_cent": 380} for kind in ("anna", "ben") for i in range(100)]
+        koerper = {"anfrage_id": "gross-0001", "aktion": "bestellen", "tage": tage, "bestaetigt": {"tage": tage, "konto_stand": "x" * 64, "summe_cent": 1}}
+        self.assertGreater(len(json.dumps(koerper)), server.MAX_KOERPER)
+        self.assertNotIn("zu groß", self.api("POST", "/api/essen/bestellen", koerper)[1].get("fehler", ""))
+
+
+class Version(unittest.TestCase):
+    def test_aenderung_im_unterordner_aendert_die_version(self):
+        datei = server.STATIC / "bestellung" / "index.js"
+        stand, vorher = datei.stat(), server.oberflaeche_version()
+        try:
+            os.utime(datei, ns=(stand.st_atime_ns, stand.st_mtime_ns + 1_000_000_000))
+            self.assertNotEqual(server.oberflaeche_version(), vorher)
+        finally:
+            os.utime(datei, ns=(stand.st_atime_ns, stand.st_mtime_ns))
+
+
+@unittest.skipIf(sync_playwright is None and not PFLICHT, "Playwright nicht installiert")
+class OberflaecheEssenNeu(EssenNeu):
+    @classmethod
+    def setUpClass(cls):
+        cls.pw = sync_playwright().start()
+        try:
+            cls.browser = browser_starten(cls.pw)
+        except BaseException:
+            cls.pw.stop()
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.pw.stop()
+
+    def seite(self, groesse=PC, rolle=test_api.ELTERN):
+        kontext = self.browser.new_context(viewport={"width": groesse[0], "height": groesse[1]}, locale="de-DE", reduced_motion="reduce")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        fehler = []
+        seite.on("pageerror", lambda e: fehler.append(str(e)))
+        self.addCleanup(lambda: self.assertEqual(fehler, [], "JavaScript-Fehler auf der Seite"))
+        seite.goto(f"http://127.0.0.1:{self.port}/")
+        self.browser_anmelden(seite, rolle)
+        return seite
+
+    def browser_anmelden(self, seite, rolle=test_api.ELTERN):
+        seite.get_by_label("Zugangscode").fill(test_api.CODES[rolle])
+        seite.get_by_role("button", name="Anmelden").click()
+        seite.get_by_role("heading", name="Heute").wait_for()
+
+    def zelle(self, seite, kind, tag):
+        return seite.locator(f'#essen-neu [data-zeile="{kind}|{tag.isoformat()}"]')
+
+    def gewaehlt(self, seite):
+        return set(seite.evaluate("""() => [...document.querySelectorAll('#essen-neu .tag-wahl input:checked')].map((x) => x.id)"""))
+
+    def test_ohne_schalter_bleibt_die_bisherige_ansicht(self):
+        self.zustand.essen_neu = False
+        seite = self.seite(HANDY)
+        geladen = []
+        seite.on("request", lambda r: geladen.append(r.url))
+        ansicht_oeffnen(seite, "#/organisieren/essen")
+        self.assertEqual(seite.locator("#essen-neu").count(), 0)
+        self.assertFalse([u for u in geladen if "essen-neu.js" in u or "/api/essen/uebersicht" in u])
+
+    def test_bestellen_fuer_zwei_kinder_auf_handy_tablet_und_pc(self):
+        for nr, (groesse, rolle) in enumerate(((HANDY, test_api.ELTERN), (TABLET, test_api.FAMILIE), (PC, test_api.ELTERN))):
+            with self.subTest(groesse=groesse):
+                tag = MONTAG + timedelta(days=nr)
+                seite = self.seite(groesse, rolle)
+                ansicht_oeffnen(seite, f"#/organisieren/essen/{tag}")
+                for kind in ("anna", "ben"):
+                    self.zelle(seite, kind, tag).locator("input").check()
+                breite = seite.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
+                self.assertLessEqual(breite, 0)  # kein waagerechtes Scrollen
+                self.assertEqual(seite.locator("#essen-neu .menue-chip").count(), 0)  # homebase hat keine Menüwahl
+                seite.locator("#aktion").click()
+                seite.locator("#fenster").get_by_role("button", name="2 Essen bestellen").click()
+                seite.locator("#fenster").get_by_role("heading", name="Ergebnis").wait_for()
+                self.assertLessEqual({("anna", tag), ("ben", tag)}, self.anbieter.bestellt)
+                seite.keyboard.press("Escape")
+                self.zelle(seite, "anna", tag).get_by_text("Bestellt", exact=True).wait_for()
+        self.assertEqual(len(self.anbieter.gesendet), 6)  # je Kind und Tag genau einmal
+
+    def test_ruecksprung_an_die_urspruengliche_stelle(self):
+        # Das Essensfenster der Tagesansicht kann auch den Folgetag zeigen: Zurück geht es trotzdem zum angezeigten Tag.
+        freitag = DONNERSTAG + timedelta(days=1)
+        for ziel, knopf, tag, zurueck in ((f"#/tag/{DONNERSTAG}", '.kuerzel[aria-label^="Ben, Freitag"]', freitag, "‹ Zurück zum Tag"),
+                                          (f"#/woche/{MONTAG}", '.kuerzel[aria-label^="Ben, Donnerstag"]', DONNERSTAG, "‹ Zurück zur Woche")):
+            with self.subTest(ziel=ziel):
+                seite = self.seite(HANDY)
+                ansicht_oeffnen(seite, ziel)
+                seite.locator(f"#inhalt {knopf}").first.scroll_into_view_if_needed()
+                oben = seite.evaluate("() => window.scrollY")
+                seite.locator(f"#inhalt {knopf}").first.click()
+                seite.get_by_role("link", name="Mehrere Tage bestellen oder abbestellen").click()
+                self.zelle(seite, "ben", tag).wait_for()
+                seite.get_by_role("link", name=zurueck).click()
+                seite.wait_for_function("(ziel) => document.getElementById('inhalt').dataset.route === ziel", arg=ziel)
+                seite.wait_for_function("(oben) => Math.abs(window.scrollY - oben) <= 2", arg=oben)
+
+    def test_nach_krank_wird_die_abbestellung_nur_vorbereitet(self):
+        self.anbieter.bestellt = {("anna", MONTAG), ("anna", DIENSTAG), ("ben", MONTAG)}
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        seite.locator("#a-art").select_option("krank")
+        ausnahme_kinder_waehlen(seite, "anna")
+        ausnahme_tage_waehlen(seite, MONTAG.isoformat(), DIENSTAG.isoformat())
+        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_role("button", name="Abbestellung prüfen: Anna").click()
+        seite.locator("#essen-neu-hinweis").get_by_text("2 Tage sind zum Abbestellen angehakt", exact=False).wait_for()
+        self.assertEqual(self.gewaehlt(seite), {f"w-anna|{MONTAG}", f"w-anna|{DIENSTAG}"})
+        self.assertIn("Krank", self.zelle(seite, "anna", MONTAG).inner_text())
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_vorhandene_auswahl_wird_nie_vermischt(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        seite = self.seite()
+        oeffnen = f"() => essenZeitraumOeffnen('abbestellen', ['anna'], '{MONTAG}', '{MONTAG}')"
+        ansicht_oeffnen(seite, f"#/organisieren/essen/{DIENSTAG}")
+        self.zelle(seite, "ben", DIENSTAG).locator("input").check()
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        seite.evaluate(oeffnen)
+        seite.get_by_role("button", name="Auswahl behalten").click()
+        self.assertEqual(self.gewaehlt(seite), {f"w-ben|{DIENSTAG}"})
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        seite.evaluate(oeffnen)
+        seite.get_by_role("button", name="Abbestellung prüfen, alte Auswahl aufheben").click()
+        seite.locator("#essen-neu-hinweis").get_by_text("1 Tag ist zum Abbestellen angehakt", exact=False).wait_for()
+        self.assertEqual(self.gewaehlt(seite), {f"w-anna|{MONTAG}"})
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_offline_ist_alles_unbekannt_und_gesperrt(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        seite = self.seite()
+        ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+        self.zelle(seite, "anna", MONTAG).get_by_text("Bestellt", exact=True).wait_for()
+        seite.context.set_offline(True)
+        seite.evaluate("() => route({ hintergrund: true })")
+        self.zelle(seite, "anna", MONTAG).get_by_text("Stand unbekannt", exact=False).wait_for()
+        seite.locator("#banner").get_by_text("Bestellen ist gesperrt", exact=False).wait_for()
+        gesperrt = "() => Boolean(document.querySelector('#aktion').closest('[inert]'))"
+        self.assertTrue(seite.evaluate(gesperrt))
+        seite.context.set_offline(False)
+        seite.evaluate("() => route({ hintergrund: true })")
+        self.zelle(seite, "anna", MONTAG).get_by_text("Bestellt", exact=True).wait_for()
+        self.assertTrue(seite.locator("#banner").is_hidden())
+        self.assertFalse(seite.evaluate(gesperrt))
+
+    def test_ohne_buchen_nur_ansehen(self):
+        self.zustand.buchen = False
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+        self.zelle(seite, "anna", MONTAG).wait_for()
+        self.assertTrue(seite.locator("#essen-neu-lesen").is_visible())
+        self.assertEqual(seite.locator("#essen-neu input[type=checkbox]:visible:not(.chip input)").count(), 0)
+        self.assertFalse(seite.locator("#aktion").is_visible())
+
+    def test_andere_anmeldung_sieht_keine_auswahl_der_vorigen(self):
+        seite = self.seite()
+        ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+        self.zelle(seite, "anna", MONTAG).locator("input").check()
+        seite.evaluate("() => abmelden()")
+        seite.get_by_label("Zugangscode").wait_for()
+        self.assertEqual(seite.locator("#essen-neu").count(), 0)
+        seite.evaluate("() => { location.hash = '#/heute'; }")
+        self.browser_anmelden(seite, test_api.FAMILIE)
+        ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+        self.zelle(seite, "anna", MONTAG).wait_for()
+        self.assertEqual(self.gewaehlt(seite), set())
+
+    def test_schalter_waehrend_der_benutzung_aus_zeigt_die_bisherige_ansicht(self):
+        seite = self.seite()
+        ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+        self.zelle(seite, "anna", MONTAG).wait_for()
+        self.zustand.essen_neu = False
+        seite.evaluate("() => { route({ hintergrund: true }); }")
+        seite.locator("#essen-neu").wait_for(state="detached")
+        seite.get_by_role("heading", name="Mittagessen der Woche").wait_for()
+
+
+if __name__ == "__main__":
+    unittest.main()

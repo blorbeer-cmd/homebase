@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import date, datetime, time, timedelta
 
 from . import regeln
-from .bestellkern import vorschau as _kern
+from .bestellkern import regeln as _kern_regeln, vorschau as _kern
 from .regeln import Einstellungen
 
 # Paket 3: Vorschau und Ergebnis des Bestellens kommen aus dem gemeinsamen Bestellkern (homebase/bestellkern/vorschau.py); der
@@ -601,6 +601,86 @@ def plan_haken(daten: dict):
             return "pruefen", "Betreuungszeit geändert: zur Mittagszeit nicht in der Betreuung – bitte entscheiden"
         return None
     return einordnen
+
+
+def planhinweis(daten: dict, kind: str, tag_: date) -> str | None:
+    """Kurzer Hinweis aus dem Familienplan für die neue Essen-Ansicht (Feld „planhinweis“): Schließtag, krank, isst nicht mit, Betreuung
+    entfällt, Betreuungszeit prüfen, Bringen oder Abholung klären. Nur, wo der Tag vom Wochenrhythmus abweicht oder etwas zu klären ist.
+    Der Text ist für jede Rolle gleich und nennt nie einen Grund: Notizen zu Krankheit, Termine und Gründe der Erwachsenen gehören nicht in
+    die gemeinsame Bestellansicht (docs/gemeinsamer-bestellprozess.md), auch nicht für Eltern."""
+    plan = regeln.gueltiger_plan(daten, kind, tag_)
+    if not plan.plan_bekannt:
+        return "Kein Wochenrhythmus hinterlegt" if tag_.weekday() < 5 else None
+    ueblich = regeln.regelplan(daten, kind, tag_)
+    if not plan.kita:
+        if not ueblich.kita:
+            return None
+        return plan.schliesstag or ("Krank" if plan.krank else f"Keine {BETREUUNG}")
+    teile = []
+    if ueblich.essen_geplant and not plan.essen_geplant:
+        teile.append("Isst nicht mit")
+    if plan.essen_unklar:
+        teile.append("Betreuungszeit prüfen")
+    if plan.bringen_offen:
+        teile.append("Bringen klären")
+    if plan.abholung_offen:
+        teile.append("Abholung klären")
+    return " · ".join(teile) or None
+
+
+def _essen_frist_vorbei(tag_: date, aktion: str, jetzt: datetime, einst: Einstellungen) -> bool:
+    """Ohne hinterlegte Frist False: dann prüft MensaMax selbst."""
+    grenze = regeln.frist(tag_, getattr(einst, f"{aktion}_tage_vorher"), getattr(einst, f"{aktion}_bis"))
+    return grenze is not None and regeln.frist_abgelaufen(jetzt, grenze)
+
+
+def essen_uebersicht(daten: dict, von: date, wochen: int, jetzt: datetime, einst: Einstellungen, offen: set[tuple[str, str]],
+                     menues: dict[str, str], konten: dict[str, str]) -> dict:
+    """Übersicht für die gemeinsame Bestelloberfläche (homebase/static/bestellung/README.md): je Kind und Tag der Stand bei MensaMax, ob der
+    Familienplan Essen vorsieht („gewaehlt“, dieselbe Regel wie beim Bestellen: plan_haken) und der Planhinweis. offen: Tage mit laufendem oder
+    ungeklärtem Auftrag, sie gelten als „Stand unbekannt“. konten: Kennzeichen der MensaMax-Zuordnung je Kind (kein Zugangsdatum). Kinder
+    ohne Essen über MensaMax fehlen wie in der bisherigen Ansicht."""
+    erster = tag_montag(von)
+    heute = regeln.lokal(jetzt).date()
+    einordnen = plan_haken(daten)
+    eintraege = {(e["kind"], e["datum"]): e for e in daten["essen"]["eintraege"]}
+    guthaben_je_kind = {g["kind"]: g for g in daten["essen"]["guthaben"]}
+    kinder = []
+    for kind in daten["kinder"]:
+        if not kind.get("essen", True):
+            continue
+        tage = []
+        for tag_ in (erster + timedelta(days=i) for i in range(7 * wochen)):
+            eintrag = eintraege.get((kind["id"], tag_)) or {}
+            in_klaerung = (kind["id"], tag_.isoformat()) in offen
+            # Status nach den Regeln des Bestellkerns, ohne Familienplan: Der steht getrennt daneben (gewaehlt, planhinweis).
+            status = regeln.UNBEKANNT if in_klaerung else _kern_regeln.essensstatus(eintrag or None, jetzt, einst)
+            geplant = einordnen(kind["id"], tag_) is None
+            zeile = {"datum": tag_.isoformat(), "status": status, "gericht": eintrag.get("gericht"), "preis_cent": eintrag.get("preis_cent"),
+                     "keine_ausgabe": eintrag.get("keine_ausgabe"), "gewaehlt": geplant,
+                     "frist_bestellen_vorbei": _essen_frist_vorbei(tag_, "bestellen", jetzt, einst),
+                     "frist_abbestellen_vorbei": _essen_frist_vorbei(tag_, "abbestellen", jetzt, einst),
+                     "abgerufen": zeitpunkt(eintrag.get("abgerufen"))}
+            if status in (regeln.BESTELLT, regeln.NICHT_BESTELLT) or (status == regeln.KEIN_ANGEBOT and not eintrag.get("keine_ausgabe")):
+                zeile["angebote"] = eintrag.get("angebote", [])
+                zeile["bestellt_menue"] = eintrag.get("bestellt_menue")
+            hinweis = planhinweis(daten, kind["id"], tag_) if tag_ >= heute else None
+            if tag_ >= heute and not geplant and status == regeln.UNBEKANNT and (in_klaerung or eintrag.get("status") == regeln.BESTELLT):
+                # Ohne geplantes Essen zeigt die Tafel den Tag nur mit Hinweis. Lag zuletzt eine Bestellung vor oder läuft ein Auftrag, darf
+                # das nicht verschwinden: Der Hinweis nennt den unbekannten Stand.
+                hinweis = " · ".join(t for t in (hinweis, "Essen: Stand unbekannt") if t)
+            if hinweis:
+                zeile["planhinweis"] = hinweis
+            tage.append(zeile)
+        stand = guthaben_je_kind.get(kind["id"])
+        kinder.append({"id": kind["id"], "name": kind["name"], "menue": menues.get(kind["id"]), "konto": konten[kind["id"]], "tage": tage,
+                       "guthaben_cent": stand["betrag_cent"] if stand else None,
+                       "guthaben_abgerufen": zeitpunkt(stand["abgerufen"]) if stand else None})
+    return {"von": erster.isoformat(), "wochen": wochen, "kinder": kinder}
+
+
+def tag_montag(tag_: date) -> date:
+    return tag_ - timedelta(days=tag_.weekday())
 
 
 def bestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime, einst: Einstellungen,

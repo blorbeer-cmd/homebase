@@ -97,7 +97,7 @@ function standSpeichern(r, daten, abgerufen = Date.now()) {
     const juengste = Object.entries(eintraege).sort((a, b) => b[1].abgerufen - a[1].abgerufen).slice(0, STAND_MAX_EINTRAEGE);
     localStorage.setItem(STAND_SCHLUESSEL, JSON.stringify({
       v: 1,
-      sitzung: { rolle: zustand.rolle, lesebetrieb: zustand.lesebetrieb, buchen: zustand.buchen, person: zustand.person },
+      sitzung: { rolle: zustand.rolle, lesebetrieb: zustand.lesebetrieb, buchen: zustand.buchen, essen_neu: zustand.essenNeu, person: zustand.person },
       eintraege: Object.fromEntries(juengste),
     }));
   } catch { /* Speicher voll oder gesperrt: Ohne gespeicherten Stand bleibt „Stand unbekannt“. */ }
@@ -160,7 +160,7 @@ const LETZTES_DATUM = "2035-12-31";
 const DATENANSICHTEN = new Set(["heute", "tag", "woche", "essen"]);
 
 const zustand = {
-  rolle: null, person: null, wahlDatum: null, uebersichtModus: "tag", neuLadenBeiVerbindung: false, ansichtStoerung: 0, lesebetrieb: false, buchen: false, sitzung: 0, letzteDaten: null, letzterAbruf: null, ansicht: null, abmeldungLaeuft: false, abmeldungNachholen: false,
+  rolle: null, person: null, wahlDatum: null, uebersichtModus: "tag", neuLadenBeiVerbindung: false, ansichtStoerung: 0, lesebetrieb: false, buchen: false, essenNeu: false, sitzung: 0, letzteDaten: null, letzterAbruf: null, ansicht: null, abmeldungLaeuft: false, abmeldungNachholen: false,
   // Anfrage-Kennung -> {paare: [{kind, datum}], geklaertUm}: gesendete Essensaufträge. Ihre Tage gelten als
   // "Stand unbekannt", bis (1) der Auftrag geklärt ist – lesbare Rückmeldung oder Server meldet ihn per Kennung als
   // fertig bzw. nie angekommen – und (2) danach ein Abruf mit genau diesen Tagen erfolgreich war.
@@ -312,6 +312,10 @@ class Verbindungsfehler extends Error {}
 // in der neuen Anmeldung). An- und Abmeldung selbst sind davon ausgenommen.
 const SITZUNGSUNABHAENGIG = new Set(["/api/anmelden", "/api/abmelden", "/api/sitzung"]);
 async function api(pfad, optionen = {}) {
+  return (await apiAntwort(pfad, optionen)).daten;
+}
+// Wie api(), aber mit dem HTTP-Status der erfolgreichen Antwort (202: angenommen, noch kein Ergebnis).
+async function apiAntwort(pfad, optionen = {}) {
   const sitzung = zustand.sitzung;
   const verwerfen = () => !SITZUNGSUNABHAENGIG.has(pfad) && sitzung !== zustand.sitzung;
   let antwort;
@@ -355,7 +359,7 @@ async function api(pfad, optionen = {}) {
     fehler.daten = daten;  // z. B. HTML-Fehlerseite eines vorgeschalteten Servers: unlesbar
     throw fehler;
   }
-  return daten;
+  return { status: antwort.status, daten };
 }
 
 // Ändert sich die Oberfläche auf dem Server, bleibt eine offene Seite sonst beim alten Stand.
@@ -396,6 +400,9 @@ function sitzungAusblenden() {
   abrufZuruecksetzen();
   mensaZuruecksetzen();
   tagDialogLaufend = null;
+  essenVorhaben = null;
+  ruecksprungStelle = null;
+  essenNeuModul?.zuruecksetzen();
   document.getElementById("appbar").hidden = true;
   document.body.classList.remove("persoenlicher-zugang");
   handyNav.hidden = true;
@@ -460,11 +467,13 @@ function zeigeCloudflareAnmeldung() {
 // lesebetrieb: echte Daten (lesender Pilot). Bestellen, Abbestellen und Umplanen sind dann ausgeblendet; der Server lehnt sie
 // ohnehin ab. buchen: Der Server hat Bestellen und Abbestellen bei echtem MensaMax eingeschaltet (HOMEBASE_BUCHEN=ein);
 // Umplanen von Terminen bleibt im Lesebetrieb gesperrt. person: angemeldeter Elternteil (persönlicher Zugang).
-function angemeldet({ rolle, lesebetrieb, buchen, person }) {
+// essen_neu: neue Essen-Ansicht (HOMEBASE_ESSEN_NEU=ein), siehe essen-neu.js.
+function angemeldet({ rolle, lesebetrieb, buchen, essen_neu: essenNeu, person }) {
   zustand.rolle = rolle;
   zustand.person = person || null;
   zustand.lesebetrieb = Boolean(lesebetrieb);
   zustand.buchen = Boolean(lesebetrieb && buchen);
+  zustand.essenNeu = Boolean(lesebetrieb && essenNeu);
   document.getElementById("appbar").hidden = false;
   ansichtsartSetzen();
   if (!location.hash || location.hash === "#") location.hash = "#/heute";
@@ -634,7 +643,7 @@ function aktuelleRoute() {
     const zeitraum = teile[1] === "zeitraum";
     // Die Zeitraumseite merkt sich die Woche, von der aus sie geöffnet wurde (Rücksprung „‹ Essen“).
     const herkunft = zeitraum && /^\d{4}-\d{2}-\d{2}$/.test(teile[2] || "") ? teile[2] : null;
-    return { ansicht: "essen", datum, zeitraum, herkunft };
+    return { ansicht: "essen", datum, zeitraum, herkunft, vorgabe };
   }
   if (teile[0] === "profil" && teile[1] === "einstellungen" && teile[2] === "wochenrhythmus") {
     return { ansicht: "planen", bereich: "rhythmus", datum: null, vorgabe: {} };
@@ -700,6 +709,10 @@ async function route(optionen = {}) {
   // Übergang nach dem Wischen ist gezeigt (oder entfällt beim Fehlerzustand); ein verworfener, überholter Abruf verbraucht ihn nicht.
   if (fertig === true && wischEinflug?.ziel === ziel && location.hash === ziel) wischEinflug = null;
   if (fertig === true && location.hash === ziel) inhalt.dataset.route = ziel;
+  if (fertig === true && ruecksprungStelle?.ziel === ziel && location.hash === ziel) {  // „Zurück“ aus der neuen Essen-Ansicht
+    window.scrollTo(0, ruecksprungStelle.oben);
+    ruecksprungStelle = null;
+  }
   kalenderFokusZurueck(merker);
 }
 
@@ -760,6 +773,7 @@ async function routeZeichnen({ hintergrund = false } = {}) {
     await zeichnePlanen(r.vorgabe, r.bereich);
     return true;
   }
+  if (essenNeuSichtbar()) return essenNeuZeichnen(r, hintergrund);
   // Nur der zuletzt begonnene Abruf zählt: eine ältere, verspätete Antwort überschreibt keinen neueren Stand.
   const abruf = ++routeAbrufNummer;
   const istAktuell = () => zustand.ansicht === r && abruf === routeAbrufNummer
@@ -796,6 +810,8 @@ async function routeZeichnen({ hintergrund = false } = {}) {
     if (typeof daten.lesebetrieb === "boolean" && typeof daten.buchen === "boolean") {
       zustand.lesebetrieb = daten.lesebetrieb;
       zustand.buchen = daten.lesebetrieb && daten.buchen;
+      zustand.essenNeu = Boolean(daten.lesebetrieb && daten.essen_neu);
+      if (essenNeuSichtbar()) return essenNeuZeichnen(r, false);  // auf dem Server inzwischen eingeschaltet
     }
     if (hintergrund && vorschauOffen()) {
       // Läuft gerade ein Auftrag, entscheidet dessen Abschluss.
@@ -879,6 +895,7 @@ function verbindungsfehlerZeigen(verbindung, text = "") {
 function aktualisieren() {
   if (document.hidden || !zustand.rolle) return;
   if (inhalt.inert) { sitzungNachpruefen(); return; }  // gesperrte Planung: nur prüfen, ob homebase wieder erreichbar ist
+  if (essenNeuSichtbar()) { route({ hintergrund: true }); return; }  // gleicht sich selbst ab, auch unter offenen Fenstern
   if (vorschauOffen() && !zustand.standUngeprueft) return;  // offene oder noch ladende Vorschau: erst bestätigen oder verwerfen (außer der Stand ist ungeprüft: dann prüfen)
   // Der aufgeklappte Handy-Kalender (nicht die feste PC-Spalte) hält den Takt an, außer der Stand ist ungeprüft: Dann wird geprüft,
   // Kalender, Monat und Fokus bleiben beim Neuzeichnen erhalten.
@@ -1008,6 +1025,7 @@ function zeigeLetztenStand({ serverfehler = false } = {}) {
     bestaetigungenSperren();
     return;
   }
+  if (essenNeuSichtbar()) { essenNeuModul?.verbindungWeg(serverfehler); return; }
   if (!zustand.letzteDaten || !DATENANSICHTEN.has(aktuelleRoute().ansicht)) return;
   if (zustand.letzterAbruf && Date.now() - zustand.letzterAbruf.getTime() > STAND_MAX_ALTER_MS) {
     // Auch ein im offenen Fenster angezeigter Stand verfällt nach sieben Tagen: aus dem Speicher entfernen, danach „Stand unbekannt“.
@@ -2989,7 +3007,7 @@ function essenAuftragBeenden(auftrag) {
 
 function essenSperreZeigen() {
   const laeuft = zustand.essenAuftragLaeuft;
-  if (aktuelleRoute().ansicht === "essen") {
+  if (aktuelleRoute().ansicht === "essen" && !essenNeuAktiv()) {  // die neue Ansicht zeigt laufende Tage als „Stand unbekannt“, der Server sperrt sie
     if (laeuft) {
       // Gesperrt wird alles außer "Schließen" der Ergebniskarte (also auch "Erneut senden").
       for (const f of inhalt.querySelectorAll("input, select, button")) if (!f.matches(".ergebnis .dialog-head button")) f.disabled = true;
@@ -5110,6 +5128,8 @@ function auftragOhneRueckmeldung(anfrageId) {
 function auftragGeklaert(anfrageId) {
   const auftrag = zustand.offeneAuftraege.get(anfrageId);
   if (auftrag && auftrag.geklaertUm === null) auftrag.geklaertUm = Date.now();
+  // Dieser Ausgang ist hier gezeigt: Die neue Essen-Ansicht meldet ihn nicht noch einmal.
+  if (essenNeuAktiv()) api("/api/essen/abschluesse/quittieren", { method: "POST", body: JSON.stringify({ anfrage_id: anfrageId }) }).catch(() => {});
 }
 
 // Nach einem erfolgreichen Abruf: Tage geklärter Aufträge, die dieser Abruf enthält und der nach der Klärung begann,
@@ -5376,6 +5396,7 @@ function essenTagInhalt(tag) {
   document.getElementById("essen-titel").textContent = `Essen · ${tag.titel}`;
   const alle = essenKinder(tag);
   const gemeinsam = alle.length > 1 ? essenSchnellKnoepfe(tag, alle, { klein: false, fokusPraefix: "essen-alle" }) : [];
+  const mehrere = mehrereTageLink(tag, null);
   document.getElementById("essen-inhalt").replaceChildren(...[gemeinsam.length
     ? el("div", { class: "actions links essen-alle" }, gemeinsam) : null, el("ul", { class: "essen-tag-liste" }, alle.map((kind) =>
     el("li", {},
@@ -5389,7 +5410,7 @@ function essenTagInhalt(tag) {
           essenDetailsAnsicht = { kind: kind.id, datum: tag.datum };
           essenDetailsInhalt(kind, tag);
           document.querySelector("#essen-dialog [data-schliessen]")?.focus();
-        }, "aria-label": `Details zu ${kind.name}` }, "Details")))))].filter(Boolean));
+        }, "aria-label": `Details zu ${kind.name}` }, "Details"))))), mehrere].filter(Boolean));
   if (fokus) essenFensterFokus(huelle, fokus);
 }
 
@@ -5431,8 +5452,97 @@ function essenDetailsInhalt(kind, tag) {
     el("dl", {}, zeilen.flatMap(([n, w]) => [el("dt", {}, n), el("dd", {}, w)])),
     bestellKnoepfe.length ? el("div", { class: "actions links" }, bestellKnoepfe)
       : grund && erlaubtesDatum(tag.datum) ? el("p", { class: "small muted" }, grund) : null,
-    essenNeuAbrufen(tag, kind)].filter(Boolean));
+    essenNeuAbrufen(tag, kind), mehrereTageLink(tag, kind)].filter(Boolean));
   if (fokus) essenFensterFokus(huelle, fokus);
+}
+
+// ---------- Neue Essen-Ansicht (HOMEBASE_ESSEN_NEU, essen-neu.js) ----------
+// Ohne den Schalter bleibt die bisherige Ansicht, und nichts hiervon wird geladen. Einzelne Tage lassen sich weiter im Essensfenster bestellen.
+let essenNeuModul = null;
+let essenVorhaben = null;       // Vorauswahl nach einer Ausnahme: {aktion, kinder, von, bis}, gilt für genau eine Anzeige
+let ruecksprungStelle = null;   // {ziel, oben}: Adresse und Scrollstand, von denen aus die Ansicht geöffnet wurde
+const essenNeuAktiv = () => Boolean(zustand.rolle && zustand.essenNeu);
+const essenNeuSichtbar = () => essenNeuAktiv() && aktuelleRoute().ansicht === "essen";
+
+async function essenNeuLaden() {
+  if (essenNeuModul) return essenNeuModul;
+  const modul = await import("/essen-neu.js");
+  if (!essenNeuModul) {
+    modul.starten({
+      api: apiAntwort, plusTage, montagVon, sichtbar: essenNeuSichtbar, banner: bannerSetzen,
+      nichtAngemeldet: (fehler) => fehler instanceof NichtAngemeldet,
+      anmelden: () => zeigeAnmeldung("Bitte erneut anmelden."),
+      stoerung: (serverfehler) => zeigeLetztenStand({ serverfehler }),
+      reiter: () => kopfzeile(organisierenTabs("essen")),
+      // Genau dorthin, wo das Essensfenster offen war (es kann auch den Folgetag zeigen); nach einem Neuladen zum Tag aus der Adresse.
+      ruecksprung: (herkunft, datum) => ruecksprungStelle?.ziel.startsWith(`#/${herkunft}`) ? ruecksprungStelle.ziel
+        : herkunft === "heute" ? "#/heute" : `#/${herkunft}/${datum}`,
+      standGilt: essenNeuStandGilt, datumMerken: essenNeuDatumMerken,
+    });
+    essenNeuModul = modul;
+  }
+  return essenNeuModul;
+}
+
+// Gehört die Antwort noch zu dieser Anmeldung und ist der Schalter noch ein? (Gleiche Prüfung wie in routeZeichnen.)
+function essenNeuStandGilt(status) {
+  if (status.rolle !== zustand.rolle || (status.person ?? null) !== (zustand.person?.id ?? null)) {
+    standLoeschen();
+    location.reload();
+    return false;
+  }
+  zustand.buchen = Boolean(status.buchen);
+  if (!status.essen_neu) {
+    zustand.essenNeu = false;
+    essenNeuModul.zuruecksetzen();
+    if (aktuelleRoute().ansicht === "essen") route();
+    return false;
+  }
+  return true;
+}
+
+// Blättern in der Ansicht ändert die Adresse nicht. Das gemeinsame Datum folgt trotzdem, damit „Ausnahmen“ und „Übersicht“ dort weitermachen.
+function essenNeuDatumMerken(von, bis) {
+  const jetzt = zustand.wahlDatum || heuteBerlin();
+  if (jetzt >= von && jetzt <= bis) return;
+  zustand.wahlDatum = von;
+  for (const link of document.querySelectorAll("[data-nav=uebersicht]")) link.setAttribute("href", uebersichtPfad());
+  for (const link of inhalt.querySelectorAll('.unter-reiter a[href^="#/organisieren/ausnahmen"]')) link.setAttribute("href", ausnahmenBereichPfad());
+}
+
+async function essenNeuZeichnen(r, hintergrund) {
+  standSetzen(null);
+  zustand.letzteDaten = null;  // diese Ansicht hat keinen gespeicherten Stand; eine Störung zeichnet hier nie einen anderen darüber
+  const sitzung = zustand.sitzung;
+  if (hintergrund && essenNeuModul && document.getElementById("essen-neu")) {
+    await essenNeuModul.abgleichen();
+    return true;
+  }
+  if (!document.getElementById("essen-neu")) {
+    bannerSetzen(null);
+    inhalt.replaceChildren(el("p", { class: "state", role: "status" }, "Lädt …"));
+  }
+  let modul;
+  try { modul = await essenNeuLaden(); } catch {
+    if (sitzung === zustand.sitzung && zustand.ansicht === r) verbindungsfehlerZeigen(true);
+    return true;
+  }
+  if (sitzung !== zustand.sitzung || zustand.ansicht !== r || !essenNeuSichtbar()) return;
+  const vorhaben = essenVorhaben;
+  essenVorhaben = null;
+  const datum = [r.datum, r.herkunft].find((d) => d && erlaubtesDatum(d)) || null;
+  await modul.zeigen(inhalt, { datum, kind: r.vorgabe?.kind || null, zurueck: r.vorgabe?.zurueck || null, vorhaben });
+  return zustand.ansicht === r;
+}
+
+// Vom Essen eines Tages zur Mehrtagesansicht, geöffnet bei diesem Tag und Kind; „Zurück“ führt an dieselbe Stelle.
+function mehrereTageLink(tag, kind) {
+  const von = aktuelleRoute().ansicht;
+  if (!essenNeuAktiv() || !["heute", "tag", "woche"].includes(von) || !erlaubtesDatum(tag.datum) || tag.datum < (zustand.letzteDaten?.daten.heute || heuteBerlin())) return null;
+  const angaben = new URLSearchParams({ zurueck: von, ...(kind ? { kind: kind.id } : {}) });
+  return el("p", { class: "mehrere-tage" }, el("a", { href: `#/organisieren/essen/${tag.datum}?${angaben}`, "data-fokus": "essen-mehrere", onclick: () => {
+    ruecksprungStelle = { ziel: von === "heute" ? "#/heute" : location.hash, oben: window.scrollY };
+  } }, zustand.buchen ? "Mehrere Tage bestellen oder abbestellen" : "Mehrere Tage ansehen"));
 }
 
 // ---------- Essen schnell bestellen oder abbestellen (Wunsch des Nutzers vom 14.12.2026) ----------
@@ -6123,6 +6233,11 @@ const essenZeitraumMoeglich = () => !zustand.lesebetrieb || zustand.buchen;
 
 // Öffnet „Für einen Zeitraum bestellen oder abbestellen“ mit Aktion, Kind und Tagen vorgewählt (nur die Vorauswahl, keine Buchung).
 function essenZeitraumOeffnen(aktion, kinder, von, bis) {
+  if (essenNeuAktiv()) {
+    essenVorhaben = { aktion, kinder, von, bis };  // nur eine Vorauswahl; essen-neu.js fragt nach, wenn schon Tage angehakt sind
+    location.hash = `#/organisieren/essen/${begrenzterTag(von)}`;
+    return;
+  }
   // Vorgewählt sind die Wochentage der Tage selbst (bei längeren Zeiträumen alle), auch ein Samstag oder Sonntag der Ausnahme.
   const wochentage = new Set();
   for (let tag = von, n = 0; tag <= bis && n < 7; tag = plusTage(tag, 1), n++) wochentage.add(WOCHENTAGE[(datumUTC(tag).getUTCDay() + 6) % 7][0]);
@@ -6173,7 +6288,7 @@ function ausnahmeFolgen(a, planung, vorschau = null) {
   }
   const mitEssen = gewaehlt.filter((k) => k.essen_aktiv !== false);
   if (["krank", "essen_verzicht"].includes(a.art) && mitEssen.length && essenZeitraumMoeglich()) {
-    const knopf = el("button", { type: "button", class: "ghost" }, `Essen abbestellen: ${namenListe(mitEssen.map((k) => k.name))}`);
+    const knopf = el("button", { type: "button", class: "ghost" }, `${essenNeuAktiv() ? "Abbestellung prüfen" : "Essen abbestellen"}: ${namenListe(mitEssen.map((k) => k.name))}`);
     knopf.addEventListener("click", () => essenZeitraumOeffnen("abbestellen", mitEssen.map((k) => k.id), von, bis));
     punkte.push(knopf);
   }

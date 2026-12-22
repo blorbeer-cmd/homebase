@@ -13,6 +13,8 @@
   <link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="bestellung/bestellung.css">
+  <link rel="stylesheet" href="essen-neu.css">
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -71,5 +73,10 @@
     </div>
     <div id="essen-inhalt"></div>
   </dialog>
+  <!-- Fenster der neuen Essen-Ansicht (essen-neu.js); ohne den Schalter HOMEBASE_ESSEN_NEU bleiben sie leer. -->
+  <div class="bestellung">
+    <dialog closedby="any" id="fenster" aria-labelledby="fenster-titel"></dialog>
+    <dialog closedby="any" id="kalender" class="kalender" aria-labelledby="kalender-titel"></dialog>
+  </div>
 </body>
 </html>
