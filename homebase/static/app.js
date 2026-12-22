@@ -173,6 +173,8 @@ const banner = document.getElementById("banner");
 const handyNav = document.getElementById("handy-nav");
 const dashboardKnopf = document.getElementById("dashboard-knopf");
 dashboardKnopf.addEventListener("click", () => dashboardSetzen(!dashboardAktiv()));
+// Wird das Element gerade dargestellt (nicht „display: none“)? checkVisibility() fehlt in Safari vor 17.4.
+const hatFlaeche = (element) => Boolean(element?.getClientRects().length);
 const handyBreite = matchMedia("(max-width: 759px)");
 // Im Alltag (Ausnahmen, Planen, Essen, Termine, Abrufen) darf jeder Zugang alles, auch das Küchentablet (Entscheidung vom
 // 07.12.2026). Nur Profil (Familie, Quellen, Einstellungen, Codes) bleibt den Eltern vorbehalten. Der Server prüft beides.
@@ -681,7 +683,7 @@ function navMarkieren(r) {
   for (const link of document.querySelectorAll("[data-nav]")) {
     if (link.dataset.nav === aktiv) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
   }
-  if (handyNav.checkVisibility()) reiterGleiten(handyNav);
+  if (hatFlaeche(handyNav)) reiterGleiten(handyNav);
 }
 
 let routeAbrufNummer = 0;
@@ -715,7 +717,7 @@ function kalenderFokusMerken() {
 let kalenderFokusVerloren = null;
 document.addEventListener("focusout", (ereignis) => {
   const ziel = ereignis.target;
-  kalenderFokusVerloren = !ereignis.relatedTarget && ziel instanceof Element && ziel.isConnected && !ziel.checkVisibility()
+  kalenderFokusVerloren = !ereignis.relatedTarget && ziel instanceof Element && ziel.isConnected && !hatFlaeche(ziel)
     ? kalenderFokusBeschreiben(ziel) : null;
 }, true);
 document.addEventListener("focusin", () => { kalenderFokusVerloren = null; }, true);
@@ -1806,7 +1808,7 @@ function reiterGleiten(gruppe) {
 // Nach dem Zeichnen: Der Aufrufer hängt die Gruppe erst nach dieser Funktion in die Seite, deshalb im nächsten Mikroschritt.
 const reiterSpaeter = (gruppe) => { if (reiterMerker) queueMicrotask(() => reiterGleiten(gruppe)); return gruppe; };
 
-// Woche → Tag: Der Tag wächst aus seiner Zeile. Tag → Woche: Ein leerer Rahmen schrumpft auf die Zeile zurück.
+// Woche → Tag: Ein leerer Rahmen wächst aus der Zeile und gibt den Tag frei. Tag → Woche: Er schrumpft auf die Zeile zurück.
 const TAG_FLAECHE = ".handy-wischflaeche, .mit-kalender > :last-child";
 function tagWechselMerken(link, ziel) {
   tagMerker = null;
@@ -1820,30 +1822,29 @@ function tagWechselHolen(auf) {
   tagMerker = null;
   return Date.now() - m.zeit > BEWEGUNG_FRIST ? null : m.von;
 }
+// Der Rahmen liegt ohne Klickziel über der Ansicht. Der Inhalt darunter steht sofort an seinem Platz und ist bedienbar.
+function rahmenBewegen(von, nach, schluss) {
+  const rahmen = el("div", { class: "tag-rahmen", "aria-hidden": "true" });
+  if (!rahmen.animate) return;
+  document.body.append(rahmen);
+  const lage = (q) => ({ left: `${q.left}px`, top: `${q.top}px`, width: `${q.width}px`, height: `${Math.max(0, Math.min(q.height, document.documentElement.clientHeight - q.top))}px` });
+  const lauf = rahmen.animate([{ ...lage(von), opacity: 0.9 }, { ...lage(nach), opacity: schluss, offset: 0.75 }, { ...lage(nach), opacity: 0 }],
+    { duration: 320, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
+  const fertig = () => rahmen.remove();
+  lauf.finished.then(fertig, fertig);
+}
 function tagAufklappen() {
   const von = tagWechselHolen(true), flaeche = von && inhalt.querySelector(TAG_FLAECHE);
   if (!flaeche?.animate) return;
   if (wenigBewegung.matches) { flaeche.animate([{ opacity: 0 }, { opacity: 1 }], 140); return; }
-  const r = flaeche.getBoundingClientRect(), sicht = document.documentElement.clientHeight;
-  const unten = Math.max(0, r.height - von.height), ganz = Math.max(0, r.bottom - sicht);  // unterhalb des Bildschirms braucht es keine Bewegung
-  flaeche.animate([
-    { transform: `translateY(${von.top - r.top}px)`, clipPath: `inset(0 ${Math.max(0, r.right - von.right)}px ${unten}px ${Math.max(0, von.left - r.left)}px round 14px)`, opacity: 0.2 },
-    { opacity: 1, offset: 0.35 },
-    { transform: "none", clipPath: `inset(0 0 ${Math.min(ganz, unten)}px 0 round 0px)`, opacity: 1 },
-  ], { duration: 320, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
+  rahmenBewegen(von, flaeche.getBoundingClientRect(), 0.35);  // wird beim Wachsen durchsichtig und gibt den Tag frei
 }
 function tagZuklappen(datum) {
   const von = tagWechselHolen(false);
   const zeile = von && inhalt.querySelector(`:is(.handy-wochenzeile, .woche > .tag) a[href="#/tag/${datum}"]`)?.closest("li");
   if (!zeile?.animate) return;
   if (wenigBewegung.matches) { inhalt.querySelector(TAG_FLAECHE)?.animate([{ opacity: 0 }, { opacity: 1 }], 140); return; }
-  const r = zeile.getBoundingClientRect();
-  const rahmen = el("div", { class: "tag-rahmen", "aria-hidden": "true" });
-  document.body.append(rahmen);
-  const lage = (q) => ({ left: `${q.left}px`, top: `${q.top}px`, width: `${q.width}px`, height: `${Math.min(q.height, document.documentElement.clientHeight - q.top)}px` });
-  const lauf = rahmen.animate([{ ...lage(von), opacity: 0.9 }, { ...lage(r), opacity: 0.9, offset: 0.75 }, { ...lage(r), opacity: 0 }],
-    { duration: 320, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
-  lauf.finished.then(() => rahmen.remove(), () => rahmen.remove());
+  rahmenBewegen(von, zeile.getBoundingClientRect(), 0.9);
 }
 document.addEventListener("click", (ereignis) => {
   if (ereignis.defaultPrevented || ereignis.button || ereignis.ctrlKey || ereignis.metaKey || ereignis.shiftKey) return;
@@ -4496,7 +4497,7 @@ async function zeichneFamilie(r) {
     el("div", { class: `familie-layout${auswahl ? " mit-detail" : ""}` }, familieListe(geladen, auswahl), detail)].filter(Boolean));
   // Geöffneter Eintrag: Tastatur und Vorleseprogramm landen gleich bei ihm, nicht am Anfang des Hauptbereichs.
   // Am PC stehen Liste und Eintrag nebeneinander: Die Seite bleibt, wo sie war. Auf dem Handy ersetzt der Eintrag die Liste (neue Seite).
-  const listeSichtbar = !stehtSchon ? false : inhalt.querySelector(".familie-liste")?.checkVisibility() === true;
+  const listeSichtbar = !stehtSchon ? false : hatFlaeche(inhalt.querySelector(".familie-liste"));
   if (listeSichtbar) window.scrollTo(0, hoehe);
   if (auswahl && [inhalt, document.body].includes(document.activeElement)) detail.querySelector("#detail-titel")?.focus({ preventScroll: listeSichtbar });
 }

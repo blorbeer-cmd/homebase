@@ -67,13 +67,42 @@ class Bewegung(unittest.TestCase):
                 tag.wait_for()
                 self.assertEqual(self.bewegt(seite), [])
                 tag.click()
-                seite.wait_for_function("() => window.bewegungen.some((b) => b.eigenschaften.includes('clipPath'))")
+                seite.wait_for_function("() => window.bewegungen.some((b) => b.was === 'tag-rahmen')")
                 self.assertTrue(seite.url.endswith("#/tag/2026-12-02"))
                 self.fertig(seite)
+                seite.evaluate("window.bewegungen.length = 0")
                 self.zur_woche(seite)
                 seite.wait_for_function("() => window.bewegungen.some((b) => b.was === 'tag-rahmen')")
                 self.fertig(seite)
                 self.assertEqual(seite.locator(".tag-rahmen").count(), 0)
+
+    def test_tag_ist_waehrend_des_aufklappens_an_seinem_platz_bedienbar(self):
+        # Hält jede Bewegung an und prüft, ob „Tag bearbeiten“ dort getroffen wird, wo es am Ende steht (Review PR #68).
+        seite = self.persoenlich(375, 812)
+        self.zur_woche(seite)
+        seite.locator(".handy-wochenzeile").first.wait_for()
+        self.fertig(seite)
+        seite.evaluate("""() => { const alt = Element.prototype.animate; window.laeufe = [];
+          Element.prototype.animate = function (...a) { const l = alt.apply(this, a); l.pause(); window.laeufe.push(l); return l; }; }""")
+        seite.locator('.handy-wochenzeile a[href="#/tag/2026-12-02"]').first.click()
+        seite.locator(".tag-rahmen").wait_for(state="attached")
+        treffer = """(zeit) => { for (const l of window.laeufe) l.currentTime = zeit;
+          const k = [...document.querySelectorAll("main button")].find((b) => b.textContent.includes("Tag bearbeiten")), r = k.getBoundingClientRect();
+          return [k.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)), Math.round(r.x), Math.round(r.y)]; }"""
+        staende = [seite.evaluate(treffer, zeit) for zeit in (0, 50, 200, 319)]
+        self.assertEqual(staende, [staende[0]] * 4)
+        self.assertTrue(staende[0][0])
+
+    def test_ohne_browserfunktionen_fuer_bewegungen_laeuft_alles_ohne_bewegung(self):
+        # Ältere Browser, z. B. Safari vor 17.4, kennen checkVisibility nicht (Review PR #68).
+        ohne = "delete Element.prototype.checkVisibility; delete Element.prototype.animate;"
+        for breite in (375, 1366):
+            with self.subTest(breite=breite):
+                seite = self.persoenlich(breite, 812, vorab=ohne)
+                self.zur_woche(seite)
+                seite.locator(':is(.handy-wochenzeile, .woche > .tag) a[href="#/tag/2026-12-02"]').first.click()
+                seite.get_by_role("button", name="Tag bearbeiten").first.click()
+                seite.locator("#tag-dialog").wait_for()
 
     def zur_woche(self, seite):
         seite.locator('.handy-umschalter label:has-text("Woche"), .unter-reiter a[href^="#/woche/"]').click()
@@ -151,7 +180,7 @@ class Bewegung(unittest.TestCase):
         self.assertTrue(dialog.evaluate("(d) => d.open"))
         self.assertAlmostEqual(dialog.bounding_box()["y"], lage["y"], delta=1)
 
-    def persoenlich(self, breite, hoehe):
+    def persoenlich(self, breite, hoehe, vorab=None):
         ordner = self.enterContext(tempfile.TemporaryDirectory())
         roh = daten.roh_laden()
         d = daten.pruefen(roh)
@@ -163,6 +192,8 @@ class Bewegung(unittest.TestCase):
         self.addCleanup(sv.shutdown)
         kontext = self.browser.new_context(viewport={"width": breite, "height": hoehe}, locale="de-DE")
         self.addCleanup(kontext.close)
+        if vorab:
+            kontext.add_init_script(vorab)
         seite = kontext.new_page()
         fehler = []
         seite.on("pageerror", lambda e: fehler.append(str(e)))
@@ -172,7 +203,8 @@ class Bewegung(unittest.TestCase):
         seite.get_by_role("button", name="Anmelden").click()
         seite.get_by_role("heading", name="Mein Tag", exact=True, level=1).wait_for()
         self.fertig(seite)
-        seite.evaluate(ZAEHLER)
+        if not vorab:
+            seite.evaluate(ZAEHLER)
         return seite
 
     def test_persoenlicher_zugang_umschalter_navigation_und_tageszeile(self):
@@ -184,7 +216,7 @@ class Bewegung(unittest.TestCase):
                 self.fertig(seite)
                 seite.evaluate("window.bewegungen.length = 0")
                 seite.locator(':is(.handy-wochenzeile, .woche > .tag) a[href="#/tag/2026-12-02"]').first.click()
-                seite.wait_for_function("() => window.bewegungen.some((b) => b.eigenschaften.includes('clipPath'))")
+                seite.wait_for_function("() => window.bewegungen.some((b) => b.was === 'tag-rahmen')")
                 self.fertig(seite)
                 seite.get_by_role("button", name="Tag bearbeiten").first.click()
                 self.fertig(seite)

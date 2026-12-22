@@ -897,7 +897,7 @@ input[type="text"] {
 :is(.unter-reiter, .handy-umschalter) { position: relative; isolation: isolate; }
 .gleiter { position: absolute; z-index: -1; pointer-events: none; }
 .ankommend.ankommend.ankommend { background: transparent; box-shadow: none; }
-/* Rahmen, der beim Wechsel vom Tag zur Woche auf die Zeile schrumpft (app.js, tagZuklappen) */
+/* Rahmen, der zwischen Woche und Tag aus der Zeile wächst oder auf sie schrumpft (app.js, rahmenBewegen) */
 .tag-rahmen { position: fixed; z-index: 5; pointer-events: none; border: 2px solid var(--plum); border-radius: var(--radius-m); background: var(--sheet); }
 .umschalter-option:hover { background: var(--paper); color: var(--plum); }
 /* Auswahl und Mauszeiger unterscheiden sich: die Auswahl ist hell hinterlegt und hat einen Strich unten */
