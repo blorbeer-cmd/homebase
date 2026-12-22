@@ -4,8 +4,8 @@ name: QA
 # - „QA“ (Ubuntu): Lint, Regeln, API, Secret-Scan. Läuft immer und schützt main (Pflicht-Check).
 # - „Browsertests (Linux)“ (drei parallele Teile) und „Docker“ laufen danach parallel, wenn QA grün ist
 #   und Code geändert wurde. Browsertests bei PRs erst ab „Ready for review“ und auf Knopfdruck.
-# - „Tests (Windows)“ (alle Tests mit Microsoft Edge unter Windows, dazu der Windows-Prototyp)
-#   läuft nur nachts und auf Knopfdruck (Actions → QA → Run workflow, Branch wählbar), nie
+# - „Tests (Windows)“ (alle Tests mit Microsoft Edge unter Windows in drei parallelen Teilen, dazu der
+#   Windows-Prototyp in Teil 1) läuft nur nachts und auf Knopfdruck (Actions → QA → Run workflow, Branch wählbar), nie
 #   automatisch bei PRs. Der Server läuft unter Linux; Windows betrifft nur den Prototyp und den
 #   lesenden Pilot auf dem Windows-PC. Ein roter Nachtlauf wird wie ein Fehler auf main behandelt.
 on:
@@ -100,13 +100,19 @@ jobs:
           HOMEBASE_UI_PFLICHT: "1"
 
   tests:
-    name: Tests (Windows)
+    # Drei parallele Teile auf drei Windows-Rechnern (tests/teilen.py); die Offline-Tests des Prototyps laufen nur in Teil 1.
+    name: Tests (Windows, Teil ${{ matrix.teil }}/3)
     needs: qa
     # Nur nachts und auf Knopfdruck, nie automatisch bei PRs (Prüfung schnell halten, Server = Linux).
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: windows-latest
-    # Alle Tests nacheinander, Windows-Runner sind langsamer: 15 Minuten reichten ab 15.12.2026 nicht mehr.
+    # Alle Tests nacheinander brauchten auf Windows 14 bis 22 Minuten (Stand 12/2026); ein Teil braucht etwa ein Drittel.
     timeout-minutes: 25
+    strategy:
+      # Alle Teile laufen zu Ende, damit ein Lauf alle Fehler zeigt.
+      fail-fast: false
+      matrix:
+        teil: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
@@ -117,9 +123,10 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
       - name: Offline tests (Microsoft Edge, no provider access)
+        if: matrix.teil == 1
         run: python -m unittest test_mensa -v
-      - name: homebase tests (rules, API, browser with Microsoft Edge)
-        run: python -m unittest discover -s tests -t . -v
+      - name: homebase tests, Teil ${{ matrix.teil }}/3 (rules, API, browser with Microsoft Edge)
+        run: python -m tests.teilen "${{ matrix.teil }}" 3
         env:
           HOMEBASE_UI_PFLICHT: "1"
 
