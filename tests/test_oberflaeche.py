@@ -785,6 +785,12 @@ class OberflaecheA6(unittest.TestCase):
         self.warte_bis(seite, lambda: seite.evaluate(
             "document.activeElement?.matches('.kuerzel-mini[data-datum=\"2026-12-03\"]') && document.activeElement.isConnected"),
             "Fokus am aktuellen Essenssymbol des Tages")
+        # Zeichnet homebase die Woche danach im Hintergrund noch einmal neu, bleibt der Fokus am Essenssymbol (fiel sonst ins Leere).
+        aktueller_knopf = symbol.element_handle()
+        seite.context.set_offline(True)
+        self.addCleanup(lambda: seite.context.set_offline(False))
+        self.warte_bis(seite, lambda: not aktueller_knopf.evaluate("e => e.isConnected"), "Woche ohne Verbindung neu gezeichnet")
+        self.assertEqual(seite.evaluate("document.activeElement?.dataset.datum"), "2026-12-03")
 
     def test_essensfenster_haelt_den_fokus_wenn_die_aktion_wegfaellt(self):
         # Review PR #33: Fällt „Bestellen …“ weg (Verbindung weg, Stand unbekannt), bleibt der Fokus im offenen Fenster.

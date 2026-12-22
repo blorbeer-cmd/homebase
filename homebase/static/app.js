@@ -1654,7 +1654,7 @@ function kuerzelKlasse(e) {
 // Kinder, deren Essen über MensaMax läuft (Profil → Familie); für die anderen gibt es keine Essensanzeige.
 const essenKinder = (tag) => tag.kinder.filter((k) => k.essen_aktiv !== false);
 function kuerzelMini(tag) {
-  return el("button", { type: "button", class: "kuerzel-mini", "aria-haspopup": "dialog", "data-datum": tag.datum,
+  return el("button", { type: "button", class: "kuerzel-mini", "aria-haspopup": "dialog", "data-datum": tag.datum, "data-fokus": `essen-tag-${tag.datum}`,
     "aria-label": `Essen am ${tag.titel}: ${essenKinder(tag).map((k) => `${k.name} ${k.essen.text}`).join(", ")}. Details öffnen`,
     onclick: (ev) => essenTagDetails(tag, ev.currentTarget) },
   essenKinder(tag).map((k) => el("span", { class: `marke ${kuerzelKlasse(k.essen)}`, "aria-hidden": "true" },
