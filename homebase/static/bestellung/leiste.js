@@ -1,6 +1,7 @@
 /* Aktionsleiste: Zahlen je Kind, Knopf mit Pfeil, Auswahl aufheben. */
 import {abrufSperreAnwenden} from "./abruf.js";
 import {ausserhalbEintraege} from "./auswahl.js";
+import {welleVorbereiten, zahlenRollen} from "./bewegung.js";
 import {fensterOeffnen} from "./fenster.js";
 import {$, el, euro, isoPlus, kalenderwoche, symbol} from "./grund.js";
 import {kontoAuswahl, saldoText} from "./guthaben.js";
@@ -39,7 +40,7 @@ export function auswahlLeiste(kinder) {
 export function aktionModusWaehlen(modus) {
   zustand.aktionModus = modus;
   aktionsMenueSchliessen(true);
-  auswahlAktualisieren();
+  auswahlAktualisieren({bewegt: true});
 }
 
 export function aktionsMenueSchliessen(fokus = false) {
@@ -127,7 +128,8 @@ export function auswahlAnpassen() {
   }
 }
 
-export function auswahlAktualisieren() {
+/* bewegt: nur nach einer Handlung der Person (Tag, Woche oder Aktion gewählt). Ein Abgleich im Hintergrund ändert Zahlen und Quadrate ohne Bewegung. */
+export function auswahlAktualisieren({bewegt = false} = {}) {
   const z = $("#auswahlzahl");
   if (!z) return;
   if (zustand.unbekannt) {  // kein gültiger Stand: keine Zahlen, keine Summe, nichts zu bestellen oder abzubestellen
@@ -145,6 +147,9 @@ export function auswahlAktualisieren() {
     return;
   }
   sammelnSperren(false);
+  const rollend = bewegt ? [z, ...$("#aktion").children].map((k) => [k, k.textContent]) : [];
+  const welle = bewegt ? welleVorbereiten([...document.querySelectorAll("[data-zeile], [data-quadrat]")]
+    .filter((k) => k.classList.contains("gewaehlt") !== zustand.auswahl.has(k.dataset.zeile || k.dataset.quadrat))) : () => {};
   const preise = zustand.preise || {};
   const gewaehlt = [...zustand.auswahl];
   const zahl = gewaehlt.length;
@@ -253,6 +258,8 @@ export function auswahlAktualisieren() {
   }
   else platz.replaceChildren(...(neu ? [neu] : []));
   auswahlAnpassen();
+  welle();
+  for (const [knoten, alt] of rollend) zahlenRollen(knoten, alt);  // erst nach dem Messen der Breite
 }
 
 export function auswahlHinweis(kinder) {

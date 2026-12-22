@@ -29,6 +29,8 @@
   .knopf.leise { border-color: transparent; background: transparent; color: var(--plum); }
   .knopf.symbolknopf { width: var(--knopf); padding: 0; }
   .knopf:disabled { opacity: 0.55; cursor: not-allowed; }
+  /* Laufender Auftrag: Der Knopf füllt sich mit dem Anteil der bearbeiteten Tage (background-size aus bewegung.js), der Text nennt die Zahl. Grün wird er nie. */
+  .knopf.laeuft { opacity: 1; background: linear-gradient(color-mix(in srgb, var(--plum) 18%, transparent) 0 100%) 0 0 / 0% 100% no-repeat var(--lilac); color: var(--plum); border-color: var(--plum); cursor: progress; transition: background-size 0.4s ease-out, background-color 0.25s, color 0.25s; }
 
   .status { display: inline-flex; align-items: center; gap: var(--space-1); padding: 2px var(--space-2) 2px 6px; border-radius: 999px; font-size: var(--text-s); font-weight: 550; background: var(--stone); color: var(--stone-ink); white-space: nowrap; }
   .status .symbol { width: 14px; height: 14px; stroke-width: 2.4; }
@@ -41,7 +43,7 @@
   .seitenkopf { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
   .seitenkopf h1 { margin-right: var(--space-2); }
   .seitenkopf-rechts { margin-left: auto; display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; justify-content: flex-end; }
-  .wochenwahl { display: inline-flex; align-items: stretch; height: var(--touch); border: 1px solid var(--field-edge); border-radius: var(--radius-s); background: var(--sheet); overflow: hidden; }
+  .wochenwahl { display: inline-flex; align-items: stretch; min-height: var(--touch); border: 1px solid var(--field-edge); border-radius: var(--radius-s); background: var(--sheet); overflow: hidden; }
   .wochenwahl button { border: 0; background: none; width: var(--touch); display: grid; place-items: center; cursor: pointer; color: var(--ink); }
   .wochenwahl button:hover { background: var(--lilac); }
   .wochenwahl-mitte { display: grid; place-items: center; align-content: center; padding: 0 var(--space-4); min-width: 11rem; border-inline: 1px solid var(--edge); line-height: 1.15; text-align: center; }
@@ -132,13 +134,13 @@
 
   /* Übersicht der nächsten zwölf Wochen: ein Block je Woche, ein Quadrat je Tag und Kind (bestellte Tage zeigen das Menükürzel). */
   .wochenbloecke { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.75rem, 1fr)); gap: var(--space-2); }
-  .wochenblock { display: grid; gap: var(--space-1); text-align: left; padding: var(--space-2); background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-s); min-width: 0; }
+  .wochenblock { display: grid; align-content: start; gap: var(--space-1); text-align: left; padding: var(--space-2); background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-s); min-width: 0; }
   .wochenblock:hover { border-color: var(--field-edge); }
   .wochenblock.zeigt { border-color: var(--plum); box-shadow: 0 0 0 2px var(--plum); background: var(--lilac); }
   /* Der Kopf wechselt zur Woche, die Quadrate wählen Tage an oder ab; beides sind echte Knöpfe (Tastatur, Vorleser). */
   .block-kopf { display: flex; flex-direction: column; gap: 0; white-space: nowrap; align-items: flex-start; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--radius-s); }
   .block-kopf:hover strong { text-decoration: underline; }
-  .block-zeilen { display: grid; gap: var(--space-1); min-width: 0; }
+  .block-zeilen { display: grid; gap: var(--space-1); min-width: 0; align-content: start; }
   .quadrate { display: flex; gap: 3px; align-items: center; min-width: 0; }
   .kuerzel.klein { width: 18px; height: 18px; font-size: 0.6875rem; margin-right: 2px; }
   .block-kopfzeile { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 2px var(--space-1); }
@@ -146,6 +148,12 @@
   button.wochenwahl:hover { background: var(--lilac); }
   button.wochenwahl.starr { cursor: default; opacity: 0.45; }
   .sq { flex: 1; min-width: 0; height: 24px; border-radius: 6px; display: grid; place-items: center; background: var(--sheet); box-shadow: inset 0 0 0 1.5px var(--sq-rand); position: relative; }
+  /* Woche mit Betreuung am Samstag oder Sonntag: Passen die Tage nicht nebeneinander, rutscht das Wochenende gemeinsam rechts in eine zweite Reihe. */
+  .quadrate.mit-wochenende { flex-wrap: wrap; gap: 2px; }
+  .mit-wochenende .sq { min-width: 14px; }
+  .mit-wochenende .sq.wochenende { max-width: 22px; }
+  .wochenend-tage { display: flex; gap: inherit; flex: 1 1 auto; max-width: 22px; margin-left: auto; }
+  .wochenend-tage:has(.sq + .sq) { flex-grow: 2; max-width: 46px; }
   button.sq { padding: 0; border: 0; font: inherit; color: inherit; cursor: pointer; }
   button.sq:hover:not(.starr) { filter: brightness(0.94); }
   button.sq.starr { cursor: default; }
@@ -162,6 +170,9 @@
     .quadrate { gap: 3px; }
     .quadrate > button.wochenwahl .kuerzel.klein { width: 20px; height: 20px; font-size: 0.625rem; margin-right: 0; }
     .sq { flex: 1 0 44px; min-width: 44px; height: var(--touch); }
+    .mit-wochenende .sq { min-width: 44px; }
+    .mit-wochenende .sq.wochenende { max-width: 44px; }
+    .wochenend-tage, .wochenend-tage:has(.sq + .sq) { flex: none; max-width: none; }
   }
   @media (max-width: 22.5rem) {  /* bis 360 px: etwas weniger Rand, damit Buchstabe und fünf Quadrate à 44 px in einen Block passen */
     .wochenblock { padding: 4px 3px; }
@@ -191,6 +202,15 @@
   .auswahlleiste { min-height: calc(var(--knopf) + 2 * var(--space-2) + 2px); }
   .auswahl-text { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-width: 0; }
   .auswahl-text strong { font-size: var(--text-l); }
+  /* Rollende Ziffern (bewegung.js): Der neue Wert (.wert) bleibt als Text stehen, die sichtbare Walze darüber besteht nur aus CSS-Inhalt. */
+  .zahl { position: relative; white-space: nowrap; }
+  .wert { opacity: 0; }
+  .walze { position: absolute; left: 0; top: 50%; display: flex; transform: translateY(-50%); }
+  .walze [data-zeichen]::after { content: attr(data-zeichen); }
+  .ziffer { display: block; overflow: hidden; }
+  .rolle { position: relative; display: block; }
+  .rolle::before { content: attr(data-rolle); position: absolute; inset: auto 0 100% 0; white-space: pre; text-align: center; }
+  .rolle.ab::before { inset: 100% 0 auto 0; }
   .auswahl-knoepfe .kurz { white-space: pre; line-height: 1.15; }
   .auswahl-knoepfe .kurz, .platz-knapp .auswahl-knoepfe .lang { display: none; }
   .platz-knapp .auswahl-knoepfe .kurz { display: inline; }
@@ -228,7 +248,10 @@
   .aktionsmenue { position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: 6; min-width: 16rem; display: grid; padding: var(--space-1); background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-s); box-shadow: 0 6px 20px rgb(0 0 0 / 0.18); }
   .aktionsmenue .muted { white-space: pre-line; overflow-wrap: anywhere; }
   .aktionsmenue { width: min(21rem, calc(100vw - 3 * var(--space-4))); max-height: 60vh; overflow-y: auto; }
-  .aktionsmenue[hidden] { display: none; }
+  /* Das Menü wächst aus dem Pfeil. Geschlossen ist es sofort (hidden), der Rest ist nur noch Ausklang und nimmt keine Klicks an. */
+  .aktionsmenue { transform-origin: calc(100% - var(--knopf) / 2) calc(-1 * var(--space-2)); transition: opacity 0.2s, scale 0.26s cubic-bezier(0.3, 1.25, 0.5, 1); }
+  .aktionsmenue[hidden] { opacity: 0; scale: 0.5; pointer-events: none; transition: opacity 0.13s ease-in, scale 0.13s ease-in, display 0.13s allow-discrete; }
+  @starting-style { .aktionsmenue:not([hidden]) { opacity: 0; scale: 0.35; } }
   .menue-eintrag { display: grid; justify-items: start; gap: 0; min-height: var(--touch); padding: var(--space-1) var(--space-3); border: 0; border-radius: var(--radius-s); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
   .menue-eintrag:hover:not(:disabled), .menue-eintrag:focus-visible { background: var(--lilac); }
   .menue-eintrag[aria-checked="true"] strong::before { content: "✓ "; color: var(--plum); }
@@ -284,7 +307,15 @@
   /* --- Fenster und Seitenleiste ------------------------------------------------------------------------------------- */
   dialog { width: min(36rem, calc(100vw - 2 * var(--space-4))); max-height: calc(100vh - 2 * var(--space-4)); overflow: auto; background: var(--sheet); color: var(--ink); border: 1px solid var(--edge); border-radius: var(--radius-m); padding: var(--space-4); }
   dialog::backdrop { background: var(--scrim); }
+  /* Am PC blendet das Fenster in der Mitte ein und ist beim Schließen sofort weg. Das Blatt am Handy steht am Ende der Datei. */
+  dialog[open], dialog[open]::backdrop { transition: opacity 0.16s; }
+  @starting-style { dialog[open], dialog[open]::backdrop { opacity: 0; } }
   dialog .kopf { display: flex; justify-content: space-between; align-items: start; gap: var(--space-3); margin-bottom: var(--space-3); }
+  /* Titel mit Zeichen im Ergebnis: Der Haken zeichnet sich nur neben bestätigten Tagen. */
+  .mit-zeichen { display: flex; align-items: center; gap: var(--space-2); }
+  .mit-zeichen .symbol { width: 20px; height: 20px; stroke-width: 3; }
+  .mit-zeichen.haken path { stroke-dasharray: 24; stroke-dashoffset: 0; transition: stroke-dashoffset 0.42s 0.15s ease-out; }
+  @starting-style { .mit-zeichen.haken path { stroke-dashoffset: 24; } }
   .chips { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
   .chips legend { font-size: var(--text-s); font-weight: 650; color: var(--muted-ink); margin-bottom: var(--space-2); padding: 0; }
   .chip { position: relative; display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--touch); padding: 0 var(--space-4); border: 1px solid var(--field-edge); border-radius: 999px; cursor: pointer; font-weight: 550; }
@@ -292,9 +323,14 @@
   .chip::before { content: ""; width: 0.9rem; height: 0.9rem; border-radius: 50%; border: 1.5px solid currentColor; }
   .chip:has(input:checked)::before { border: 0; width: 0.95rem; height: 0.55rem; border-radius: 0; border-left: 2.5px solid currentColor; border-bottom: 2.5px solid currentColor; transform: rotate(-45deg) translate(1px, -2px); }
   .chip:has(input:checked) { background: var(--lilac); border-color: var(--plum); color: var(--plum); }
+  /* Gleitende Markierung der Zeitraum-Wahl (bewegung.js): Sie liegt nur während der Bewegung unter den Einträgen. */
+  #zeitraum-wahl { position: relative; isolation: isolate; }
+  .gleiter { position: absolute; z-index: -1; border-radius: 999px; background: var(--lilac); }
+  .chip.ankommend:has(input:checked) { background: transparent; }
   .chip:has(input:focus-visible) { outline: 3px solid var(--plum); outline-offset: 2px; }
   /* Kalender für „Eigener Zeitraum“: zwei Monate nebeneinander (am Handy untereinander). */
-  dialog.kalender[open] { width: min(44rem, calc(100vw - 2 * var(--space-4))); display: grid; gap: var(--space-3); }
+  dialog.kalender { width: min(44rem, calc(100vw - 2 * var(--space-4))); gap: var(--space-3); }
+  dialog.kalender[open] { display: grid; }
   .kalender .kopf { margin: 0; }
   .kal-wrap { position: relative; }
   .kal-leiste { position: absolute; inset: 0 0 auto 0; display: flex; justify-content: space-between; pointer-events: none; z-index: 1; }
@@ -312,8 +348,8 @@
   .kal-tag:focus-visible { outline: 3px solid var(--plum); outline-offset: 1px; position: relative; z-index: 1; }
   .kal-status { margin: 0; padding: var(--space-2) var(--space-3); background: var(--paper); border-radius: var(--radius-s); min-height: 2.5rem; }
   .kal-unten { position: sticky; bottom: calc(-1 * var(--space-4)); display: grid; gap: var(--space-2); background: var(--sheet); padding: var(--space-2) 0 var(--space-4); margin-bottom: calc(-1 * var(--space-4)); }  /* am Handy bleiben Zeitraum und Knöpfe beim Blättern sichtbar */
-  @media (max-width: 40rem) { dialog.kalender[open] { width: calc(100vw - 8px); padding: var(--space-3); } }  /* sieben Spalten à mindestens 44 px */
-  @media (max-width: 24rem) { dialog.kalender[open] { width: 100vw; max-width: 100vw; margin-inline: 0; padding-inline: 2px; border-inline-width: 0; border-radius: 0; } }  /* 320 px: sieben Spalten à 44 px = 308 px */
+  @media (max-width: 40rem) { dialog.kalender { padding: var(--space-3); } }  /* sieben Spalten à mindestens 44 px */
+  @media (max-width: 24rem) { dialog.kalender { padding-inline: 2px; border-inline-width: 0; } }  /* 320 px: sieben Spalten à 44 px = 308 px */
   .kal-fuss { display: flex; justify-content: flex-end; gap: var(--space-2); }
   .kal-knopf { font: inherit; background: none; color: inherit; }
   .kal-knopf::before { content: none; }
@@ -348,7 +384,8 @@
   .textknopf { display: inline-flex; align-items: center; min-height: var(--touch); padding: 0; font: inherit; font-size: var(--text-s); font-weight: 600; color: var(--plum); background: none; border: 0; cursor: pointer; text-align: left; }
   .textknopf .unterstrichen { text-decoration: underline; }
   /* Nur die Liste scrollt. Auch lange Bestätigungen dürfen am Handy umbrechen. */
-  dialog[open]:has(.v-liste) { display: flex; flex-direction: column; overflow: hidden; max-height: calc(100dvh - var(--space-4)); }
+  dialog:has(.v-liste) { flex-direction: column; overflow: hidden; max-height: calc(100dvh - var(--space-4)); }  /* ohne [open], damit beim Schließen nichts springt */
+  dialog[open]:has(.v-liste) { display: flex; }
   /* Die Leiste überlappt den Listenrand. Am Ende und beim Tastaturfokus bleibt die letzte Zeile frei. */
   .v-aktionen {
     position: relative; flex: none; margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0;
@@ -373,5 +410,35 @@
     dialog[open]:has(.v-liste) { padding-block: var(--space-1); }
     dialog:has(.v-liste) .kopf { margin-bottom: 0; }
     .v-aktionen { padding-block: var(--space-1); }
+  }
+
+  /* Handy: Fenster kommen als Blatt von unten und lassen sich am Kopf (Griff) nach unten wegziehen (bewegung.js). */
+  @media (max-width: 40rem) {
+    dialog, dialog.kalender { width: 100%; max-width: 100%; margin: auto 0 0; border-width: 1px 0 0; border-radius: 22px 22px 0 0; max-height: calc(100dvh - var(--space-5)); padding-bottom: max(var(--space-4), env(safe-area-inset-bottom)); }
+    dialog:has(.v-liste) { max-height: calc(100dvh - var(--space-2)); }
+    dialog > .kopf { position: relative; touch-action: none; user-select: none; padding-top: var(--space-2); }
+    dialog > .kopf::before { content: ""; position: absolute; top: -6px; left: calc(50% - 22px); width: 44px; height: 5px; border-radius: 999px; background: var(--field-edge); }
+    /* close() wirkt sofort, das Hinausgleiten ist nur Ausklang (display und overlay laufen nach) und nimmt keine Klicks an. */
+    dialog { translate: 0 100%; pointer-events: none; transition: translate 0.2s ease-in, display 0.2s allow-discrete, overlay 0.2s allow-discrete; }
+    dialog[open] { translate: 0 0; pointer-events: auto; transition: translate 0.34s cubic-bezier(0.2, 0.8, 0.2, 1); }
+    dialog::backdrop { opacity: 0; transition: opacity 0.2s, display 0.2s allow-discrete, overlay 0.2s allow-discrete; }
+    dialog[open]::backdrop { opacity: 1; }
+    dialog.gezogen { transition: none; }
+    @starting-style {
+      dialog[open] { opacity: 1; translate: 0 100%; }
+      dialog[open]::backdrop { opacity: 0; }
+    }
+  }
+  /* „Bewegung reduzieren“: nur noch kurzes Überblenden. */
+  @media (prefers-reduced-motion: reduce) {
+    dialog, dialog::backdrop { translate: none; transition: none; }
+    dialog[open], dialog[open]::backdrop { translate: none; transition: opacity 0.14s; }
+    .aktionsmenue, .aktionsmenue[hidden] { scale: none; transition: opacity 0.14s, display 0.14s allow-discrete; }
+    .mit-zeichen.haken path { transition: none; }
+    .knopf.laeuft { transition: none; }
+    @starting-style {
+      dialog[open] { opacity: 0; translate: none; }
+      .aktionsmenue:not([hidden]) { scale: none; }
+    }
   }
 }

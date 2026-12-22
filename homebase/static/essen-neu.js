@@ -4,7 +4,6 @@
 import { $, ansicht, ansichtAbgleichen, ansichtAufgebaut, datumKurz, einrichten, el, fensterOeffnen, statusUebernehmen, zustand } from "./bestellung/index.js";
 import { KUERZEL_TAG } from "./bestellung/grund.js";
 import { waehlbar } from "./bestellung/tage.js";
-import "./bestellung/vorschau.js";  // index.js lädt die Bestellvorschau in Kern 1.3.0 nicht von selbst (docs/bestellkern-abgleich.md, 5.10)
 
 const ABGLEICH_MS = 30 * 1000;
 const WOCHEN = 12;  // Fenster der Übersicht und längster Zeitraum

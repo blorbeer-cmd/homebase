@@ -6,8 +6,7 @@
 .bestellung label { font-weight: inherit; }
 .bestellung .kuerzel { cursor: inherit; }
 .bestellung .kuerzel.klein { min-height: 0; padding: 0; }
-/* Schmale Handys: „Nächste Woche“ und das Datum darunter brauchen drei Zeilen und würden in fester Höhe abgeschnitten. */
-.bestellung .wochenwahl { height: auto; min-height: var(--touch); }
+.bestellung .mit-zeichen.haken { min-height: 0; }
 /* Handy: Der Tabellenkopf reicht wie die Zeilen bis zum rechten Rand. */
 @media (max-width: 560px) { .bestellung .tafel thead { display: block; } }
 
@@ -35,10 +34,25 @@
 /* Ohne Verbindung sind Bestellen und Abbestellen gesperrt; den Grund nennt das Banner als Text. */
 #essen-neu .auswahl-knoepfe[inert] { opacity: 0.5; }
 
-/* Handy: Wie alle Fenster von homebase (app.css, „Bewegungen“) stehen auch Vorschau und Kalender als Blatt am unteren Rand, über die ganze Breite.
-   Am Küchentablet bleiben sie in der Mitte. */
+/* Handy: Wie alle Fenster von homebase (app.css, „Bewegungen“) stehen auch Vorschau, Kalender und Rückfrage als Blatt am unteren Rand, über die ganze
+   Breite. Der Bestellkern macht das bis 40rem selbst, homebase bis 759 px. */
 @media (max-width: 759px) {
   body:not(.geraetezugang) .bestellung dialog { width: 100%; max-width: 100%; border-width: 1px 0 0; border-radius: 22px 22px 0 0; }
-  body:not(.geraetezugang) .bestellung dialog :is(.kopf, #abwahl-frage > h2) { position: relative; padding-top: var(--space-2); touch-action: none; user-select: none; }
-  body:not(.geraetezugang) .bestellung dialog :is(.kopf, #abwahl-frage > h2)::before { content: ""; position: absolute; top: -8px; left: calc(50% - 22px); width: 44px; height: 5px; border-radius: 999px; background: var(--field-edge); }
+  body:not(.geraetezugang) .bestellung dialog > .kopf { position: relative; padding-top: var(--space-2); touch-action: none; user-select: none; }
+  body:not(.geraetezugang) .bestellung dialog > .kopf::before { content: ""; position: absolute; top: -8px; left: calc(50% - 22px); width: 44px; height: 5px; border-radius: 999px; background: var(--field-edge); }
+}
+@media (max-width: 759px) and (prefers-reduced-motion: no-preference) {
+  body:not(.geraetezugang) .bestellung dialog[open]:not(.gezogen) { transition: translate 0.34s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  @starting-style { body:not(.geraetezugang) .bestellung dialog[open] { opacity: 1; translate: 0 100%; } }
+}
+/* Am Küchentablet bleiben sie auch bei schmaler Anzeige in der Mitte und reagieren nicht auf das Ziehen (der Kopf nimmt keinen Finger an, nur sein Kreuz). */
+@media (max-width: 40rem) {
+  .geraetezugang .bestellung dialog { width: min(36rem, calc(100vw - 2 * var(--space-4))); max-height: calc(100dvh - 2 * var(--space-4)); margin: auto; border-width: 1px; border-radius: var(--radius-m); padding-bottom: var(--space-4); translate: none; }
+  .geraetezugang .bestellung dialog.kalender { width: calc(100vw - 8px); }
+  .geraetezugang .bestellung dialog:not([open]), .geraetezugang .bestellung dialog:not([open])::backdrop { transition: none; }
+  .geraetezugang .bestellung dialog[open] { transition: opacity 0.16s; }
+  .geraetezugang .bestellung dialog > .kopf { padding-top: 0; touch-action: auto; pointer-events: none; }
+  .geraetezugang .bestellung dialog > .kopf::before { content: none; }
+  .geraetezugang .bestellung dialog > .kopf button { pointer-events: auto; }
+  @starting-style { .geraetezugang .bestellung dialog[open] { opacity: 0; } }
 }

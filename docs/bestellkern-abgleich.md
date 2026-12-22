@@ -301,6 +301,16 @@ Bestand und bestellen über dieselbe Steuerung, der Schalter lässt sich deshalb
 | Ausnahme speichern | „Abbestellung prüfen“ hakt die betroffenen Tage an und sendet nichts; sind schon Tage ausgewählt, entscheidet eine Rückfrage | Eine Auswahl wird weder unbemerkt ersetzt noch vermischt. |
 | Einziger Einstieg `index.js` | `essen-neu.js` lädt zusätzlich `vorschau.js` | `index.js` lädt die Vorschau in 1.3.0 nicht selbst; in LunchLoop kommt sie über `pruefzugang.js` mit. Behebung im Kern vorgesehen, danach entfällt die Zeile. |
 
+### 5.11 Stand mit Kern 1.4.2 (Bewegungen, Wochenende, Fenster wegziehen)
+
+homebase übernimmt die Kernversionen 1.4.0 bis 1.4.2 zusammen, bevor der Nutzer die neue Ansicht einschaltet. An Bestellweg, Rechten und Daten ändert sich nichts.
+
+| Thema | Umsetzung | Grund |
+|---|---|---|
+| Einstieg `index.js` | lädt die Vorschau seit 1.4.0 selbst; die eigene Zeile in `essen-neu.js` entfällt | Die Abweichung aus 5.10 ist damit behoben. |
+| Fenster am Handy | bis 40rem Breite zieht der Kern Vorschau, Kalender und Rückfrage selbst weg, darüber bis 759 px homebase | Die Handyansicht von homebase reicht weiter als die von LunchLoop, zum Beispiel am quer gehaltenen Handy. |
+| Fenster am Küchentablet | bleiben in homebase immer in der Mitte und lassen sich nicht wegziehen (`essen-neu.css`) | So verhalten sich dort alle Fenster von homebase; LunchLoop kennt kein Küchentablet. |
+
 Offen bis zum Abschluss (Paket 6): Erprobung durch den Nutzer mit eingeschaltetem Schalter, danach entfallen alte Ansicht und Schalter.
 
 ## 6. Offene Punkte für den Nutzer

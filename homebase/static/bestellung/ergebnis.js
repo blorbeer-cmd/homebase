@@ -1,6 +1,6 @@
 /* Ergebnis eines Auftrags: im Fenster oder als Hinweis „Ansehen“. */
 import {fensterOeffnen} from "./fenster.js";
-import {$, datumKurz, el, euro} from "./grund.js";
+import {$, datumKurz, el, euro, symbol} from "./grund.js";
 import {saldo, saldoText} from "./guthaben.js";
 import {app, zustand} from "./zustand.js";
 
@@ -51,9 +51,9 @@ export function abschluesseZeigen(liste) {
   }
 }
 
-export function ergebnisListe(titel, liste, klasse) {
+export function ergebnisListe(titel, liste, klasse, zeichen = null) {  // zeichen: Symbol vor dem Titel
   if (!liste || !liste.length) return null;
-  return el("div", {klasse: "meldung " + klasse}, el("strong", {}, titel),
+  return el("div", {klasse: "meldung " + klasse}, el("strong", zeichen ? {klasse: "mit-zeichen " + zeichen} : {}, zeichen ? symbol(zeichen) : null, titel),
     el("ul", {}, liste.map((z) => el("li", {}, `${z.name || z.kind}, ${z.titel || datumKurz(z.datum)}` + (z.grund ? ": " + z.grund : "")))));
 }
 
@@ -61,9 +61,9 @@ export function ergebnisInhalt(e) {
   // Bei einer Abbestellung steht hier nur, was LunchLoop belegen kann: nicht bestätigt, nie „weiterhin bestellt“ (der Grund steht je Tag dabei).
   const ab = e.aktion === "abbestellen";
   return [
-    ergebnisListe(ab ? "Abbestellung von MensaMax bestätigt" : "Von MensaMax bestätigt", e.gebucht, "gut"),
+    ergebnisListe(ab ? "Abbestellung von MensaMax bestätigt" : "Von MensaMax bestätigt", e.gebucht, "gut", "haken"),
     ergebnisListe(ab ? "Abbestellung nicht bestätigt – bitte in MensaMax prüfen" : "Nicht gebucht", e.nicht_gebucht, "schlecht"),
-    ergebnisListe("Unklar – bitte in MensaMax prüfen", e.unklar, ""),
+    ergebnisListe("Unklar – bitte in MensaMax prüfen", e.unklar, "", "frage"),
     ergebnisListe("Übersprungen (nichts gesendet)", e.uebersprungen, ""),
     el("p", {}, "Summe: " + (e.ohne_preis ? summeOffen(e, ab) : ab ? saldoText(e.summe_cent) : euro(e.summe_cent)))];
 }

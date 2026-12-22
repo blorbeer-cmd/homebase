@@ -1,5 +1,6 @@
 /* Angezeigter Zeitraum: Woche, 1 bis 12 Wochen und der Kalender für einen eigenen Zeitraum. */
 import {abrufSperreAnwenden} from "./abruf.js";
+import {gleiten, gleitenFortsetzen} from "./bewegung.js";
 import {$, datumKurz, el, isoPlus, kalendertage, kalenderwoche, montagVon, symbol, WOCHENTAGE_ALLE} from "./grund.js";
 import {sammelnSperren} from "./leiste.js";
 import {app, heuteIso, zustand} from "./zustand.js";
@@ -39,14 +40,19 @@ export function wocheSetzen(montag) {
 export async function spanneSetzen(wochen) {
   zeitraumLaedt();
   const imFeld = !!(document.activeElement && document.activeElement.closest && document.activeElement.closest("#zeitraum-wahl"));
+  const chip = (n) => document.querySelector(`#zeitraum-wahl input[value="${n}"]`)?.closest(".chip");
+  gleiten("#zeitraum-wahl", zustand.eigen ? $("#eigener-zeitraum") : chip(zustand.spanne), chip(wochen));
   zustand.eigen = null;
   zustand.spanne = wochen;
   zustand.fensterVon = null;
   zustand.wochen = fensterWochen();
   await app.neuLaden();
+  if (zustand.eigen) return;  // inzwischen im Kalender gewählt
+  // Bei schnellen Wechseln baut schon die ältere Antwort die Tafel mit der jüngsten Wahl auf: Markierung und Fokus gehören immer zu dieser.
+  gleitenFortsetzen(chip(zustand.spanne));
   // Die Tafel wird neu aufgebaut: Wer mit den Pfeiltasten in der Zeitraumwahl war, bleibt dort (sonst wäre der Fokus am Seitenkopf verloren).
   const fokus = document.activeElement;
-  if (imFeld && (!fokus || fokus === document.body)) document.querySelector(`#zeitraum-wahl input[value="${wochen}"]`)?.focus();
+  if (imFeld && (!fokus || fokus === document.body)) document.querySelector(`#zeitraum-wahl input[value="${zustand.spanne}"]`)?.focus();
 }
 
 /* „Eigener Zeitraum“: Kalender mit zwei Monaten. Der erste Klick wählt den Beginn, der zweite das Ende. Das Ende liegt nie vor dem Beginn (ein früherer Tag

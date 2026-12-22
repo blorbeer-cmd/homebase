@@ -41,7 +41,7 @@ export function gruppeUmschalten(passt) {
     if (kind) auswahlMerken(kind);
     menueHinweisLoeschen(schluessel);
   }
-  auswahlAktualisieren();
+  auswahlAktualisieren({bewegt: true});
 }
 
 export function gruppeAnzeigen(kasten) {
@@ -123,7 +123,7 @@ export function wochenKarte(kinder, montag) {
         const box = el("input", {type: "checkbox", id: "w-" + schluessel, checked: zustand.auswahl.has(schluessel),
           "aria-label": `${kind.name} ${datumKurz(datum)}` + (t.status === "bestellt" ? ", bestellt: zum Abbestellen wählen" : ""), onchange: (e) => {
             if (e.target.checked) { zustand.auswahl.add(schluessel); auswahlMerken(kind); menueHinweisLoeschen(schluessel); } else zustand.auswahl.delete(schluessel);
-            auswahlAktualisieren();
+            auswahlAktualisieren({bewegt: true});
           }});
         const inhalt = el("div", {klasse: "zellinhalt"}, el("label", {klasse: "tag-wahl"}, box, kuerzel, statusMarke(statusEff(kind.id, t))), gericht, bestellt, planHinweis(kind, t));
         const zelle = el("td", {klasse: "zelle", "data-zeile": schluessel, "data-status": statusEff(kind.id, t), "data-angebote": JSON.stringify(t.angebote || [])}, inhalt);

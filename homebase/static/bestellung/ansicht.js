@@ -8,7 +8,7 @@ import {guthabenStand, guthabenText} from "./guthaben.js";
 import {auswahlAktualisieren} from "./leiste.js";
 import {wochenKarte, wochenZaehlung, zelleBedienbar} from "./tafel.js";
 import {bestelltesMenue, kindAktiv, menueWaehlbar, preiseMerken, statusEff, tagAnzeige, tageImBereich, tagSichtbar, uebersichtNormalisieren, waehlbar} from "./tage.js";
-import {aufgabenListe, quadratSetzen, uebersichtLeiste, uebersichtMenues, wochenblockName, wochenwahlSetzen} from "./uebersicht.js";
+import {aufgabenListe, blockTage, quadratSetzen, uebersichtLeiste, uebersichtMenues, wochenblockName, wochenwahlSetzen} from "./uebersicht.js";
 import {bereichBis, UEBERSICHT_WOCHEN, uebersichtPfad} from "./zeitraum.js";
 import {app, heuteIso, zustand} from "./zustand.js";
 
@@ -65,7 +65,7 @@ function erneutLaden() { return el("button", {klasse: "knopf", type: "button", o
 export function zeilenUnbekannt() {
   zustand.zeilenNr += 1;  // ausstehende Übersichtsantworten sind überholt und dürfen „Stand unbekannt“ nie überschreiben
   zustand.unbekannt = true;  // auch die Aktionsleiste und die Namen der Wochenblöcke sagen dann „Stand unbekannt“, ohne Zahlen
-  for (const block of document.querySelectorAll("[data-montag]")) block.setAttribute("aria-label", wochenblockName(block.dataset.montag, null));
+  for (const block of document.querySelectorAll("[data-montag]")) block.setAttribute("aria-label", wochenblockName(block.dataset.montag, null, block.dataset.tage.split("|")));  // der angesagte Zeitraum bleibt der gezeigte
   if ($("#auswahlzahl")) auswahlAktualisieren();
   for (const zeile of document.querySelectorAll("[data-zeile]")) statusSetzen(zeile.querySelector(".status"), "unbekannt");
   for (const z of document.querySelectorAll("[data-zaehlung]")) z.textContent = "· Stand unbekannt";  // keine Zahlen ohne gültigen Stand
@@ -94,12 +94,14 @@ export async function statusZeilenAktualisieren() {
   if (r.daten.kinder.length && !document.querySelector("#wochenkarte")) abweichung = true;  // erstes Kind in der leeren Ansicht
   if (document.querySelector("#wochenkarte") && r.daten.kinder.some((k) => !(zustand.kinder || []).some((x) => x.id === k.id))) abweichung = true;  // neues Kind (Vergleich mit den gezeigten Kindern, nicht mit der Tabelle: ein leerer Filter hat keinen Kopf)
   if (document.querySelectorAll("[data-montag]").length !== r.daten.wochen) abweichung = true;  // anderes Fenster
+  if ([...document.querySelectorAll("[data-montag]")].some((b) => b.dataset.tage !== blockTage(r.daten.kinder, b.dataset.montag).join("|"))) abweichung = true;  // ein Betreuungstag am Wochenende kam dazu oder fiel weg, auch außerhalb des angezeigten Zeitraums
   { const leiste = document.querySelector(".wochenbloecke"); if (leiste && leiste.dataset.menues !== uebersichtMenues(r.daten).join("|")) abweichung = true; }  // ein neues bestelltes Menü braucht einen Eintrag in der Legende
   preiseMerken(r.daten.kinder);
   const wocheBis = zustand.von ? bereichBis(zustand.von) : null;
   const erwartet = zustand.von ? new Set(tageImBereich(r.daten.kinder, zustand.von)) : new Set();  // Tage, die die Tafel mit den gewählten Wochentagen zeigt
   for (const kind of r.daten.kinder) {
     for (const t of kind.tage) {
+      if (!tagSichtbar(t) || !waehlbar(t, kind)) zustand.auswahl.delete(kind.id + "|" + t.datum);  // ein nicht mehr wählbarer Tag (auch ausgeblendet, Frist vorbei, außerhalb des Zeitraums) bleibt nicht in der Auswahl
       const q = document.querySelector(`[data-quadrat="${CSS.escape(kind.id + "|" + t.datum)}"]`);
       if (q) quadratSetzen(q, kind, t, t.datum);
       if (!wocheBis || t.datum < zustand.von || t.datum > wocheBis) continue;  // Zeilen gibt es nur für den angezeigten Zeitraum
@@ -109,7 +111,6 @@ export async function statusZeilenAktualisieren() {
       const zeile = document.querySelector(`[data-zeile="${CSS.escape(kind.id + "|" + t.datum)}"]`);
       const sichtbar = tagSichtbar(t) && erwartet.has(t.datum);  // dieselbe Regel wie in wochenKarte
       if (!!zeile !== sichtbar) abweichung = true;  // fehlende oder nicht mehr erwartete Zeile: Ansicht neu aufbauen
-      if (!tagSichtbar(t) || !waehlbar(t, kind)) zustand.auswahl.delete(kind.id + "|" + t.datum);  // ein nicht mehr wählbarer Tag (auch ausgeblendet, Frist vorbei) bleibt nicht in der Auswahl
       if (!zeile) continue;
       if (!!zeile.querySelector("input") !== zelleBedienbar(kind, t)) { abweichung = true; zustand.auswahl.delete(kind.id + "|" + t.datum); }  // Frist vorbei oder neuer Status: Zelle neu aufbauen
       if ((zeile.dataset.angebote || "[]") !== JSON.stringify(t.angebote || [])) abweichung = true;  // andere Menüs oder Preise: Zelle samt Menüwahl neu aufbauen
