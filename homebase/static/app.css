@@ -709,6 +709,33 @@ dialog {
   background: var(--sheet); color: var(--ink);
 }
 dialog::backdrop { background: var(--scrim); }
+/* Am PC und am Küchentablet (.geraetezugang, auch wenn es schmal ist) blendet ein Fenster in der Mitte ein. Am Handy kommt es als Blatt von unten und lässt sich am Kopf nach unten wegziehen (app.js,
+   dialogWegziehen). close() wirkt immer sofort; das Hinausgleiten ist nur Ausklang und nimmt keine Klicks an. */
+dialog[open], dialog[open]::backdrop { transition: opacity 0.16s; }
+@starting-style { dialog[open], dialog[open]::backdrop { opacity: 0; } }
+@media (max-width: 759px) {
+  :where(body:not(.geraetezugang)) dialog {
+    width: 100%; max-width: 100%; margin: auto 0 0; max-height: calc(100dvh - var(--space-5)); padding: var(--space-4) var(--space-4) max(var(--space-4), env(safe-area-inset-bottom));
+    border-width: 1px 0 0; border-radius: 22px 22px 0 0;
+    translate: 0 100%; pointer-events: none; transition: translate 0.2s ease-in, display 0.2s allow-discrete, overlay 0.2s allow-discrete;
+  }
+  :where(body:not(.geraetezugang)) dialog[open] { translate: 0 0; pointer-events: auto; transition: translate 0.34s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  :where(body:not(.geraetezugang)) dialog::backdrop { opacity: 0; transition: opacity 0.2s, display 0.2s allow-discrete, overlay 0.2s allow-discrete; }
+  :where(body:not(.geraetezugang)) dialog[open]::backdrop { opacity: 1; }
+  :where(body:not(.geraetezugang)) dialog.gezogen { transition: none; }
+  :where(body:not(.geraetezugang)) dialog .dialog-head { position: relative; padding-top: var(--space-2); touch-action: none; user-select: none; }
+  :where(body:not(.geraetezugang)) dialog .dialog-head::before { content: ""; position: absolute; top: -8px; left: calc(50% - 22px); width: 44px; height: 5px; border-radius: 999px; background: var(--field-edge); }
+  @starting-style {
+    :where(body:not(.geraetezugang)) dialog[open] { opacity: 1; translate: 0 100%; }
+    :where(body:not(.geraetezugang)) dialog[open]::backdrop { opacity: 0; }
+  }
+}
+/* „Bewegung reduzieren“: nur noch kurzes Überblenden */
+@media (prefers-reduced-motion: reduce) {
+  dialog, dialog::backdrop { translate: none; transition: none; }
+  dialog[open], dialog[open]::backdrop { translate: none; transition: opacity 0.14s; }
+  @starting-style { dialog[open] { opacity: 0; translate: none; } }
+}
 .dialog-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); }
 dialog dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2) var(--space-4); margin: 0; }
 dialog dt { color: var(--muted-ink); }
@@ -869,6 +896,12 @@ input[type="text"] {
   padding: 0 var(--space-3); border-radius: calc(var(--radius-m) - 3px); color: var(--ink); text-decoration: none; font-weight: 600;
   white-space: nowrap;
 }
+/* Gleitende Markierung (app.js, reiterGleiten): liegt nur während der Bewegung unter den Einträgen */
+:is(.unter-reiter, .handy-umschalter) { position: relative; isolation: isolate; }
+.gleiter { position: absolute; z-index: -1; pointer-events: none; }
+.ankommend.ankommend.ankommend { background: transparent; box-shadow: none; }
+/* Rahmen, der zwischen Woche und Tag aus der Zeile wächst oder auf sie schrumpft (app.js, rahmenBewegen) */
+.tag-rahmen { position: fixed; z-index: 5; pointer-events: none; border: 2px solid var(--plum); border-radius: var(--radius-m); background: var(--sheet); }
 .umschalter-option:hover { background: var(--paper); color: var(--plum); }
 /* Auswahl und Mauszeiger unterscheiden sich: die Auswahl ist hell hinterlegt und hat einen Strich unten */
 .umschalter-option[aria-current="page"], .umschalter-option[aria-current="page"]:hover { background: var(--lilac); color: var(--plum); box-shadow: inset 0 -3px 0 var(--plum); }
@@ -879,7 +912,8 @@ input[type="text"] {
   background: transparent; color: var(--plum); font-weight: 600; cursor: pointer;
 }
 .tag-bearbeiten:hover { background: var(--lilac); }
-#tag-dialog { width: min(640px, calc(100% - 24px)); }
+@media (min-width: 760px) { #tag-dialog { width: min(640px, calc(100% - 24px)); } }
+.geraetezugang #tag-dialog { width: min(640px, calc(100% - 24px)); }
 .dialog-abschnitt { display: grid; gap: var(--space-2); padding: var(--space-3) 0; border-top: 1px solid var(--edge); }
 .dialog-abschnitt h3 { font-size: var(--text-m); }
 .dialog-abschnitt .hinweise { margin: 0; }
@@ -900,6 +934,14 @@ input[type="text"] {
 .menue {
   position: absolute; right: 0; top: calc(100% + 2px); z-index: 30; min-width: min(230px, calc(100vw - 32px)); display: grid; padding: var(--space-1);
   background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m); box-shadow: 0 8px 24px var(--shadow);
+}
+/* Wächst aus dem Knopf „⋯“. Geschlossen ist es sofort (hidden), der Rest ist nur Ausklang. */
+.menue { transform-origin: var(--ursprung, calc(100% - 22px)) -8px; transition: opacity 0.2s, scale 0.26s cubic-bezier(0.3, 1.25, 0.5, 1); }
+.menue[hidden] { opacity: 0; scale: 0.5; pointer-events: none; transition: opacity 0.13s ease-in, scale 0.13s ease-in, display 0.13s allow-discrete; }
+@starting-style { .menue:not([hidden]) { opacity: 0; scale: 0.35; } }
+@media (prefers-reduced-motion: reduce) {
+  .menue, .menue[hidden] { scale: none; transition: opacity 0.14s, display 0.14s allow-discrete; }
+  @starting-style { .menue:not([hidden]) { scale: none; } }
 }
 .menue > * {
   display: flex; align-items: center; min-height: var(--touch); padding: 0 var(--space-3); border: 0; border-radius: var(--radius-s);

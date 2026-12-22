@@ -698,10 +698,11 @@ class OberflaecheA6(unittest.TestCase):
         kreuz = dialog.get_by_role("button", name="Schließen")
         self.assertEqual(kreuz.inner_text().strip(), "")
         self.assertGreaterEqual(min(kreuz.bounding_box()["width"], kreuz.bounding_box()["height"]), 44)
+        seite.wait_for_function("() => document.getAnimations().length === 0")  # Fenster ist angekommen
         box = dialog.bounding_box()
         seite.mouse.click(box["x"] + 20, box["y"] + box["height"] - 6)
         self.assertTrue(dialog.is_visible())
-        seite.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] + 30)
+        seite.mouse.click(box["x"] + box["width"] / 2, box["y"] - 30)  # am Handy steht das Fenster unten, daneben ist darüber
         dialog.wait_for(state="hidden")
         montag.tap()
         dialog.wait_for()
@@ -2471,8 +2472,9 @@ class OberflaecheA6(unittest.TestCase):
         self.assertTrue(dialog.is_visible())
         self.assertIn("Status", dialog.inner_text())
         seite.keyboard.press("Escape")
-        self.assertFalse(dialog.is_visible())
+        self.assertFalse(dialog.evaluate("(d) => d.open"))  # sofort geschlossen, am Handy gleitet das Fenster danach noch hinaus
         self.assertTrue(seite.evaluate("() => document.activeElement.classList.contains('kuerzel')"), f"{name}: Fokus nicht zurück")
+        dialog.wait_for(state="hidden")
 
     def pruefe_kuerzel_in_datumszeile(self, seite, name):
         """Die Essenskürzel stehen in jeder Tageskarte in der Datumszeile; nur wenn sie dort nicht Platz haben (schmale Karte, viele
@@ -3291,7 +3293,7 @@ class OberflaecheA6(unittest.TestCase):
         umplanen.get_by_role("button", name="Speichern").click()
         fertig = seite.locator("#termin-dialog")
         fertig.get_by_text("✓ Gespeichert. Neuer Zeitpunkt: Donnerstag, 3. Dezember, 15:00–16:00").wait_for()
-        self.assertFalse(dialog.is_visible())
+        dialog.wait_for(state="hidden")
         fertig.get_by_role("button", name="Fertig").click()
         fertig.wait_for(state="hidden")
         ansicht_oeffnen(seite, "#/tag/2026-12-03")
