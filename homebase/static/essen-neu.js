@@ -225,22 +225,26 @@ async function vorhabenAnwenden(v, aktuell) {
   if (!aktuell()) return;
   const passend = v.aktion === "abbestellen" ? "bestellt" : "nicht_bestellt";
   const tage = (zustand.uebersicht?.kinder || []).filter((k) => v.kinder.includes(k.id))
-    .flatMap((k) => k.tage.filter((t) => t.datum >= von && t.datum <= bis).map((t) => ({ ...t, schluessel: `${k.id}|${t.datum}` })));
+    .flatMap((k) => k.tage.filter((t) => t.datum >= von && t.datum <= bis).map((t) => ({ ...t, name: k.name, schluessel: `${k.id}|${t.datum}` })));
   zustand.aktionModus = v.aktion;
   let gewaehlt = 0;
+  const verhindert = [];  // passende Tage ohne wählbares Kästchen: nie als „nichts zu tun“ melden
   for (const t of tage.filter((x) => x.status === passend)) {
     const kasten = document.querySelector(`#wochenkarte [data-zeile="${CSS.escape(t.schluessel)}"] .tag-wahl input:not(:disabled)`);
-    if (!kasten || kasten.checked) continue;
+    if (!kasten) { verhindert.push(t); continue; }
     kasten.checked = true;
     kasten.dispatchEvent(new Event("change"));  // derselbe Weg wie ein Tipp auf das Kästchen
     gewaehlt++;
   }
   const unbekannt = tage.filter((t) => t.status === "unbekannt" && (t.gewaehlt || t.planhinweis)).length;
-  const wort = v.aktion === "abbestellen" ? "abbestellen" : "bestellen";
+  const abbestellen = v.aktion === "abbestellen";
+  const fristVorbei = verhindert.every((t) => abbestellen ? t.frist_abbestellen_vorbei : t.frist_bestellen_vorbei);
   const zeitraum = von === bis ? datumKurz(von) : `${datumKurz(von)} bis ${datumKurz(bis)}`;
   melden([
-    gewaehlt ? `${zeitraum}: ${gewaehlt} ${gewaehlt === 1 ? "Tag ist" : "Tage sind"} zum ${v.aktion === "abbestellen" ? "Abbestellen" : "Bestellen"} angehakt. Gesendet wird erst nach der Vorschau.`
-      : `${zeitraum}: Laut letztem Stand gibt es nichts zu ${wort === "bestellen" ? "bestellen" : "abbestellen"}.`,
+    gewaehlt ? `${zeitraum}: ${gewaehlt} ${gewaehlt === 1 ? "Tag ist" : "Tage sind"} zum ${abbestellen ? "Abbestellen" : "Bestellen"} angehakt. Gesendet wird erst nach der Vorschau.`
+      : verhindert.length || unbekannt ? `${zeitraum}: Kein Tag angehakt.` : `${zeitraum}: Laut letztem Stand gibt es nichts ${abbestellen ? "abzubestellen" : "zu bestellen"}.`,
+    verhindert.length ? `${abbestellen ? "Weiterhin bestellt" : "Weiterhin nicht bestellt"}: ${verhindert.map((t) => `${t.name} ${datumKurz(t.datum)}`).join(", ")} ${
+      fristVorbei ? `Die ${abbestellen ? "Abbestellfrist" : "Bestellfrist"} ist vorbei.` : "Hier lässt sich das gerade nicht ändern."}` : "",
     unbekannt ? `Für ${unbekannt} ${unbekannt === 1 ? "Tag" : "Tage"} ist der Stand unbekannt. Bitte MensaMax abrufen (Knopf oben rechts) und danach noch einmal prüfen.` : "",
     bis !== v.bis ? "Gezeigt werden die ersten zwölf Wochen der Ausnahme." : "",
   ].filter(Boolean).join(" "));

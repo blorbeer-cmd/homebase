@@ -274,6 +274,28 @@ class OberflaecheEssenNeu(EssenNeu):
         self.assertIn("Krank", self.zelle(seite, "anna", MONTAG).inner_text())
         self.assertEqual(self.anbieter.gesendet, [])
 
+    def test_bestellung_nach_fristende_gilt_nie_als_erledigt(self):
+        # Review PR #67: Ohne wählbares Kästchen darf nicht „nichts abzubestellen“ stehen, solange die Bestellung besteht.
+        self.anbieter.bestellt = {("anna", FREITAG), ("anna", MONTAG)}
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        self.api("PUT", "/api/einstellungen", {"abbestellen_tage_vorher": 1, "abbestellen_bis": "00:01"})
+        self.assertTrue(self.tag("anna", FREITAG)["frist_abbestellen_vorbei"])
+        seite = self.seite(HANDY)
+        hinweis = seite.locator("#essen-neu-hinweis")
+        for bis, angehakt in ((FREITAG, "Kein Tag angehakt."), (MONTAG, "1 Tag ist zum Abbestellen angehakt.")):
+            with self.subTest(bis=bis):
+                ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+                seite.evaluate(f"() => essenZeitraumOeffnen('abbestellen', ['anna'], '{FREITAG}', '{bis}')")
+                hinweis.get_by_text(angehakt, exact=False).wait_for()
+                self.assertIn("Weiterhin bestellt: Anna Fr., 04.12. Die Abbestellfrist ist vorbei.", hinweis.inner_text())
+                self.assertNotIn("nichts abzubestellen", hinweis.inner_text())
+        # Ohne Bestellung bleibt es bei der Entwarnung.
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        seite.evaluate("() => { document.querySelector('#fenster').close?.(); }")
+        seite.evaluate(f"() => essenZeitraumOeffnen('abbestellen', ['ben'], '{DIENSTAG}', '{DIENSTAG}')")
+        seite.get_by_role("button", name="Abbestellung prüfen, alte Auswahl aufheben").click()
+        hinweis.get_by_text("nichts abzubestellen", exact=False).wait_for()
+
     def test_vorhandene_auswahl_wird_nie_vermischt(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
         self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
