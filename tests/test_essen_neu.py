@@ -498,6 +498,30 @@ class OberflaecheEssenNeu(EssenNeu):
         self.zelle(seite, "anna", MONTAG).wait_for(state="detached")
         self.assertIn("1 Tag ist zum Abbestellen angehakt", hinweis.inner_text())
 
+    def test_fenster_am_handy_ueber_die_ganze_breite_am_kuechentablet_in_der_mitte(self):
+        # Am Handy stehen alle Fenster als Blatt am unteren Rand (app.css); die eigene Breite der Bestelloberfläche ließ rechts eine Lücke.
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        for rolle, breite in ((test_api.ELTERN, 320), (test_api.ELTERN, 390), (test_api.ELTERN, 700), (test_api.FAMILIE, 700)):
+            with self.subTest(rolle=rolle, breite=breite):
+                seite = self.seite((breite, 844), rolle)
+                ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+                self.zelle(seite, "anna", MONTAG).locator("input").check()
+                for oeffnen, name in (("#aktion", "#fenster"), ("#eigener-zeitraum", "#kalender")):
+                    seite.locator(oeffnen).click()
+                    fenster = seite.locator(f"{name}[open]")
+                    fenster.wait_for()
+                    seite.wait_for_function("() => document.getAnimations().length === 0")
+                    box = fenster.bounding_box()
+                    if rolle == test_api.ELTERN:
+                        self.assertEqual((box["x"], box["width"], box["y"] + box["height"]), (0, breite, 844))
+                    else:
+                        self.assertAlmostEqual(box["x"], breite - box["x"] - box["width"], delta=1)
+                        self.assertGreater(box["x"], 0)
+                        self.assertLess(box["y"] + box["height"], 844)
+                    self.assertTrue(fenster.evaluate("d => d.scrollWidth <= d.clientWidth"))
+                    seite.keyboard.press("Escape")
+                    fenster.wait_for(state="hidden")
+
     def test_alte_tafel_nimmt_beim_laden_der_vorauswahl_keine_haken_an(self):
         # Review PR #67: Ein Tipp auf Bens Tag, während die Vorauswahl für Anna noch lädt, kam unbemerkt zur Abbestellung hinzu.
         self.anbieter.bestellt = {("anna", MONTAG), ("ben", MONTAG)}

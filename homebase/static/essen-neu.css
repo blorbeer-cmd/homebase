@@ -34,3 +34,9 @@
 
 /* Ohne Verbindung sind Bestellen und Abbestellen gesperrt; den Grund nennt das Banner als Text. */
 #essen-neu .auswahl-knoepfe[inert] { opacity: 0.5; }
+
+/* Handy: Wie alle Fenster von homebase (app.css, „Bewegungen“) stehen auch Vorschau und Kalender als Blatt am unteren Rand, über die ganze Breite.
+   Am Küchentablet bleiben sie in der Mitte. */
+@media (max-width: 759px) {
+  body:not(.geraetezugang) .bestellung dialog { width: 100%; max-width: 100%; border-width: 1px 0 0; border-radius: 22px 22px 0 0; }
+}
