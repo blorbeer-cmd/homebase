@@ -1,13 +1,9 @@
-# Aktueller Auftrag: homebase auf den gemeinsamen Bestellkern umstellen (Arbeitspaket 3)
+# Aktueller Auftrag: Moderne Bewegungen in der Oberfläche
 
-**21.12.2026** · Drittes der sechs Arbeitspakete aus dem [gemeinsamen Bestellprozess](docs/gemeinsamer-bestellprozess.md), Plan in
-[`docs/bestellkern-abgleich.md`](docs/bestellkern-abgleich.md), Abschnitt 5: homebase übernimmt den Bestellkern aus LunchLoop als
-byte-gleiche Kopie (`homebase/bestellkern/`, `tests/kern/`, geprüft von `scripts/kern_abgleich.py`). Die eigenen Module für Lesen,
-Vorschau und Buchen werden Weiterleitungen auf den Kern, der Familienplan wird Plan-Haken, und die Steuerung der Aufträge kommt als
-gemeinsame Klasse in den Kern, statt doppelt zu entstehen. Neu im Server: ungelesene Tage in einem Durchgang, Bestellen und
-Abbestellen in einem Zug und „Bestellung abbrechen“. homebase bekommt keine Menüwahl: Es bestellt nur „Tagesessen Kita“, der Server
-lehnt ein Menü je Tag ab. Die Oberfläche bleibt in diesem Paket unverändert (neue Ansicht: Paket 5). Rückweg ist der Rückfallstand
-aus PR #63. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+**22.12.2026** · Der Nutzer hat sieben Effekte an einer Demo ausprobiert und alle beauftragt („Baue alle effekte ein“). In homebase: gleitende Reiter, Menü aus
+dem Knopf, Tag klappt aus der Woche auf, Fenster von unten am Handy (`homebase/static/app.js` und `app.css`, Regeln in `DESIGN.md`, Abschnitt „Bewegungen“).
+Häkchen-Welle, rollende Zahlen und Fortschritt im Knopf entstehen in LunchLoop (Bestellkern 1.4.0); homebase übernimmt sie nach Arbeitspaket 5 mit dem Kern.
+Bestellweg, Rechte und Daten ändern sich nicht. Nur Beispieldaten, kein Merge durch Claude.
 
 ## Frühere Aufträge
 
