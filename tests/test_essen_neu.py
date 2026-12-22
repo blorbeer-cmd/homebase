@@ -439,6 +439,24 @@ class OberflaecheEssenNeu(EssenNeu):
                 hinweis.get_by_text(erwartet, exact=False).wait_for()
                 self.assertEqual("nichts abzubestellen" in hinweis.inner_text(), kind == "ben" or tag == gelesen)
 
+    def test_ergebnis_der_pruefung_folgt_dem_familienplan(self):
+        # Review PR #67: Wird der ungelesene Samstag erst danach zum Betreuungstag, ändert sich sein Bestellstand nicht („unbekannt“), wohl aber die Aussage.
+        samstag = date(2026, 12, 26)
+        self.ausnahme(art="krank", kind="anna", datum=samstag.isoformat())
+        seite = self.seite(HANDY)
+        hinweis = seite.locator("#essen-neu-hinweis")
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        seite.evaluate(f"() => essenZeitraumOeffnen('abbestellen', ['anna'], '{samstag}', '{samstag}')")
+        hinweis.get_by_text("nichts abzubestellen", exact=False).wait_for()
+        version = copy.deepcopy(self.zustand.speicher.roh()["wochenrhythmus"][-1])
+        version["kinder"]["anna"]["sa"] = copy.deepcopy(version["kinder"]["anna"]["fr"])
+        self.zustand.speicher.rhythmus_speichern(version, self.zustand.jetzt())
+        self.zustand.auffrischen()
+        self.zustand.daten_neu_laden()
+        seite.evaluate("() => { route({ hintergrund: true }); }")
+        hinweis.get_by_text("Für 1 Tag ist der Stand unbekannt.", exact=False).wait_for()
+        self.assertNotIn("nichts abzubestellen", hinweis.inner_text())
+
     def test_ergebnis_der_pruefung_folgt_dem_stand(self):
         # Review PR #67: „nichts abzubestellen“ blieb nach einem Verbindungsabbruch und nach einem neuen Stand mit Bestellung stehen.
         self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
@@ -464,11 +482,17 @@ class OberflaecheEssenNeu(EssenNeu):
         self.anbieter.bestellt = {("anna", MONTAG)}
         self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=10))
         seite.evaluate(abgleich)
-        hinweis.get_by_text("Der Stand hat sich seit der Prüfung geändert", exact=False).wait_for()
+        hinweis.get_by_text("Kein Tag angehakt. Noch bestellt und nicht angehakt: Anna Mo., 07.12.", exact=False).wait_for()
         self.assertNotIn("nichts abzubestellen", hinweis.inner_text())
         hinweis.get_by_role("button", name="Erneut prüfen").click()
         hinweis.get_by_text("1 Tag ist zum Abbestellen angehakt", exact=False).wait_for()
         self.assertEqual(self.gewaehlt(seite), {f"w-anna|{MONTAG}"})
+        # Die Zahl folgt der Auswahl: abgewählt, wieder angehakt (auch über die Übersicht).
+        self.zelle(seite, "anna", MONTAG).locator("input").uncheck()
+        hinweis.get_by_text("Kein Tag angehakt. Noch bestellt und nicht angehakt: Anna Mo., 07.12.", exact=False).wait_for()
+        seite.locator(f'[data-quadrat="anna|{MONTAG}"]').click()
+        hinweis.get_by_text("1 Tag ist zum Abbestellen angehakt", exact=False).wait_for()
+        self.assertNotIn("nicht angehakt", hinweis.inner_text())
         # Blättern zu einer anderen Woche behält das Ergebnis, solange dessen Tage geladen sind.
         seite.locator(f'.block-kopf[data-montag="{MONTAG + timedelta(weeks=1)}"]').click()
         self.zelle(seite, "anna", MONTAG).wait_for(state="detached")
