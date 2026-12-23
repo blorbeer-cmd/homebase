@@ -1,11 +1,9 @@
-# Aktueller Auftrag: Nur noch die Wochenliste in der Essen-Ansicht (Bestellkern 1.6.0)
+# Aktueller Auftrag: Farbe und Foto je Kind einstellen (Bestellkern 1.7.0)
 
-**23.12.2026** · Entscheidung des Nutzers nach dem Ausprobieren am Handy: Weil homebase keine Menüwahl hat, ersetzt die Zwölf-Wochen-Übersicht die
-Detailtafel. Gericht, Preis und Hinweise erscheinen beim Antippen der Woche. Heute, Auswahl und Kinder sind klar zu unterscheiden, der Hinweis auf einen
-fertigen Auftrag bleibt beim Scrollen sichtbar (Fund aus dem Review von PR #73). Umgesetzt ist das in der gemeinsamen Bestelloberfläche (LunchLoop PR #50);
-homebase übernimmt den freigegebenen Bestellkern `kern-v1.6.0` als byte-gleiche Kopie und stellt die Einstiege aus Tag, Woche und Ausnahmen um. Stand in
-[`docs/bestellkern-abgleich.md`](docs/bestellkern-abgleich.md), Abschnitt 5.12 (wortgleich in LunchLoop). Die alte Ansicht und der Schalter bleiben
-(Paket 6 folgt erst nach Freigabe). Nur Simulator und erfundene Daten, kein Merge durch Claude.
+**23.12.2026** · Entscheidung des Nutzers: Die Kinder sollen sich in der Essen-Ansicht leichter unterscheiden lassen. Eltern stellen je Kind eine Farbe und
+ein Foto unter Profil → Familie ein. Fotos liegen nur im Datenordner auf dem eigenen Server, auch das Küchentablet zeigt sie, ändern können sie nur Eltern.
+Prüfung, Zeichen und Felder kommen aus dem gemeinsamen Bestellkern (LunchLoop PR #51), homebase übernimmt `kern-v1.7.0` als byte-gleiche Kopie. Sichtbar ist
+beides nur mit `HOMEBASE_ESSEN_NEU`. Kein Eingriff in den Bestellweg. Nur Simulator und erfundene Daten und Bilder, kein Merge durch Claude.
 
 ## Frühere Aufträge
 

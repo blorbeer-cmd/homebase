@@ -38,6 +38,13 @@
 #ergebnis-hinweis .knopf { min-height: var(--touch); padding: 0 var(--space-4); border: 1px solid currentColor; border-radius: var(--radius-s);
   background: var(--sheet); font-weight: 600; cursor: pointer; }
 
+/* Profil → Familie: Farbe und Foto je Kind mit den Feldern der gemeinsamen Bestelloberfläche, im Aussehen der übrigen Felder dort. */
+.kinderzeichen-rahmen .kinderzeichen { margin: 0; padding: 0; border: 0; }
+.kinderzeichen-rahmen legend { padding: 0; margin-bottom: var(--space-2); font-weight: 600; }
+.kinderzeichen-rahmen .foto-zoom { max-width: 24rem; }
+.kinderzeichen-rahmen .foto-flaeche { justify-self: start; margin-inline: 0; }
+.familie-kind .kuerzel { width: 36px; height: 36px; font-size: var(--text-s); }
+
 /* Ohne Verbindung sind Bestellen und Abbestellen gesperrt; den Grund nennt das Banner als Text. */
 #essen-neu .auswahl-knoepfe[inert] { opacity: 0.5; }
 

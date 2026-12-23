@@ -3,6 +3,7 @@ import {zeilenUnbekannt} from "./ansicht.js";
 import {auswahlMerken, menueHinweisLoeschen} from "./auswahl.js";
 import {fensterOeffnen} from "./fenster.js";
 import {$, datumKnapp, datumKurz, el, euro, isoPlus, kalenderwoche, KUERZEL_TAG, kurzname, montagVon, statusMarke, symbol, WOCHENTAGE, WOCHENTAGE_ALLE} from "./grund.js";
+import {kinderzeichen} from "./kinderzeichen.js";
 import {guthabenStand, guthabenText} from "./guthaben.js";
 import {auswahlAktualisieren, auswahlLeiste} from "./leiste.js";
 import {bestelltesMenue, fristVorbei, kindAktiv, menueDe, menueWaehlbar, preiseMerken, statusEff, tagAnzeige, tageImBereich, tagInTafel, tagSichtbar, waehlbar, wochentagAus} from "./tage.js";
@@ -123,7 +124,7 @@ export function wochenKarte(kinder, montag) {
   const kopf = el("tr", {}, el("th", {scope: "col", klasse: "tagspalte"}, el("div", {klasse: "spaltenkopf"}, gruppenKasten(() => true, "Alle angezeigten Tage wählen"), "Tag")),
     kinder.map((k, i) => el("th", {scope: "col", klasse: kindAktiv(k.id) ? "" : "aus"},
       el("div", {klasse: "spaltenkopf"}, mehrKinder ? gruppenKasten((id) => id === k.id, `${k.name}: alle Tage wählen`) : null,
-        el("span", {klasse: "kuerzel farbe-" + (i % 4), "aria-hidden": "true"}, k.name.slice(0, 1).toUpperCase()), el("span", {klasse: "kindname"}, k.name)),
+        kinderzeichen(kinder, i), el("span", {klasse: "kindname"}, k.name)),
       el("span", {klasse: "muted small guthaben", "data-guthaben": k.id, title: guthabenStand(k)}, guthabenText(k)),
       new Set(kinder.map((x) => x.menue)).size > 1 ? el("span", {klasse: "muted small menue-kopf", "data-menue-kopf": k.id}, k.menue) : null)));  // nur, wenn die Kinder verschiedene Menüs haben
   const tagZeile = (datum) => {
@@ -144,7 +145,7 @@ export function wochenKarte(kinder, montag) {
         const gericht = el("span", {klasse: "gericht-zelle small muted"}, el("span", {klasse: "gericht"}, anzeige.gericht), el("span", {klasse: "preis"}, anzeige.preis_cent != null ? " · " + euro(anzeige.preis_cent) : ""));
         const bestellt = bestelltesMenue(kind, t) ? el("span", {klasse: "menue-bestellt small", "data-menue-bestellt": schluessel}, "Menü: " + bestelltesMenue(kind, t)) : null;
         const kurz = kurzname(kind.name, kinder.map((x) => x.name));
-        const kuerzel = mehrKinder ? el("span", {klasse: "kuerzel zellkind farbe-" + (i % 4) + (kurz.length > 1 ? " mehrstellig" : ""), "aria-hidden": "true"}, kurz) : null;  // Handy: Der Kopf mit den Namen scrollt weg
+        const kuerzel = mehrKinder ? kinderzeichen(kinder, i, "zellkind" + (kurz.length > 1 && !kind.foto ? " mehrstellig" : ""), kurz) : null;  // Handy: Der Kopf mit den Namen scrollt weg
         if (!aktiv || !waehlbar(t, kind)) {  // nicht gewähltes Kind oder keine Aktion möglich: nur ansehen
           const inhalt = el("div", {klasse: "zellinhalt"}, el("div", {klasse: "tag-wahl"}, kuerzel, statusMarke(t.status),
             aktiv && fristVorbei(t) ? el("span", {klasse: "frist small muted", title: `Die Frist ${app.fristVon} ist vorbei`}, symbol("schloss"), "Frist vorbei") : null), gericht, bestellt, planHinweis(kind, t));

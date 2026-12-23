@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from homebase import bestellkern as kern  # noqa: F401
 from homebase import speicher as _speicher_modul
 from homebase.bestellkern import (  # noqa: F401
-    ablauf, abruf, anbieter, app, automatik, bestandsvergleich, buchungen, konto, mensamax, regeln, schnittstellen, seitencheck, sim,
+    ablauf, abruf, anbieter, app, automatik, bestandsvergleich, buchungen, kinderzeichen, konto, mensamax, regeln, schnittstellen, seitencheck, sim,
     vorschau)
 from tests.hilfen import roh_mit
 from homebase.geheim import Speicherintern as Ablage  # noqa: F401 - Kennwörter nur im Speicher des Tests

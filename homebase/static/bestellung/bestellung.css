@@ -1,7 +1,7 @@
 /* Gestaltung der gemeinsamen Bestelloberfläche von LunchLoop und homebase. Alle Regeln gelten nur innerhalb eines Elements mit der Klasse „bestellung“
    (in LunchLoop der ganze body), damit sie die übrige App nicht verändern. :where() erhöht die Rangfolge nicht: Eine App kann jede Regel überschreiben, wenn
    ihre Datei danach geladen wird. Farben, Schrift, Abstände und Maße liefert die App als CSS-Variablen (Liste in README.md); hier stehen keine eigenen
-   Farben (Ausnahme: der neutrale Schatten des Aktionsmenüs). */
+   Farben (Ausnahmen: der neutrale Schatten des Aktionsmenüs und die wählbaren Farben der Kinder). */
 :where(.bestellung) {
   *, *::before, *::after { box-sizing: border-box; }
   .muted { color: var(--muted-ink); }
@@ -59,11 +59,34 @@
   .aufgabe-knoepfe { margin-left: auto; display: flex; gap: var(--space-2); }
 
   .kuerzel { width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; font-weight: 700; font-size: 0.75rem; flex: none; }
-  /* Kinder: kräftig gefüllt. Die hellen Töne stehen schon für die angezeigte Woche (--lilac) und den Stand der Tage (--mint, --apricot). */
-  .farbe-0 { background: var(--sky-ink); color: var(--sky); }
-  .farbe-1 { background: var(--stone-ink); color: var(--stone); }
-  .farbe-2 { background: var(--plum); color: var(--on-plum); }
-  .farbe-3 { background: var(--berry); color: var(--rose); }
+  /* Kinder: kräftig gefüllt. Die hellen Töne stehen schon für die angezeigte Woche (--lilac) und den Stand der Tage (--mint, --apricot). Die Werte gelten hell
+     wie dunkel: Weiß darauf hat 4,7:1, und sie heben sich von beiden Hintergründen ab. */
+  :is(.farbe-blau, .farbe-orange, .farbe-gruen, .farbe-pink, .farbe-tuerkis, .farbe-rot, .farbe-grau, .farbe-violett) { background: var(--kind); color: #fff; }
+  .farbe-blau { --kind: #2176c1; }
+  .farbe-orange { --kind: #b15d20; }
+  .farbe-gruen { --kind: #2d8341; }
+  .farbe-pink { --kind: #c34189; }
+  .farbe-tuerkis { --kind: #0f8085; }
+  .farbe-rot { --kind: #cf403a; }
+  .farbe-grau { --kind: #6f737f; }
+  .farbe-violett { --kind: #895bcc; }
+  .kuerzel.mit-foto { overflow: hidden; border: 2px solid var(--kind); }
+  .kuerzel img { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: cover; border-radius: 50%; }
+  .kuerzel.klein.mit-foto { width: 24px; height: 24px; border-width: 1.5px; }
+  .kuerzel.gross { width: 56px; height: 56px; font-size: var(--text-l); }
+
+  /* Farbe und Foto im Formular der App */
+  .kinderzeichen .zeichen-zeile { display: flex; align-items: center; gap: var(--space-4); }
+  .kinderzeichen .zeichen-farben { display: grid; gap: var(--space-1); min-width: 0; }
+  .farbwahl { display: flex; flex-wrap: wrap; margin-left: calc((var(--touch) - 26px) / -2); }
+  .farbpunkt { position: relative; display: grid; place-items: center; width: var(--touch); height: var(--touch); cursor: pointer; border-radius: 50%; }
+  .farbpunkt input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .farbpunkt:has(:checked) .kuerzel { box-shadow: 0 0 0 2px var(--sheet), 0 0 0 4px var(--ink); }
+  .farbpunkt:has(:focus-visible) { outline: 3px solid var(--plum); outline-offset: -2px; }
+  .foto-flaeche { width: 192px; height: 192px; border-radius: 50%; justify-self: center; touch-action: none; cursor: move; border: 1px solid var(--field-edge); }
+  .foto-zoom { display: grid; gap: var(--space-1); }
+  .foto-zoom input { width: 100%; min-height: var(--touch); accent-color: var(--plum); }
+  .foto-meldung.fehler { color: var(--berry); }
 
   .woche { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
   .woche-kopf { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
@@ -176,7 +199,7 @@
     button.wochenwahl { width: 32px; height: var(--touch); margin-right: -4px; }  /* Buchstabe vor den Kästchen: 44 px hoch, 32 px breit (mehr passt bei 320 px nicht neben fünf Quadrate) */
     .block-zeilen { gap: 4px; }
     .quadrate { gap: 3px; }
-    .quadrate > button.wochenwahl .kuerzel.klein { width: 20px; height: 20px; font-size: 0.625rem; margin-right: 0; }
+    .quadrate > button.wochenwahl .kuerzel.klein:not(.mit-foto) { width: 20px; height: 20px; font-size: 0.625rem; margin-right: 0; }
     .wochenwahl-platz { width: 32px; margin-right: -4px; }
     :is(.sq, .sq-tag) { flex: 1 0 44px; min-width: 44px; }
     .sq { height: var(--touch); }
@@ -400,6 +423,7 @@
     .tag-wahl .status .symbol { width: 16px; height: 16px; }
     /* Das Kürzel des Kinds steht in der Ecke jedes Felds, weil der Kopf mit den Namen beim Scrollen verschwindet. Hat es mehrere Buchstaben, bekommt es oben Platz. */
     .zellkind { display: inline-grid; position: absolute; z-index: 1; top: 3px; left: 3px; width: auto; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; font-size: 0.625rem; line-height: 1; pointer-events: none; }
+    .zellkind.mit-foto { width: 18px; height: 18px; padding: 0; border-width: 1px; border-radius: 50%; }
     .tag-wahl:has(.mehrstellig):not(:has(.frist)) .status, .tag-wahl:has(.mehrstellig):has(.frist) { padding-top: 18px; }
     .tag-wahl .status-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .tag-wahl .status::after { content: attr(data-kurz); }

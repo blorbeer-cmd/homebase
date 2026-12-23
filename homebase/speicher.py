@@ -32,6 +32,11 @@ CREATE TABLE IF NOT EXISTS rhythmus (
     inhalt TEXT NOT NULL,
     gespeichert TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS kinderzeichen (
+    kind TEXT PRIMARY KEY,
+    farbe TEXT,
+    foto TEXT
+);
 CREATE TABLE IF NOT EXISTS sim_bestellungen (
     kind TEXT NOT NULL,
     datum TEXT NOT NULL,
@@ -257,6 +262,7 @@ class Speicher:
             return nullcontext(offen)
         db = sqlite3.connect(self.pfad, timeout=10, isolation_level=None)
         db.execute("PRAGMA foreign_keys = ON")
+        db.execute("PRAGMA secure_delete = ON")  # Gelöschtes (z. B. das Foto eines Kindes) auch in der Datei überschreiben
         return _Transaktion(db)
 
     @contextmanager
@@ -429,6 +435,9 @@ class Speicher:
                     if any(verbindungs_kennung(aktuell.get(k)) != v for k, v in google.items()):
                         raise GoogleVerbindungGeaendert("Der Google-Zugang wurde inzwischen neu verbunden.")
                 db.execute("INSERT OR REPLACE INTO meta VALUES ('familie', ?)", (json.dumps(neu, ensure_ascii=False),))
+                for (kind,) in db.execute("SELECT kind FROM kinderzeichen").fetchall():
+                    if kind not in {k["id"] for k in neu["kinder"]}:  # Farbe und Foto eines entfernten Kindes sofort löschen
+                        db.execute("DELETE FROM kinderzeichen WHERE kind = ?", (kind,))
                 # Geänderte, entfernte oder neu zugeordnete MensaMax-Konten: neue Zuordnung, ältere Abrufe zählen nicht.
                 for kind in set(alt_konten) | set(neu_konten):
                     if alt_konten.get(kind) != neu_konten.get(kind):
@@ -439,6 +448,21 @@ class Speicher:
                         db.execute("DELETE FROM abruf_kalender WHERE id = ?", (kalender_id,))
                 self._version_erhoehen(db)
             return geprueft
+
+    def kinderzeichen(self) -> dict[str, dict]:
+        """Farbe und Foto (data:-Adresse) je Kind, soweit eingestellt (bestellkern.kinderzeichen)."""
+        with self._verbindung() as db:
+            return {kind: {"farbe": farbe, "foto": foto} for kind, farbe, foto in db.execute("SELECT kind, farbe, foto FROM kinderzeichen")}
+
+    def kinderzeichen_setzen(self, kind: str, werte: dict) -> bool:
+        """Setzt die genannten Angaben (farbe, foto; schon geprüft), die andere bleibt. False: Das Kind gibt es nicht (mehr)."""
+        with self.sperre:
+            if kind not in {k["id"] for k in self.familie()["kinder"]}:
+                return False
+            neu = {**self.kinderzeichen().get(kind, {"farbe": None, "foto": None}), **werte}
+            with self._verbindung() as db:
+                db.execute("INSERT OR REPLACE INTO kinderzeichen VALUES (?, ?, ?)", (kind, neu["farbe"], neu["foto"]))
+            return True
 
     # --- Abrufe echter Quellen (lesender Pilot) ----------------------------------
     def abruf_version(self) -> str:

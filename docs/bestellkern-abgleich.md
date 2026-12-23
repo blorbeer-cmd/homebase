@@ -326,6 +326,19 @@ zu viel Platz. Die Änderung liegt im gemeinsamen Ordner und gilt deshalb auch i
 
 Offen bis zum Abschluss (Paket 6): Erprobung durch den Nutzer mit eingeschaltetem Schalter, danach entfallen alte Ansicht und Schalter.
 
+### 5.13 Stand mit Kern 1.7.0 (Farbe und Foto je Kind)
+
+Entscheidung des Nutzers vom 23.12.2026: Farbe und Foto der Kinder sind in beiden Apps einstellbar.
+
+| Thema | LunchLoop | homebase |
+|---|---|---|
+| Einstellen | Einstellungen → Kinder | Profil → Familie (nur Eltern) |
+| Speichern | Datenbank auf dem PC der Familie, Foto als `data:`-Adresse in der Übersicht | Datenordner auf dem Server, eigene Adresse mit Anmeldung |
+| Wer sieht es | die App auf diesem PC | alle Angemeldeten, auch das Küchentablet |
+
+Gemeinsam sind die Prüfung (`kinderzeichen.py`), das Zeichen und die Felder zum Einstellen (`kinderzeichen.js`). Das Foto wird im Browser zugeschnitten und
+auf 192 × 192 Punkte verkleinert; das Original und seine Zusatzdaten (Ort, Gerät) verlassen das Gerät nicht. Fotos gehen an niemanden außerhalb der App.
+
 ## 6. Offene Punkte für den Nutzer
 
 - Name des Kernordners (`bestellkern`) und Form der Freigabe (Tag `kern-vX.Y.Z`) bestätigen.

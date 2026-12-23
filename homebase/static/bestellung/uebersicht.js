@@ -2,6 +2,7 @@
 import {abrufen, abrufGesperrt} from "./abruf.js";
 import {auswahlMerken, menueHinweisLoeschen} from "./auswahl.js";
 import {datumKnapp, datumKurz, el, euro, isoPlus, KUERZEL_TAG, kalendertage, kalenderwoche, montagVon, STATUS_TEXT, symbol, WOCHENTAGE_ALLE} from "./grund.js";
+import {kinderzeichen} from "./kinderzeichen.js";
 import {guthabenStand, kontoAuswahl} from "./guthaben.js";
 import {auswahlAktualisieren} from "./leiste.js";
 import {bestelltesMenue, fristVorbei, kindAktiv, tagAnzeige, tagSichtbar, ungelesenBestellbar, waehlbar, wochentagAus, wochentagChipAus} from "./tage.js";
@@ -193,7 +194,7 @@ export function uebersichtLeiste(u, aktiv) {
     const zeilen = u.kinder.map((k, i) => el("div", {klasse: "quadrate" + (tage.length > 5 ? " mit-wochenende" : "")}, (() => {
       // Der Buchstabe vor den Kästchen wählt oder löscht die ganze Woche dieses Kindes.
       const w = el("button", {klasse: "wochenwahl", type: "button", "data-kind": k.id, "data-woche": m, "aria-label": `${k.name}: Tage der KW ${kalenderwoche(m)} wählen oder abwählen`, title: `${k.name}: ganze Woche wählen`,
-        onclick: () => kindWocheUmschalten(k.id, m)}, el("span", {klasse: "kuerzel klein farbe-" + (i % 4), "aria-hidden": "true"}, k.name.slice(0, 1).toUpperCase()));
+        onclick: () => kindWocheUmschalten(k.id, m)}, kinderzeichen(u.kinder, i, "klein"));
       wochenwahl.push(w); return w; })(),
       ...((quadrate) => [quadrate.slice(0, 5), tage.length > 5 ? el("div", {klasse: "wochenend-tage"}, quadrate.slice(5)) : null])(tage.map((datum) => { const q = el("button", {type: "button", "data-quadrat": k.id + "|" + datum, onclick: () => quadratUmschalten(k.id, datum)});
         quadratSetzen(q, k, k.tage.find((t) => t.datum === datum), datum); return q; }))));

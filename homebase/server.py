@@ -6,12 +6,14 @@ Familienbildschirm erhält eingeschränkte Antworten und darf keine Einstellunge
 
 from __future__ import annotations
 
+import base64
 import errno
 import hashlib
 import hmac
 import ipaddress
 import json
 import os
+import re
 import secrets
 import socket
 import sqlite3
@@ -29,7 +31,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import ansicht, daten as daten_modul, mensamax_sim, regeln, speicher as speicher_modul, zugang
 from . import abruf as abruf_modul, automatik as automatik_modul, buchen as buchen_modul, einrichten, familie as familie_modul, geheim as geheim_modul
-from .bestellkern import ablauf as kern_ablauf, steuerung
+from .bestellkern import ablauf as kern_ablauf, kinderzeichen, steuerung
 from .quellen import google_kalender, konfiguration, mensamax
 from .ansicht import ELTERN, FAMILIE
 from .regeln import Einstellungen
@@ -44,6 +46,8 @@ MAX_ESSEN = 200  # Tage je Bestellung (Bestellkern)
 MAX_ESSEN_WOCHEN = 12  # Zeitraum der neuen Essen-Ansicht
 # Bis zu 200 Tage mit Kind, Datum, Preis und Kontozuordnung; beim kombinierten Auftrag zusätzlich je Teil. Grenze wie in LunchLoop.
 MAX_KOERPER_ESSEN = 384 * 1024
+MAX_KOERPER_ZEICHEN = 48 * 1024  # ein kleines Foto (kinderzeichen.MAX_FOTO) als Text
+_ZEICHEN_PFAD = re.compile(r"^/api/familie/kind/([a-z0-9][a-z0-9-]{0,39})/zeichen$")
 MAX_VERWERFEN = 1_048_576  # so viel eines abgelehnten Anfrage-Körpers wird vor dem Schließen noch gelesen (siehe _rest_verwerfen)
 FEHLVERSUCHE_LIMIT = 10
 FEHLVERSUCHE_FENSTER = 600
@@ -65,6 +69,11 @@ verbindungs_kennung = speicher_modul.verbindungs_kennung
 # Anfang des Grundes, wenn homebase die Rückfrage von MensaMax zur abgelaufenen Bestellfrist mit „Nein“ beantwortet hat
 # (quellen.mensamax.FRIST_NEIN; dort nicht importiert, weil der Lesedienst Playwright nur bei Bedarf lädt).
 FRIST_NEIN_ANFANG = "Bestellfrist in MensaMax abgelaufen"
+
+
+def _foto_kennung(foto: str) -> str:
+    """Kurzer Fingerabdruck eines Kinderfotos: Mit dem Foto ändern sich Adresse und ETag."""
+    return hashlib.sha256(foto.encode("ascii")).hexdigest()[:16]
 
 
 class Zustand(steuerung.Bestellsteuerung):
@@ -1012,8 +1021,17 @@ class Zustand(steuerung.Bestellsteuerung):
             kennzeichen = self.speicher.mensamax_kennzeichen()
             menues = self.speicher.anbieter_parameter()["menue"]
             offen |= self._ohne_nachweis(daten)
+            zeichen = self.kinderzeichen()
         konten = {k["id"]: buchen_modul.konto_stand(kennzeichen, [k["id"]]) for k in daten["kinder"]}
-        return ansicht.essen_uebersicht(daten, von, wochen, self.jetzt(), self.einstellungen, offen, menues, konten)
+        uebersicht = ansicht.essen_uebersicht(daten, von, wochen, self.jetzt(), self.einstellungen, offen, menues, konten)
+        for kind in uebersicht["kinder"]:
+            kind.update(zeichen.get(kind["id"], {"farbe": None, "foto": None}))
+        return uebersicht
+
+    def kinderzeichen(self) -> dict[str, dict]:
+        """Farbe und Adresse des Fotos je Kind. Das Bild selbst liefert /api/kinderfoto/<Kind>; die Adresse ändert sich mit dem Foto."""
+        return {kind: {"farbe": z["farbe"], "foto": f"/api/kinderfoto/{kind}?v={_foto_kennung(z['foto'])}" if z["foto"] else None}
+                for kind, z in self.speicher.kinderzeichen().items()}
 
     def essen_status(self) -> dict:
         """Kopfdaten der neuen Essen-Ansicht: Uhrzeit des Servers, Grenzen, laufender Abruf, noch nicht gezeigte Ausgänge und Störungen."""
@@ -1434,7 +1452,8 @@ class Anfrage(BaseHTTPRequestHandler):
             laenge = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             raise ValueError("Ungültige Länge.") from None
-        grenze = MAX_KOERPER_ESSEN if self.path in ("/api/essen/vorschau", "/api/essen/bestellen", "/api/essen/beides") else MAX_KOERPER
+        grenze = MAX_KOERPER_ESSEN if self.path in ("/api/essen/vorschau", "/api/essen/bestellen", "/api/essen/beides") \
+            else MAX_KOERPER_ZEICHEN if _ZEICHEN_PFAD.match(self.path) else MAX_KOERPER
         if laenge <= 0 or laenge > grenze:
             raise ValueError("Anfrage ist leer oder zu groß.")
         self._koerper_gelesen = True
@@ -2055,11 +2074,13 @@ class Anfrage(BaseHTTPRequestHandler):
             if rolle != ELTERN:
                 return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen den Wochenrhythmus ändern.")
             return self._rhythmus_speichern(self.zustand.person(konto))
-        if pfad == "/api/familie" or pfad.startswith("/api/quellen/mensamax/"):
+        if pfad == "/api/familie" or _ZEICHEN_PFAD.match(pfad) or pfad.startswith("/api/quellen/mensamax/"):
             if rolle != ELTERN:
                 return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen Familie und Quellen ändern.")
             if pfad == "/api/familie":
                 return self._familie_speichern()
+            if treffer := _ZEICHEN_PFAD.match(pfad):
+                return self._kinderzeichen_speichern(treffer[1])
             return self._mensamax_kennwort(pfad.removeprefix("/api/quellen/mensamax/"))
         if pfad == "/api/essen/automatik":
             if rolle != ELTERN:
@@ -2272,6 +2293,7 @@ class Anfrage(BaseHTTPRequestHandler):
             google.append(eintrag)
         return self._json(HTTPStatus.OK, {
             "personen": familie["personen"], "kinder": kinder, "kalender": familie["kalender"], "stand": familie["stand"],
+            "zeichen": z.kinderzeichen(),  # getrennt von den Kindern: wird einzeln gespeichert und ändert den Stand nicht
             "google": google, "lokal": self._lokal(), "einrichten": sperre is None, "einrichten_hinweis": sperre,
             "familie_aendern": self._familie_sperre() is None, "ablage_fehler": ablage_fehler, "lesebetrieb": z.echt})
 
@@ -2337,6 +2359,41 @@ class Anfrage(BaseHTTPRequestHandler):
             except daten_modul.DatenFehler as fehler:
                 return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
         return self._familie_lesen()
+
+    def _kinderzeichen_speichern(self, kind: str):
+        """Farbe und Foto eines Kindes (Profil → Familie). Fehlt eine der beiden Angaben, bleibt sie unverändert."""
+        z = self.zustand
+        if z.speicher is None:
+            return self._fehler(HTTPStatus.CONFLICT, PLANEN_AUS)
+        sperre = self._familie_sperre()
+        if sperre is not None:
+            return self._fehler(HTTPStatus.FORBIDDEN, sperre)
+        try:
+            eingabe = self._koerper()
+            if not isinstance(eingabe, dict) or not eingabe or set(eingabe) - {"farbe", "foto"}:
+                raise ValueError("Bitte Farbe oder Foto angeben.")
+            pruefen = {"farbe": kinderzeichen.farbe_pruefen, "foto": kinderzeichen.foto_pruefen}
+            werte = {feld: pruefen[feld](wert) for feld, wert in eingabe.items()}
+        except ValueError as fehler:
+            return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+        if not z.speicher.kinderzeichen_setzen(kind, werte):
+            return self._fehler(HTTPStatus.NOT_FOUND, "Dieses Kind gibt es nicht mehr.")
+        return self._json(HTTPStatus.OK, z.kinderzeichen()[kind])
+
+    def _kinderfoto(self, kind: str):
+        """Foto eines Kindes für alle angemeldeten Geräte, auch das Küchentablet (Entscheidung des Nutzers vom 23.12.2026). Der Browser fragt
+        jedes Mal nach (no-cache), damit nach dem Abmelden oder Ändern nichts aus seinem Speicher gilt."""
+        speicher = self.zustand.speicher
+        foto = speicher.kinderzeichen().get(kind, {}).get("foto") if speicher is not None else None
+        if not foto:
+            return self._fehler(HTTPStatus.NOT_FOUND, "Kein Foto gespeichert.")
+        kopf = {"Cache-Control": "private, no-cache", "ETag": f'"{_foto_kennung(foto)}"'}
+        if self.headers.get("If-None-Match") == kopf["ETag"]:
+            return self._kopfzeilen(HTTPStatus.NOT_MODIFIED, "image/jpeg", 0, kopf)
+        bild = base64.b64decode(foto.partition(",")[2])
+        self._kopfzeilen(HTTPStatus.OK, "image/jpeg", len(bild), kopf)
+        if self.command != "HEAD":
+            self.wfile.write(bild)
 
     def _mensamax_kennwort(self, kind: str):
         ablage = self._ablage()
@@ -2630,6 +2687,8 @@ class Anfrage(BaseHTTPRequestHandler):
                 if rolle != ELTERN:
                     return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen Familie und Quellen sehen.")
                 return self._familie_lesen()
+            if pfad.startswith("/api/kinderfoto/"):
+                return self._kinderfoto(pfad.removeprefix("/api/kinderfoto/"))
             if pfad == "/api/quellen/mensamax/abruf":
                 return self._json(*self.zustand.mensamax_abruf_status())
             if pfad == "/api/quellen/google/kalender":

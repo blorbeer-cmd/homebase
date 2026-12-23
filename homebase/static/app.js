@@ -4596,13 +4596,26 @@ async function familieLaden(kopf, aktuell, stehenLassen = false) {
 // die Adresse eines gespeicherten Eintrags sein (Codex-Review PR #1: ein Kalender mit der Kennung „neu“ wurde ersetzt).
 const NEUER_EINTRAG = "_neu";
 
+// Farbe und Foto der Kinder (gemeinsame Bestelloberfläche, nur mit der neuen Essen-Ansicht). Die Reihenfolge der Kinder bestimmt die Vorgabe der
+// Farbe, deshalb zählen wie dort nur Kinder, für die homebase Essen bestellt; ohneFilter nimmt ein bearbeitetes Kind immer mit.
+let zeichenModul = null;
+const kinderMitZeichen = (geladen, ohneFilter = null) => geladen.kinder.filter((k) => k.essen !== false || k.id === ohneFilter)
+  .map((k) => ({ id: k.id, name: k.name, farbe: null, foto: null, ...geladen.zeichen?.[k.id] }));
+
+function familienZeichen(geladen, eintrag, typ) {
+  const kinder = typ === "kind" && essenNeuAktiv() && zeichenModul ? kinderMitZeichen(geladen) : [];
+  const i = kinder.findIndex((k) => k.id === eintrag.id);
+  return i < 0 ? el("span", { class: "familie-zeichen", "aria-hidden": "true" }, kurzzeichen(eintrag, typ))
+    : el("span", { class: "bestellung familie-kind" }, zeichenModul.kinderzeichen(kinder, i, "", kurzzeichen(eintrag, typ)));
+}
+
 function familieListe(geladen, auswahl) {
   const zeile = (typ, eintrag) => {
     const s = eintragStatus(geladen, typ, eintrag);
     const aktiv = auswahl && auswahl.typ === typ && auswahl.id === eintrag.id;
     return el("li", {}, el("a", { class: "familie-zeile", href: `#/profil/familie/${typ}/${encodeURIComponent(eintrag.id)}`,
       "aria-current": aktiv ? "true" : null },
-      el("span", { class: "familie-zeichen", "aria-hidden": "true" }, kurzzeichen(eintrag, typ)),
+      familienZeichen(geladen, eintrag, typ),
       el("span", { class: "familie-text" }, el("strong", {}, eintrag.name), el("span", { class: "small muted" }, s.info)),
       el("span", { class: `chip ${s.art}` }, s.text)));
   };
@@ -4627,6 +4640,10 @@ async function zeichneFamilie(r) {
   const stehtSchon = Boolean(inhalt.querySelector(".familie-layout"));
   const geladen = await familieLaden(kopf, aktuell, stehtSchon);
   if (!geladen) return;
+  if (essenNeuAktiv() && !zeichenModul) {
+    zeichenModul = await import("/bestellung/kinderzeichen.js").catch(() => null);  // ohne sie fehlen nur Farbe und Foto
+    if (!aktuell()) return;
+  }
   // Erst jetzt gemerkt: Wer während eines langsamen Abrufs weitergescrollt hat, bleibt dort (die alte Seite steht bis hierhin).
   const hoehe = window.scrollY;
   const rueckmeldung = familieRueckmeldung;
@@ -4730,6 +4747,7 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
       entwuerfe.set(schluessel, eintrag);
       zeileAktualisieren();
     }
+    eintrag.zeichen = zeichen;
     bestaetigung.replaceChildren();
     status.textContent = "";
   };
@@ -4904,6 +4922,50 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
     listen.set(konto, eintragListe);
   }
 
+  // Farbe und Foto: Die Felder behalten ihren Stand selbst (auch ein Foto, das gerade zugeschnitten wird). Sie gehören deshalb zum Entwurf und
+  // werden beim Neuzeichnen nur wieder eingehängt.
+  let zeichen = eintrag?.zeichen || null;
+  function zeichenFelder() {
+    if (!zeichenModul || !essenNeuAktiv() || w.essen === false) return null;
+    if (!zeichen) {
+      const kinder = kinderMitZeichen(geladen, id);
+      if (neu) kinder.push({ id: null, farbe: null, foto: null });
+      const i = neu ? kinder.length - 1 : kinder.findIndex((k) => k.id === id);
+      const halter = { wert: w, basis: { farbe: kinder[i].farbe, foto: kinder[i].foto } };
+      Object.defineProperty(kinder[i], "name", { enumerable: true, get: () => halter.wert.name || "" });
+      zeichen = Object.assign(halter, zeichenModul.kinderzeichenFelder(kinder, i));
+      // Jede Änderung zeichnet die Probe neu; so zählt auch das Verschieben des Ausschnitts.
+      // Der Entwurf entsteht schon mit der Auswahl: Das Foto öffnet sich vielleicht erst, wenn die Seite verlassen oder die Eingabe verworfen ist.
+      halter.feld.addEventListener("change", () => halter.geaendert());
+      new MutationObserver(() => halter.geaendert()).observe(halter.feld.querySelector(".foto-probe"), { childList: true });
+    }
+    zeichen.wert = w;
+    zeichen.geaendert = geaendert;
+    const rahmen = el("div", { class: "bestellung kinderzeichen-rahmen" }, zeichen.feld);
+    rahmen.inert = familieSperren().has(schluessel);
+    return rahmen;
+  }
+
+  // Nur was sich geändert hat. null: Ein gewähltes Foto ließ sich nicht öffnen (die Meldung steht beim Foto).
+  async function zeichenAenderung() {
+    if (typ !== "kind" || !zeichen || w.essen === false) return {};
+    const werte = await zeichen.werte();
+    return werte && Object.fromEntries(Object.entries(werte).filter(([feld, wert]) => wert !== zeichen.basis[feld]));
+  }
+
+  // Nach den Angaben des Kindes speichern (ein neues hat erst dann seine Kennung). Scheitert das, bleiben Farbe und Foto als Entwurf stehen.
+  async function zeichenSpeichern(antwort, aenderung, vorher) {
+    if (!Object.keys(aenderung).length) return null;
+    const kind = neu ? antwort.kinder.find((k) => !vorher.has(k.id)) : antwort.kinder.find((k) => k.id === id);
+    if (!kind) return null;
+    try {
+      await api(`/api/familie/kind/${encodeURIComponent(kind.id)}/zeichen`, { method: "PUT", body: JSON.stringify(aenderung) });
+      return null;
+    } catch (fehler) {
+      return { fehler, id: kind.id, entwurf: { basis: ohneKennwort(kind), wert: structuredClone(ohneKennwort(kind)), zeichen } };
+    }
+  }
+
   function kindFelder() {
     const k = w;
     const mm = k.mensamax || { projekt: "", einrichtung: "", benutzer: "" };
@@ -4914,7 +4976,7 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
     const essenKnopf = el("input", { type: "checkbox", id: "fd-essen", checked: k.essen !== false });
     essenKnopf.addEventListener("change", () => { k.essen = essenKnopf.checked; geaendert(); zeichnen("#fd-essen"); });
     return [
-      textFeld("fd-name", "Name", k.name, (v) => { k.name = v; }),
+      textFeld("fd-name", "Name", k.name, (v) => { k.name = v; zeichen?.zeigen(); }),
       textFeld("fd-kuerzel", "Kürzel (bis 3 Zeichen)", k.kuerzel, (v) => { k.kuerzel = v; }, { maxlength: 3 }),
       textFeld("fd-emails", "E-Mail-Adressen für Einladungen (optional)", emailsText(k.emails), (v) => { k.emails = emailsListe(v); }),
       el("div", { class: "haken" }, essenKnopf, el("label", { for: "fd-essen" }, "Essen über MensaMax bestellen")),
@@ -4924,7 +4986,7 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
           textFeld("fd-projekt", "Projekt", mm.projekt, mmSetzen("projekt")),
           textFeld("fd-einrichtung", "Einrichtung", mm.einrichtung, mmSetzen("einrichtung")),
           textFeld("fd-benutzer", "Benutzer", mm.benutzer, mmSetzen("benutzer"), { autocomplete: "off" }),
-          kennwort])];
+          kennwort, zeichenFelder()])].filter(Boolean);
   }
 
   // „Gehört zu“: Ein Kalender lässt sich einer anderen Person zuordnen oder zum gemeinsamen Kalender machen, ohne ihn zu
@@ -5083,6 +5145,9 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
     // Auch hier während des Speicherns nur lesen: Eingaben danach gälten sonst als gespeichert.
     const knoepfe = [...huelle.querySelectorAll("fieldset.familie-felder, fieldset.familie-aktionen, .vorschau-box button")];
     knoepfe.forEach((k) => { k.disabled = true; });
+    // Der Ausschnitt des Fotos ist kein Formularfeld; „disabled“ sperrt ihn nicht.
+    const zeichenSperren = (an) => huelle.querySelectorAll(".kinderzeichen-rahmen").forEach((k) => { k.inert = an; });
+    zeichenSperren(true);
     const vorher = new Set([...geladen.kinder, ...geladen.personen, ...geladen.kalender].map((x) => x.id));
     if (neu && eintrag && !eintrag.vorher) eintrag.vorher = [...vorher];
     let fertig;
@@ -5091,15 +5156,20 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
     sperren.set(schluessel, laeuft);
     // Gleich nach der Antwort freigeben, noch bevor neu gezeichnet wird (sonst sähe die Seite sich selbst als gesperrt).
     const beenden = () => { if (sperren.get(schluessel) === laeuft) sperren.delete(schluessel); fertig(); };
+    let zeichenFehlt = null;
     try {
+      const aenderung = entfernen ? {} : await zeichenAenderung();
+      if (!aenderung) { zeichen.feld.scrollIntoView({ block: "center" }); return; }
       const antwort = await api("/api/familie", { method: "PUT", body: JSON.stringify({ ...koerper(entfernen), bestaetigt }) })
-        .finally(beenden);
+        .then(async (a) => { zeichenFehlt = await zeichenSpeichern(a, aenderung, vorher); return a; }).finally(beenden);
       // Gespeichert ist gespeichert, auch wenn inzwischen eine andere Ansicht offen ist: Der Entwurf darf nicht
       // liegen bleiben (sonst gälte der Eintrag als fremd geändert, und eine neue Person entstünde doppelt).
       if (sitzung === zustand.sitzung && entwuerfe.get(schluessel) === eintrag) entwuerfe.delete(schluessel);
+      if (sitzung === zustand.sitzung && zeichenFehlt) entwuerfe.set(`kind:${zeichenFehlt.id}`, zeichenFehlt.entwurf);
       zustand.letzteDaten = null;  // Ansichten laden mit der neuen Familie neu
       if (!aktuell()) return;
-      familieRueckmeldung = entfernen ? `${gespeicherterName() || "Eintrag"} entfernt.` : "Gespeichert.";
+      familieRueckmeldung = entfernen ? `${gespeicherterName() || "Eintrag"} entfernt.` : zeichenFehlt
+        ? { hinweis: `Die Angaben sind gespeichert, Farbe und Foto noch nicht: ${zeichenFehlt.fehler.message} Bitte noch einmal „Speichern“.` } : "Gespeichert.";
       let ziel = location.hash;
       if (entfernen) ziel = "#/profil/familie";
       else if (typ === "kalender" && w.art !== "familie") {
@@ -5142,6 +5212,7 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
       knoepfe.forEach((k) => { k.disabled = false; });
       // Während des Speicherns neu gezeichnete Teile (z. B. nach dem Laden der Kalenderliste) wieder freigeben.
       huelle.querySelectorAll("fieldset.familie-felder, fieldset.familie-aktionen").forEach((k) => { k.disabled = false; });
+      zeichenSperren(false);
       huelle.querySelector(".familie-sperrhinweis")?.remove();
     }
   }
