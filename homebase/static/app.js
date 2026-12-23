@@ -5572,13 +5572,15 @@ function essenOhneBeleg(daten) {
     if (Array.isArray(wert)) { wert.forEach(besuchen); return; }
     if (!wert || typeof wert !== "object") return;
     if (typeof wert.datum === "string" && Array.isArray(wert.kinder)) {
+      // Hinweise aus einem bis eben bekannten Stand („Essen noch bestellt“, auch an vergangenen Tagen ohne Aktion) gelten nicht mehr.
+      const bekannt = new Set(wert.kinder.filter((k) => k.essen && k.essen.status !== "unbekannt").map((k) => k.id));
       for (const k of wert.kinder) {
         if (!k.essen) continue;
         Object.assign(k.essen, { status: "unbekannt", text: "Stand unbekannt", gericht: null, hinweis: "Mittagessen prüfen",
           hinweis_art: "mittagessen_pruefen", abruf_fehler: true });
         delete k.essen.preis_cent;
       }
-      if (Array.isArray(wert.hinweise)) wert.hinweise = wert.hinweise.map((h) => h.art === "essen_fehlt" || h.essen
+      if (Array.isArray(wert.hinweise)) wert.hinweise = wert.hinweise.map((h) => h.art === "essen_fehlt" || (h.art === "mittagessen_pruefen" && bekannt.has(h.kind))
         ? { art: "mittagessen_pruefen", kind: h.kind, text: "Mittagessen prüfen", detail: "Der Stand ist nicht aktuell – Stand unbekannt." } : h);
     }
     Object.values(wert).forEach(besuchen);

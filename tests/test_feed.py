@@ -179,6 +179,19 @@ class Oberflaeche(EssenNeu):
         self.assertEqual(self.zeile(seite, "Essen noch bestellt").count(), 0)
         self.assertEqual(zeile.get_by_role("button", name="abbestellen", exact=False).count(), 0)
 
+    def test_offline_gilt_auch_fuer_vergangene_tage(self):
+        gestern = self.zustand.jetzt().date() - timedelta(days=1)
+        self.ausnahme(art="krank", kind="anna", datum=gestern.isoformat())
+        seite = self.seite(PC)
+        ansicht_oeffnen(seite, f"#/tag/{gestern}")
+        hinweise = seite.locator("#inhalt .hinweis")
+        hinweise.filter(has_text="Anna · Essen noch bestellt").wait_for()
+        seite.clock.set_fixed_time(self.zustand.jetzt())
+        seite.context.set_offline(True)
+        seite.evaluate("window.dispatchEvent(new Event('offline'))")
+        hinweise.filter(has_text="Anna · Mittagessen prüfen").filter(has_text="Stand unbekannt").wait_for()
+        self.assertEqual(seite.locator("#inhalt").get_by_text("noch bestellt", exact=False).count(), 0)
+
     def test_weitere_und_aufgeklappte_zeilen_bleiben_nach_dem_auffrischen(self):
         for tag in (MONTAG, DIENSTAG, MONTAG + timedelta(days=2)):
             self.ausnahme(art="krank", kind="ben", datum=tag.isoformat())
