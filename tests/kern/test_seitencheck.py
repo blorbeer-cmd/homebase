@@ -3,7 +3,7 @@
 
 import unittest
 
-from datetime import datetime
+from datetime import date, datetime
 
 from .app import abruf, kind_speichern, regeln, seitencheck
 from .hilfen import MensaMaxKonto
@@ -11,6 +11,7 @@ from .hilfen import MensaMaxKonto
 from .hilfen import speicher_mit_zwei_kindern
 
 M = "Tagesessen Kita"
+SONNTAG = date(2026, 12, 6)  # vor der Beispielwoche: alle ihre Tage liegen noch vor uns
 
 
 def zelle(tag="20261207", kategorie=M, aktionen=("Bestellen",), klassen=()):
@@ -35,10 +36,10 @@ class WochenseiteTests(unittest.TestCase):
         self.assertEqual(seitencheck.wochenseite({"marker": "tdselected", "items": "x"}, M), ["Speiseplan"])
 
     def test_aktionen_muessen_irgendwo_in_der_woche_angeboten_werden(self):
-        self.assertEqual(seitencheck.aktionen({"items": [zelle(aktionen=()), zelle("20261208", aktionen=())]}, M), [seitencheck.AKTIONEN])
-        self.assertEqual(seitencheck.aktionen({"items": [zelle(aktionen=()), zelle("20261208")]}, M), [])  # ein einzelner Tag ohne Knopf ist normal
-        self.assertEqual(seitencheck.aktionen({"items": [zelle(aktionen=(), klassen=("tddisabled",))]}, M), [])  # ganze Woche gesperrt
-        self.assertEqual(seitencheck.aktionen({"items": []}, M), [])
+        self.assertEqual(seitencheck.aktionen({"items": [zelle(aktionen=()), zelle("20261208", aktionen=())]}, M, SONNTAG), [seitencheck.AKTIONEN])
+        self.assertEqual(seitencheck.aktionen({"items": [zelle(aktionen=()), zelle("20261208")]}, M, SONNTAG), [])  # ein einzelner Tag ohne Knopf ist normal
+        self.assertEqual(seitencheck.aktionen({"items": [zelle(aktionen=(), klassen=("tddisabled",))]}, M, SONNTAG), [])  # ganze Woche gesperrt
+        self.assertEqual(seitencheck.aktionen({"items": []}, M, SONNTAG), [])
 
     def test_meldung_beginnt_mit_dem_erkennungswort(self):
         text = seitencheck.meldung(["a", "b"])
@@ -48,9 +49,23 @@ class WochenseiteTests(unittest.TestCase):
         self.assertFalse(seitencheck.ist_seitenfehler({"tage": []}))
 
     def test_aktionen_sichtbar_unterscheidet_gesperrt_von_fehlend(self):
-        self.assertIs(seitencheck.aktionen_sichtbar({"items": [zelle()]}, M), True)
-        self.assertIs(seitencheck.aktionen_sichtbar({"items": [zelle(aktionen=())]}, M), False)
-        self.assertIsNone(seitencheck.aktionen_sichtbar({"items": [zelle(klassen=("tddisabled",))]}, M))
+        self.assertIs(seitencheck.aktionen_sichtbar({"items": [zelle()]}, M, SONNTAG), True)
+        self.assertIs(seitencheck.aktionen_sichtbar({"items": [zelle(aktionen=())]}, M, SONNTAG), False)
+        self.assertIsNone(seitencheck.aktionen_sichtbar({"items": [zelle(klassen=("tddisabled",))]}, M, SONNTAG))
+
+    def test_vergangene_tage_und_heute_belegen_keine_fehlenden_aktionen(self):
+        # Weihnachtswoche 2026: Montag bis heute (Mittwoch) ohne Knopf, danach keine Ausgabe
+        woche = {"items": [zelle(t, aktionen=()) for t in ("20261221", "20261222", "20261223")]}
+        mittwoch, dienstag = date(2026, 12, 23), date(2026, 12, 22)
+        self.assertIsNone(seitencheck.aktionen_sichtbar(woche, M, mittwoch))
+        self.assertEqual(seitencheck.aktionen(woche, M, mittwoch), [])
+        self.assertEqual(seitencheck.aktionen(woche, M, dienstag), [seitencheck.AKTIONEN])  # ein Tag liegt noch vor uns
+        self.assertEqual(seitencheck.aktionen(woche, M, dienstag, frozenset({mittwoch})), [])  # nach Fristende abbestellt
+
+    def test_meldung_nennt_die_woche(self):
+        text = seitencheck.meldung([seitencheck.AKTIONEN], woche=date(2026, 12, 21))
+        self.assertTrue(seitencheck.ist_seitenfehler(text))
+        self.assertIn("Woche ab 21.12.2026", text)
 
 
 class PauseTests(unittest.TestCase):

@@ -233,6 +233,9 @@ class LesedienstGegenTestportal(unittest.TestCase):
         kurz = patch.object(mensamax, "NACH_KLICK_SEKUNDEN", 3.0)
         kurz.start()
         self.addCleanup(kurz.stop)
+        heute = patch.object(mensamax, "berliner_datum", lambda: MO - timedelta(days=1))  # die Beispielwochen liegen immer in der Zukunft
+        heute.start()
+        self.addCleanup(heute.stop)
         self.portal = Portal()
         handler = type("PortalAnfrage", (Anfrage,), {"portal": self.portal})
         self.web = ThreadingHTTPServer(("127.0.0.1", 0), handler)
