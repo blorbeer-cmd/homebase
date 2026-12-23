@@ -2,10 +2,11 @@
 import {zeilenUnbekannt} from "./ansicht.js";
 import {auswahlMerken, menueHinweisLoeschen} from "./auswahl.js";
 import {fensterOeffnen} from "./fenster.js";
-import {$, datumKnapp, datumKurz, el, euro, isoPlus, kalenderwoche, KUERZEL_TAG, montagVon, statusMarke, symbol, WOCHENTAGE, WOCHENTAGE_ALLE} from "./grund.js";
+import {$, datumKnapp, datumKurz, el, euro, isoPlus, kalenderwoche, KUERZEL_TAG, kurzname, montagVon, statusMarke, symbol, WOCHENTAGE, WOCHENTAGE_ALLE} from "./grund.js";
 import {guthabenStand, guthabenText} from "./guthaben.js";
 import {auswahlAktualisieren, auswahlLeiste} from "./leiste.js";
 import {bestelltesMenue, fristVorbei, kindAktiv, menueDe, menueWaehlbar, preiseMerken, statusEff, tagAnzeige, tageImBereich, tagInTafel, tagSichtbar, waehlbar, wochentagAus} from "./tage.js";
+import {menueKuerzel} from "./uebersicht.js";
 import {bereichBis, fensterWochen, kalenderOeffnen, SPANNEN, spanneSetzen, wocheSetzen, zeitraumLaedt} from "./zeitraum.js";
 import {app, wochenName, zustand} from "./zustand.js";
 
@@ -76,6 +77,35 @@ export function planHinweis(kind, t) {
   return t && t.planhinweis ? el("span", {klasse: "plan-hinweis small", "data-planhinweis": kind.id + "|" + t.datum}, t.planhinweis) : null;
 }
 
+/* Handy: Bei verschiedenen Gerichten stehen sie gemeinsam unter dem Datum (je Kind eine Zeile: „A: Nudeln · 3,60 €“), die Felder der Kinder sind dafür zu schmal. */
+export function gerichteJeKind(kinder, datum) {
+  const texte = kinder.map((k) => {
+    const t = k.tage.find((x) => x.datum === datum);
+    if (!t || !tagSichtbar(t)) return null;
+    const a = tagAnzeige(k.id, t);
+    return a.gericht ? [kurzname(k.name, kinder.map((x) => x.name)), a.gericht + (a.preis_cent != null ? " · " + euro(a.preis_cent) : "")] : null;
+  }).filter(Boolean);
+  return new Set(texte.map(([, g]) => g)).size === 1 ? texte[0][1] : texte.map(([k, g]) => `${k}: ${g}`).join("\n");
+}
+
+/* Handy: Kinder, Zeitraum und Wochentage stehen zusammengeklappt in einem Knopf, der die aktuelle Wahl nennt. Am PC ist alles offen und der Knopf
+   ausgeblendet. */
+function filterKnopf(kinder, tage) {
+  const aktiv = kinder.filter((k) => kindAktiv(k.id));
+  const an = tage.filter(([kz]) => !zustand.wochentageAus.has(kz)).map(([, text]) => text);
+  const luecke = tage.slice(tage.findIndex(([, x]) => x === an[0]), tage.findIndex(([, x]) => x === an[an.length - 1]) + 1).length !== an.length;
+  const eigen = zustand.eigen;
+  const teile = [eigen ? `${datumKnapp(eigen.von)}–${datumKnapp(eigen.bis)}` : zustand.spanne === 1 ? "1 Woche" : `${zustand.spanne} Wochen`,
+    kinder.length < 2 ? null : aktiv.length === kinder.length && kinder.length > 2 ? "alle Kinder" : aktiv.map((k) => k.name).join(", "),
+    !an.length ? "kein Wochentag" : an.length > 2 && !luecke ? `${an[0]}–${an[an.length - 1]}` : an.join(", ")].filter(Boolean);
+  return el("button", {klasse: "filterknopf", type: "button", id: "filter-umschalten", "aria-expanded": String(zustand.filterOffen), "aria-label": `Zeitraum, Kinder und Wochentage wählen: ${teile.join(" · ")}`,
+    onclick: (e) => {
+      zustand.filterOffen = !zustand.filterOffen;
+      e.currentTarget.setAttribute("aria-expanded", String(zustand.filterOffen));
+      $("#wochenkarte").classList.toggle("filter-offen", zustand.filterOffen);
+    }}, symbol("regler"), el("span", {klasse: "filtertext"}, teile.join(" · ")), symbol("runter"));
+}
+
 /* Der Zeitraum: Tage als Zeilen, Kinder als Spalten, bei mehreren Wochen mit einer Zeile je Woche. Ein Tag erscheint, wenn er für mindestens
    ein Kind sichtbar ist oder einen Planhinweis trägt. Oben im selben Rahmen: blättern, Kinder, Zeitraum, Wochentage, Auswahl und die Knöpfe zum Bestellen. */
 export function wochenKarte(kinder, montag) {
@@ -103,6 +133,7 @@ export function wochenKarte(kinder, montag) {
     return el("tr", {klasse: gleich ? "gleich" : ""},
       el("th", {scope: "row", klasse: "tagkopf"},
         el("div", {klasse: "tagzeile"}, mehrKinder ? gruppenKasten((id, d) => d === datum, `${datumKurz(datum)}: alle Kinder wählen`) : null, el("span", {klasse: "datum"}, datumKurz(datum))),
+        el("span", {klasse: "gericht-je-kind muted small", "data-gerichte": datum}, gerichteJeKind(kinder, datum)),
         gleich && erstes ? el("span", {klasse: "gericht-zeile muted small"}, [tagAnzeige(erstes.kindId, erstes.t).gericht, tagAnzeige(erstes.kindId, erstes.t).preis_cent != null ? " · " + euro(tagAnzeige(erstes.kindId, erstes.t).preis_cent) : ""].join("")) : null),
       kinder.map((kind, i) => {
         const t = eintrag(kind, datum);
@@ -112,7 +143,8 @@ export function wochenKarte(kinder, montag) {
         const aktiv = kindAktiv(kind.id);
         const gericht = el("span", {klasse: "gericht-zelle small muted"}, el("span", {klasse: "gericht"}, anzeige.gericht), el("span", {klasse: "preis"}, anzeige.preis_cent != null ? " · " + euro(anzeige.preis_cent) : ""));
         const bestellt = bestelltesMenue(kind, t) ? el("span", {klasse: "menue-bestellt small", "data-menue-bestellt": schluessel}, "Menü: " + bestelltesMenue(kind, t)) : null;
-        const kuerzel = el("span", {klasse: "kuerzel zellkind farbe-" + (i % 4), "aria-hidden": "true"}, kind.name.slice(0, 1).toUpperCase());
+        const kurz = kurzname(kind.name, kinder.map((x) => x.name));
+        const kuerzel = mehrKinder ? el("span", {klasse: "kuerzel zellkind farbe-" + (i % 4) + (kurz.length > 1 ? " mehrstellig" : ""), "aria-hidden": "true"}, kurz) : null;  // Handy: Der Kopf mit den Namen scrollt weg
         if (!aktiv || !waehlbar(t, kind)) {  // nicht gewähltes Kind oder keine Aktion möglich: nur ansehen
           const inhalt = el("div", {klasse: "zellinhalt"}, el("div", {klasse: "tag-wahl"}, kuerzel, statusMarke(t.status),
             aktiv && fristVorbei(t) ? el("span", {klasse: "frist small muted", title: `Die Frist ${app.fristVon} ist vorbei`}, symbol("schloss"), "Frist vorbei") : null), gericht, bestellt, planHinweis(kind, t));
@@ -151,21 +183,21 @@ export function wochenKarte(kinder, montag) {
   const eigen = zustand.eigen;
   const spannenWahl = el("div", {klasse: "chips filter", id: "zeitraum-wahl", role: "radiogroup", "aria-label": "Zeitraum"}, el("span", {klasse: "chips-titel", "aria-hidden": "true"}, "Zeitraum"),
     (SPANNEN.includes(zustand.spanne) || eigen ? SPANNEN : [...SPANNEN, zustand.spanne].sort((x, y) => x - y)).map((n) => el("label", {klasse: "chip"},
-      el("input", {type: "radio", name: "spanne", value: String(n), checked: !eigen && n === zustand.spanne, onchange: () => spanneSetzen(n)}), n === 1 ? "1 Woche" : `${n} Wochen`)),
+      el("input", {type: "radio", name: "spanne", value: String(n), checked: !eigen && n === zustand.spanne, onchange: () => spanneSetzen(n)}), String(n), el("span", {klasse: "chip-wort"}, n === 1 ? " Woche" : " Wochen"))),
     el("button", {klasse: "chip kal-knopf" + (eigen ? " aktiv" : ""), type: "button", id: "eigener-zeitraum", "aria-haspopup": "dialog", "aria-pressed": eigen ? "true" : "false",
       onclick: kalenderOeffnen}, symbol("kalender"), eigen ? `Eigener Zeitraum: ${datumKnapp(eigen.von)}–${datumKnapp(eigen.bis)}` : "Eigener Zeitraum …"));
+  const tage = WOCHENTAGE_ALLE.filter(([kz]) => WOCHENTAGE.some(([w]) => w === kz) || kinder.some((k) => k.tage.some((t) => tagInTafel(t) && KUERZEL_TAG[new Date(t.datum + "T12:00:00").getDay()] === kz)));
   const tageWahl = el("div", {klasse: "chips filter", role: "group", "aria-label": "Wochentage"}, el("span", {klasse: "chips-titel", "aria-hidden": "true"}, "Wochentage"),
-    WOCHENTAGE_ALLE.filter(([kz]) => WOCHENTAGE.some(([w]) => w === kz) || kinder.some((k) => k.tage.some((t) => tagInTafel(t) && KUERZEL_TAG[new Date(t.datum + "T12:00:00").getDay()] === kz)))
-      .map(([kz, text]) => el("label", {klasse: "chip"}, el("input", {type: "checkbox", checked: !zustand.wochentageAus.has(kz), "data-wochentag": kz,
+    tage.map(([kz, text]) => el("label", {klasse: "chip"}, el("input", {type: "checkbox", checked: !zustand.wochentageAus.has(kz), "data-wochentag": kz,
         onchange: (e) => { if (e.target.checked) zustand.wochentageAus.delete(kz); else zustand.wochentageAus.add(kz); wocheNeuZeichnen(); document.querySelector(`[data-wochentag="${kz}"]`)?.focus(); }}), text)));
-  return el("section", {klasse: "woche karte", id: "wochenkarte", "aria-label": `${name}, ${datumKurz(montag)} bis ${datumKurz(bis)}`},
+  return el("section", {klasse: "woche karte" + (zustand.filterOffen ? " filter-offen" : ""), id: "wochenkarte", "aria-label": `${name}, ${datumKurz(montag)} bis ${datumKurz(bis)}`},
     el("div", {klasse: "woche-kopf"},
       el("div", {klasse: "wochenwahl", role: "group", "aria-label": "Angezeigter Zeitraum"},
         el("button", {type: "button", "aria-label": mehrere ? `${wochenText} zurück` : "Eine Woche zurück", title: mehrere ? `${wochenText} zurück` : "Eine Woche zurück", onclick: () => wocheSetzen(isoPlus(montag, -schritt))}, symbol("zurueck")),
-        el("div", {klasse: "wochenwahl-mitte"}, el("strong", {}, name), el("span", {}, zustand.eigen ? `${datumKnapp(zustand.eigen.von)} bis ${datumKnapp(zustand.eigen.bis)}` : mehrere ? `${datumKnapp(montag)} bis ${datumKnapp(bis)}` : `KW ${kalenderwoche(montag)} · ${datumKnapp(montag)} bis ${datumKnapp(bis)}`)),
+        el("div", {klasse: "wochenwahl-mitte"}, el("strong", {}, name), el("span", {}, zustand.eigen ? `${datumKnapp(zustand.eigen.von)} bis ${datumKnapp(zustand.eigen.bis)}` : mehrere ? `${datumKnapp(montag)} bis ${datumKnapp(bis)}` : [el("span", {klasse: "kw"}, `KW ${kalenderwoche(montag)} · `), `${datumKnapp(montag)} bis ${datumKnapp(bis)}`])),
         el("button", {type: "button", "aria-label": mehrere ? `${wochenText} weiter` : "Eine Woche weiter", title: mehrere ? `${wochenText} weiter` : "Eine Woche weiter", onclick: () => wocheSetzen(isoPlus(montag, schritt))}, symbol("weiter"))),
-      el("button", {klasse: "knopf leise", type: "button", title: "Zur aktuellen Woche", onclick: () => { zeitraumLaedt(); zustand.eigen = null; zustand.von = null; zustand.fensterVon = null; zustand.wochen = fensterWochen(); app.neuLaden(); }}, "Heute"),
-      kinderWahl),
+      el("button", {klasse: "knopf leise heute-knopf", type: "button", title: "Zur aktuellen Woche", onclick: () => { zeitraumLaedt(); zustand.eigen = null; zustand.von = null; zustand.fensterVon = null; zustand.wochen = fensterWochen(); app.neuLaden(); }}, "Heute"),
+      filterKnopf(kinder, tage), kinderWahl),
     el("div", {klasse: "filterzeile"}, spannenWahl, tageWahl),
     el("div", {klasse: "aktionen"}, auswahlLeiste(kinder)),
     Object.entries(zustand.menueVerfallen).filter(([k]) => k.split("|")[1] >= montag && k.split("|")[1] <= bereichBis(montag))
@@ -216,6 +248,6 @@ export function menueWahlFeld(kind, t0) {
   };
   const schalter = el("button", {klasse: "menue-chip", type: "button", "aria-haspopup": "dialog", "data-menue-wahl": s,
     "aria-label": beschriftung(), title: "Menü nur für diesen Tag wählen", onclick: oeffnen},
-    el("span", {klasse: "menue-name"}, name()), symbol("runter"));
+    el("span", {klasse: "menue-name", "data-kurz": tagAnzeige(kind.id, aktuell()).menue || aktuell().status !== "kein_angebot" ? menueKuerzel(name()) : "Menü"}, name()), symbol("runter"));
   return el("div", {klasse: "menue-wahl"}, schalter);
 }

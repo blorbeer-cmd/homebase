@@ -7,8 +7,10 @@
 .bestellung .kuerzel { cursor: inherit; }
 .bestellung .kuerzel.klein { min-height: 0; padding: 0; }
 .bestellung .mit-zeichen.haken { min-height: 0; }
-/* Handy: Der Tabellenkopf reicht wie die Zeilen bis zum rechten Rand. */
-@media (max-width: 560px) { .bestellung .tafel thead { display: block; } }
+@media (max-width: 560px) { .bestellung span.guthaben { display: block; } }
+/* Handy: Die Aktionsleiste der Bestelloberfläche schwebt über der Navigation von homebase. Das Küchentablet hat unten keine. */
+.bestellung { --leiste-unten: 0px; }
+@media (max-width: 759px) { .persoenlicher-zugang .bestellung { --leiste-unten: var(--handy-nav-hoehe); } }
 
 .essen-neu-kopf { display: grid; justify-items: start; gap: var(--space-3); }
 .essen-neu-kopf > * { margin-bottom: var(--space-3); }
@@ -21,6 +23,7 @@
 
 /* Ohne eingeschaltetes Buchen gibt es nichts anzuhaken und keine Aktion (der Server lehnt sie ohnehin ab). */
 #essen-neu.nur-lesen :is(.aktionen, .gruppenwahl, .tag-wahl input, .aufgabe-knoepfe) { display: none; }
+@media (max-width: 560px) { #essen-neu.nur-lesen .zelle .tag-wahl .status { box-shadow: none; cursor: default; } }  /* kein Rahmen, der zum Antippen einlädt */
 
 /* Der Tag, von dem aus die Ansicht geöffnet wurde: kurz hervorgehoben, nur mit Farbe, ohne Bewegung. */
 #essen-neu tr > * { transition: background-color 0.6s; }

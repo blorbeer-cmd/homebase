@@ -112,6 +112,8 @@ Mit dem Schalter zeigt Organisieren → Essen die gemeinsame Bestelloberfläche 
 mit Kästchen je Kind und Tag, eine Aktionsleiste, Vorschau und Ergebnis, darunter die nächsten zwölf Wochen. Gestaltet wird sie in LunchLoop. Für
 homebase gilt zusätzlich:
 
+- Am Handy (bis 560 px) liegen Kinder, Zeitraum und Wochentage hinter einem Knopf, je Kind und Tag gibt es ein Feld zum Antippen, und die Aktionsleiste
+  schwebt über der Navigation. Ohne Navigation (Küchentablet, gemeinsamer Zugang) schwebt sie am unteren Rand.
 - Keine Menüwahl. Planhinweise stehen als kurzer Text am Tag, ohne Grund und für alle Rollen gleich.
 - Kommt man aus dem Essensfenster, steht oben „‹ Zurück zu Heute“, „zum Tag“ oder „zur Woche“. Der Tag ist in Sicht und kurz farbig hervorgehoben, ohne
   Bewegung. Zurück geht es an dieselbe Stelle der Seite.
