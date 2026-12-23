@@ -258,6 +258,28 @@ class Oberflaeche(EssenNeu):
         self.assertEqual(seite.locator("dialog[open]").count(), 1)  # Vorschau im selben Fenster, kein zweites darüber
         self.assertEqual(self.anbieter.gesendet, [])
 
+    def test_tag_bearbeiten_ohne_knopf_am_hinweis_nach_fristende_und_ab_mittag(self):
+        heute = self.zustand.jetzt().date()
+        self.ausnahme(art="krank", kind="anna", datum=heute.isoformat())
+        ohne_frist = self.zustand.einstellungen
+        for datum, einst, uhr, text in (
+                (FREITAG, replace(ohne_frist, abbestellen_tage_vorher=7, abbestellen_bis=time(8, 0)), None, "frist abgelaufen"),
+                (heute, ohne_frist, time(13, 0), "vielleicht schon ausgegeben")):
+            with self.subTest(text=text):
+                self.zustand.einstellungen = einst
+                if uhr:
+                    self.zustand.jetzt_fest = self.zustand.jetzt().replace(hour=uhr.hour, minute=uhr.minute)
+                    self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=10))
+                seite = self.seite(HANDY)
+                ansicht_oeffnen(seite, f"#/tag/{datum}")
+                seite.get_by_role("button", name="Tag bearbeiten").first.click()
+                dialog = seite.locator("#tag-dialog")
+                hinweis = dialog.locator(".hinweis", has_text=text)
+                hinweis.wait_for()
+                self.assertEqual(hinweis.get_by_role("button").count(), 0)
+                # Abbestellen bleibt unter „Mittagessen“ möglich, dort mit Warnung in der Vorschau.
+                self.assertTrue(dialog.locator(".schnell > li", has_text="Anna: Bestellt").get_by_role("button", name="Abbestellen").is_visible())
+
 
 if __name__ == "__main__":
     unittest.main()

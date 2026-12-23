@@ -3675,7 +3675,8 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
     // Ein gemeinsamer Hinweis mehrerer Kinder (data-kind: „mila jonas“) bekommt je Kind eine eigene Essensaktion.
     for (const kindId of li.dataset.kind.split(" ")) {
       const ziel = essenEinstieg[kindId];
-      if (!ziel) continue;
+      // Wie in „Tag“: nach Fristende und ab der Mittagszeit kein Knopf am Hinweis. Die reguläre Aktion steht unter „Mittagessen“.
+      if (!ziel || !tag.hinweise.some((h) => h.kind === kindId && h.essen && !h.essen.vorbei)) continue;
       li.append(el("button", { type: "button", class: "nav-btn ghost hinweis-aktion essen-aktion", "data-fokus": `hinweis-${kindId}`,
         disabled: Boolean(zustand.essenAuftragLaeuft) || standVeraltet,
         onclick: () => { if (!ziel.knopf.disabled) ziel.knopf.click(); else ziel.knopf.focus(); } },
