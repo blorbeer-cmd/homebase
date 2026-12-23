@@ -196,12 +196,20 @@ export async function zeigen(inhalt, { datum, kind, zurueck, vorhaben }) {
   if (!aktuell()) return;
   if (vorhaben) await vorhabenPruefen(vorhaben, aktuell);
   else if (herkunft) tagZeigen(kind, datum);
+  else if (datum) wocheZeigen(datum);
 }
 
 /* Die Liste beginnt mit dieser Woche. Liegt ein Tag (oder das Ende eines Zeitraums) dahinter, beginnt sie mit der Woche des ersten Tages. */
 function springen(von, bis = von) {
   const start = homebase.montagVon(zustand.status.jetzt.slice(0, 10)), montag = homebase.montagVon(von);
   zustand.fensterVon = bis > homebase.plusTage(start, 7 * WOCHEN - 1) && montag > start ? montag : null;
+}
+
+/* Gemeinsames Datum (DESIGN.md): Die Liste beginnt mit der laufenden Woche. Gehört das Datum aus der Adresse zu einer späteren, kommt diese in Sicht. */
+function wocheZeigen(datum) {
+  const montag = homebase.montagVon(datum);
+  if (montag <= homebase.montagVon(zustand.status.jetzt.slice(0, 10))) return;
+  document.querySelector(`#essen-neu [data-montag="${montag}"]`)?.closest(".wochenblock").scrollIntoView({ block: "center" });
 }
 
 /* Den Tag (und das Kind), von dem aus die Ansicht geöffnet wurde, in Sicht holen und kurz hervorheben. Seine Woche ist schon aufgeklappt. */
@@ -217,10 +225,12 @@ function tagZeigen(kind, datum) {
   if (quadrat?.tabIndex === 0) quadrat.focus({ preventScroll: true });
 }
 
-function melden(text, knopf = null) {
+/* haftet: Der Hinweis bleibt beim Scrollen oben stehen. */
+function melden(text, knopf = null, haftet = false) {
   const hinweis = $("#essen-neu-hinweis");
   if (!hinweis) return;
   hinweis.hidden = !text;
+  hinweis.classList.toggle("haftet", haftet);
   hinweis.replaceChildren(...(text ? [el("p", {}, text)] : []), ...(knopf ? [knopf] : []));
 }
 
@@ -252,10 +262,10 @@ function vorhabenUnbekannt(v) { pruefung = null; melden(unbekanntText(v), erneut
    berechnet. So kann er keinem von ihnen widersprechen. Neu geschrieben wird er nur, wenn sich der Text ändert (Vorleser). */
 function pruefungZeigen() {
   if (!pruefung || !$("#essen-neu-hinweis")) return;
-  const { text, erneut } = pruefungErgebnis(pruefung);
+  const { text, erneut, gewaehlt } = pruefungErgebnis(pruefung);
   if (text === pruefung.gezeigt) return;
   pruefung.gezeigt = text;
-  melden(text, erneut ? erneutPruefen(pruefung.v) : null);
+  melden(text, erneut ? erneutPruefen(pruefung.v) : null, gewaehlt > 0);  // solange Tage der Ausnahme angehakt sind, also bis zum Bestellen oder Aufheben
 }
 
 /* Die Tage der Ausnahme aus dem geladenen Stand, oder nichts, wenn er fehlt oder nicht alle Tage enthält. */
@@ -298,7 +308,7 @@ function pruefungErgebnis(p) {
       ab ? `Prüfen geht ab ${datumKurz(ab)}${spaeter.some((t) => homebase.montagVon(t.datum) !== homebase.montagVon(spaeter[0].datum)) ? " für die erste Woche, danach Woche für Woche" : ""}.` : "Bitte später noch einmal prüfen."}` : "",
     bis !== v.bis ? "Geprüft sind nur die ersten zwölf Wochen der Ausnahme." : "",
   ].filter(Boolean).join(" ");
-  return { text, erneut: wahl.length > 0 };
+  return { text, erneut: wahl.length > 0, gewaehlt };
 }
 
 /* Ab wann MensaMax den ersten dieser Tage zeigt (die Grenze rückt jede Woche um eine Woche vor), oder nichts, wenn das offen ist. */
@@ -336,10 +346,20 @@ async function vorhabenLaden(v, aktuell) {
     .map((t) => document.querySelector(`#essen-neu button[data-quadrat="${CSS.escape(t.schluessel)}"][aria-pressed="false"]`)).filter(Boolean);
   if (quadrate.length) zustand.aktionModus = v.aktion;  // ohne angehakten Tag bleibt die Leiste beim Üblichen und bietet nie von selbst das Abbestellen an
   for (const quadrat of quadrate) quadrat.click();  // derselbe Weg wie ein Tipp auf den Tag
-  quadrate[0]?.closest(".wochenblock").scrollIntoView({ block: "center" });
   pruefung = { v, von, bis, gezeigt: null };
   pruefungZeigen();
+  if (quadrate.length) auswahlZeigen(quadrate[0].closest(".wochenblock"));
   return quadrate.length > 0;
+}
+
+/* Die erste angehakte Woche in Sicht holen, aber nie auf Kosten des Hinweises zur Prüfung: Er nennt, was offen ist. Haftet er oben (essen-neu.css),
+   steht die Woche höchstens direkt darunter. In einem niedrigen Fenster haftet er nicht, dann wird nur gescrollt, solange er ganz zu sehen ist. */
+function auswahlZeigen(block) {
+  const kopf = $(".essen-neu-kopf"), hinweis = $("#essen-neu-hinweis").getBoundingClientRect(), woche = block.getBoundingClientRect();
+  const leiste = document.querySelector("#essen-neu .auswahlleiste")?.getBoundingClientRect();
+  const fehlt = woche.bottom + 8 - (leiste?.height ? Math.min(leiste.top, window.innerHeight) : window.innerHeight);
+  const platz = getComputedStyle(kopf).position === "sticky" ? woche.top - hinweis.height - 8 : hinweis.top - 8;
+  if (fehlt > 0 || platz < 0) window.scrollBy(0, Math.min(Math.max(fehlt, 0), platz));
 }
 
 /* --- Wechsel der Anmeldung ------------------------------------------------------------------------------------------ */

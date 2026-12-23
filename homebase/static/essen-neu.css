@@ -13,6 +13,12 @@
 .essen-neu-kopf > * { margin-bottom: var(--space-3); }
 #essen-neu-hinweis:not([hidden]) { display: grid; justify-items: start; gap: var(--space-2); }
 #essen-neu-hinweis { padding: var(--space-3) var(--space-4); border-radius: var(--radius-s); background: var(--lilac); color: var(--ink); }
+/* Hinweis zur Prüfung nach einer Ausnahme: Er nennt, was offen ist, und bleibt neben den angehakten Tagen sichtbar. In niedrigen Fenstern bliebe sonst
+   kein Platz für die Liste. */
+@media (min-height: 600px) {
+  .essen-neu-kopf:has(> .haftet) { position: sticky; top: 0; z-index: 11; }
+  #essen-neu-hinweis.haftet { max-height: 45dvh; overflow-y: auto; }
+}
 #essen-neu-lesen { margin-bottom: var(--space-3); }
 #essen-neu { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
 .mehrere-tage { margin-top: var(--space-3); }

@@ -767,6 +767,48 @@ class OberflaecheEssenNeu(EssenNeu):
         self.assertTrue(0 <= oben <= HANDY[1], oben)
         self.assertEqual(self.gewaehlt(seite), {f"anna|{DIENSTAG}"})
 
+    def test_hinweis_zur_pruefung_und_erste_gewaehlte_woche_sind_zusammen_zu_sehen(self):
+        # Review PR #74: Das Scrollen zur gewählten Woche schob „Stand unbekannt“ und „Abbestellfrist ist vorbei“ am Handy aus dem Bild.
+        ziel = MONTAG + timedelta(weeks=1)
+        self.anbieter.bestellt = {("anna", ziel + timedelta(days=i)) for i in range(5)}
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        lage = """(wahl) => { const e = document.querySelector(wahl).getBoundingClientRect(); return [e.top, e.bottom]; }"""
+        for groesse in (HANDY, (HANDY[0], 480)):  # im niedrigen Fenster passt nicht beides hinein: Dann geht der Hinweis vor
+            with self.subTest(groesse=groesse):
+                seite = self.seite(groesse, person="mama")
+                ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+                seite.evaluate(f"() => essenZeitraumOeffnen('abbestellen', ['anna'], '{ziel}', '2027-01-22')")
+                seite.locator("#essen-neu-hinweis").get_by_text("zum Abbestellen angehakt", exact=False).wait_for()
+                seite.wait_for_function("() => document.activeElement.id === 'aktion'")
+                self.assertIn("ist der Stand unbekannt", seite.locator("#essen-neu-hinweis").inner_text())
+                oben, unten = seite.evaluate(lage, "#essen-neu-hinweis")
+                leiste = seite.evaluate(lage, "#essen-neu .auswahlleiste")[0]
+                self.assertGreaterEqual(oben, 0)
+                self.assertLessEqual(unten, leiste)
+                if groesse == HANDY:
+                    woche = seite.evaluate(lage, f'#essen-neu .wochenblock:has([data-quadrat="anna|{ziel}"])')
+                    self.assertGreaterEqual(woche[0], unten)
+                    self.assertLessEqual(woche[1], leiste)
+                    # Ohne angehakten Tag der Ausnahme verdeckt der Hinweis nichts mehr.
+                    seite.locator("#essen-neu").get_by_role("button", name="Auswahl aufheben").click()
+                    seite.locator("#aufheben-bestaetigen").click()
+                    seite.wait_for_function("() => getComputedStyle(document.querySelector('.essen-neu-kopf')).position === 'static'")
+
+    def test_gemeinsames_datum_fuehrt_zur_gewaehlten_woche(self):
+        # Review PR #74: Tag öffnen, dann „Organisieren“: Die Liste begann oben, die Woche des Datums lag weit darunter.
+        seite, fern = self.seite(HANDY, person="mama"), MONTAG + timedelta(weeks=6)
+        for datum, oben in ((fern, False), (DONNERSTAG - timedelta(weeks=1), True)):
+            with self.subTest(datum=datum):
+                ansicht_oeffnen(seite, f"#/tag/{datum}")
+                seite.locator("[data-nav=organisieren]:visible").first.click()
+                self.zelle(seite, "anna", datum).wait_for()
+                if oben:
+                    self.assertEqual(seite.evaluate("scrollY"), 0)
+                else:
+                    seite.wait_for_function("() => scrollY > 0")
+                y = self.zelle(seite, "anna", datum).bounding_box()["y"]
+                self.assertTrue(0 <= y <= HANDY[1], y)
+
     def test_ausnahme_hinter_den_naechsten_zwoelf_wochen(self):
         # Die Liste beginnt dann mit der Woche der Ausnahme; „Ab heute“ und das nächste gewöhnliche Öffnen führen zurück.
         seite = self.seite(HANDY)
