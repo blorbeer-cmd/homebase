@@ -102,3 +102,18 @@ Fenster schließen auch in Browsern ohne `requestClose()` (Review homebase PR #7
 - Wegziehen, Kreuz und „Abbrechen“ der Vorschau gehen über `fensterAbbrechen` (`fenster.js`). Fehlt die Browserfunktion, löst es das Ereignis
   `cancel` selbst aus; die Rückfrage nach abgewählten Tagen bleibt damit erhalten.
 - Ein weggezogenes Fenster steht nach dem Loslassen nie mehr verschoben da, auch nicht nach einem Fehler.
+
+## 1.5.0
+
+Kompakte Bestellansicht am Handy (bis 560 px, Rückmeldung des Nutzers vom 23.12.2026 zur neuen Ansicht in homebase). Nur Oberfläche; Python-Module und
+Ansicht am PC sind unverändert.
+
+- Kinder, Zeitraum und Wochentage liegen hinter einem Knopf, der die aktuelle Wahl nennt („1 Woche · Anna, Ben · Mo–Fr“). Aufgeklappt bleibt er beim
+  Neuaufbau offen (`zustand.filterOffen`).
+- Die Aktionsleiste schwebt immer sichtbar am unteren Rand und braucht meist eine Zeile. Passen die Zahlen aller Kinder nicht daneben, stehen sie
+  ungekürzt in einer eigenen Zeile. Das Aktionsmenü öffnet nach oben.
+- Die Häkchen-Welle bewegt am Handy die Felder statt der Zellen.
+- Jedes Feld trägt am Handy das Kürzel seines Kinds. Neu in `grund.js`: `kurzname` (eindeutiges Kürzel, auch in Leiste und Gerichtszeile).
+- Die Tafel zeigt je Tag eine Zeile und je Kind ein Feld zum Antippen statt Kästchen mit Text. Ein gewähltes Feld ist gefüllt und nennt „bestellen“ oder
+  „abbestellen“. Das Kästchen bleibt für Tastatur und Vorleser erhalten.
+- Die App muss die CSS-Variable `--leiste-unten` angeben (Höhe ihrer festen Leiste am unteren Rand, sonst `0px`).

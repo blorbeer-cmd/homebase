@@ -197,13 +197,19 @@ class OberflaecheEssenNeu(EssenNeu):
         cls.browser.close()
         cls.pw.stop()
 
-    def seite(self, groesse=PC, rolle=test_api.ELTERN):
+    def seite(self, groesse=PC, rolle=test_api.ELTERN, person=None):
         kontext = self.browser.new_context(viewport={"width": groesse[0], "height": groesse[1]}, locale="de-DE", reduced_motion="reduce")
         self.addCleanup(kontext.close)
         seite = kontext.new_page()
         fehler = []
         seite.on("pageerror", lambda e: fehler.append(str(e)))
         self.addCleanup(lambda: self.assertEqual(fehler, [], "JavaScript-Fehler auf der Seite"))
+        if person:  # Ansicht mit persönlichem Zugang; dieser Testserver kennt nur die gemeinsamen Codes
+            def antworten(route):
+                antwort = route.fetch()
+                route.fulfill(response=antwort, body=json.dumps({**antwort.json(), "person": person}) if antwort.ok else antwort.body())
+            kontext.route("**/api/anmelden", antworten)
+            kontext.route("**/api/sitzung", antworten)
         seite.goto(f"http://127.0.0.1:{self.port}/")
         self.browser_anmelden(seite, rolle)
         return seite
@@ -215,6 +221,13 @@ class OberflaecheEssenNeu(EssenNeu):
 
     def zelle(self, seite, kind, tag):
         return seite.locator(f'#essen-neu [data-zeile="{kind}|{tag.isoformat()}"]')
+
+    def filter_oeffnen(self, seite):
+        """Am Handy liegen Zeitraum, Kinder und Wochentage zusammengeklappt hinter einem Knopf (Bestellkern 1.5.0)."""
+        seite.locator("#essen-neu [data-zeile]").first.wait_for()
+        knopf = seite.locator("#filter-umschalten")
+        if knopf.is_visible() and knopf.get_attribute("aria-expanded") == "false":
+            knopf.click()
 
     def gewaehlt(self, seite):
         return set(seite.evaluate("""() => [...document.querySelectorAll('#essen-neu .tag-wahl input:checked')].map((x) => x.id)"""))
@@ -522,6 +535,7 @@ class OberflaecheEssenNeu(EssenNeu):
                 seite = self.seite((breite, 844), rolle)
                 ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
                 self.zelle(seite, "anna", MONTAG).locator("input").check()
+                self.filter_oeffnen(seite)
                 for oeffnen, name in (("#aktion", "#fenster"), ("#eigener-zeitraum", "#kalender")):
                     seite.locator(oeffnen).click()
                     fenster = seite.locator(f"{name}[open]")
@@ -558,6 +572,7 @@ class OberflaecheEssenNeu(EssenNeu):
                 seite = self.seite(groesse, rolle)
                 ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
                 self.zelle(seite, "anna", MONTAG).locator("input").check()
+                self.filter_oeffnen(seite)
                 for oeffnen, name in (("#aktion", "#fenster"), ("#eigener-zeitraum", "#kalender")):
                     seite.locator(oeffnen).click()
                     seite.locator(f"{name}[open]").wait_for()
@@ -607,6 +622,7 @@ class OberflaecheEssenNeu(EssenNeu):
                 seite.evaluate("() => { delete HTMLDialogElement.prototype.requestClose; }")
                 ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
                 self.zelle(seite, "anna", MONTAG).locator("input").check()
+                self.filter_oeffnen(seite)
                 for oeffnen, name in (("#eigener-zeitraum", "#kalender"), ("#aktion", "#fenster")):
                     seite.locator(oeffnen).click()
                     seite.locator(f"{name}[open]").wait_for()
@@ -715,6 +731,7 @@ class OberflaecheEssenNeu(EssenNeu):
             seite.locator("#abwahl-frage").wait_for()
 
         def kalender(seite):
+            self.filter_oeffnen(seite)
             seite.get_by_role("button", name="Eigener Zeitraum").click()
             seite.locator("#kalender").wait_for()
 
@@ -730,11 +747,31 @@ class OberflaecheEssenNeu(EssenNeu):
                 seite.get_by_role("heading", name="Mittagessen der Woche").wait_for()
                 self.assertEqual(seite.locator("dialog:modal").count(), 0)
 
+    def test_aktionsleiste_schwebt_am_handy_ueber_der_navigation(self):
+        # Mit persönlichem Zugang liegt unten die Navigation von homebase, am Küchentablet und beim gemeinsamen Zugang nichts.
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        for rolle, person, breite in ((test_api.ELTERN, "mama", 320), (test_api.ELTERN, "mama", 390), (test_api.ELTERN, None, 390), (test_api.FAMILIE, None, 390)):
+            with self.subTest(rolle=rolle, person=person, breite=breite):
+                seite = self.seite((breite, 700), rolle, person)
+                ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+                self.zelle(seite, "anna", MONTAG).locator("input").check()
+                leiste = seite.locator(".auswahlleiste").bounding_box()
+                self.assertLessEqual(leiste["height"], 76)
+                navigation = seite.locator(".handy-nav")
+                self.assertEqual(navigation.is_visible(), person is not None)
+                unten = navigation.bounding_box()["y"] if person else 700
+                self.assertAlmostEqual(leiste["y"] + leiste["height"], unten - 8, delta=1)
+                seite.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
+                ende = seite.locator(".ueberblick .karte").bounding_box()
+                self.assertLessEqual(ende["y"] + ende["height"], leiste["y"])  # die Leiste verdeckt das Ende der Ansicht nicht
+                self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
     def test_link_zeigt_tag_und_kind_trotz_filter(self):
         # Review PR #67: Der verlinkte Tag war unsichtbar, wenn sein Wochentag (oder das Kind) in der Ansicht abgewählt war.
         seite = self.seite(HANDY)
         ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
         self.zelle(seite, "anna", DIENSTAG).locator("input").check()
+        self.filter_oeffnen(seite)
         for chip in ("mo", "mi"):
             seite.locator(f'[data-wochentag="{chip}"]').uncheck()
         seite.locator('[data-kind-chip="ben"]').click()

@@ -311,6 +311,16 @@ homebase übernimmt die Kernversionen 1.4.0 bis 1.4.3 zusammen, bevor der Nutzer
 | Fenster am Handy | bis 40rem Breite zieht der Kern Vorschau, Kalender und Rückfrage selbst weg, darüber bis 759 px homebase | Die Handyansicht von homebase reicht weiter als die von LunchLoop, zum Beispiel am quer gehaltenen Handy. |
 | Fenster am Küchentablet | bleiben in homebase immer in der Mitte und lassen sich nicht wegziehen (`essen-neu.css`) | So verhalten sich dort alle Fenster von homebase; LunchLoop kennt kein Küchentablet. |
 
+### 5.12 Stand mit Kern 1.5.0 (kompakte Ansicht am Handy)
+
+Der Nutzer hat die neue Ansicht in homebase am 23.12.2026 am Handy erprobt. Zeitraum, Kinder und Wochentage, die Aktionsleiste und die Kästchen brauchten
+zu viel Platz. Die Änderung liegt im gemeinsamen Ordner und gilt deshalb auch in LunchLoop. An Bestellweg, Rechten und Daten ändert sich nichts.
+
+| Thema | Umsetzung | Grund |
+|---|---|---|
+| Schwebende Aktionsleiste | CSS-Variable `--leiste-unten` der App | Beide Apps haben am Handy eine eigene Navigation am unteren Rand, das Küchentablet keine. |
+| Breite | bis 560 px kompakt, darüber wie bisher | Am Tablet und PC ist genug Platz für alle Angaben. |
+
 Offen bis zum Abschluss (Paket 6): Erprobung durch den Nutzer mit eingeschaltetem Schalter, danach entfallen alte Ansicht und Schalter.
 
 ## 6. Offene Punkte für den Nutzer
