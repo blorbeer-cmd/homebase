@@ -9,6 +9,7 @@ export const app = {
   leer: "",             // Text, solange kein Kind eingerichtet ist
   spaeter: "",          // wo ein noch offener Ausgang später steht („LunchLoop später unter „Meldungen“ ansehen“)
   menuewahl: null,      // true: Menü je Tag wählbar; false: bestellt wird immer das Standardmenü, bestellte Menüs werden nur angezeigt
+  detailtafel: null,    // true: Tafel eines wählbaren Zeitraums über der Übersicht; false: nur die Zwölf-Wochen-Liste, Einzelheiten je Woche zum Aufklappen
   api: null,            // async (methode, pfad, inhalt) => {ok, status, daten}; status 0 = keine eindeutige Antwort. Wirft nie. Pfade: README.md
   statusLaden: null,    // async () => ok; holt den Stand der App und gibt ihn mit statusUebernehmen weiter
   neuLaden: null,       // async () => baut die gerade sichtbare Ansicht der App neu auf
@@ -17,6 +18,7 @@ export const app = {
 export function verbinden(angaben) {
   const fehlt = Object.keys(app).filter((name) => angaben[name] == null), fremd = Object.keys(angaben).filter((name) => !(name in app));
   if (fehlt.length || fremd.length) throw new Error(`Bestelloberfläche: fehlende Angaben [${fehlt.join(", ")}], unbekannte Angaben [${fremd.join(", ")}]`);
+  if (angaben.menuewahl && !angaben.detailtafel) throw new Error("Bestelloberfläche: Die Menüwahl steht in der Detailtafel (menuewahl braucht detailtafel)");
   Object.assign(app, angaben);
 }
 
@@ -32,6 +34,7 @@ export const zustand = {
   von: null, spanne: 1, eigen: null,          // angezeigter Zeitraum: Montag, Wochen, eigener Zeitraum aus dem Kalender
   wochen: 12, fensterVon: null,               // geladenes Fenster der Übersicht
   kinderAus: new Set(), wochentageAus: new Set(),  // abgewählte Kinder und Wochentage
+  offeneWochen: new Set(),                    // Montage der aufgeklappten Wochen (nur ohne Detailtafel)
   filterOffen: false,                         // Handy: Kinder, Zeitraum und Wochentage aufgeklappt
   aktionModus: null, aktionEff: null, hatteAuswahl: false,  // im Menü gewählte und tatsächlich angebotene Aktion
   laedt: false, unbekannt: false,             // Zeitraum lädt gerade; kein gültiger Stand

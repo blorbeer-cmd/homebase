@@ -1,13 +1,10 @@
 /* Neue Essen-Ansicht (essen-neu.js): Einbettung der gemeinsamen Bestelloberfläche in homebase. Wird nach app.css und bestellung/bestellung.css geladen. */
 
 /* homebase benutzt einige Klassennamen selbst (app.css). In der Bestelloberfläche gelten nur deren eigene Regeln. */
-.bestellung .woche { grid-template-columns: minmax(0, 1fr); }
-.bestellung span.guthaben { display: inline; }
 .bestellung label { font-weight: inherit; }
 .bestellung .kuerzel { cursor: inherit; }
 .bestellung .kuerzel.klein { min-height: 0; padding: 0; }
 .bestellung .mit-zeichen.haken { min-height: 0; }
-@media (max-width: 560px) { .bestellung span.guthaben { display: block; } }
 /* Handy: Die Aktionsleiste der Bestelloberfläche schwebt über der Navigation von homebase. Das Küchentablet hat unten keine. */
 .bestellung { --leiste-unten: 0px; }
 @media (max-width: 759px) { .persoenlicher-zugang .bestellung { --leiste-unten: var(--handy-nav-hoehe); } }
@@ -22,14 +19,15 @@
 .mehrere-tage a { display: inline-flex; align-items: center; min-height: var(--touch); font-weight: 600; }
 
 /* Ohne eingeschaltetes Buchen gibt es nichts anzuhaken und keine Aktion (der Server lehnt sie ohnehin ab). */
-#essen-neu.nur-lesen :is(.aktionen, .gruppenwahl, .tag-wahl input, .aufgabe-knoepfe) { display: none; }
-@media (max-width: 560px) { #essen-neu.nur-lesen .zelle .tag-wahl .status { box-shadow: none; cursor: default; } }  /* kein Rahmen, der zum Antippen einlädt */
+#essen-neu.nur-lesen :is(.aktionen, .aufgabe-knoepfe) { display: none; }
 
 /* Der Tag, von dem aus die Ansicht geöffnet wurde: kurz hervorgehoben, nur mit Farbe, ohne Bewegung. */
-#essen-neu tr > * { transition: background-color 0.6s; }
-#essen-neu tr.ziel-tag > * { background-color: var(--lilac); }
+#essen-neu :is(.sq, [data-einzelheit]) { transition: background-color 0.6s; }
+#essen-neu .ziel-tag { background-color: var(--lilac); }
 
-/* Hinweis auf einen fertigen Auftrag: steht unter dem Banner, außerhalb der Bestelloberfläche. */
+/* Hinweis auf einen fertigen Auftrag: steht unter dem Banner, außerhalb der Bestelloberfläche. Er bleibt beim Scrollen oben sichtbar, weil die Leiste von
+   jeder Stelle der Liste aus bestellt. */
+#ergebnis-hinweis { position: sticky; top: 0; z-index: 12; }
 #ergebnis-hinweis .banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); }
 #ergebnis-hinweis .knopf { min-height: var(--touch); padding: 0 var(--space-4); border: 1px solid currentColor; border-radius: var(--radius-s);
   background: var(--sheet); font-weight: 600; cursor: pointer; }

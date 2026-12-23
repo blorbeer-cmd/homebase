@@ -59,10 +59,11 @@
   .aufgabe-knoepfe { margin-left: auto; display: flex; gap: var(--space-2); }
 
   .kuerzel { width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; font-weight: 700; font-size: 0.75rem; flex: none; }
-  .farbe-0 { background: var(--lilac); color: var(--plum); }
-  .farbe-1 { background: var(--sky); color: var(--sky-ink); }
-  .farbe-2 { background: var(--mint); color: var(--pine); }
-  .farbe-3 { background: var(--apricot); color: var(--alert); }
+  /* Kinder: kräftig gefüllt. Die hellen Töne stehen schon für die angezeigte Woche (--lilac) und den Stand der Tage (--mint, --apricot). */
+  .farbe-0 { background: var(--sky-ink); color: var(--sky); }
+  .farbe-1 { background: var(--stone-ink); color: var(--stone); }
+  .farbe-2 { background: var(--plum); color: var(--on-plum); }
+  .farbe-3 { background: var(--berry); color: var(--rose); }
 
   .woche { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
   .woche-kopf { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
@@ -93,7 +94,7 @@
   .tafel-rahmen.lang thead th { position: sticky; top: 0; z-index: 3; }  /* über allen Kästchen der Zeilen, die darunter wegscrollen */
   .tafel-rahmen.lang .tafel td, .tafel-rahmen.lang .tafel th { padding-block: var(--space-1); }
   .zelle.aus, .tafel th.aus { opacity: 0.6; }
-  .tafel-rahmen { overflow-x: auto; background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m); }
+  .tafel-rahmen { isolation: isolate; /* der stehende Kopf liegt nur über der Tafel, nie über Hinweisen der App */ overflow-x: auto; background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m); }
   .tafel-leer { padding: var(--space-3) 0; }
   table { border-collapse: collapse; width: 100%; }
   td, th { text-align: left; padding: var(--space-2); border-top: 1px solid var(--edge); }
@@ -143,18 +144,24 @@
   .block-kopf:hover strong { text-decoration: underline; }
   .block-zeilen { display: grid; gap: var(--space-1); min-width: 0; align-content: start; }
   .quadrate { display: flex; gap: 3px; align-items: center; min-width: 0; }
+  /* Wochentag und Datum über den Quadraten, in denselben Spalten. */
+  .wochenwahl-platz { flex: none; width: 26px; }
+  .sq-tag { flex: 1; min-width: 0; display: grid; justify-items: center; padding-block: 1px; border-radius: 6px; font-size: 0.6875rem; line-height: 1.15; color: var(--muted-ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .wochenliste .sq-tag > :last-child::after { content: "."; }
+  .sq-tag.vorbei { opacity: 0.75; }
+  .sq-tag.heute { background: var(--ink); color: var(--sheet); font-weight: 700; }
   .kuerzel.klein { width: 18px; height: 18px; font-size: 0.6875rem; margin-right: 2px; }
   .block-kopfzeile { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 2px var(--space-1); }
-  button.wochenwahl { display: grid; place-items: center; flex: none; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; font: inherit; color: inherit; }
+  button.wochenwahl { display: grid; place-items: center; flex: none; width: 26px; height: 26px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; font: inherit; color: inherit; }
   button.wochenwahl:hover { background: var(--lilac); }
   button.wochenwahl.starr { cursor: default; opacity: 0.45; }
   .sq { flex: 1; min-width: 0; height: 24px; border-radius: 6px; display: grid; place-items: center; background: var(--sheet); box-shadow: inset 0 0 0 1.5px var(--sq-rand); position: relative; }
   /* Woche mit Betreuung am Samstag oder Sonntag: Passen die Tage nicht nebeneinander, rutscht das Wochenende gemeinsam rechts in eine zweite Reihe. */
   .quadrate.mit-wochenende { flex-wrap: wrap; gap: 2px; }
-  .mit-wochenende .sq { min-width: 14px; }
-  .mit-wochenende .sq.wochenende { max-width: 22px; }
+  .mit-wochenende :is(.sq, .sq-tag) { min-width: 14px; }
+  .mit-wochenende :is(.sq, .sq-tag).wochenende { max-width: 22px; }
   .wochenend-tage { display: flex; gap: inherit; flex: 1 1 auto; max-width: 22px; margin-left: auto; }
-  .wochenend-tage:has(.sq + .sq) { flex-grow: 2; max-width: 46px; }
+  .wochenend-tage:has(> :nth-child(2)) { flex-grow: 2; max-width: 46px; }
   button.sq { padding: 0; border: 0; font: inherit; color: inherit; cursor: pointer; }
   button.sq:hover:not(.starr) { filter: brightness(0.94); }
   button.sq.starr { cursor: default; }
@@ -170,16 +177,20 @@
     .block-zeilen { gap: 4px; }
     .quadrate { gap: 3px; }
     .quadrate > button.wochenwahl .kuerzel.klein { width: 20px; height: 20px; font-size: 0.625rem; margin-right: 0; }
-    .sq { flex: 1 0 44px; min-width: 44px; height: var(--touch); }
-    .mit-wochenende .sq { min-width: 44px; }
-    .mit-wochenende .sq.wochenende { max-width: 44px; }
-    .wochenend-tage, .wochenend-tage:has(.sq + .sq) { flex: none; max-width: none; }
+    .wochenwahl-platz { width: 32px; margin-right: -4px; }
+    :is(.sq, .sq-tag) { flex: 1 0 44px; min-width: 44px; }
+    .sq { height: var(--touch); }
+    .sq-tag { grid-auto-flow: column; justify-content: center; gap: 0.25em; }
+    .sq-tag > :last-child::after { content: "."; }
+    .mit-wochenende :is(.sq, .sq-tag) { min-width: 44px; }
+    .mit-wochenende :is(.sq, .sq-tag).wochenende { max-width: 44px; }
+    .wochenend-tage, .wochenend-tage:has(> :nth-child(2)) { flex: none; max-width: none; }
   }
   @media (max-width: 22.5rem) {  /* bis 360 px: etwas weniger Rand, damit Buchstabe und fünf Quadrate à 44 px in einen Block passen */
     .wochenblock { padding: 4px 3px; }
     .quadrate { gap: 2px; }
     .ueberblick .karte { padding: 4px; }
-    button.wochenwahl { width: 28px; }
+    button.wochenwahl, .wochenwahl-platz { width: 28px; }
   }
   .sq .symbol { width: 13px; height: 13px; stroke-width: 3; }
   .menue-kuerzel { font-size: 0.6875rem; font-weight: 700; line-height: 1; letter-spacing: -0.01em; }
@@ -188,13 +199,56 @@
   .sq.kein { background: transparent; color: var(--muted-ink); box-shadow: none; }
   .sq.nicht_bestellbar { background: transparent; color: var(--muted-ink); box-shadow: inset 0 0 0 1px var(--edge); }
   .sq.vorbei { opacity: 0.55; }
-  .sq.heute::after { content: ""; position: absolute; inset: -3px; border: 2px solid var(--ink); border-radius: 8px; }
-  .sq.gewaehlt { box-shadow: 0 0 0 2px var(--plum); }
-  .sq.bestellt.gewaehlt { box-shadow: 0 0 0 2px var(--berry); }
+  /* Gewählt ist ein Rahmen mit Marke in der Ecke, der Stand darunter bleibt erkennbar. „Heute“ steht im Datum über den Quadraten. */
+  .sq.gewaehlt { box-shadow: inset 0 0 0 2.5px var(--plum); }
+  .sq.bestellt.gewaehlt { box-shadow: inset 0 0 0 2.5px var(--berry); }
+  /* Die Marke steht über dem Kürzel, auch in den schmalen Quadraten am PC (ab 14 px): klein und zur Hälfte außerhalb. */
+  .wahl-marke { position: absolute; top: -5px; right: -4px; z-index: 1; display: grid; place-items: center; width: 11px; height: 11px; border-radius: 50%; background: var(--plum); color: var(--on-plum); }
+  .sq.bestellt > .wahl-marke { background: var(--berry); color: var(--sheet); }
+  .sq .wahl-marke .symbol { width: 8px; height: 8px; stroke-width: 4.5; }
+  @media (max-width: 52rem), (pointer: coarse) {
+    .wahl-marke { top: -3px; right: -3px; width: 18px; height: 18px; }
+    .sq .wahl-marke .symbol { width: 12px; height: 12px; stroke-width: 3.5; }
+  }
   .legende { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
   .legenden-punkt { display: inline-flex; align-items: center; gap: var(--space-2); }
   .legenden-punkt .sq { flex: none; width: 26px; height: 22px; }
   .ueberblick { display: grid; gap: var(--space-2); }
+
+  /* Ohne Detailtafel: Die Übersicht ist die ganze Ansicht. Jede Woche klappt Gerichte, Preise und Hinweise auf. */
+  .wochenliste .wochenbloecke { grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); align-items: start; gap: var(--space-2); }
+  .ueberblick.wochenliste > .karte { padding: 0; border: 0; background: none; }
+  .wochenliste .block-kopfzeile { display: block; }
+  .wochenliste .block-kopf { width: 100%; min-height: var(--touch); flex-direction: row; align-items: center; gap: var(--space-2); }
+  @media (min-width: 52.01rem) and (pointer: fine) {
+    .wochenliste .sq { height: 32px; }
+    .wochenliste .quadrate .wahl-marke { width: 14px; height: 14px; }
+    .wochenliste .quadrate .wahl-marke .symbol { width: 10px; height: 10px; stroke-width: 3.5; }
+  }
+  .block-mehr { display: inline-flex; align-items: center; gap: var(--space-1); margin-left: auto; }
+  .block-mehr .symbol { transition: transform 0.15s; }
+  .block-kopf[aria-expanded="true"] .block-mehr .symbol { transform: rotate(180deg); }
+  .guthabenzeile { display: flex; flex-wrap: wrap; flex-basis: 100%; gap: 0 var(--space-4); }
+  .guthabenzeile strong { color: var(--ink); white-space: nowrap; }
+  .einzelheiten { list-style: none; margin: var(--space-1) 0 0; padding: 0; border-top: 1px solid var(--edge); transition: opacity 0.2s; }
+  @starting-style { .einzelheiten.aufgeklappt:not([hidden]) { opacity: 0; } }
+  .einzelheiten li { display: grid; grid-template-columns: 3.75rem minmax(0, 1fr); gap: var(--space-2); padding: var(--space-2) 2px; line-height: 1.3; font-size: var(--text-s); }
+  .einzelheiten li + li { border-top: 1px solid var(--edge); }
+  .einzelheiten li > div { display: grid; gap: 2px; }
+  .einzelheiten li > strong { justify-self: start; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .einzelheiten .heute { padding: 0 5px; margin-left: -5px; border-radius: 6px; background: var(--ink); color: var(--sheet); }
+  .einzelheiten .vorbei { color: var(--muted-ink); }
+  .einzel-gericht { display: flex; justify-content: space-between; gap: var(--space-2); }
+  .einzel-gericht > :first-child { min-width: 0; overflow-wrap: anywhere; }
+  .einzel-gericht > .muted { flex: none; }
+  .einzel-hinweis { color: var(--alert); }
+  /* Die Leiste bleibt beim Scrollen durch die Wochen am unteren Rand sichtbar, ihr Menü öffnet nach oben. */
+  .wochenansicht { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }  /* kein Raster: Dort bliebe die Leiste in ihrer eigenen Zeile stehen */
+  .aktionen.unten { position: sticky; z-index: 5; bottom: calc(var(--leiste-unten) + var(--space-2)); }
+  .aktionen.unten .auswahlleiste { background: var(--sheet); border-color: var(--field-edge); box-shadow: 0 4px 18px var(--schatten); }
+  .aktionen.unten .auswahlleiste.aktiv { border-color: var(--plum); }
+  .aktionen.unten .aktionsmenue { top: auto; bottom: calc(100% + var(--space-3)); transform-origin: calc(100% - var(--knopf) / 2) calc(100% + var(--space-2)); }
+  .wochenliste :is(button, input, a) { scroll-margin-bottom: calc(var(--leiste-unten) + 3 * var(--touch)); }
 
   .auswahlleiste { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); padding: var(--space-2) var(--space-3); background: var(--paper); border: 1px solid var(--edge); border-radius: var(--radius-s); }
   .auswahlleiste.aktiv { border-color: var(--plum); }
@@ -245,7 +299,7 @@
   .teilknopf > .pfeil { width: var(--knopf); padding: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; border-left-color: color-mix(in srgb, var(--on-plum) 45%, var(--plum)); }
   .teilknopf > .pfeil .symbol { width: 18px; height: 18px; stroke-width: 2.4; transition: transform 0.15s; }
   .teilknopf > .pfeil[aria-expanded="true"] .symbol { transform: rotate(180deg); }
-  @media (prefers-reduced-motion: reduce) { .teilknopf > .pfeil .symbol { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { :is(.teilknopf > .pfeil, .block-mehr) .symbol { transition: none; } }
   .aktionsmenue { position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: 6; min-width: 16rem; display: grid; padding: var(--space-1); background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-s); box-shadow: 0 6px 20px rgb(0 0 0 / 0.18); }
   .aktionsmenue .muted { white-space: pre-line; overflow-wrap: anywhere; }
   .aktionsmenue { width: min(21rem, calc(100vw - 3 * var(--space-4))); max-height: 60vh; overflow-y: auto; }

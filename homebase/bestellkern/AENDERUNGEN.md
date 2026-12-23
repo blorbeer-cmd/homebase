@@ -117,3 +117,17 @@ Ansicht am PC sind unverändert.
 - Die Tafel zeigt je Tag eine Zeile und je Kind ein Feld zum Antippen statt Kästchen mit Text. Ein gewähltes Feld ist gefüllt und nennt „bestellen“ oder
   „abbestellen“. Das Kästchen bleibt für Tastatur und Vorleser erhalten.
 - Die App muss die CSS-Variable `--leiste-unten` angeben (Höhe ihrer festen Leiste am unteren Rand, sonst `0px`).
+
+## 1.6.0
+
+Rückmeldungen des Nutzers vom 23.12.2026 und Fund aus dem Review von homebase PR #73. Nur Oberfläche; die Python-Module sind unverändert.
+
+- Zwölf-Wochen-Übersicht: Über den Quadraten stehen Wochentag und Datum, das heutige Datum ist hervorgehoben (kein zweiter Rahmen am Quadrat mehr).
+  Gewählte Tage haben einen Rahmen und in der Ecke einen Haken (bestellen) oder ein Kreuz (abbestellen), der Stand darunter bleibt sichtbar; die Legende
+  erklärt beides. Die
+  Kreise der Kinder sind kräftig gefüllt, damit sie sich von der angezeigten Woche und vom Stand der Tage abheben.
+- Neue Pflichtangabe `detailtafel` für `einrichten()`. `true` ist die bisherige Ansicht. Mit `false` (nur ohne Menüwahl) entfallen Tafel, Filter und
+  Zeitraum: Es bleibt die Liste der nächsten zwölf Wochen mit Guthaben. Der Kopf einer Woche klappt Gerichte, Preise und Hinweise auf, die Leiste gilt
+  allein für gewählte Tage, und der Abrufknopf liest alle gezeigten Wochen.
+- Der Hinweis auf einen fertigen Auftrag (`#ergebnis-hinweis`) liegt außerhalb der Bestelloberfläche. Die App hält ihn beim Scrollen sichtbar
+  (`position: sticky`), weil die Leiste am Handy von jeder Stelle der Seite aus bestellt.
