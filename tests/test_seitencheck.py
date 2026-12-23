@@ -12,6 +12,7 @@ from homebase.quellen import seitencheck
 from .test_quellen import familie_roh
 
 M = "Tagesessen Kita"
+SONNTAG = date(2026, 12, 6)  # vor der Beispielwoche: alle ihre Tage liegen noch vor uns
 JETZT = datetime(2026, 12, 7, 7, 0, tzinfo=regeln.ZEITZONE)
 SPAETER = JETZT + timedelta(hours=6)
 
@@ -53,10 +54,10 @@ class WochenseiteTests(unittest.TestCase):
         self.assertEqual(seitencheck.wochenseite({"marker": "tdselected", "items": "x"}, M), ["Speiseplan"])
 
     def test_aktionen_muessen_irgendwo_in_der_woche_angeboten_werden(self):
-        self.assertEqual(seitencheck.aktionen({"items": [zelle(aktionen=()), zelle("20261208", aktionen=())]}, M), [seitencheck.AKTIONEN])
-        self.assertEqual(seitencheck.aktionen({"items": [zelle(aktionen=()), zelle("20261208")]}, M), [])  # ein einzelner Tag ohne Knopf ist normal
-        self.assertEqual(seitencheck.aktionen({"items": [zelle(aktionen=(), klassen=("tddisabled",))]}, M), [])  # ganze Woche gesperrt
-        self.assertEqual(seitencheck.aktionen({"items": []}, M), [])
+        self.assertEqual(seitencheck.aktionen({"items": [zelle(aktionen=()), zelle("20261208", aktionen=())]}, M, SONNTAG), [seitencheck.AKTIONEN])
+        self.assertEqual(seitencheck.aktionen({"items": [zelle(aktionen=()), zelle("20261208")]}, M, SONNTAG), [])  # ein einzelner Tag ohne Knopf ist normal
+        self.assertEqual(seitencheck.aktionen({"items": [zelle(aktionen=(), klassen=("tddisabled",))]}, M, SONNTAG), [])  # ganze Woche gesperrt
+        self.assertEqual(seitencheck.aktionen({"items": []}, M, SONNTAG), [])
 
     def test_meldung_beginnt_mit_dem_erkennungswort(self):
         text = seitencheck.meldung(["a", "b"])
@@ -66,9 +67,9 @@ class WochenseiteTests(unittest.TestCase):
         self.assertFalse(seitencheck.ist_seitenfehler({"tage": []}))
 
     def test_aktionen_sichtbar_unterscheidet_gesperrt_von_fehlend(self):
-        self.assertIs(seitencheck.aktionen_sichtbar({"items": [zelle()]}, M), True)
-        self.assertIs(seitencheck.aktionen_sichtbar({"items": [zelle(aktionen=())]}, M), False)
-        self.assertIsNone(seitencheck.aktionen_sichtbar({"items": [zelle(klassen=("tddisabled",))]}, M))
+        self.assertIs(seitencheck.aktionen_sichtbar({"items": [zelle()]}, M, SONNTAG), True)
+        self.assertIs(seitencheck.aktionen_sichtbar({"items": [zelle(aktionen=())]}, M, SONNTAG), False)
+        self.assertIsNone(seitencheck.aktionen_sichtbar({"items": [zelle(klassen=("tddisabled",))]}, M, SONNTAG))
 
 
 class PauseTests(unittest.TestCase):

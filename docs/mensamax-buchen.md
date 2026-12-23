@@ -62,10 +62,12 @@ Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, sti
   unmittelbar vor dem Speichern von „gesendet“).
 - **Seitencheck** (`quellen/seitencheck.py`, aus LunchLoop übernommen, 12/2026): Vor dem Anmelden müssen alle Anmeldefelder da
   sein, danach der Menüpunkt „Essen bestellen / stornieren“, die Wochenanzeige mit lesbarem Datum, die Markierung
-  „= bereits bestellt“, die Menüzeile und lesbare Kennungen der Menüzellen; mindestens eine nicht gesperrte Zelle muss
-  „Bestellen“ oder „Stornieren“ anbieten, schon beim Abruf (eine ganz gesperrte Woche sagt darüber nichts) und beim
-  Bestellen auch nach jedem Klick erneut. Fehlt etwas, meldet homebase
-  „Seite geändert: …“ mit dem fehlenden Teil, sendet im ganzen Lauf nichts mehr (auch für weitere Wochen und Kinder) und
+  „= bereits bestellt“, die Menüzeile und lesbare Kennungen der Menüzellen; mindestens eine nicht gesperrte Zelle nach
+  heute muss „Bestellen“ oder „Stornieren“ anbieten, schon beim Abruf und beim Bestellen auch nach jedem Klick erneut. Vergangene
+  Tage, heute und ganz gesperrte Wochen sagen darüber nichts. Fehlen die Knöpfe in einer Woche, sieht homebase in den anderen Wochen
+  desselben Kindes nach, bis zu zwölf Wochen voraus. Gibt es sie dort, ist nur diese Woche nicht änderbar: Dort wird nichts gesendet,
+  die übrigen Wochen laufen weiter. Fehlt etwas anderes oder fehlen die Knöpfe überall, meldet homebase
+  „Seite geändert (Woche ab …): …“ mit dem fehlenden Teil, sendet im ganzen Lauf nichts mehr (auch für weitere Wochen und Kinder) und
   pausiert die Automatik (Abschnitt 7).
 - Nur eine **bekannte Einzelfrage** wird bestätigt (Positivliste, `DIALOG_WOERTER` in `mensamax.py`): höchstens ein
   Dialog je Klick, genau ein Aktionswort der gewählten Art, sonst nur erlaubte Wörter. Keine Mengen („10 Essen“),
@@ -232,8 +234,9 @@ gewechselt, oder MensaMax zeigt ihn inzwischen als bestellt), steht er als „St
 die Pause im Datenordner. Solange sie gilt, bestellt die Automatik nichts: Jeder Versuch liest die Zielwoche neu und zählt als
 Fehlversuch; beim letzten Versuch stehen alle Tage als „Stand unbekannt“ mit dem Grund „Automatik pausiert“ im Ergebnis. Die
 Pause endet von selbst mit der nächsten lesbaren Woche; fehlten die Knöpfe „Bestellen“/„Stornieren“, erst wenn sie wieder
-irgendwo angeboten werden. Netz- oder Kennwortfehler ändern die Pause nicht. Bestellen von Hand bleibt möglich, stoppt aber
-an derselben Prüfung.
+irgendwo angeboten werden. Der geplante Abruf liest nur die laufende und die nächste Woche. Sind dort alle Tage gesperrt, vergangen
+oder ohne Ausgabe, endet die Pause erst mit einem Abruf, der weiter reicht (bei „MensaMax abrufen“ einen längeren Zeitraum wählen).
+Netz- oder Kennwortfehler ändern die Pause nicht. Auch Bestellen und Abbestellen von Hand sind während der Pause gesperrt; homebase nennt den Grund und sendet nichts.
 
 **Bestandsvergleich:** Jeder gespeicherte Abruf wird mit dem letzten Stand desselben Kontos verglichen. Ein Hinweis entsteht,
 wenn ein bestelltes Essen nicht mehr bestellt ist (ohne Abbestellung durch homebase seit dem letzten Abruf), eine ganze Woche
