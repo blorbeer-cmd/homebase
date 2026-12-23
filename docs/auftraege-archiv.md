@@ -2,6 +2,13 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Farbe und Foto je Kind einstellen (Bestellkern 1.7.0), erledigt (PR #75)
+
+**23.12.2026** · Entscheidung des Nutzers: Die Kinder sollen sich in der Essen-Ansicht leichter unterscheiden lassen. Eltern stellen je Kind eine Farbe und
+ein Foto unter Profil → Familie ein. Fotos liegen nur im Datenordner auf dem eigenen Server, auch das Küchentablet zeigt sie, ändern können sie nur Eltern.
+Prüfung, Zeichen und Felder kommen aus dem gemeinsamen Bestellkern (LunchLoop PR #51), homebase übernimmt `kern-v1.7.0` als byte-gleiche Kopie. Sichtbar ist
+beides nur mit `HOMEBASE_ESSEN_NEU`. Kein Eingriff in den Bestellweg. Nur Simulator und erfundene Daten und Bilder, kein Merge durch Claude.
+
 ## Nur noch die Wochenliste in der Essen-Ansicht (Bestellkern 1.6.0), erledigt (PR #74)
 
 **23.12.2026** · Entscheidung des Nutzers nach dem Ausprobieren am Handy: Weil homebase keine Menüwahl hat, ersetzt die Zwölf-Wochen-Übersicht die

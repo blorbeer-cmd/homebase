@@ -29,7 +29,7 @@ Beim Start ruft sie einmal `einrichten({...})` auf. Fehlt eine Angabe oder ist e
 | `leer` | Text, solange kein Kind eingerichtet ist | Verweis auf „Kinder“ |
 | `spaeter` | wo ein noch offener Ausgang später steht | „LunchLoop später unter „Meldungen“ ansehen“ |
 | `menuewahl` | Menü je Tag wählbar? | `true` (homebase: `false`) |
-| `detailtafel` | Tafel mit wählbarem Zeitraum und Filtern über der Zwölf-Wochen-Übersicht? `menuewahl: true` braucht sie | `true` (homebase: `false`) |
+| `detailtafel` | Tafel über der Zwölf-Wochen-Übersicht (statt nur einer Wochenliste)? `menuewahl: true` braucht sie | `true` (homebase: `false`) |
 | `api(methode, pfad, inhalt)` | Anfrage an den Dienst, liefert `{ok, status, daten}` und wirft nie; `status` 0 heißt „keine eindeutige Antwort“, bei Fehlern steht der Text in `daten.fehler` | `fetch("/api/" + pfad)` |
 | `statusLaden()` | holt den Stand der App, gibt ihn an `statusUebernehmen()` und liefert, ob das gelang | `GET status` |
 | `neuLaden()` | baut die sichtbare Ansicht neu auf | Router |
@@ -48,9 +48,12 @@ Deshalb muss das Versprechen von `neuLaden()` erst enden, wenn die Ansicht aufge
 bestelltes Menü und die Kürzel in der Übersicht werden trotzdem angezeigt. Der Server der App muss ein Menü je Tag zusätzlich selbst ablehnen
 (`MENUEWAHL = False` in der Steuerung des Bestellkerns).
 
-**Ohne Detailtafel** (`detailtafel: false`) zeigt die Ansicht nur die Liste der nächsten zwölf Wochen. Der Kopf einer Woche klappt Gerichte, Preise und
-Hinweise auf (`zustand.offeneWochen`, Montage). Einen gewählten Zeitraum und Filter gibt es nicht: Die Leiste gilt allein für gewählte Tage, der
-Abrufknopf liest alle gezeigten Wochen. Zu einer Woche hinter den nächsten zwölf springt die App mit `zustand.fensterVon` (Montag) vor `neuLaden()`.
+**Ohne Detailtafel** (`detailtafel: false`) bleiben Zeitraum, Kalender, Pfeile, Kinder und Wochentage wie in der Tafel; „Heute“ schwebt über der
+Leiste, sobald die aktuelle Woche nicht zu sehen ist. Darunter stehen statt
+Tafel und Übersicht nur die Wochen des Zeitraums (Vorgabe: vier) als Liste. Der Kopf einer Woche klappt Gerichte, Preise und Hinweise auf
+(`zustand.offeneWochen`, Montage). Die Leiste meint ohne Haken die offenen Tage des Zeitraums, mit Haken nur die gewählten; was Kinder, Wochentage oder
+eigener Zeitraum ausschließen, ist blass. Zu einer anderen Woche springt die App mit `zustand.von` (Montag) und bei Bedarf `zustand.spanne` (Wochen, höchstens
+12) und `zustand.eigen = null`, `zustand.fensterVon = null` vor `neuLaden()`.
 
 **Planhinweis:** Liefert die App an einem Tag der Übersicht das Feld `planhinweis` (Text), steht er in der Zelle des Kindes (ohne Detailtafel in den
 aufgeklappten Einzelheiten der Woche, mit dem Namen des Kindes). Hat an

@@ -5,16 +5,17 @@ import {abschluesseZeigen} from "./ergebnis.js";
 import {fokusMerken, fokusZurueck} from "./fenster.js";
 import {$, el, euro, montagVon, statusSetzen, symbol} from "./grund.js";
 import {guthabenStand, guthabenText} from "./guthaben.js";
+import {heuteBeobachten} from "./heute.js";
 import {auswahlAktualisieren, auswahlLeiste} from "./leiste.js";
 import {gerichteJeKind, wochenKarte, wochenZaehlung, zelleBedienbar} from "./tafel.js";
 import {bestelltesMenue, kindAktiv, menueWaehlbar, preiseMerken, statusEff, tagAnzeige, tageImBereich, tagSichtbar, uebersichtNormalisieren, waehlbar} from "./tage.js";
 import {aufgabenListe, blockTage, einzelheitenZeigen, guthabenZahl, quadratSetzen, uebersichtLeiste, uebersichtMenues, wochenblockName, wochenwahlSetzen} from "./uebersicht.js";
-import {bereichBis, listeFestlegen, UEBERSICHT_WOCHEN, uebersichtPfad} from "./zeitraum.js";
+import {bereichBis, gezeigteWochen, UEBERSICHT_WOCHEN, uebersichtPfad, zeitraumFestlegen} from "./zeitraum.js";
 import {app, heuteIso, zustand} from "./zustand.js";
 
 /* Oben der gewählte Zeitraum als Tafel mit der Aktionsleiste, darunter die Zwölf-Wochen-Übersicht. Die Leiste bestellt oder bestellt ab, was angehakt ist;
-   ohne Haken meint sie die offenen bzw. bestellten Tage des Zeitraums. Beides öffnet zuerst die Vorschau. Ohne Detailtafel (app.detailtafel) steht nur die
-   Übersicht da, und die Leiste gilt allein für gewählte Tage. */
+   ohne Haken meint sie die offenen bzw. bestellten Tage des Zeitraums. Beides öffnet zuerst die Vorschau. Ohne Detailtafel (app.detailtafel) steht statt
+   Tafel und Übersicht eine Liste der Wochen des Zeitraums da; bedient wird sie genauso. */
 export async function ansicht(ziel) {
   // Ohne gültigen Stand der App ist das heutige Datum unbekannt: erst laden; gelingt das nicht, eine Meldung statt einer Tafel zeigen.
   if (!standGueltig()) await app.statusLaden();
@@ -23,7 +24,7 @@ export async function ansicht(ziel) {
     return;
   }
   const nr = ++zustand.zeilenNr;  // gemeinsame Nummerierung mit statusZeilenAktualisieren: nur die jüngste Antwort zählt
-  if (app.detailtafel) zustand.von = zustand.von ? montagVon(zustand.von) : montagVon(heuteIso()); else listeFestlegen();
+  zeitraumFestlegen();
   const r = await app.api("GET", uebersichtPfad());
   if (nr !== zustand.zeilenNr) return ansicht(ziel);  // eine jüngere Abfrage hat begonnen: neu lesen statt Älteres zu zeigen
   const wechsel = zustand.laedt;  // ein anderer Zeitraum ersetzt die Tafel immer
@@ -34,7 +35,7 @@ export async function ansicht(ziel) {
     return;
   }
   if (!r.ok) {
-    if (r.status === 400) { zustand.von = null; zustand.fensterVon = null; zustand.spanne = 1; zustand.wochen = UEBERSICHT_WOCHEN; zustand.eigen = null; }  // ein abgelehnter Start bleibt nicht gespeichert
+    if (r.status === 400) { zustand.von = null; zustand.fensterVon = null; zustand.spanne = null; zustand.wochen = UEBERSICHT_WOCHEN; zustand.eigen = null; }  // ein abgelehnter Start bleibt nicht gespeichert
     ziel.replaceChildren(el("p", {klasse: "meldung schlecht"}, r.daten.fehler), erneutLaden());
     return;
   }
@@ -54,8 +55,9 @@ export async function ansicht(ziel) {
   }
   const fokus = ziel.contains(document.activeElement) ? fokusMerken() : null;
   ziel.replaceChildren(kopf, aufgabenListe(u), ...(app.detailtafel ? [wochenKarte(u.kinder, zustand.von), uebersichtLeiste(u, zustand.von)]
-    : [el("div", {klasse: "wochenansicht"}, uebersichtLeiste(u, null), el("div", {klasse: "aktionen unten"}, auswahlLeiste(u.kinder)))]));
+    : [el("div", {klasse: "wochenansicht"}, wochenKarte(u.kinder, zustand.von), uebersichtLeiste(u, zustand.von), el("div", {klasse: "aktionen unten"}, auswahlLeiste(u.kinder)))]));
   auswahlAktualisieren();
+  if (!app.detailtafel) heuteBeobachten();
   fokusZurueck(fokus);  // das fokussierte Element wurde ersetzt, z. B. der Auslöser eines eben geschlossenen Fensters
   if (document.body.classList.contains("ohneverbindung")) zeilenUnbekannt();  // Fehlerbanner aktiv: nie „Nicht bestellt“ aufbauen
 }
@@ -86,7 +88,7 @@ export function zeilenUnbekannt() {
 
 /* Statuszeilen an Ort und Stelle aktualisieren (Eingaben, Fokus und offene Formulare bleiben unberührt). */
 export async function statusZeilenAktualisieren() {
-  if (!app.detailtafel) listeFestlegen();  // eine neue Woche hat begonnen: die Liste beginnt dann mit ihr
+  if (!app.detailtafel) zeitraumFestlegen();  // eine neue Woche hat begonnen: die Liste geht mit
   const nr = ++zustand.zeilenNr;
   const r = await app.api("GET", uebersichtPfad());
   if (nr !== zustand.zeilenNr) return true;  // eine neuere Abfrage läuft oder ist fertig: diese späte Antwort wird verworfen
@@ -97,7 +99,7 @@ export async function statusZeilenAktualisieren() {
   if ([...document.querySelectorAll("[data-guthaben]")].some((e) => !bekannt.has(e.dataset.guthaben)) || (zustand.kinder || []).some((k) => !bekannt.has(k.id))) abweichung = true;
   if (r.daten.kinder.length && !document.querySelector(".ueberblick")) abweichung = true;  // erstes Kind in der leeren Ansicht
   if (document.querySelector(".ueberblick") && r.daten.kinder.some((k) => !(zustand.kinder || []).some((x) => x.id === k.id))) abweichung = true;  // neues Kind (Vergleich mit den gezeigten Kindern, nicht mit der Tabelle: ein leerer Filter hat keinen Kopf)
-  if (document.querySelectorAll("[data-montag]").length !== r.daten.wochen || (r.daten.wochen && !document.querySelector(`[data-montag="${r.daten.von}"]`))) abweichung = true;  // anderes Fenster
+  if ([...document.querySelectorAll("[data-montag]")].map((b) => b.dataset.montag).join() !== gezeigteWochen(r.daten).join()) abweichung = true;  // anderes Fenster
   if ([...document.querySelectorAll("[data-montag]")].some((b) => b.dataset.tage !== blockTage(r.daten.kinder, b.dataset.montag).join("|"))) abweichung = true;  // ein Betreuungstag am Wochenende kam dazu oder fiel weg, auch außerhalb des angezeigten Zeitraums
   { const leiste = document.querySelector(".wochenbloecke"); if (leiste && leiste.dataset.menues !== uebersichtMenues(r.daten).join("|")) abweichung = true;  // ein neues bestelltes Menü braucht einen Eintrag in der Legende
     if (leiste && leiste.dataset.heute !== heuteIso()) abweichung = true; }  // nach Mitternacht ist ein anderes Datum hervorgehoben

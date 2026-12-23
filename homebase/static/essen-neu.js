@@ -2,10 +2,12 @@
    Übersetzung der API-Pfade, der Stand für die Kopfzeile, Rücksprünge und die Vorauswahl nach einer Ausnahme. Wochenliste, Auswahl, Vorschau und Ergebnis
    gehören der gemeinsamen Oberfläche und werden in LunchLoop geändert (docs/bestellkern-abgleich.md). Entschieden wird immer auf dem Server. */
 import { $, ansicht, ansichtAbgleichen, ansichtAufgebaut, datumKurz, einrichten, el, fensterOeffnen, statusUebernehmen, zustand } from "./bestellung/index.js";
+import { KUERZEL_TAG } from "./bestellung/grund.js";
 import { waehlbar } from "./bestellung/tage.js";
+import { grundspanne } from "./bestellung/zeitraum.js";
 
 const ABGLEICH_MS = 30 * 1000;
-const WOCHEN = 12;  // so viele Wochen zeigt die Liste
+const WOCHEN = 12;  // so viele Wochen kann die Liste zeigen
 const RUECKSPRUNG = { heute: "‹ Zurück zu Heute", tag: "‹ Zurück zum Tag", woche: "‹ Zurück zur Woche" };
 
 let homebase = null;       // Anbindung an app.js: api, Datumshilfen und Meldungen (starten)
@@ -16,6 +18,7 @@ let statusLauf = null;
 let zeigenNr = 0;
 let umbauen = false;       // Buchen wurde auf dem Server ein- oder ausgeschaltet: Die Ansicht wird neu aufgebaut, sobald kein Fenster offen ist
 let pruefung = null;       // laufende Prüfung nach einer Ausnahme: {v, von, bis, gezeigt}; ihr Hinweis folgt Stand und Auswahl (pruefungZeigen)
+let vorherigeWahl = null;  // Zeitraum und Filter vor einer Prüfung nach einer Ausnahme (wahlMerken)
 
 /* Einmal je Seitenaufruf. */
 export function starten(anbindung) {
@@ -120,7 +123,7 @@ function nurLesenSetzen(an) {
   nurAnzeigen();
 }
 
-/* Ohne eingeschaltetes Buchen sind Tagesquadrate und Wochenwahl der Zwölf-Wochen-Übersicht reine Anzeige statt Knöpfe. Die gemeinsame Oberfläche baut sie
+/* Ohne eingeschaltetes Buchen sind Tagesquadrate und Wochenwahl der Wochenliste reine Anzeige statt Knöpfe. Die gemeinsame Oberfläche baut sie
    selbst neu auf, deshalb läuft das nach jeder Änderung in der Ansicht (MutationObserver in zeigen). Der Kopf einer Woche klappt weiter
    Gerichte und Preise auf. */
 function nurAnzeigen() {
@@ -192,6 +195,7 @@ export async function zeigen(inhalt, { datum, kind, zurueck, vorhaben }) {
   }
   $("#essen-neu").inert = false;  // eine überholte Vorauswahl (vorhabenAnwenden) sperrt nichts mehr
   pruefung = null;
+  if (!vorhaben) wahlZurueck();
   const herkunft = datum && Object.hasOwn(RUECKSPRUNG, zurueck || "") ? zurueck : null;
   $(".essen-neu-kopf").replaceChildren(...[
     herkunft && el("a", { klasse: "nav-btn ghost", id: "essen-zurueck", href: homebase.ruecksprung(herkunft, datum) }, RUECKSPRUNG[herkunft]),
@@ -203,7 +207,7 @@ export async function zeigen(inhalt, { datum, kind, zurueck, vorhaben }) {
   }
   if (!aktuell()) return;
   if (!vorhaben) springen(datum || zustand.status.jetzt.slice(0, 10));
-  if (herkunft && !vorhaben) zustand.offeneWochen.add(homebase.montagVon(datum));
+  if (herkunft && !vorhaben) { zustand.offeneWochen.add(homebase.montagVon(datum)); einblenden(kind, datum); }
   await neuLaden();
   if (!aktuell()) return;
   if (vorhaben) await vorhabenPruefen(vorhaben, aktuell);
@@ -211,16 +215,45 @@ export async function zeigen(inhalt, { datum, kind, zurueck, vorhaben }) {
   else if (datum) wocheZeigen(datum);
 }
 
-/* Die Liste beginnt mit dieser Woche. Liegt ein Tag (oder das Ende eines Zeitraums) dahinter, beginnt sie mit der Woche des ersten Tages. */
-function springen(von, bis = von) {
-  const start = homebase.montagVon(zustand.status.jetzt.slice(0, 10)), montag = homebase.montagVon(von);
-  zustand.fensterVon = bis > homebase.plusTage(start, 7 * WOCHEN - 1) && montag > start ? montag : null;
+/* Zeigt der gewählte Zeitraum den Tag schon, bleibt er. Sonst beginnt die Liste mit der laufenden Woche, wenn der Tag dort hineinpasst, und erst danach mit
+   der Woche des Tages. Die Zahl der Wochen bleibt. Eine Auswahl an anderen Tagen steht in der Leiste als „außerhalb“. */
+function springen(datum) {
+  const start = homebase.montagVon(zustand.status.jetzt.slice(0, 10)), montag = homebase.montagVon(datum);
+  const ende = (von) => homebase.plusTage(von, 7 * zustand.spanne - 1);
+  zustand.spanne ||= grundspanne();
+  const von = zustand.eigen?.von || zustand.von, bis = zustand.eigen?.bis || (zustand.von && ende(zustand.von));
+  if (von && von <= datum && datum <= bis) return;
+  Object.assign(zustand, { von: montag > start && datum > ende(start) ? montag : start, eigen: null, fensterVon: null, wochen: WOCHEN });
 }
 
-/* Gemeinsames Datum (DESIGN.md): Die Liste beginnt mit der laufenden Woche. Gehört das Datum aus der Adresse zu einer späteren, kommt diese in Sicht. */
+/* Der Tag und das Kind, von denen aus die Ansicht geöffnet wurde, sind immer wählbar, auch wenn ihr Wochentag oder das Kind vorher abgewählt war. Andere
+   Filter bleiben. */
+function einblenden(kind, datum) {
+  zustand.wochentageAus.delete(KUERZEL_TAG[new Date(datum + "T12:00:00").getDay()]);
+  if (kind) zustand.kinderAus.delete(kind);
+}
+
+/* Eine Prüfung nach einer Ausnahme zeigt nur deren Tage und Kinder: Ohne Auswahl gilt die Aktionsleiste für alle offenen Tage der Ansicht und böte sonst
+   Essen an, um das es gerade nicht geht. Beim nächsten gewöhnlichen Öffnen gelten Zeitraum und Filter wie davor. */
+function wahlMerken() {
+  const { von, spanne, eigen, fensterVon, kinderAus, wochentageAus } = zustand;
+  vorherigeWahl ||= { von, spanne, eigen, fensterVon, kinderAus: new Set(kinderAus), wochentageAus: new Set(wochentageAus) };
+}
+function wahlZurueck() {
+  if (vorherigeWahl) Object.assign(zustand, vorherigeWahl);
+  vorherigeWahl = null;
+}
+/* Liefert, ob sich etwas geändert hat. */
+function nurKinder(ids) {
+  const andere = (zustand.uebersicht?.kinder || []).filter((k) => !ids.includes(k.id) && !zustand.kinderAus.has(k.id));
+  for (const k of andere) zustand.kinderAus.add(k.id);
+  return andere.length > 0;
+}
+
+/* Gemeinsames Datum (DESIGN.md): Steht die Woche des Datums aus der Adresse weiter unten in der Liste, kommt sie in Sicht. */
 function wocheZeigen(datum) {
   const montag = homebase.montagVon(datum);
-  if (montag <= homebase.montagVon(zustand.status.jetzt.slice(0, 10))) return;
+  if (montag <= zustand.von) return;
   document.querySelector(`#essen-neu [data-montag="${montag}"]`)?.closest(".wochenblock").scrollIntoView({ block: "center" });
 }
 
@@ -345,15 +378,21 @@ async function vorhabenLaden(v, aktuell) {
   const heute = zustand.status.jetzt.slice(0, 10);
   const von = v.von < heute ? heute : v.von;
   if (v.bis < heute) { springen(heute); await neuLaden(); melden("Die Ausnahme liegt in der Vergangenheit. Es gibt nichts mehr zu ändern."); return false; }
-  springen(von, v.bis);
-  const letzter = homebase.plusTage(zustand.fensterVon || homebase.montagVon(heute), 7 * WOCHEN - 1);
+  const montag = homebase.montagVon(von), letzter = homebase.plusTage(montag, 7 * WOCHEN - 1);
   const bis = v.bis > letzter ? letzter : v.bis;
-  zustand.aktionModus = null;
+  const spanne = Math.round((Date.parse(homebase.montagVon(bis)) - Date.parse(montag)) / (7 * 86400000)) + 1;
+  wahlMerken();
+  Object.assign(zustand, { von: montag, eigen: { von, bis }, spanne, fensterVon: null, wochen: WOCHEN, aktionModus: null });
+  zustand.wochentageAus.clear();
+  zustand.kinderAus.clear();
+  nurKinder(v.kinder);
   // Nur ein eben geladener, vollständiger Stand erlaubt eine Aussage. Nach einem Fehler bleibt in zustand.uebersicht der alte Stand oder nichts.
-  const vorher = zustand.uebersicht;
-  await neuLaden();
-  if (!aktuell()) return false;
-  if (zustand.uebersicht === vorher || !pruefungsTage({ v, von, bis })) { vorhabenUnbekannt(v); return false; }
+  do {
+    const vorher = zustand.uebersicht;
+    await neuLaden();
+    if (!aktuell()) return false;
+    if (zustand.uebersicht === vorher || !pruefungsTage({ v, von, bis })) { vorhabenUnbekannt(v); return false; }
+  } while (nurKinder(v.kinder));  // beim ersten Laden sind die anderen Kinder erst danach bekannt
   const quadrate = pruefungsTage({ v, von, bis }).filter((t) => t.status === passend(v) && t.waehlbar)
     .map((t) => document.querySelector(`#essen-neu button[data-quadrat="${CSS.escape(t.schluessel)}"][aria-pressed="false"]`)).filter(Boolean);
   if (quadrate.length) zustand.aktionModus = v.aktion;  // ohne angehakten Tag bleibt die Leiste beim Üblichen und bietet nie von selbst das Abbestellen an
@@ -387,6 +426,7 @@ export function zuruecksetzen() {
   zeigenNr++;
   umbauen = false;
   pruefung = null;
+  vorherigeWahl = null;
   document.body.classList.remove("ohneverbindung");
   $("#ergebnis-hinweis")?.remove();
   // Erst schließen (innere Rückfragen zuerst), dann leeren: Ein leerer, noch offener Dialog würde die ganze Seite sperren.

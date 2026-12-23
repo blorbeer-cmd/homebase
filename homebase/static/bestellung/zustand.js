@@ -9,7 +9,7 @@ export const app = {
   leer: "",             // Text, solange kein Kind eingerichtet ist
   spaeter: "",          // wo ein noch offener Ausgang später steht („LunchLoop später unter „Meldungen“ ansehen“)
   menuewahl: null,      // true: Menü je Tag wählbar; false: bestellt wird immer das Standardmenü, bestellte Menüs werden nur angezeigt
-  detailtafel: null,    // true: Tafel eines wählbaren Zeitraums über der Übersicht; false: nur die Zwölf-Wochen-Liste, Einzelheiten je Woche zum Aufklappen
+  detailtafel: null,    // true: Tafel eines wählbaren Zeitraums über der Übersicht; false: statt Tafel und Übersicht eine Liste der Wochen des Zeitraums, Einzelheiten zum Aufklappen
   api: null,            // async (methode, pfad, inhalt) => {ok, status, daten}; status 0 = keine eindeutige Antwort. Wirft nie. Pfade: README.md
   statusLaden: null,    // async () => ok; holt den Stand der App und gibt ihn mit statusUebernehmen weiter
   neuLaden: null,       // async () => baut die gerade sichtbare Ansicht der App neu auf
@@ -31,7 +31,8 @@ export const zustand = {
   auswahlKonto: {},          // MensaMax-Konto je Kind beim Ankreuzen
   menueTag: {},              // gewähltes Menü je Tag (nur mit Menüwahl)
   menueVerfallen: {},        // Hinweise zu Menüs, die es nicht mehr gibt
-  von: null, spanne: 1, eigen: null,          // angezeigter Zeitraum: Montag, Wochen, eigener Zeitraum aus dem Kalender
+  von: null, spanne: null, eigen: null,       // angezeigter Zeitraum: Montag, Wochen (Vorgabe: grundspanne), eigener Zeitraum aus dem Kalender
+  laufendeWoche: null,                        // Montag der laufenden Woche beim letzten Laden
   wochen: 12, fensterVon: null,               // geladenes Fenster der Übersicht
   kinderAus: new Set(), wochentageAus: new Set(),  // abgewählte Kinder und Wochentage
   offeneWochen: new Set(),                    // Montage der aufgeklappten Wochen (nur ohne Detailtafel)

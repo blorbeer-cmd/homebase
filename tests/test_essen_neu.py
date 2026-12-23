@@ -12,6 +12,7 @@ import copy
 import io
 import json
 import os
+import re
 import struct
 import unittest
 import urllib.request
@@ -287,7 +288,7 @@ class OberflaecheEssenNeu(EssenNeu):
         seite.get_by_role("heading", name="Heute").wait_for()
 
     def zelle(self, seite, kind, tag):
-        """Das Quadrat eines Kindes und Tages in der Liste der nächsten zwölf Wochen."""
+        """Das Quadrat eines Kindes und Tages in der Wochenliste."""
         return seite.locator(f'#essen-neu [data-quadrat="{kind}|{tag.isoformat()}"]')
 
     def aufklappen(self, seite, montag):
@@ -319,7 +320,7 @@ class OberflaecheEssenNeu(EssenNeu):
                     self.zelle(seite, kind, tag).click()
                 breite = seite.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
                 self.assertLessEqual(breite, 0)  # kein waagerechtes Scrollen
-                self.assertEqual(seite.locator("#essen-neu .menue-chip, #essen-neu #wochenkarte").count(), 0)  # keine Menüwahl, keine Detailtafel
+                self.assertEqual(seite.locator("#essen-neu [data-menue-wahl], #essen-neu [data-zeile]").count(), 0)  # keine Menüwahl, keine Detailtafel
                 seite.locator("#aktion").click()
                 seite.locator("#fenster").get_by_role("button", name="2 Essen bestellen").click()
                 seite.locator("#fenster").get_by_role("heading", name="Ergebnis").wait_for()
@@ -754,6 +755,38 @@ class OberflaecheEssenNeu(EssenNeu):
                 ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
                 self.zelle(seite, "ben", MONTAG).wait_for()
                 self.assertNotIn("abbestellen", seite.locator("#aktion").inner_text())
+                self.assertEqual(seite.locator("#essen-neu [data-montag]").count(), 4)  # Zeitraum wie vor der Prüfung
+
+    def test_offene_tage_des_zeitraums_ohne_einzelne_haken(self):
+        # Rückmeldung des Nutzers vom 23.12.2026: Mehrere Wochen waren nur Tag für Tag wählbar. Ohne Haken gelten alle offenen Tage der gezeigten Wochen.
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+        self.zelle(seite, "anna", MONTAG).wait_for()
+        def bestellbar():
+            return int(re.search(r"\d+", seite.locator("#aktion").inner_text()).group())
+        vier = bestellbar()
+        seite.locator("#filter-umschalten").click()
+        # Das Feld liegt über der Liste und bleibt über Navigation und Leiste bedienbar.
+        self.assertTrue(seite.evaluate("""() => { const r = document.querySelector('#zeitraum-wahl').getBoundingClientRect();
+            return document.elementFromPoint(r.left + 20, r.top + r.height / 2).closest('#filterfeld') !== null; }"""))
+        seite.locator('#zeitraum-wahl .chip:has(input[value="2"])').click()
+        seite.wait_for_function("() => document.querySelectorAll('#essen-neu [data-montag]').length === 2")
+        self.assertGreater(bestellbar(), 0)
+        self.assertLess(bestellbar(), vier)
+        # Der gewählte Zeitraum bleibt beim nächsten Öffnen.
+        ansicht_oeffnen(seite, f"#/woche/{MONTAG}")
+        ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+        self.zelle(seite, "anna", MONTAG).wait_for()
+        self.assertEqual(seite.locator("#essen-neu [data-montag]").count(), 2)
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_ohne_buchen_bleibt_heute_erreichbar(self):
+        self.zustand.buchen = False
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG + timedelta(weeks=6)}")
+        seite.locator("#heute-sprung").click()
+        self.zelle(seite, "anna", MONTAG).wait_for()
+        self.assertFalse(seite.locator("#aktion").is_visible())
 
     def test_andere_anmeldung_sieht_keine_auswahl_der_vorigen(self):
         seite = self.seite()
@@ -1005,8 +1038,9 @@ class OberflaecheEssenNeu(EssenNeu):
 
     def test_gemeinsames_datum_fuehrt_zur_gewaehlten_woche(self):
         # Review PR #74: Tag öffnen, dann „Organisieren“: Die Liste begann oben, die Woche des Datums lag weit darunter.
+        # Seit Kern 1.8.0 zeigt die Liste vier Wochen; eine spätere Woche steht dann oben.
         seite, fern = self.seite(HANDY, person="mama"), MONTAG + timedelta(weeks=6)
-        for datum, oben in ((fern, False), (DONNERSTAG - timedelta(weeks=1), True)):
+        for datum, oben in ((MONTAG + timedelta(weeks=2), False), (fern, True), (DONNERSTAG - timedelta(weeks=1), True)):
             with self.subTest(datum=datum):
                 ansicht_oeffnen(seite, f"#/tag/{datum}")
                 seite.locator("[data-nav=organisieren]:visible").first.click()
@@ -1037,14 +1071,14 @@ class OberflaecheEssenNeu(EssenNeu):
                                 arg=woche.get_attribute("id"), timeout=5000)
 
     def test_ausnahme_hinter_den_naechsten_zwoelf_wochen(self):
-        # Die Liste beginnt dann mit der Woche der Ausnahme; „Ab heute“ und das nächste gewöhnliche Öffnen führen zurück.
+        # Die Liste beginnt dann mit der Woche der Ausnahme; „Heute“ führt zurück.
         seite = self.seite(HANDY)
         erste = seite.locator("#essen-neu [data-montag]").first
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
         seite.evaluate("() => essenZeitraumOeffnen('abbestellen', ['anna'], '2027-03-16', '2027-03-16')")
         seite.locator("#essen-neu-hinweis").get_by_text("Kein Tag angehakt.", exact=False).wait_for()
         self.assertEqual(erste.get_attribute("data-montag"), "2027-03-15")
-        seite.locator("#ab-heute").click()
+        seite.locator("#heute-sprung").click()
         seite.locator(f'#essen-neu [data-montag="{MO}"]').wait_for()
         self.assertEqual(erste.get_attribute("data-montag"), MO.isoformat())
 

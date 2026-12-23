@@ -25,7 +25,8 @@
 .mehrere-tage a { display: inline-flex; align-items: center; min-height: var(--touch); font-weight: 600; }
 
 /* Ohne eingeschaltetes Buchen gibt es nichts anzuhaken und keine Aktion (der Server lehnt sie ohnehin ab). */
-#essen-neu.nur-lesen :is(.aktionen, .aufgabe-knoepfe) { display: none; }
+#essen-neu.nur-lesen :is(.auswahlleiste > :not(.heute-sprung), .aufgabe-knoepfe) { display: none; }
+#essen-neu.nur-lesen .auswahlleiste { min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; }  /* von der Leiste bleibt „Heute“ */
 
 /* Der Tag, von dem aus die Ansicht geöffnet wurde: kurz hervorgehoben, nur mit Farbe, ohne Bewegung. */
 #essen-neu :is(.sq, [data-einzelheit]) { transition: background-color 0.6s; }
