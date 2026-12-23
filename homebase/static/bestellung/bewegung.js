@@ -13,13 +13,17 @@ const WELLE_ABSTAND = 35, WELLE_TAG = 300, WELLE_GESAMT = 500;  // Millisekunden
 /* Vor dem Umschalten aufrufen: merkt sich das bisherige Aussehen der Knoten. Die Rückgabe danach aufrufen, dann läuft die Welle nach Datum durch. */
 export function welleVorbereiten(knoten) {
   if (ruhig()) return () => {};
-  const alt = knoten.map((k) => { const s = getComputedStyle(k); return {k, tag: (k.dataset.quadrat || k.dataset.zeile).split("|").reverse().join("|"), boxShadow: s.boxShadow, backgroundColor: s.backgroundColor}; });
+  const handy = matchMedia("(max-width: 560px)").matches;  // dort ist in der Tafel das Feld gefüllt, nicht die Zelle (bestellung.css)
+  const alt = knoten.map((k) => {
+    const flaeche = (handy && k.dataset.zeile && k.querySelector(".status")) || k, s = getComputedStyle(flaeche);
+    return {k, flaeche, tag: (k.dataset.quadrat || k.dataset.zeile).split("|").reverse().join("|"), boxShadow: s.boxShadow, backgroundColor: s.backgroundColor, color: s.color};
+  });
   return () => {
     const tage = [...new Set(alt.map((a) => a.tag))].sort();
     const abstand = Math.min(WELLE_ABSTAND, (WELLE_GESAMT - WELLE_TAG) / Math.max(1, tage.length - 1));
-    for (const {k, tag, boxShadow, backgroundColor} of alt) {
+    for (const {k, flaeche, tag, boxShadow, backgroundColor, color} of alt) {
       const zeit = {duration: WELLE_TAG, delay: tage.indexOf(tag) * abstand, fill: "backwards", easing: "ease-out"};
-      k.animate([{boxShadow, backgroundColor}, {}], {...zeit, duration: 160});
+      flaeche.animate([{boxShadow, backgroundColor, color}, {}], {...zeit, duration: 160});
       if (k.dataset.quadrat) k.animate([{transform: "scale(0.72)"}, {transform: "scale(1.14)", offset: 0.55}, {transform: "none"}], zeit);
     }
   };

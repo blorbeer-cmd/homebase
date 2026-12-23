@@ -6,7 +6,7 @@ import {fokusMerken, fokusZurueck} from "./fenster.js";
 import {$, el, euro, montagVon, statusSetzen, symbol} from "./grund.js";
 import {guthabenStand, guthabenText} from "./guthaben.js";
 import {auswahlAktualisieren} from "./leiste.js";
-import {wochenKarte, wochenZaehlung, zelleBedienbar} from "./tafel.js";
+import {gerichteJeKind, wochenKarte, wochenZaehlung, zelleBedienbar} from "./tafel.js";
 import {bestelltesMenue, kindAktiv, menueWaehlbar, preiseMerken, statusEff, tagAnzeige, tageImBereich, tagSichtbar, uebersichtNormalisieren, waehlbar} from "./tage.js";
 import {aufgabenListe, blockTage, quadratSetzen, uebersichtLeiste, uebersichtMenues, wochenblockName, wochenwahlSetzen} from "./uebersicht.js";
 import {bereichBis, UEBERSICHT_WOCHEN, uebersichtPfad} from "./zeitraum.js";
@@ -130,6 +130,7 @@ export async function statusZeilenAktualisieren() {
     if (stand) { stand.textContent = guthabenText(kind); stand.title = guthabenStand(kind); }
   }
   zustand.unbekannt = false;  // gültiger Stand
+  for (const g of document.querySelectorAll("[data-gerichte]")) g.textContent = gerichteJeKind(r.daten.kinder, g.dataset.gerichte);
   for (const z of document.querySelectorAll("[data-zaehlung]")) { const text = wochenZaehlung(r.daten.kinder, z.dataset.zaehlung); z.textContent = text ? "· " + text : ""; }
   for (const block of document.querySelectorAll("[data-montag]")) block.setAttribute("aria-label", wochenblockName(block.dataset.montag, r.daten.kinder));
   zustand.uebersicht = r.daten;

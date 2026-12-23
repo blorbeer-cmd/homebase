@@ -32,6 +32,7 @@ export const zustand = {
   von: null, spanne: 1, eigen: null,          // angezeigter Zeitraum: Montag, Wochen, eigener Zeitraum aus dem Kalender
   wochen: 12, fensterVon: null,               // geladenes Fenster der Übersicht
   kinderAus: new Set(), wochentageAus: new Set(),  // abgewählte Kinder und Wochentage
+  filterOffen: false,                         // Handy: Kinder, Zeitraum und Wochentage aufgeklappt
   aktionModus: null, aktionEff: null, hatteAuswahl: false,  // im Menü gewählte und tatsächlich angebotene Aktion
   laedt: false, unbekannt: false,             // Zeitraum lädt gerade; kein gültiger Stand
   abrufLokal: false, abrufAbgelehnt: null, abrufTeil: "",  // Abruf aus diesem Fenster

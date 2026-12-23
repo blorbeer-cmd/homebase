@@ -1,10 +1,10 @@
-# Aktueller Auftrag: Bestellkern 1.4.3 übernehmen
+# Aktueller Auftrag: Kompakte Essen-Ansicht am Handy (Bestellkern 1.5.0)
 
-**22.12.2026** · Vor dem Einschalten der neuen Essen-Ansicht übernimmt homebase den freigegebenen Bestellkern `kern-v1.4.3` aus LunchLoop als
-byte-gleiche Kopie: Bewegungen beim Bestellen (1.4.0), Betreuungstage am Wochenende in der Zwölf-Wochen-Übersicht (1.4.1), die Rückfrage, die
-sich am Handy wegziehen lässt (1.4.2), und das Schließen der Fenster in älteren Browsern (1.4.3). Eigene Übergangslösungen in homebase entfallen; am Küchentablet bleiben alle Fenster in der Mitte. Stand in
-[`docs/bestellkern-abgleich.md`](docs/bestellkern-abgleich.md), Abschnitt 5.11 (wortgleich in LunchLoop). Der Schalter `HOMEBASE_ESSEN_NEU` bleibt
-standardmäßig aus. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+**23.12.2026** · Rückmeldung des Nutzers nach dem Ausprobieren am Handy: Filter und Zeitraum zusammenklappen, die Aktionsleiste viel kleiner und schwebend, die
+Kästchen moderner, übersichtlicher und kompakter. Umgesetzt ist das in der gemeinsamen Bestelloberfläche (LunchLoop PR #49). homebase übernimmt den
+freigegebenen Bestellkern `kern-v1.5.0` als byte-gleiche Kopie und setzt die Leiste über die eigene Navigation. Stand in
+[`docs/bestellkern-abgleich.md`](docs/bestellkern-abgleich.md), Abschnitt 5.12 (wortgleich in LunchLoop). Die alte Ansicht und der Schalter bleiben
+(Paket 6 folgt erst nach Freigabe). Nur Simulator und erfundene Daten, kein Merge durch Claude.
 
 ## Frühere Aufträge
 

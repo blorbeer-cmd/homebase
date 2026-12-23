@@ -2,6 +2,14 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Bestellkern 1.4.3 übernehmen, erledigt (PR #71)
+
+**22.12.2026** · Vor dem Einschalten der neuen Essen-Ansicht übernimmt homebase den freigegebenen Bestellkern `kern-v1.4.3` aus LunchLoop als
+byte-gleiche Kopie: Bewegungen beim Bestellen (1.4.0), Betreuungstage am Wochenende in der Zwölf-Wochen-Übersicht (1.4.1), die Rückfrage, die
+sich am Handy wegziehen lässt (1.4.2), und das Schließen der Fenster in älteren Browsern (1.4.3). Eigene Übergangslösungen in homebase entfallen; am Küchentablet bleiben alle Fenster in der Mitte. Stand in
+[`docs/bestellkern-abgleich.md`](bestellkern-abgleich.md), Abschnitt 5.11 (wortgleich in LunchLoop). Der Schalter `HOMEBASE_ESSEN_NEU` bleibt
+standardmäßig aus. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+
 ## Neue Essen-Ansicht in homebase einbauen (Arbeitspaket 5), erledigt (PR #67)
 
 **22.12.2026** · Fünftes der sechs Arbeitspakete aus dem [gemeinsamen Bestellprozess](gemeinsamer-bestellprozess.md): homebase übernimmt
