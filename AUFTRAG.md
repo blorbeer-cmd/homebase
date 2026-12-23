@@ -1,9 +1,9 @@
-# Aktueller Auftrag: Farbe und Foto je Kind einstellen (Bestellkern 1.7.0)
+# Aktueller Auftrag: Kein Fehlalarm der Seitenprüfung in der Weihnachtswoche (Bestellkern 1.7.1)
 
-**23.12.2026** · Entscheidung des Nutzers: Die Kinder sollen sich in der Essen-Ansicht leichter unterscheiden lassen. Eltern stellen je Kind eine Farbe und
-ein Foto unter Profil → Familie ein. Fotos liegen nur im Datenordner auf dem eigenen Server, auch das Küchentablet zeigt sie, ändern können sie nur Eltern.
-Prüfung, Zeichen und Felder kommen aus dem gemeinsamen Bestellkern (LunchLoop PR #51), homebase übernimmt `kern-v1.7.0` als byte-gleiche Kopie. Sichtbar ist
-beides nur mit `HOMEBASE_ESSEN_NEU`. Kein Eingriff in den Bestellweg. Nur Simulator und erfundene Daten und Bilder, kein Merge durch Claude.
+**23.12.2026** · homebase meldete „MensaMax hat seine Seite geändert“ und sperrte Bestellen, Abbestellen und Automatik für alle Wochen, vermutlich nur weil
+die Weihnachtswoche keine Knöpfe mehr zeigt. Behoben ist das im gemeinsamen Bestellkern (LunchLoop PR #52): Vergangene Tage zählen nicht mehr mit, einzelne
+Wochen ohne Knöpfe sperren nicht mehr alles, und die Meldung nennt die Woche. Bei einer echten Seitenänderung bleibt der Stopp. homebase übernimmt
+`kern-v1.7.1` als byte-gleiche Kopie und berichtigt die Anleitung zur Pause. Nur Simulator und erfundene Daten, kein Merge durch Claude.
 
 ## Frühere Aufträge
 

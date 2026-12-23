@@ -71,8 +71,12 @@ def seite_pruefen(speicher, ergebnis: dict, jetzt: datetime, kennzeichen: dict[s
         speicher.seitencheck_setzen(text, jetzt)
     elif any(isinstance(w, dict) for w in werte):
         pause = speicher.seitencheck_laden()
-        if pause and seitencheck.AKTIONEN in pause["text"] and not any(isinstance(w, dict) and w.get("aktionen_sichtbar") for w in werte):
-            return  # Die Pause wegen fehlender Aktionen endet erst, wenn irgendwo wieder „Bestellen“ oder „Stornieren“ angeboten wird
+        gelesen = [w for w in werte if isinstance(w, dict)]
+        if pause and seitencheck.AKTIONEN in pause["text"] and (not any(w.get("aktionen_sichtbar") for w in gelesen)
+                                                                or any(w.get("aktionen_offen") for w in gelesen)):
+            # Die Pause wegen fehlender Aktionen endet erst, wenn irgendwo wieder „Bestellen“ oder „Stornieren“ angeboten wird und für
+            # kein gelesenes Kind offen ist, ob sie fehlen.
+            return
         speicher.seitencheck_setzen(None, jetzt)
 
 
