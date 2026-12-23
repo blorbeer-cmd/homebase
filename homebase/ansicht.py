@@ -180,8 +180,9 @@ def _kind_tag(daten, kind, tag, jetzt, einst, rolle, person) -> tuple[dict, list
             ),
         }[essen.hinweis]
         aktion = None if ausgegeben else _essen_aktion(essen, plan)
-        hinweis = {"art": essen.hinweis, "kind": kind["id"],
-                   "text": NOCH_BESTELLT if aktion == "abbestellen" else HINWEIS_TEXT[essen.hinweis], "detail": grund}
+        if aktion == "abbestellen":
+            essen_info["hinweis"] = NOCH_BESTELLT  # derselbe Text am Kürzel, im Essensfenster und in den Hinweisen
+        hinweis = {"art": essen.hinweis, "kind": kind["id"], "text": essen_info["hinweis"], "detail": grund}
         if aktion:
             # Was zu tun ist und ob die Frist noch läuft. Ohne hinterlegte Frist kein Text: MensaMax entscheidet beim Senden.
             hinweis["essen"] = {"aktion": aktion, "vorbei": _essen_frist_vorbei(tag, aktion, jetzt, einst),

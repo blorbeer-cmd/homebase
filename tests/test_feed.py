@@ -58,6 +58,14 @@ class Regeln(unittest.TestCase):
         self.assertIn("frist abgelaufen", nach["essen"]["frist"])
         self.assertEqual(vor["quelle"], {"name": "MensaMax", "abgerufen": "2026-12-07T06:12+01:00"})
 
+    def test_essensfenster_und_hinweis_nennen_denselben_text(self):
+        d = testdaten(essen=essen(ben={MO: "nicht_bestellt"}), ausnahmen=[krank(tag=MO)])
+        for uhr, anna in ((7, "Essen noch bestellt"), (13, "Mittagessen prüfen")):
+            t = ansicht.tag(d, MO, JETZT.replace(hour=uhr), FRIST, ELTERN)
+            texte = {k["id"]: k["essen"]["hinweis"] for k in t["kinder"]}
+            self.assertEqual(texte, {"anna": anna, "ben": "Essen fehlt"})
+            self.assertEqual({h["kind"]: h["text"] for h in t["hinweise"]}, texte)
+
     def test_abbestellt_laesst_den_hinweis_verschwinden(self):
         self.assertEqual(hinweise(testdaten(essen=essen(anna={DI: "abbestellt"}), ausnahmen=[krank()])), {})
 
