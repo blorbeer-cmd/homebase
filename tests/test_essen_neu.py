@@ -780,6 +780,63 @@ class OberflaecheEssenNeu(EssenNeu):
         self.assertEqual(seite.locator("#essen-neu [data-montag]").count(), 2)
         self.assertEqual(self.anbieter.gesendet, [])
 
+    def test_eigener_zeitraum_bleibt_beim_wechsel_des_bereichs(self):
+        # Review PR #77: Begann er nicht an einem Montag, verwarf ihn das gemeinsame Datum. Die Leiste meinte danach andere Tage.
+        seite = self.seite(PC)
+        seite.clock.set_fixed_time(self.zustand.jetzt())  # das gemeinsame Datum richtet sich nach der Uhr des Browsers
+        ansicht_oeffnen(seite, "#/organisieren/essen")
+        self.zelle(seite, "anna", MONTAG).wait_for()
+        von, bis = MONTAG + timedelta(days=2), MONTAG + timedelta(days=10)
+        seite.locator("#eigener-zeitraum").click()
+        seite.locator(f'[data-kal="{von}"]').click()
+        seite.locator(f'[data-kal="{bis}"]').click()
+        seite.locator("#kal-uebernehmen").click()
+        wahl = "() => document.querySelector('#eigener-zeitraum').innerText"
+        seite.wait_for_function(f"() => ({wahl})().startsWith('Eigener Zeitraum:')")
+        gewaehlt = seite.evaluate(wahl)
+        for bereich in ("Ausnahmen", "[data-nav=uebersicht]:visible"):
+            with self.subTest(bereich=bereich):
+                if bereich == "Ausnahmen":
+                    seite.locator(".unter-reiter").get_by_text(bereich).click()
+                    seite.locator("#a-art").wait_for()
+                    seite.locator(".unter-reiter").get_by_text("Essen").click()
+                else:
+                    seite.locator(bereich).first.click()
+                    seite.locator("#essen-neu").wait_for(state="detached")
+                    seite.locator("[data-nav=organisieren]:visible").first.click()
+                self.zelle(seite, "anna", von).wait_for()
+                self.assertEqual(seite.evaluate(wahl), gewaehlt)
+
+    def test_nach_einer_pruefung_gelten_zeitraum_und_filter_wie_davor(self):
+        # Review PR #77: Eine vergangene Ausnahme direkt nach einer anderen Prüfung behielt deren Tage und Kinder.
+        self.anbieter.bestellt = {("ben", MONTAG)}
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        seite.evaluate(f"() => essenZeitraumOeffnen('abbestellen', ['anna'], '{MONTAG}', '{MONTAG}')")
+        seite.locator("#essen-neu-hinweis").get_by_text("nichts abzubestellen", exact=False).wait_for()
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        seite.evaluate("() => essenZeitraumOeffnen('abbestellen', ['ben'], '2026-11-02', '2026-11-02')")
+        seite.locator("#essen-neu-hinweis").get_by_text("liegt in der Vergangenheit", exact=False).wait_for()
+        self.assertEqual(seite.locator("#essen-neu [data-montag]").count(), 4)
+        self.assertIn("Anna, Ben", seite.locator("#filter-umschalten").inner_text())
+        # Beginnt während einer Prüfung eine neue Woche, beginnt die Liste danach mit ihr.
+        ansicht_oeffnen(seite, f"#/organisieren/essen/{DONNERSTAG}")
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        seite.evaluate(f"() => essenZeitraumOeffnen('abbestellen', ['anna'], '{MONTAG}', '{MONTAG}')")
+        seite.locator("#essen-neu-hinweis").get_by_text("nichts abzubestellen", exact=False).wait_for()
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        dienstag = self.zustand.jetzt() + timedelta(days=5)
+        self.zustand.jetzt = lambda: dienstag
+        self.zustand.auffrischen()
+        seite.evaluate(f"() => essenZeitraumOeffnen('abbestellen', ['anna'], '{DONNERSTAG}', '{DONNERSTAG}')")
+        self.zelle(seite, "anna", DONNERSTAG).wait_for()
+        seite.wait_for_function("() => !document.querySelector('#essen-neu').inert && !document.querySelector('#essen-neu-hinweis').innerText.includes('geladen')")
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        ansicht_oeffnen(seite, f"#/organisieren/essen/{DIENSTAG}")
+        self.zelle(seite, "anna", MONTAG).wait_for()
+        self.assertEqual(seite.locator("#essen-neu [data-montag]").first.get_attribute("data-montag"), MONTAG.isoformat())
+
     def test_ohne_buchen_bleibt_heute_erreichbar(self):
         self.zustand.buchen = False
         seite = self.seite(HANDY)

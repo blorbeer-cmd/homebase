@@ -175,7 +175,7 @@ function neuLaden() {
     umbauen = false;
     await ansicht(ziel);
     aktionenSperren(document.body.classList.contains("ohneverbindung"));
-    if (zustand.von) homebase.datumMerken(zustand.von, homebase.plusTage(zustand.von, 7 * zustand.spanne - 1));
+    if (zustand.von) homebase.datumMerken(...zeitraum());
   });
   kette = lauf.catch(() => {});
   return lauf;
@@ -215,15 +215,19 @@ export async function zeigen(inhalt, { datum, kind, zurueck, vorhaben }) {
   else if (datum) wocheZeigen(datum);
 }
 
-/* Zeigt der gewählte Zeitraum den Tag schon, bleibt er. Sonst beginnt die Liste mit der laufenden Woche, wenn der Tag dort hineinpasst, und erst danach mit
+/* Erster und letzter Tag des gewählten Zeitraums; ein eigener beginnt nicht immer an einem Montag. */
+const zeitraum = () => zustand.eigen ? [zustand.eigen.von, zustand.eigen.bis] : [zustand.von, homebase.plusTage(zustand.von, 7 * zustand.spanne - 1)];
+
+/* Zeigt der gewählte Zeitraum den Tag schon, bleibt er. Er bleibt auch bei einem vergangenen Tag, den die Liste ohnehin nicht zeigt. Sonst beginnt die Liste mit der laufenden Woche, wenn der Tag dort hineinpasst, und erst danach mit
    der Woche des Tages. Die Zahl der Wochen bleibt. Eine Auswahl an anderen Tagen steht in der Leiste als „außerhalb“. */
 function springen(datum) {
   const start = homebase.montagVon(zustand.status.jetzt.slice(0, 10)), montag = homebase.montagVon(datum);
-  const ende = (von) => homebase.plusTage(von, 7 * zustand.spanne - 1);
   zustand.spanne ||= grundspanne();
-  const von = zustand.eigen?.von || zustand.von, bis = zustand.eigen?.bis || (zustand.von && ende(zustand.von));
-  if (von && von <= datum && datum <= bis) return;
-  Object.assign(zustand, { von: montag > start && datum > ende(start) ? montag : start, eigen: null, fensterVon: null, wochen: WOCHEN });
+  if (zustand.von) {
+    const [von, bis] = zeitraum();
+    if (datum < start ? bis >= start : von <= datum && datum <= bis) return;
+  }
+  Object.assign(zustand, { von: montag > start && datum > homebase.plusTage(start, 7 * zustand.spanne - 1) ? montag : start, eigen: null, fensterVon: null, wochen: WOCHEN });
 }
 
 /* Der Tag und das Kind, von denen aus die Ansicht geöffnet wurde, sind immer wählbar, auch wenn ihr Wochentag oder das Kind vorher abgewählt war. Andere
@@ -236,8 +240,8 @@ function einblenden(kind, datum) {
 /* Eine Prüfung nach einer Ausnahme zeigt nur deren Tage und Kinder: Ohne Auswahl gilt die Aktionsleiste für alle offenen Tage der Ansicht und böte sonst
    Essen an, um das es gerade nicht geht. Beim nächsten gewöhnlichen Öffnen gelten Zeitraum und Filter wie davor. */
 function wahlMerken() {
-  const { von, spanne, eigen, fensterVon, kinderAus, wochentageAus } = zustand;
-  vorherigeWahl ||= { von, spanne, eigen, fensterVon, kinderAus: new Set(kinderAus), wochentageAus: new Set(wochentageAus) };
+  const { von, laufendeWoche, spanne, eigen, fensterVon, kinderAus, wochentageAus } = zustand;  // laufendeWoche: Die Liste geht nach einem Wochenwechsel mit
+  vorherigeWahl ||= { von, laufendeWoche, spanne, eigen, fensterVon, kinderAus: new Set(kinderAus), wochentageAus: new Set(wochentageAus) };
 }
 function wahlZurueck() {
   if (vorherigeWahl) Object.assign(zustand, vorherigeWahl);
@@ -377,7 +381,7 @@ async function vorhabenAnwenden(v, aktuell) {
 async function vorhabenLaden(v, aktuell) {
   const heute = zustand.status.jetzt.slice(0, 10);
   const von = v.von < heute ? heute : v.von;
-  if (v.bis < heute) { springen(heute); await neuLaden(); melden("Die Ausnahme liegt in der Vergangenheit. Es gibt nichts mehr zu ändern."); return false; }
+  if (v.bis < heute) { wahlZurueck(); springen(heute); await neuLaden(); melden("Die Ausnahme liegt in der Vergangenheit. Es gibt nichts mehr zu ändern."); return false; }
   const montag = homebase.montagVon(von), letzter = homebase.plusTage(montag, 7 * WOCHEN - 1);
   const bis = v.bis > letzter ? letzter : v.bis;
   const spanne = Math.round((Date.parse(homebase.montagVon(bis)) - Date.parse(montag)) / (7 * 86400000)) + 1;
