@@ -11,6 +11,7 @@ export {auswahlVerwerfen} from "./auswahl.js";
 export {ergebnisListe, ergebnisZeigen} from "./ergebnis.js";
 export {fensterOeffnen} from "./fenster.js";
 export {$, datumKurz, el, euro, WOCHENTAGE_ALLE, zeit} from "./grund.js";
+export {kinderzeichen, kinderzeichenFelder} from "./kinderzeichen.js";
 export {zustand} from "./zustand.js";
 
 /* Einmal beim Start der App aufrufen, vor jeder anderen Funktion. angaben: siehe app in zustand.js. */

@@ -372,11 +372,11 @@ gleichzeitig verhindert homebase. Ein Abruf mit Fehler endet mit einem Rückgabe
 | Punkt | Inhalt |
 |---|---|
 | Zweck | Wer zur Familie gehört und welche Kalender und MensaMax-Konten homebase liest |
-| Felder | Namen und Kürzel der Kinder, Namen und Rolle der Personen, E-Mail-Adressen für die Zuordnung von Einladungen, Kalendernamen und Google-Kalender-IDs, MensaMax-Projekt, -Einrichtung und -Benutzer. Kennwörter und Google-Zugang nur im Windows-Anmeldespeicher |
-| Empfänger | Nur Eltern (Einstellungsseite). Der Familienbildschirm (Küchentablet) sieht Namen und Kürzel, keine Adressen, IDs oder Konten |
+| Felder | Namen und Kürzel der Kinder, Namen und Rolle der Personen, E-Mail-Adressen für die Zuordnung von Einladungen, Kalendernamen und Google-Kalender-IDs, MensaMax-Projekt, -Einrichtung und -Benutzer. Freiwillig je Kind eine Farbe und ein kleines Foto (192 × 192 Punkte, im Browser zugeschnitten; das Original und seine Zusatzdaten wie Ort und Gerät werden nicht gesendet). Kennwörter und Google-Zugang nur im Windows-Anmeldespeicher |
+| Empfänger | Nur Eltern (Einstellungsseite). Der Familienbildschirm (Küchentablet) sieht Namen, Kürzel, Farbe und Foto der Kinder, keine Adressen, IDs oder Konten |
 | Ablage | Familiendatei (Startwerte) und `homebase.sqlite3` im Datenordner auf dem Windows-PC |
-| Löschfrist | Solange die Familie homebase nutzt; entfernte Kinder und Personen erscheinen nicht mehr, ihre Planungsdaten bleiben bis zum Löschen des Datenordners gespeichert |
-| Widerruf | Einträge in der Einstellungsseite entfernen bzw. Datenordner löschen |
+| Löschfrist | Solange die Familie homebase nutzt; entfernte Kinder und Personen erscheinen nicht mehr, ihre Planungsdaten bleiben bis zum Löschen des Datenordners gespeichert. Farbe und Foto eines entfernten Kindes löscht homebase sofort (Sicherungen des Datenordners enthalten sie bis zu deren Ablauf) |
+| Widerruf | „Foto entfernen“ beim Kind, Einträge in der Einstellungsseite entfernen bzw. Datenordner löschen |
 
 ## Datensteckbrief: MensaMax
 

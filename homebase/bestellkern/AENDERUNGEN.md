@@ -131,3 +131,16 @@ Rückmeldungen des Nutzers vom 23.12.2026 und Fund aus dem Review von homebase P
   allein für gewählte Tage, und der Abrufknopf liest alle gezeigten Wochen.
 - Der Hinweis auf einen fertigen Auftrag (`#ergebnis-hinweis`) liegt außerhalb der Bestelloberfläche. Die App hält ihn beim Scrollen sichtbar
   (`position: sticky`), weil die Leiste am Handy von jeder Stelle der Seite aus bestellt.
+
+## 1.7.0
+
+Farbe und Foto je Kind einstellbar (Entscheidung des Nutzers vom 23.12.2026). Am Bestellweg ändert sich nichts.
+
+- Neues Modul `kinderzeichen.py`: `FARBEN`, `farbe_pruefen` und `foto_pruefen` (nur ein kleines JPEG als `data:`-Adresse, höchstens 32 KB).
+- Neu in der Oberfläche `kinderzeichen.js`: `kinderzeichen` (rundes Zeichen eines Kindes) und `kinderzeichenFelder` (Farbe wählen, Foto wählen,
+  Ausschnitt verschieben und vergrößern) für das Formular der App. Das Foto wird im Browser verkleinert; Original und Zusatzdaten (Ort, Gerät) bleiben
+  auf dem Gerät. Beim Speichern wartet das Formular auf ein Foto, das noch geöffnet wird, und speichert nichts, wenn es nicht lesbar ist.
+- `GET uebersicht` darf je Kind `farbe` und `foto` liefern. Fehlen sie, gilt die Farbe nach der Reihenfolge der Kinder und der Anfangsbuchstabe. Die
+  Vorgabe weicht Farben aus, die ein anderes Kind gewählt hat.
+- Die acht Farben stehen in `bestellung.css` und ersetzen die vier bisherigen aus den Farbvariablen der App; `--sky` und `--sky-ink` braucht
+  die Oberfläche nicht mehr.

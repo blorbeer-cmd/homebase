@@ -6,12 +6,16 @@ selbst prüft LunchLoop. Nur Simulator und erfundene Daten für zwei Kinder.
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import copy
 import io
 import json
 import os
+import struct
 import unittest
+import urllib.request
+import zlib
 from datetime import date, timedelta
 from unittest.mock import patch
 
@@ -179,6 +183,66 @@ class Version(unittest.TestCase):
             self.assertNotEqual(server.oberflaeche_version(), vorher)
         finally:
             os.utime(datei, ns=(stand.st_atime_ns, stand.st_mtime_ns))
+
+
+JPEG = "data:image/jpeg;base64," + base64.b64encode(b"\xff\xd8\xff" + b"erfunden" * 20 + b"\xff\xd9").decode()
+
+
+class Kinderzeichen(EssenNeu):
+    """Farbe und Foto je Kind (Entscheidung des Nutzers vom 23.12.2026): einstellen dürfen nur Eltern, sehen alle angemeldeten Geräte."""
+
+    def setzen(self, kind, werte, keks="eltern"):
+        return self.api("PUT", f"/api/familie/kind/{kind}/zeichen", werte, keks=keks)
+
+    def test_farbe_und_foto_je_kind(self):
+        ohne = {k["id"]: (k["farbe"], k["foto"]) for k in self.uebersicht()["kinder"]}
+        self.assertEqual(ohne, {"anna": (None, None), "ben": (None, None)})
+        status, antwort = self.setzen("ben", {"farbe": "gruen", "foto": JPEG})
+        self.assertEqual(status, 200, antwort)
+        self.assertEqual(self.setzen("ben", {"farbe": "rot"})[0], 200)  # nur die Farbe: das Foto bleibt
+        tablet = self.anmelden(test_api.FAMILIE)
+        for keks in (self.eltern, tablet):
+            anna, ben = self.uebersicht(keks=keks)["kinder"]
+            self.assertEqual((anna["farbe"], anna["foto"], ben["farbe"]), (None, None, "rot"))
+            self.assertNotIn("base64", ben["foto"])  # nur die Adresse, nicht das Bild in jeder Antwort
+            with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{self.port}{ben['foto']}", headers={"Cookie": f"{server.COOKIE}={keks}"})) as antwort:
+                bild = antwort.read()
+            self.assertEqual((antwort.status, antwort.getheader("Content-Type")), (200, "image/jpeg"))
+            self.assertEqual(bild, base64.b64decode(JPEG.partition(",")[2]))
+            self.assertIn("no-cache", antwort.getheader("Cache-Control"))
+            self.assertEqual(self.anfrage("GET", ben["foto"], keks=keks, kopf={"If-None-Match": antwort.getheader("ETag")})[0].status, 304)
+        self.assertEqual(self.anfrage("GET", ben["foto"])[0].status, 401)
+        self.assertEqual(self.anfrage("GET", "/api/kinderfoto/anna", keks=self.eltern)[0].status, 404)
+        neu = JPEG.replace("ZXJm", "RXJm", 1)
+        self.assertEqual(self.setzen("ben", {"foto": neu})[0], 200)
+        self.assertNotEqual(self.uebersicht()["kinder"][1]["foto"], ben["foto"])  # neue Adresse, der Browser zeigt nie das alte
+        self.assertEqual(self.setzen("ben", {"farbe": None, "foto": None})[0], 200)
+        self.assertEqual(self.anfrage("GET", ben["foto"], keks=self.eltern)[0].status, 404)
+
+    def test_rechte_und_ungueltige_angaben(self):
+        tablet = self.anmelden(test_api.FAMILIE)
+        self.assertEqual(self.setzen("anna", {"farbe": "rot"}, keks=tablet)[0], 403)
+        self.assertEqual(self.setzen("anna", {"farbe": "rot"}, keks=None)[0], 401)
+        for werte in ({}, {"farbe": "gold"}, {"farbe": 3}, {"name": "x"}, {"farbe": "rot", "foto": "https://example.org/x.jpg"}, {"foto": "data:image/svg+xml;base64,PHN2Zz4="},
+                      {"foto": JPEG[:-8]}, {"foto": "data:image/jpeg;base64," + "A" * 50_000}, {"foto": "data:image/jpeg;base64," + "A" * 44_000}):
+            with self.subTest(werte=str(werte)[:60]):
+                self.assertEqual(self.setzen("anna", werte)[0], 400)
+        self.assertEqual(self.setzen("carla", {"farbe": "rot"})[0], 404)
+        self.assertEqual(self.zustand.speicher.kinderzeichen(), {})
+
+    def test_bleibt_beim_speichern_und_verschwindet_mit_dem_kind(self):
+        for kind in ("anna", "ben"):
+            self.setzen(kind, {"farbe": "pink", "foto": JPEG})
+        _, f = self.api("GET", "/api/familie")
+        self.assertEqual(set(f["zeichen"]), {"anna", "ben"})
+        koerper = {k: f[k] for k in ("stand", "personen", "kinder", "kalender")}
+        koerper["kinder"] = [{**koerper["kinder"][0], "name": "Anna Neu"}]
+        status, antwort = self.api("PUT", "/api/familie", koerper)
+        self.assertEqual(status, 409, antwort)
+        self.assertEqual(set(self.zustand.speicher.kinderzeichen()), {"anna", "ben"})  # die Vorschau ändert nichts
+        status, antwort = self.api("PUT", "/api/familie", {**koerper, "bestaetigt": antwort["wirkung"]})
+        self.assertEqual(status, 200, antwort)
+        self.assertEqual(self.zustand.speicher.kinderzeichen(), {"anna": {"farbe": "pink", "foto": JPEG}})
 
 
 @unittest.skipIf(sync_playwright is None and not PFLICHT, "Playwright nicht installiert")
@@ -766,6 +830,72 @@ class OberflaecheEssenNeu(EssenNeu):
         oben = self.zelle(seite, "ben", MONTAG).bounding_box()["y"]
         self.assertTrue(0 <= oben <= HANDY[1], oben)
         self.assertEqual(self.gewaehlt(seite), {f"anna|{DIENSTAG}"})
+
+    @staticmethod
+    def png():
+        """Kleines erfundenes Bild, rot."""
+        teil = lambda art, inhalt: struct.pack(">I", len(inhalt)) + art + inhalt + struct.pack(">I", zlib.crc32(art + inhalt))  # noqa: E731
+        return {"name": "x.png", "mimeType": "image/png", "buffer": b"\x89PNG\r\n\x1a\n" + teil(b"IHDR", struct.pack(">IIBBBBB", 40, 60, 8, 2, 0, 0, 0))
+                + teil(b"IDAT", zlib.compress((b"\0" + b"\xdc\x1e\x1e" * 40) * 60)) + teil(b"IEND", b"")}
+
+    def test_farbe_und_foto_im_profil_einstellen(self):
+        for groesse in (HANDY, PC):
+            with self.subTest(groesse=groesse):
+                self.zustand.speicher.kinderzeichen_setzen("ben", {"farbe": None, "foto": None})
+                seite = self.seite(groesse)
+                ansicht_oeffnen(seite, "#/profil/familie/kind/ben")
+                probe = seite.locator(".foto-probe .kuerzel")
+                self.assertIn("farbe-orange", probe.get_attribute("class"))  # Vorgabe nach der Reihenfolge, wie in der Essen-Ansicht
+                seite.get_by_role("radio", name="Grün").check()
+                seite.locator("[data-foto-datei]").set_input_files(self.png())
+                probe.locator("img").wait_for()
+                seite.get_by_label("Vergrößern").fill("2")
+                self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                self.assertTrue(seite.evaluate("(() => { const d = document.querySelector('.familie-detail'); return d.scrollWidth <= d.clientWidth; })()"))
+                # Der Entwurf übersteht den Wechsel zu einem anderen Eintrag und andere Felder, die die Seite neu zeichnen.
+                ansicht_oeffnen(seite, "#/profil/familie/kind/anna")
+                seite.locator("#detail-titel", has_text="Anna").wait_for()
+                self.assertEqual(seite.locator(".foto-probe img").count(), 0)
+                ansicht_oeffnen(seite, "#/profil/familie/kind/ben")
+                seite.locator(".foto-probe .farbe-gruen img").wait_for()
+                seite.locator("#fd-essen").uncheck()
+                self.assertEqual(seite.locator(".kinderzeichen").count(), 0)
+                seite.locator("#fd-essen").check()
+                seite.locator(".foto-probe .farbe-gruen img").wait_for()
+                self.assertEqual(self.zustand.speicher.kinderzeichen()["ben"], {"farbe": None, "foto": None})
+                seite.locator("#familie-speichern").click()
+                seite.locator("#familie-status", has_text="Gespeichert.").wait_for()
+                gespeichert = self.zustand.speicher.kinderzeichen()["ben"]
+                self.assertEqual(gespeichert["farbe"], "gruen")
+                self.assertTrue(gespeichert["foto"].startswith("data:image/jpeg;base64,"))
+                self.assertEqual(seite.locator(".familie-liste .farbe-gruen.mit-foto").count(), 1)
+                ansicht_oeffnen(seite, "#/organisieren/essen")
+                seite.wait_for_function("() => { const b = document.querySelector('#essen-neu .farbe-gruen.mit-foto img'); return b?.complete && b.naturalWidth === 192; }")
+
+    def test_neues_kind_mit_farbe_und_fehler_beim_speichern(self):
+        # Ein neues Kind hat erst nach dem Speichern eine Kennung. Scheitert danach das Foto, geht nichts verloren und niemand liest „Gespeichert.“.
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/profil/familie/kind/_neu")
+        seite.locator("#fd-name").fill("Carla")
+        seite.locator("#fd-kuerzel").fill("C")
+        seite.get_by_role("radio", name="Pink").check()
+        seite.locator("[data-foto-datei]").set_input_files(self.png())
+        seite.locator(".foto-probe img").wait_for()
+        muster = "**/api/familie/kind/*/zeichen"
+        seite.route(muster, lambda route: route.fulfill(status=503, content_type="application/json", body='{"fehler": "Testfehler."}'))
+        seite.locator("#familie-speichern").click()
+        seite.locator("#familie-status", has_text="Farbe und Foto noch nicht: Testfehler.").wait_for()
+        self.assertIn("Carla", [k["name"] for k in self.zustand.speicher.familie()["kinder"]])
+        seite.locator(".foto-probe .farbe-pink img").wait_for()
+        seite.unroute(muster)
+        seite.locator("#familie-speichern").click()
+        seite.locator("#familie-status", has_text="Gespeichert.").wait_for()
+        kinder = [k for k in self.zustand.speicher.familie()["kinder"] if k["name"] == "Carla"]
+        self.assertEqual(len(kinder), 1)
+        zeichen = self.zustand.speicher.kinderzeichen()
+        self.assertEqual(set(zeichen), {kinder[0]["id"]})
+        self.assertEqual(zeichen[kinder[0]["id"]]["farbe"], "pink")
+        self.assertTrue(zeichen[kinder[0]["id"]]["foto"])
 
     def test_hinweis_zur_pruefung_und_erste_gewaehlte_woche_sind_zusammen_zu_sehen(self):
         # Review PR #74: Das Scrollen zur gewählten Woche schob „Stand unbekannt“ und „Abbestellfrist ist vorbei“ am Handy aus dem Bild.

@@ -27,7 +27,7 @@ const HUELLE = ["/", "/index.html", "/app.css", "/app.js", "/icon.svg", "/manife
   // Neue Essen-Ansicht (Schalter HOMEBASE_ESSEN_NEU)
   "/essen-neu.js", "/essen-neu.css", "/bestellung/abruf.js", "/bestellung/ansicht.js", "/bestellung/auftrag.js",
   "/bestellung/auswahl.js", "/bestellung/bestellung.css", "/bestellung/bewegung.js", "/bestellung/ergebnis.js", "/bestellung/fenster.js",
-  "/bestellung/grund.js", "/bestellung/guthaben.js", "/bestellung/index.js", "/bestellung/leiste.js",
+  "/bestellung/grund.js", "/bestellung/guthaben.js", "/bestellung/index.js", "/bestellung/kinderzeichen.js", "/bestellung/leiste.js",
   "/bestellung/tafel.js", "/bestellung/tage.js", "/bestellung/uebersicht.js", "/bestellung/vorschau.js",
   "/bestellung/zeitraum.js", "/bestellung/zustand.js"];
 

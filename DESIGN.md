@@ -119,6 +119,9 @@ vom 23.12.2026). Gestaltet wird sie in LunchLoop. Für homebase gilt zusätzlich
   vergangenes Datum zeigt die Liste nicht; Übersicht und Ausnahmen machen trotzdem dort weiter.
 - Nach „Abbestellung prüfen“ haftet der Hinweis zur Prüfung oben, solange Tage der Ausnahme angehakt sind, und die erste angehakte Woche steht
   darunter in Sicht. Gibt es zugleich einen Hinweis auf einen fertigen Auftrag, stehen beide untereinander. In niedrigen Fenstern (unter 600 px) haftet er nicht. Dort wird nur so weit gescrollt, wie der Hinweis ganz zu sehen bleibt.
+- Vor jedem Kind steht ein Kreis in seiner Farbe, auf Wunsch mit Foto. Eltern stellen beides unter Profil → Familie beim Kind ein; ohne eigene Wahl
+  gilt eine Farbe nach der Reihenfolge der Kinder. Das Foto wird im Browser zugeschnitten. Auch das Küchentablet zeigt es, ändern kann es dort niemand
+  (Entscheidung des Nutzers vom 23.12.2026). Der Name steht immer daneben oder am Knopf.
 - Keine Menüwahl. Planhinweise stehen als kurzer Text in den aufgeklappten Einzelheiten der Woche, ohne Grund und für alle Rollen gleich.
 - Kommt man aus dem Essensfenster, steht oben „‹ Zurück zu Heute“, „zum Tag“ oder „zur Woche“. Die Woche ist
   aufgeklappt, der Tag in Sicht und kurz farbig hervorgehoben, ohne Bewegung. Zurück geht es an dieselbe Stelle der Seite.
