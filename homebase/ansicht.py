@@ -119,9 +119,17 @@ def _essen_aktion(essen: regeln.EssenErgebnis, plan: regeln.TagesPlan) -> str | 
     return None
 
 
-def _noch_bestellt_text(plan: regeln.TagesPlan) -> str:
+def _essen_vielleicht_ausgegeben(tag: date, jetzt: datetime) -> bool:
+    """Ab Beginn der Mittagszeit und an vergangenen Tagen: Abbestellen oder Bestellen kommt zu spät (FAMILIENALLTAG-REGELN)."""
+    lokal = regeln.lokal(jetzt)
+    return tag < lokal.date() or (tag == lokal.date() and lokal.time() >= regeln.MITTAG_VON)
+
+
+def _noch_bestellt_text(plan: regeln.TagesPlan, ausgegeben: bool) -> str:
     # „Krank“ sieht auch das Küchentablet, nur der Grund der Krankheit nicht (FAMILIENALLTAG-REGELN).
     anlass = (plan.schliesstag or ("Krank gemeldet" if plan.krank else "Kein Essen geplant" if plan.kita else f"Keine {BETREUUNG}"))
+    if ausgegeben:
+        return f"{anlass}, das Mittagessen war aber bestellt und ist vielleicht schon ausgegeben."
     return f"{anlass}, das Mittagessen ist aber noch bestellt."
 
 
@@ -156,6 +164,7 @@ def _kind_tag(daten, kind, tag, jetzt, einst, rolle, person) -> tuple[dict, list
     if eintrag and "preis_cent" in eintrag and not essen.abruf_fehler:
         essen_info["preis_cent"] = eintrag["preis_cent"]
     if essen.hinweis:
+        ausgegeben = _essen_vielleicht_ausgegeben(tag, jetzt)
         grund = {
             regeln.ESSEN_FEHLT: (
                 f"{BETREUUNG} und Essen sind geplant, die Bestellung wurde laut Anbieter abbestellt."
@@ -166,14 +175,14 @@ def _kind_tag(daten, kind, tag, jetzt, einst, rolle, person) -> tuple[dict, list
                 essen.grund if essen.grund
                 else "Der letzte Abruf ist fehlgeschlagen." if essen.abruf_fehler
                 else "Der Stand ist zu alt." if essen.veraltet
-                else _noch_bestellt_text(plan) if essen.status == regeln.BESTELLT
+                else _noch_bestellt_text(plan, ausgegeben) if essen.status == regeln.BESTELLT
                 else "Für diesen Tag liegt kein Stand vor."
             ),
         }[essen.hinweis]
-        aktion = _essen_aktion(essen, plan)
+        aktion = None if ausgegeben else _essen_aktion(essen, plan)
         hinweis = {"art": essen.hinweis, "kind": kind["id"],
                    "text": NOCH_BESTELLT if aktion == "abbestellen" else HINWEIS_TEXT[essen.hinweis], "detail": grund}
-        if aktion and tag >= regeln.lokal(jetzt).date():
+        if aktion:
             # Was zu tun ist und ob die Frist noch läuft. Ohne hinterlegte Frist kein Text: MensaMax entscheidet beim Senden.
             hinweis["essen"] = {"aktion": aktion, "vorbei": _essen_frist_vorbei(tag, aktion, jetzt, einst),
                                 "frist": _frist_text(tag, aktion, jetzt, einst) if frist_regel(aktion, einst) else None}

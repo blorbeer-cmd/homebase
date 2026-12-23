@@ -82,8 +82,22 @@ class Regeln(unittest.TestCase):
     def test_vergangene_tage_bieten_keine_aktion(self):
         d = testdaten(essen=essen(), ausnahmen=[krank(tag=MO)])
         h = ansicht.tag(d, MO, JETZT + timedelta(hours=18), Einstellungen(mensamax_max_alter_stunden=48), ELTERN)["hinweise"][0]
-        self.assertEqual(h["text"], "Essen noch bestellt")
+        self.assertEqual(h["text"], "Mittagessen prüfen")
         self.assertNotIn("essen", h)
+
+    def test_ab_der_mittagszeit_ist_das_heutige_essen_vielleicht_schon_ausgegeben(self):
+        d = testdaten(essen=essen(ben={MO: "nicht_bestellt"}), ausnahmen=[krank(tag=MO)])
+        ohne_frist = replace(FRIST, abbestellen_bis=None, bestellen_bis=None)
+        vorher = hinweise(d, JETZT.replace(hour=11, minute=29), ohne_frist)
+        self.assertEqual((vorher[MO.isoformat(), "anna"]["text"], vorher[MO.isoformat(), "anna"]["essen"]["aktion"]),
+                         ("Essen noch bestellt", "abbestellen"))
+        self.assertEqual(vorher[MO.isoformat(), "ben"]["essen"]["aktion"], "bestellen")
+        danach = hinweise(d, JETZT.replace(hour=11, minute=30), ohne_frist)
+        self.assertEqual(danach[MO.isoformat(), "anna"]["text"], "Mittagessen prüfen")
+        self.assertIn("vielleicht schon ausgegeben", danach[MO.isoformat(), "anna"]["detail"])
+        self.assertEqual(danach[MO.isoformat(), "ben"]["text"], "Essen fehlt")
+        for kind in ("anna", "ben"):
+            self.assertNotIn("essen", danach[MO.isoformat(), kind])
 
     def test_kuechentablet_ohne_krankheitsgrund_und_private_termine(self):
         kalender = [{"id": "privat", "name": "Mama privat", "art": "persoenlich", "person": "mama", "abgerufen": "2026-12-07T06:55:00",
@@ -185,12 +199,22 @@ class Oberflaeche(EssenNeu):
         seite = self.seite(PC)
         ansicht_oeffnen(seite, f"#/tag/{gestern}")
         hinweise = seite.locator("#inhalt .hinweis")
-        hinweise.filter(has_text="Anna · Essen noch bestellt").wait_for()
+        hinweise.filter(has_text="das Mittagessen war aber bestellt").wait_for()
         seite.clock.set_fixed_time(self.zustand.jetzt())
         seite.context.set_offline(True)
         seite.evaluate("window.dispatchEvent(new Event('offline'))")
         hinweise.filter(has_text="Anna · Mittagessen prüfen").filter(has_text="Stand unbekannt").wait_for()
-        self.assertEqual(seite.locator("#inhalt").get_by_text("noch bestellt", exact=False).count(), 0)
+        self.assertEqual(seite.locator("#inhalt").get_by_text("war aber bestellt", exact=False).count(), 0)
+
+    def test_punkte_von_morgen_stehen_auch_bei_zwei_hinweisen_von_heute_da(self):
+        heute = self.zustand.jetzt().date()
+        self.anbieter.bestellt -= {("ben", heute), ("ben", heute + timedelta(days=1))}
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=10))
+        self.ausnahme(art="krank", kind="anna", datum=heute.isoformat())
+        seite = self.seite(PC)
+        self.zeile(seite, "Heute · Ben · Essen fehlt").wait_for()
+        self.assertEqual(seite.locator(".hinweis-feed .hinweis", has_text="Heute · ").count(), 2)
+        self.assertTrue(self.zeile(seite, "Morgen · Ben · Essen fehlt").is_visible())
 
     def test_weitere_und_aufgeklappte_zeilen_bleiben_nach_dem_auffrischen(self):
         for tag in (MONTAG, DIENSTAG, MONTAG + timedelta(days=2)):

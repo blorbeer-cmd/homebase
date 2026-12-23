@@ -1776,7 +1776,7 @@ function hinweisQuelle(gruppe) {
 // Alles, was heute und in den nächsten sieben Tagen zu klären ist, nach Tagen geordnet. Nur bei „Heute“; andere Tage zeigen ihre eigenen
 // Punkte wie bisher. Was hier steht, wiederholt sich darunter nicht. Ohne Hinweis erscheint nichts, auch keine Entwarnung.
 // Damit Aufgaben und Abholung ohne Scrollen sichtbar bleiben, ist ein Hinweis eine Zeile zum Aufklappen; nur heutige sind gleich offen.
-const FEED_KURZ = 2;  // so viele Zeilen stehen immer da (heutige immer alle), der Rest auf Wunsch
+const FEED_KURZ = 2;  // so viele Zeilen stehen immer da (heutige und morgige immer alle), der Rest auf Wunsch
 let feedAlles = false;
 const feedOffen = new Map();  // Schlüssel der Zeile → auf- oder zugeklappt, damit ein Neuzeichnen die Wahl behält
 function feedTage(daten) {
@@ -1822,7 +1822,8 @@ function feedZeile({ tage, gruppe, ergebnis, unbekannt }, heute) {
 function hinweisFeed(daten) {
   const zeilen = feedZeilen(feedTage(daten));
   if (!zeilen.length) return null;
-  const immer = Math.max(FEED_KURZ, zeilen.filter((z) => z.tage[0].datum === daten.heute).length);
+  // Punkte von morgen nie ausblenden: Die Karte „Morgen“ darunter wiederholt sie nicht und wirkte sonst geregelt.
+  const immer = Math.max(FEED_KURZ, zeilen.filter((z) => z.tage[0].datum <= plusTage(daten.heute, 1)).length);
   const elemente = zeilen.map((z) => feedZeile(z, daten.heute));
   const weitere = elemente.slice(immer);
   const knopf = weitere.length ? el("button", { type: "button", class: "ghost klein", "data-fokus": "feed-weitere", onclick: () => {
