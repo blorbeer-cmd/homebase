@@ -522,6 +522,25 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   background: var(--mint); color: var(--pine); border-radius: var(--radius-m);
   padding: var(--space-3) var(--space-4); margin-bottom: var(--space-4); font-weight: 600;
 }
+/* Hinweise oben in „Tag“: je Hinweis eine Zeile zum Aufklappen, damit der Tag darunter sichtbar bleibt */
+.hinweis-feed.panel { padding: var(--space-2) var(--space-3); }
+.feed-kopf { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: var(--knopf); }
+.hinweis-feed .hinweise { margin: 0 0 var(--space-1); gap: var(--space-1) var(--space-2); align-items: start; }
+.hinweis-feed .hinweis { padding: 0; border-radius: var(--radius-s); }
+.hinweis-feed .hinweis[role="status"] { padding: var(--space-2) var(--space-3); }
+.hinweis-feed summary {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+  min-height: var(--touch); padding: var(--space-1) var(--space-3); cursor: pointer; list-style: none; line-height: 1.3;
+}
+.hinweis-feed summary::-webkit-details-marker { display: none; }
+.hinweis-feed summary::after {
+  content: ""; flex: none; width: 8px; height: 8px; margin-right: 2px; border: solid var(--alert); border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.hinweis-feed details[open] > summary::after { transform: rotate(225deg); }
+.hinweis-feed details > div { display: grid; justify-items: start; gap: var(--space-1); padding: 0 var(--space-3) var(--space-2); }
+@media (min-width: 760px) { .hinweis-feed .hinweise { grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); } }
+.mit-feed-gross > .hinweis-feed { font-size: var(--text-l); }
+.mit-feed-gross > .hinweis-feed .small { font-size: var(--text-m); }
 .morgen-hinweis, .panel > .pill { margin-top: var(--space-3); }
 .pill {
   display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%;

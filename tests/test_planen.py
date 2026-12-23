@@ -102,7 +102,7 @@ class Vorschau(unittest.TestCase):
         montag, dienstag = (t["aenderungen"] for t in v["tage"])
         self.assertIn("Anna: Krank · bleibt zu Hause", montag)
         self.assertTrue(any("Mittagessen ist bestellt. Bitte abbestellen (Organisieren → Essen" in z for z in montag))
-        self.assertTrue(any(z.startswith("Neu zu klären: Anna · Mittagessen prüfen") for z in montag))
+        self.assertTrue(any(z.startswith("Neu zu klären: Anna · Essen noch bestellt") for z in montag))
         self.assertIn("Erledigt: Anna · Essen fehlt", dienstag)
         self.assertFalse(any("Ben" in z for z in montag + dienstag), "anderes Kind betroffen")
         # Wiederholte Berechnung ist gleich und verändert die Daten nicht.

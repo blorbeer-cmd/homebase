@@ -1,10 +1,10 @@
-# Aktueller Auftrag: Kompakte Essen-Ansicht am Handy (Bestellkern 1.5.0)
+# Aktueller Auftrag: Hinweise oben in „Tag“
 
-**23.12.2026** · Rückmeldung des Nutzers nach dem Ausprobieren am Handy: Filter und Zeitraum zusammenklappen, die Aktionsleiste viel kleiner und schwebend, die
-Kästchen moderner, übersichtlicher und kompakter. Umgesetzt ist das in der gemeinsamen Bestelloberfläche (LunchLoop PR #49). homebase übernimmt den
-freigegebenen Bestellkern `kern-v1.5.0` als byte-gleiche Kopie und setzt die Leiste über die eigene Navigation. Stand in
-[`docs/bestellkern-abgleich.md`](docs/bestellkern-abgleich.md), Abschnitt 5.12 (wortgleich in LunchLoop). Die alte Ansicht und der Schalter bleiben
-(Paket 6 folgt erst nach Freigabe). Nur Simulator und erfundene Daten, kein Merge durch Claude.
+**23.12.2026** · „Heute“ sammelt ganz oben alle offenen Punkte von heute und den nächsten sieben Tagen (Abholung, Bringen, Termine in der
+Betreuungszeit, Essen) mit Frist, Aktion und Quelle. Der Server liefert sie als `feed` in `/api/tag` nach denselben Regeln und Rechten wie am
+Tag selbst; die Liste ist die Grundlage für ein späteres Android-Widget. Neu ist der Hinweis „Essen noch bestellt“ mit „Abbestellen“, solange die Frist
+läuft. Am Bestellweg ändert sich nichts. Wetter, Energie und die Android-App gehören nicht dazu. Nur Simulator und erfundene Daten, kein
+Merge durch Claude.
 
 ## Frühere Aufträge
 

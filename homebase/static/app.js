@@ -1711,35 +1711,136 @@ function hinweisGruppen(tag) {
   const gruppen = new Map();
   for (const h of tag.hinweise) {
     const { kind, ...aktion } = h.aktion || {};
-    const schluessel = JSON.stringify([h.art, h.text, h.detail, h.vorlaeufig || false, aktion]);
+    const schluessel = JSON.stringify([h.art, h.text, h.detail, h.vorlaeufig || false, aktion, h.essen || null]);
     if (!gruppen.has(schluessel)) gruppen.set(schluessel, []);
     gruppen.get(schluessel).push(h);
   }
   return [...gruppen.values()];
 }
 
-function hinweisListe(tag, kompakt = false, { abruf = true } = {}) {
-  const ergebnis = abruf ? mensaErgebnisFuer(tag) : null;
+// essenAktionen: Knöpfe zum Abrufen, Bestellen und Abbestellen am Hinweis; „Tag bearbeiten“ hat dafür eigene.
+function hinweisListe(tag, kompakt = false, { essenAktionen = true } = {}) {
+  const ergebnis = essenAktionen ? mensaErgebnisFuer(tag) : null;
   if (!tag.hinweise.length && !ergebnis) return null;
-  const namen = Object.fromEntries(tag.kinder.map((k) => [k.id, k.name]));
   return el("ul", { class: "hinweise", "aria-label": "Zu klären" },
-    ergebnis ? el("li", { class: "hinweis", "data-kind": ergebnis.kinder.map((k) => k.id).join(" "), role: "status" },
-      el("strong", {}, `${namenListe(ergebnis.kinder.map((k) => k.name))} · Essen neu abgerufen`),
-      el("span", { class: ergebnis.fehler ? "problem" : null }, ergebnis.text)) : null,
-    hinweisGruppen(tag).map((gruppe) => {
-      const h = gruppe[0];
-      const eigene = persoenlicheAnsicht() ? zustand.person?.id : null;
-      // „Wer übernimmt?“ öffnet die Ausnahme für das erste Kind der Gruppe; die eigene Person ist schon eingetragen.
-      const aktion = h.aktion ? { ...h.aktion, ...(h.aktion.art === "zustaendigkeit" && eigene ? { person: eigene } : {}) } : null;
-      return el("li", { class: "hinweis", "data-kind": gruppe.map((x) => x.kind).join(" ") },
-        el("strong", {}, `${namenListe(gruppe.map((x) => namen[x.kind]))} · ${h.text}`),
-        kompakt ? null : el("span", {}, h.detail),
-        // Die Woche zeigt kein Detail; ein Grund aus veraltetem Kalender bleibt trotzdem als vorläufig erkennbar.
-        kompakt && h.vorlaeufig ? el("span", { class: "vorlaeufig" }, "Vorläufig: Kalender veraltet") : null,
-        !kompakt && aktion ? el("a", { class: "nav-btn ghost hinweis-aktion", href: `#/organisieren/ausnahmen?${new URLSearchParams(aktion)}` },
-          aktion.art === "zustaendigkeit" ? "Wer übernimmt?" : "Ausnahme eintragen") : null,
-        ...(abruf && h.art === "mittagessen_pruefen" ? essenNeuAbrufenGruppe(tag, gruppe) : []));
-    }));
+    ergebnis ? abrufErgebnisZeile(ergebnis) : null,
+    hinweisGruppen(tag).map((gruppe) => hinweisZeile(tag, gruppe, { kompakt, essenAktionen })));
+}
+function abrufErgebnisZeile(ergebnis) {
+  return el("li", { class: "hinweis", "data-kind": ergebnis.kinder.map((k) => k.id).join(" "), role: "status" },
+    el("strong", {}, `${namenListe(ergebnis.kinder.map((k) => k.name))} · Essen neu abgerufen`),
+    el("span", { class: ergebnis.fehler ? "problem" : null }, ergebnis.text));
+}
+function hinweisZeile(tag, gruppe, { kompakt = false, essenAktionen = true } = {}) {
+  const h = gruppe[0];
+  return el("li", { class: "hinweis", "data-kind": gruppe.map((x) => x.kind).join(" ") },
+    el("strong", {}, `${hinweisNamen(tag, gruppe)} · ${h.text}`),
+    // Die Woche zeigt kein Detail; ein Grund aus veraltetem Kalender bleibt trotzdem als vorläufig erkennbar.
+    kompakt && h.vorlaeufig ? el("span", { class: "vorlaeufig" }, "Vorläufig: Kalender veraltet") : null,
+    ...(kompakt ? [] : hinweisInhalt(tag, gruppe, { essenAktionen })),
+    ...(essenAktionen && h.art === "mittagessen_pruefen" ? essenNeuAbrufenGruppe(tag, gruppe) : []));
+}
+function hinweisNamen(tag, gruppe) {
+  return namenListe(gruppe.map((x) => tag.kinder.find((k) => k.id === x.kind)?.name));
+}
+// Grund, Frist und Aktion eines Hinweises.
+function hinweisInhalt(tag, gruppe, { essenAktionen = true } = {}) {
+  const h = gruppe[0];
+  const eigene = persoenlicheAnsicht() ? zustand.person?.id : null;
+  // „Wer übernimmt?“ öffnet die Ausnahme für das erste Kind der Gruppe; die eigene Person ist schon eingetragen.
+  const aktion = h.aktion ? { ...h.aktion, ...(h.aktion.art === "zustaendigkeit" && eigene ? { person: eigene } : {}) } : null;
+  return [
+    el("span", {}, [h.detail, h.essen?.frist].filter(Boolean).join(" ")),
+    aktion ? el("a", { class: "nav-btn ghost hinweis-aktion", href: `#/organisieren/ausnahmen?${new URLSearchParams(aktion)}` },
+      aktion.art === "zustaendigkeit" ? "Wer übernimmt?" : "Ausnahme eintragen") : null,
+    essenAktionen ? hinweisEssenKnopf(tag, gruppe) : null].filter(Boolean);
+}
+const essenStandUnbekannt = (tag, h) => h.art === "mittagessen_pruefen"
+  && tag.kinder.find((k) => k.id === h.kind)?.essen.status === "unbekannt";
+// Bestellen oder Abbestellen gleich am Hinweis, mit der üblichen Vorschau. Nach Ablauf der Frist kein Knopf, der Text nennt sie.
+function hinweisEssenKnopf(tag, gruppe) {
+  const { essen } = gruppe[0];
+  if (!essen || essen.vorbei) return null;
+  const kinder = gruppe.map((x) => tag.kinder.find((k) => k.id === x.kind)).filter(Boolean);
+  if (!kinder.length || !kinder.every((k) => essenAktion(k).aktion === essen.aktion)) return null;
+  const knoepfe = essenSchnellKnoepfe(tag, kinder, { fokusPraefix: `hinweis-essen-${tag.datum}`, zusatz: ` am ${tag.titel}` });
+  return knoepfe.length ? el("div", { class: "actions links" }, knoepfe) : null;
+}
+// Bei mehreren Kindern gilt der älteste Stand.
+function hinweisQuelle(gruppe) {
+  const quellen = gruppe.map((x) => x.quelle).filter((q) => q?.abgerufen).sort((a, b) => a.abgerufen.localeCompare(b.abgerufen));
+  return quellen.length ? el("span", { class: "small muted hinweis-quelle" }, `${quellen[0].name} · Stand ${standText(quellen[0].abgerufen)}`) : null;
+}
+
+// ---------- Hinweise oben in „Tag“ (Auftrag des Nutzers vom 23.12.2026) ----------
+// Alles, was heute und in den nächsten sieben Tagen zu klären ist, nach Tagen geordnet. Nur bei „Heute“; andere Tage zeigen ihre eigenen
+// Punkte wie bisher. Was hier steht, wiederholt sich darunter nicht. Ohne Hinweis erscheint nichts, auch keine Entwarnung.
+// Damit Aufgaben und Abholung ohne Scrollen sichtbar bleiben, ist ein Hinweis eine Zeile zum Aufklappen; nur heutige sind gleich offen.
+const FEED_KURZ = 2;  // so viele Zeilen stehen immer da (heutige und morgige immer alle), der Rest auf Wunsch
+let feedAlles = false;
+const feedOffen = new Map();  // Schlüssel der Zeile → auf- oder zugeklappt, damit ein Neuzeichnen die Wahl behält
+function feedTage(daten) {
+  if (!daten.tag?.ist_heute || !Array.isArray(daten.feed)) return [];
+  return daten.feed.filter((t) => t.datum >= daten.heute);
+}
+function feedWann(datum, heute) {
+  return datum === heute ? "Heute" : datum === plusTage(heute, 1) ? "Morgen" : `${wochentagKurz(datum)}, ${datumKurz(datum)}`;
+}
+function feedZeilen(tage) {
+  const zeilen = [];
+  const unbekannt = new Map();  // gleicher unbekannter Bestellstand mehrerer Tage einer Woche: eine Zeile, ein Abruf
+  for (const tag of tage) {
+    const ergebnis = mensaErgebnisFuer(tag);
+    if (ergebnis) zeilen.push({ tage: [tag], ergebnis });
+    const offen = tag.hinweise.filter((h) => essenStandUnbekannt(tag, h));
+    for (const gruppe of hinweisGruppen({ hinweise: tag.hinweise.filter((h) => !offen.includes(h)) })) zeilen.push({ tage: [tag], gruppe });
+    if (!offen.length) continue;
+    const schluessel = JSON.stringify([montagVon(tag.datum), offen.map((h) => [h.kind, h.detail])]);
+    if (unbekannt.has(schluessel)) { unbekannt.get(schluessel).tage.push(tag); continue; }
+    const zeile = { tage: [tag], gruppe: offen, unbekannt: true };
+    unbekannt.set(schluessel, zeile);
+    zeilen.push(zeile);
+  }
+  return zeilen;
+}
+function feedZeile({ tage, gruppe, ergebnis, unbekannt }, heute) {
+  if (ergebnis) return abrufErgebnisZeile(ergebnis);
+  const tag = tage[0], h = gruppe[0];
+  const schluessel = JSON.stringify([tag.datum, h.art, h.text, gruppe.map((x) => x.kind)]);
+  const gruende = new Set(gruppe.map((x) => x.detail));
+  const inhaltTeile = unbekannt
+    ? [...(gruende.size === 1 ? [h.detail] : gruppe.map((x) => `${hinweisNamen(tag, [x])}: ${x.detail}`)).map((t) => el("span", {}, t)),
+      ...essenNeuAbrufenGruppe(tag, gruppe)]
+    : [...hinweisInhalt(tag, gruppe), ...(h.art === "mittagessen_pruefen" ? essenNeuAbrufenGruppe(tag, gruppe) : [])];
+  const details = el("details", { open: feedOffen.get(schluessel) ?? tag.datum === heute },
+    el("summary", { "data-fokus": `feed-${schluessel}` },
+      el("strong", {}, `${namenListe(tage.map((t) => feedWann(t.datum, heute)))} · ${hinweisNamen(tag, gruppe)} · ${unbekannt ? "Bestellstand unbekannt" : h.text}`)),
+    el("div", {}, inhaltTeile, hinweisQuelle(gruppe)));
+  details.addEventListener("toggle", () => feedOffen.set(schluessel, details.open));
+  return el("li", { class: "hinweis", "data-kind": gruppe.map((x) => x.kind).join(" ") }, details);
+}
+function hinweisFeed(daten) {
+  const zeilen = feedZeilen(feedTage(daten));
+  if (!zeilen.length) return null;
+  // Punkte von morgen nie ausblenden: Die Karte „Morgen“ darunter wiederholt sie nicht und wirkte sonst geregelt.
+  const immer = Math.max(FEED_KURZ, zeilen.filter((z) => z.tage[0].datum <= plusTage(daten.heute, 1)).length);
+  const elemente = zeilen.map((z) => feedZeile(z, daten.heute));
+  const weitere = elemente.slice(immer);
+  const knopf = weitere.length ? el("button", { type: "button", class: "ghost klein", "data-fokus": "feed-weitere", onclick: () => {
+    feedAlles = !feedAlles;
+    zeigen();
+  } }) : null;
+  const zeigen = () => {
+    for (const li of weitere) li.hidden = !feedAlles;
+    if (!knopf) return;
+    knopf.setAttribute("aria-expanded", String(feedAlles));
+    knopf.textContent = feedAlles ? "Weniger" : `${weitere.length} weitere`;
+    knopf.setAttribute("aria-label", feedAlles ? "Weniger Hinweise anzeigen" : `${weitere.length} weitere Hinweise anzeigen`);
+  };
+  zeigen();
+  return el("section", { class: "panel hinweis-feed", "aria-labelledby": "feed-titel" },
+    el("div", { class: "feed-kopf" }, el("h2", { id: "feed-titel" }, "Hinweise"), knopf),
+    el("ul", { class: "hinweise", "aria-labelledby": "feed-titel" }, elemente));
 }
 
 function kalenderstandUnklar(tag) {
@@ -2507,7 +2608,8 @@ function tagesablauf(tag, offline, handy = false) {
   return zeitachse(eintraege, false, handy, !handy);
 }
 
-function abholKarte(tag, offline, morgen = false, essensstand = false) {
+// imFeed: Die Hinweise des Tages stehen schon oben und werden hier nicht wiederholt.
+function abholKarte(tag, offline, morgen = false, essensstand = false, imFeed = false) {
   const abholen = ablaufEintraege(tag, true).filter((e) => e.art === "abholen" || e.art === "zuhause");
   const ohneKitaKinder = tag.kinder.filter((k) => !k.abwesend && !k.kita);
   const ohneKita = ohneKitaKinder.map((k) => k.name);
@@ -2527,7 +2629,8 @@ function abholKarte(tag, offline, morgen = false, essensstand = false) {
       el("h3", { class: "small muted abschnitt" }, "Mittagessen"),
       el("ul", { class: "essen-kinder" }, essenKinder(tag).map((kind) =>
         el("li", {}, kuerzelKnopf(kind, tag), el("span", {}, `${kind.name} · ${kind.essen.text}`))))) : null,
-    hinweisListe(tag) || (offline || tagStandUnklar(tag) ? null : el("p", { class: "pill ok" }, "Alles geregelt")));
+    imFeed && tag.hinweise.length ? null
+      : (imFeed ? null : hinweisListe(tag)) || (offline || tagStandUnklar(tag) ? null : el("p", { class: "pill ok" }, "Alles geregelt")));
 }
 
 // „Meine Aufgaben“: gleiche Aufgaben mehrerer Kinder stehen einmal („Flynn & Rune“). Eine offene Zuständigkeit steht nur unter
@@ -2545,7 +2648,7 @@ function aufgabenGruppen(tag) {
   return [...gruppen.values()];
 }
 
-function meinTag(tag, offline, handy = false) {
+function meinTag(tag, offline, handy = false, imFeed = false) {
   const aufgaben = aufgabenGruppen(tag);
   return el("section", { class: "panel mein-tag", "aria-labelledby": "aufgaben-titel" },
     el("h2", { id: "aufgaben-titel" }, handy ? "Deine Aufgaben" : "Meine Aufgaben"),
@@ -2556,7 +2659,7 @@ function meinTag(tag, offline, handy = false) {
           el("p", { class: "small muted" }, namenListe(aufgabe.namen), aufgabe.aenderung ? ` · ${aufgabe.aenderung}` : null)))))
       : el("p", { class: "muted" }, offline || kalenderstandUnklar(tag) || tag.kinder.some((k) => !k.plan_bekannt)
         ? "Aktueller Aufgabenstand unklar." : "Für dich ist kein Bringen oder Abholen eingetragen."),
-    tag.hinweise.length ? el("div", {},
+    tag.hinweise.length && !imFeed ? el("div", {},
       el("h3", { class: "abschnitt" }, "Gemeinsam zu klären"), hinweisListe(tag)) : null);
 }
 
@@ -2567,6 +2670,8 @@ function zeichneTag(route, daten, offline) {
   const familientablet = dashboardAktiv();
   const handy = persoenlich && persoenlichesHandy();
   const istHeute = tag.ist_heute;
+  const feed = hinweisFeed(daten);
+  const imFeed = (t) => feedTage(daten).some((x) => x.datum === t.datum);
   const springen = (d) => tagPfad(d, daten.heute);
   standSetzen(datenstand(handy ? [tag] : [tag, daten.morgen], daten, offline));
   const bearbeiten = alltagErlaubt()
@@ -2587,8 +2692,8 @@ function zeichneTag(route, daten, offline) {
         navKnopf(`#/tag/${plusTage(tag.datum, 1)}`, "Nächster Tag", "rechts", "Nächster Tag", erlaubtesDatum(plusTage(tag.datum, 1)))),
       persoenlich ? null : bearbeiten));
   const haupt = el("section", { class: "panel", "aria-labelledby": "ablauf-titel" },
-    persoenlich || familientablet ? null :
-      hinweisListe(tag) || (offline || tagStandUnklar(tag) ? null : el("p", { class: "ruhig" }, icon("ok"), "Alles geregelt")),
+    persoenlich || familientablet || (imFeed(tag) && tag.hinweise.length) ? null :
+      (imFeed(tag) ? null : hinweisListe(tag)) || (offline || tagStandUnklar(tag) ? null : el("p", { class: "ruhig" }, icon("ok"), "Alles geregelt")),
     el("div", { class: "tagesablauf-kopf" }, el("h2", { id: "ablauf-titel" }, "Tagesablauf"),
       handy ? kuerzelReihe(tag) : persoenlich ? el("div", { class: "tagesablauf-aktionen" }, kuerzelReihe(tag), bearbeiten) : null),
     tagesablauf(tag, offline, handy),
@@ -2597,17 +2702,18 @@ function zeichneTag(route, daten, offline) {
     offline ? null : kalenderEinzel(kalenderstandUnklar(tag)));
   if (handy) {
     const datum = handyDatum(tag.datum, daten.heute, false, offline);
-    const tagInhalt = el("div", { class: "handy-tag" }, meinTag(tag, offline, true), haupt);
+    const tagInhalt = el("div", { class: "handy-tag" }, feed, meinTag(tag, offline, true, imFeed(tag)), haupt);
     inhalt.replaceChildren(datum.kopf, datum.monat, datumWischflaeche(tagInhalt, tag.datum, springen), datum.leiste);
     tagAufklappen();
     return;
   }
-  const morgen = abholKarte(daten.morgen, offline, true, familientablet);
-  const inhaltTag = persoenlich
-    ? el("div", { class: "tagesseite" }, meinTag(tag, offline), el("div", { class: "tagesstapel" }, haupt, morgen))
+  const morgen = abholKarte(daten.morgen, offline, true, familientablet, imFeed(daten.morgen));
+  const tagesteile = persoenlich
+    ? el("div", { class: "tagesseite" }, meinTag(tag, offline, false, imFeed(tag)), el("div", { class: "tagesstapel" }, haupt, morgen))
     : familientablet
-      ? el("div", { class: "tagesstapel" }, el("div", { class: "abhol-uebersicht" }, abholKarte(tag, offline, false, true), morgen), haupt)
+      ? el("div", { class: "tagesstapel" }, el("div", { class: "abhol-uebersicht" }, abholKarte(tag, offline, false, true, imFeed(tag)), morgen), haupt)
       : el("div", { class: "layout" }, haupt, el("div", { class: "side" }, morgen));
+  const inhaltTag = feed ? el("div", { class: `tagesstapel${familientablet ? " mit-feed-gross" : ""}` }, feed, tagesteile) : tagesteile;
   // PC, persönlicher Zugang: der Monatskalender steht fest in einer Spalte neben dem Tag.
   const kalender = persoenlich ? handyDatum(tag.datum, daten.heute, false, offline, { umschalter: false, fest: true }) : null;
   inhalt.replaceChildren(kopfzeile(ansichtUmschalter("tag", tag.datum, daten.heute), kopf),
@@ -3562,14 +3668,15 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
   const fuerAlle = essenKinder(tag).length > 1 && !standVeraltet
     ? essenSchnellKnoepfe(tag, essenKinder(tag), { klein: true, fokusPraefix: "tag-alle", vorher: () => dialog.close() }) : [];
   // Am Hinweis "Essen fehlt" direkt die passende Essensaktion des Kindes anbieten (öffnet dort die Vorschau).
-  const zuKlaeren = hinweisListe(tag, false, { abruf: false });  // das erneute Lesen steht bei den Kindern unter „Mittagessen“
+  const zuKlaeren = hinweisListe(tag, false, { essenAktionen: false });  // eigene Knöpfe unten; das erneute Lesen steht unter „Mittagessen“
   const namen = Object.fromEntries(tag.kinder.map((k) => [k.id, k.name]));
   for (const li of zuKlaeren?.querySelectorAll(".hinweis") || []) {
     if (!/essen/i.test(li.querySelector("strong")?.textContent || "")) continue;
     // Ein gemeinsamer Hinweis mehrerer Kinder (data-kind: „mila jonas“) bekommt je Kind eine eigene Essensaktion.
     for (const kindId of li.dataset.kind.split(" ")) {
       const ziel = essenEinstieg[kindId];
-      if (!ziel) continue;
+      // Wie in „Tag“: nach Fristende und ab der Mittagszeit kein Knopf am Hinweis. Die reguläre Aktion steht unter „Mittagessen“.
+      if (!ziel || !tag.hinweise.some((h) => h.kind === kindId && h.essen && !h.essen.vorbei)) continue;
       li.append(el("button", { type: "button", class: "nav-btn ghost hinweis-aktion essen-aktion", "data-fokus": `hinweis-${kindId}`,
         disabled: Boolean(zustand.essenAuftragLaeuft) || standVeraltet,
         onclick: () => { if (!ziel.knopf.disabled) ziel.knopf.click(); else ziel.knopf.focus(); } },
@@ -5439,6 +5546,12 @@ function tagAusDaten(daten, datum) {
   return kandidaten.find((t) => t.datum === datum && Array.isArray(t.kinder) && Array.isArray(t.termine)) || null;
 }
 
+// Wie tagAusDaten für die gezeichneten Daten; für das Essen genügt ein Tag mit Kindern (Wochenansicht, Hinweise oben in „Tag“).
+function essenTagSuchen(datum) {
+  const daten = zustand.gezeichneteDaten;
+  return tagAusDaten(daten, datum) || [...(daten?.tage || []), ...(daten?.feed || [])].find((t) => t.datum === datum && Array.isArray(t.kinder));
+}
+
 // Alle Essensanzeigen aus dem zuletzt geladenen Stand neu zeichnen (Hauptansicht, Tagesdialog, Essensdetails).
 function essenAnzeigenAktualisieren() {
   const letzte = zustand.letzteDaten;
@@ -5462,13 +5575,15 @@ function essenOhneBeleg(daten) {
     if (Array.isArray(wert)) { wert.forEach(besuchen); return; }
     if (!wert || typeof wert !== "object") return;
     if (typeof wert.datum === "string" && Array.isArray(wert.kinder)) {
+      // Hinweise aus einem bis eben bekannten Stand („Essen noch bestellt“, auch an vergangenen Tagen ohne Aktion) gelten nicht mehr.
+      const bekannt = new Set(wert.kinder.filter((k) => k.essen && k.essen.status !== "unbekannt").map((k) => k.id));
       for (const k of wert.kinder) {
         if (!k.essen) continue;
         Object.assign(k.essen, { status: "unbekannt", text: "Stand unbekannt", gericht: null, hinweis: "Mittagessen prüfen",
           hinweis_art: "mittagessen_pruefen", abruf_fehler: true });
         delete k.essen.preis_cent;
       }
-      if (Array.isArray(wert.hinweise)) wert.hinweise = wert.hinweise.map((h) => h.art === "essen_fehlt"
+      if (Array.isArray(wert.hinweise)) wert.hinweise = wert.hinweise.map((h) => h.art === "essen_fehlt" || (h.art === "mittagessen_pruefen" && bekannt.has(h.kind))
         ? { art: "mittagessen_pruefen", kind: h.kind, text: "Mittagessen prüfen", detail: "Der Stand ist nicht aktuell – Stand unbekannt." } : h);
     }
     Object.values(wert).forEach(besuchen);
@@ -5542,8 +5657,7 @@ let essenDetailsAnsicht = null;  // {kind, datum} des offenen Detailfensters
 function essenDetailsAuffrischen() {
   const dialog = document.getElementById("essen-dialog");
   if (!dialog?.open || !essenDetailsAnsicht || essenDetailsAnsicht.schnell) return;  // die Bestätigung bleibt stehen
-  const tag = tagAusDaten(zustand.gezeichneteDaten, essenDetailsAnsicht.datum)
-    || (zustand.gezeichneteDaten?.tage || []).find((t) => t.datum === essenDetailsAnsicht.datum);
+  const tag = essenTagSuchen(essenDetailsAnsicht.datum);
   if (tag && essenDetailsAnsicht.kind === null) return essenTagInhalt(tag);
   const kind = tag?.kinder.find((k) => k.id === essenDetailsAnsicht.kind);
   if (kind) essenDetailsInhalt(kind, tag);
@@ -5745,13 +5859,13 @@ function essenNachlesbar(kind, tag) {
 
 // Knöpfe „Bestellen“ / „Abbestellen“ für ein Kind oder (kinder mit mehreren Einträgen) für alle zusammen.
 // vorher: läuft vor dem Öffnen (z. B. „Tag bearbeiten“ schließen, das Essensfenster liegt dann allein oben).
-function essenSchnellKnoepfe(tag, kinder, { klein = true, fokusPraefix = "essen-aktion", vorher = null } = {}) {
+function essenSchnellKnoepfe(tag, kinder, { klein = true, fokusPraefix = "essen-aktion", vorher = null, zusatz = "" } = {}) {
   const gemeinsam = (wert) => kinder.every((k) => essenSchnellAktionen(k, tag).includes(wert));
   const alle = kinder.length > 1;
   const wer = alle ? (kinder.length === 2 ? "beide" : "alle") : null;
   return ["bestellen", "abbestellen"].filter(gemeinsam).map((aktion) => {
     const wort = aktion === "bestellen" ? "Bestellen" : "Abbestellen";
-    const name = alle ? `Für ${wer} ${aktion}` : `Essen für ${kinder[0].name} ${aktion}`;
+    const name = alle ? `Für ${wer} ${aktion}${zusatz}` : `Essen für ${kinder[0].name} ${aktion}${zusatz}`;
     return el("button", { type: "button", class: `${aktion === "bestellen" ? "primary" : "ghost abbestellen"}${klein ? " klein" : ""} essen-aktion`,
       "data-fokus": `${fokusPraefix}-${aktion}-${kinder.map((k) => k.id).join("-")}`, disabled: Boolean(zustand.essenAuftragLaeuft),
       "aria-label": name, onclick: (ev) => {
@@ -5884,8 +5998,7 @@ async function essenSchnell(tag, kindIds, aktion, ausloeser = null, { trotzTage 
   ja.focus({ preventScroll: true });
   ja.addEventListener("click", () => essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, ab, dialog, trotz,
     // Folgeaktion mit dem frisch geladenen Tagesstand (nach dem Senden neu geladen), nie mit dem Stand vor dem Nachlesen.
-    nochmal: (ids) => essenSchnell(tagAusDaten(zustand.gezeichneteDaten, tag.datum)
-      || (zustand.gezeichneteDaten?.tage || []).find((t) => t.datum === tag.datum && Array.isArray(t.kinder)) || tag,
+    nochmal: (ids) => essenSchnell(essenTagSuchen(tag.datum) || tag,
     ids, "abbestellen", ausloeser, { trotzTage: [tag.datum] }) }));
 }
 
