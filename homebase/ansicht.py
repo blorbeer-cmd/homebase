@@ -45,6 +45,10 @@ HINWEIS_TEXT = {
     regeln.MITTAGESSEN_PRUEFEN: "Mittagessen prüfen",
 }
 HINWEIS_REIHENFOLGE = list(HINWEIS_TEXT)
+# Bestellt, obwohl das Kind an dem Tag nicht isst: eigener Text statt „Mittagessen prüfen“, damit gleich klar ist, was zu tun ist. Der Text
+# enthält „Essen“, daran erkennen essen_in_bearbeitung und die Oberfläche Essenshinweise.
+NOCH_BESTELLT = "Essen noch bestellt"
+FEED_TAGE = 7  # „Hinweise“ oben in „Tag“: heute und so viele Tage danach
 
 
 def uhr(wert) -> str | None:
@@ -106,6 +110,36 @@ def _grund_text(daten: dict, grund: dict, rolle: str, viewer: str | None) -> str
 BETREUUNG = "Betreuung"
 
 
+def _essen_aktion(essen: regeln.EssenErgebnis, plan: regeln.TagesPlan) -> str | None:
+    """Was ein Essenshinweis verlangt; None, wenn der Stand unbekannt ist oder die Eltern erst entscheiden müssen."""
+    if essen.hinweis == regeln.ESSEN_FEHLT:
+        return "bestellen"
+    if essen.hinweis == regeln.MITTAGESSEN_PRUEFEN and essen.status == regeln.BESTELLT and not plan.essen_geplant:
+        return "abbestellen"
+    return None
+
+
+def _essen_vielleicht_ausgegeben(tag: date, jetzt: datetime) -> bool:
+    """Ab Beginn der Mittagszeit und an vergangenen Tagen: Abbestellen oder Bestellen kommt zu spät (FAMILIENALLTAG-REGELN)."""
+    lokal = regeln.lokal(jetzt)
+    return tag < lokal.date() or (tag == lokal.date() and lokal.time() >= regeln.MITTAG_VON)
+
+
+def _noch_bestellt_text(plan: regeln.TagesPlan, ausgegeben: bool) -> str:
+    # „Krank“ sieht auch das Küchentablet, nur der Grund der Krankheit nicht (FAMILIENALLTAG-REGELN).
+    anlass = (plan.schliesstag or ("Krank gemeldet" if plan.krank else "Kein Essen geplant" if plan.kita else f"Keine {BETREUUNG}"))
+    if ausgegeben:
+        return f"{anlass}, das Mittagessen war aber bestellt und ist vielleicht schon ausgegeben."
+    return f"{anlass}, das Mittagessen ist aber noch bestellt."
+
+
+def _kalender_als_quelle(hinweis: dict, daten: dict, termin: dict, rolle: str, viewer: str | None) -> None:
+    """Kalender und Abrufzeit zu einem Hinweis aus einem Termin, nur wenn der Betrachter den Termin sehen darf."""
+    kal = daten["kalender"].get(termin.get("kalender"))
+    if kal and termin_sichtbar(daten, termin, rolle, viewer):
+        hinweis["quelle"] = {"name": kal["name"], "abgerufen": zeitpunkt(kal["abgerufen"])}
+
+
 def _kind_tag(daten, kind, tag, jetzt, einst, rolle, person) -> tuple[dict, list[dict], list[dict]]:
     plan = regeln.gueltiger_plan(daten, kind["id"], tag)
     eintrag = regeln.essen_eintrag(daten, kind["id"], tag)
@@ -130,6 +164,7 @@ def _kind_tag(daten, kind, tag, jetzt, einst, rolle, person) -> tuple[dict, list
     if eintrag and "preis_cent" in eintrag and not essen.abruf_fehler:
         essen_info["preis_cent"] = eintrag["preis_cent"]
     if essen.hinweis:
+        ausgegeben = _essen_vielleicht_ausgegeben(tag, jetzt)
         grund = {
             regeln.ESSEN_FEHLT: (
                 f"{BETREUUNG} und Essen sind geplant, die Bestellung wurde laut Anbieter abbestellt."
@@ -140,11 +175,21 @@ def _kind_tag(daten, kind, tag, jetzt, einst, rolle, person) -> tuple[dict, list
                 essen.grund if essen.grund
                 else "Der letzte Abruf ist fehlgeschlagen." if essen.abruf_fehler
                 else "Der Stand ist zu alt." if essen.veraltet
-                else "Kein Essen geplant, aber eine Bestellung liegt vor." if essen.status == regeln.BESTELLT
+                else _noch_bestellt_text(plan, ausgegeben) if essen.status == regeln.BESTELLT
                 else "Für diesen Tag liegt kein Stand vor."
             ),
         }[essen.hinweis]
-        hinweise.append({"art": essen.hinweis, "kind": kind["id"], "text": HINWEIS_TEXT[essen.hinweis], "detail": grund})
+        aktion = None if ausgegeben else _essen_aktion(essen, plan)
+        if aktion == "abbestellen":
+            essen_info["hinweis"] = NOCH_BESTELLT  # derselbe Text am Kürzel, im Essensfenster und in den Hinweisen
+        hinweis = {"art": essen.hinweis, "kind": kind["id"], "text": essen_info["hinweis"], "detail": grund}
+        if aktion:
+            # Was zu tun ist und ob die Frist noch läuft. Ohne hinterlegte Frist kein Text: MensaMax entscheidet beim Senden.
+            hinweis["essen"] = {"aktion": aktion, "vorbei": _essen_frist_vorbei(tag, aktion, jetzt, einst),
+                                "frist": _frist_text(tag, aktion, jetzt, einst) if frist_regel(aktion, einst) else None}
+        if eintrag:
+            hinweis["quelle"] = {"name": daten["essen"]["quelle"], "abgerufen": zeitpunkt(eintrag["abgerufen"])}
+        hinweise.append(hinweis)
 
     info = {
         "id": kind["id"],
@@ -209,6 +254,8 @@ def _kind_tag(daten, kind, tag, jetzt, einst, rolle, person) -> tuple[dict, list
                 hinweis["aktion"] = {"art": "zustaendigkeit", "kind": kind["id"], "datum": tag.isoformat(),
                                      "feld": "holt" if art == regeln.ABHOLUNG_OFFEN else "bringt"}
                 _als_vorlaeufig_markieren(hinweis, vorlaeufig)
+                if wegen and wegen["art"] == "termin":
+                    _kalender_als_quelle(hinweis, daten, wegen, rolle, person)
                 hinweise.append(hinweis)
         # Kindertermine in der Kita-Zeit: nur ein Hinweis, der Plan ändert sich erst durch eine Ausnahme.
         for von, bis, termin in regeln.termine_in_kitazeit(daten, plan):
@@ -223,6 +270,7 @@ def _kind_tag(daten, kind, tag, jetzt, einst, rolle, person) -> tuple[dict, list
             hinweis["aktion"] = {"art": "spaeter_bringen" if spaeter else "frueher_abholen", "kind": kind["id"],
                                  "datum": tag.isoformat(), "uhrzeit": uhr(bis if spaeter else von)}
             _als_vorlaeufig_markieren(hinweis, vorlaeufig)
+            _kalender_als_quelle(hinweis, daten, termin, rolle, person)
             hinweise.append(hinweis)
     aufgaben = _meine_aufgaben(daten, kind, plan, person) if person else []
     return info, hinweise, aufgaben
@@ -370,9 +418,7 @@ def _entfaellt(daten, tag, stand_je_kalender, rolle, person) -> list[dict]:
     return sorted(liste, key=lambda x: (not x["ganztaegig"], x["start"] or "", x["text"]))
 
 
-def tag(daten: dict, tag_: date, jetzt: datetime, einst: Einstellungen, rolle: str, person: str | None = None) -> dict:
-    if rolle not in ROLLEN:
-        raise ValueError("unbekannte Rolle")
+def _kinder_am(daten, tag_, jetzt, einst, rolle, person) -> tuple[list[dict], list[dict], list[dict]]:
     kinder, hinweise, meine_aufgaben = [], [], []
     for kind in daten["kinder"]:
         info, kind_hinweise, aufgaben = _kind_tag(daten, kind, tag_, jetzt, einst, rolle, person)
@@ -380,6 +426,29 @@ def tag(daten: dict, tag_: date, jetzt: datetime, einst: Einstellungen, rolle: s
         hinweise.extend(kind_hinweise)
         meine_aufgaben.extend(aufgaben)
     hinweise.sort(key=lambda h: HINWEIS_REIHENFOLGE.index(h["art"]))
+    return kinder, hinweise, meine_aufgaben
+
+
+def feed(daten: dict, jetzt: datetime, einst: Einstellungen, rolle: str, person: str | None = None) -> list[dict]:
+    """Hinweise für heute und die nächsten Tage, je Tag dieselben wie in „Tag“ und „Woche“ (gleiche Regeln, gleiche Rechte).
+
+    Jeder Tag enthält auch seine Kinder: So kennzeichnen essen_in_bearbeitung und die Oberfläche laufende Aufträge und einen unbelegten
+    Stand hier genauso wie überall. Tage ohne Hinweis bleiben enthalten, weil ein laufender Auftrag erst danach einen ergeben kann.
+    """
+    if rolle not in ROLLEN:
+        raise ValueError("unbekannte Rolle")
+    heute = regeln.lokal(jetzt).date()
+    tage = []
+    for tag_ in (heute + timedelta(days=i) for i in range(FEED_TAGE + 1)):
+        kinder, hinweise, _ = _kinder_am(daten, tag_, jetzt, einst, rolle, person)
+        tage.append({"datum": tag_.isoformat(), "titel": datum_lang(tag_), "kinder": kinder, "hinweise": hinweise})
+    return tage
+
+
+def tag(daten: dict, tag_: date, jetzt: datetime, einst: Einstellungen, rolle: str, person: str | None = None) -> dict:
+    if rolle not in ROLLEN:
+        raise ValueError("unbekannte Rolle")
+    kinder, hinweise, meine_aufgaben = _kinder_am(daten, tag_, jetzt, einst, rolle, person)
     termine, kalender = _termine(daten, tag_, jetzt, einst, rolle, person)
     heute = regeln.lokal(jetzt).date()
     return {
@@ -421,6 +490,8 @@ def tagesansicht(daten, tag_, jetzt, einst, rolle, person=None) -> dict:
     antwort["person"] = person  # für welchen Zugang die Antwort gilt (die Oberfläche gleicht sie vor dem Speichern ab)
     antwort["tag"] = tag(daten, tag_, jetzt, einst, rolle, person)
     antwort["morgen"] = tag(daten, tag_ + timedelta(days=1), jetzt, einst, rolle, person)
+    if antwort["tag"]["ist_heute"]:
+        antwort["feed"] = feed(daten, jetzt, einst, rolle, person)
     return antwort
 
 

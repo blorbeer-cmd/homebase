@@ -5,7 +5,7 @@
 Beide Eltern melden sich mit ihrem eigenen Code an. **Mein Tag** zeigt ihre Bring- und
 Abholaufgaben, abweichende Zeiten und die Vertretung, wenn jemand eine geplante Aufgabe
 übernimmt. Grundlage ist der Vergleich des gültigen Tagesplans mit dem Wochenrhythmus.
-Offene Punkte für beide Kinder erscheinen unter „Gemeinsam zu klären“. Beide Konten behalten
+Offene Punkte für beide Kinder erscheinen bei „Heute“ oben unter „Hinweise“, an anderen Tagen unter „Gemeinsam zu klären“. Beide Konten behalten
 „Organisieren“ und die gemeinsamen Planungseinstellungen.
 
 Am Rechner nutzt dieselbe Ansicht den zusätzlichen Platz neben „Meine Aufgaben“. Der
