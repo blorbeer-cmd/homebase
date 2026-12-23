@@ -794,6 +794,36 @@ class OberflaecheEssenNeu(EssenNeu):
                     seite.locator("#aufheben-bestaetigen").click()
                     seite.wait_for_function("() => getComputedStyle(document.querySelector('.essen-neu-kopf')).position === 'static'")
 
+    def test_hinweise_zur_pruefung_und_auf_fertigen_auftrag_verdecken_sich_nicht(self):
+        # Review PR #74 (Runde 2): Beide hafteten an derselben Stelle, der fertige Auftrag verdeckte Zeitraum und „Stand unbekannt“.
+        ziel = MONTAG + timedelta(weeks=1)
+        self.anbieter.bestellt = {("anna", ziel + timedelta(days=i)) for i in range(5)}
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        lage = """(wahl) => { const e = document.querySelector(wahl).getBoundingClientRect(); return [Math.round(e.top), Math.round(e.bottom)]; }"""
+        for groesse, vorher in ((HANDY, True), (HANDY, False), ((HANDY[0], 480), True), ((1366, 600), True)):
+            with self.subTest(groesse=groesse, vorher=vorher):
+                seite = self.seite(groesse, person="mama")
+                fertig = "async () => { const m = await import('/bestellung/ergebnis.js'); m.ergebnisAnzeigen({ marke: -1, id: 'x' }, () => {}); }"
+                ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+                self.zelle(seite, "anna", MONTAG).wait_for()
+                if vorher:
+                    seite.evaluate(fertig)
+                ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+                seite.evaluate(f"() => essenZeitraumOeffnen('abbestellen', ['anna'], '{ziel}', '2027-01-22')")
+                seite.wait_for_function("() => document.activeElement.id === 'aktion'")
+                if not vorher:
+                    seite.evaluate(fertig)
+                seite.wait_for_function("""() => { const [a, b] = ['#ergebnis-hinweis', '#essen-neu-hinweis'].map((w) => document.querySelector(w).getBoundingClientRect());
+                    return a.top >= 0 && b.top >= a.bottom - 1; }""")
+                if groesse[1] >= 600:
+                    seite.evaluate("() => window.scrollBy(0, 200)")
+                    seite.wait_for_function("""() => { const [a, b] = ['#ergebnis-hinweis', '#essen-neu-hinweis'].map((w) => document.querySelector(w).getBoundingClientRect());
+                        return Math.round(a.top) === 0 && Math.abs(b.top - a.bottom) <= 1; }""")
+                    seite.locator("#ergebnis-hinweis").get_by_role("button", name="Ansehen").click()
+                    seite.wait_for_function("() => Math.round(document.querySelector('#essen-neu-hinweis').getBoundingClientRect().top) === 0")
+                elif vorher:
+                    self.assertLessEqual(seite.evaluate(lage, "#essen-neu-hinweis")[1], groesse[1])
+
     def test_gemeinsames_datum_fuehrt_zur_gewaehlten_woche(self):
         # Review PR #74: Tag öffnen, dann „Organisieren“: Die Liste begann oben, die Woche des Datums lag weit darunter.
         seite, fern = self.seite(HANDY, person="mama"), MONTAG + timedelta(weeks=6)

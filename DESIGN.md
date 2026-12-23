@@ -117,7 +117,7 @@ vom 23.12.2026). Gestaltet wird sie in LunchLoop. Für homebase gilt zusätzlich
 - Die Aktionsleiste schwebt am unteren Rand, am Handy über der Navigation. Der Hinweis auf einen fertigen Auftrag bleibt beim Scrollen oben sichtbar.
 - Die Liste beginnt mit der laufenden Woche. Gehört das gemeinsame Datum zu einer späteren Woche, ist diese beim Öffnen in Sicht.
 - Nach „Abbestellung prüfen“ haftet der Hinweis zur Prüfung oben, solange Tage der Ausnahme angehakt sind, und die erste angehakte Woche steht
-  darunter in Sicht. In niedrigen Fenstern (unter 600 px) haftet er nicht. Dort wird nur so weit gescrollt, wie der Hinweis ganz zu sehen bleibt.
+  darunter in Sicht. Gibt es zugleich einen Hinweis auf einen fertigen Auftrag, stehen beide untereinander. In niedrigen Fenstern (unter 600 px) haftet er nicht. Dort wird nur so weit gescrollt, wie der Hinweis ganz zu sehen bleibt.
 - Keine Menüwahl. Planhinweise stehen als kurzer Text in den aufgeklappten Einzelheiten der Woche, ohne Grund und für alle Rollen gleich.
 - Kommt man aus dem Essensfenster, steht oben „‹ Zurück zu Heute“, „zum Tag“ oder „zur Woche“. Die Woche ist
   aufgeklappt, der Tag in Sicht und kurz farbig hervorgehoben, ohne Bewegung. Zurück geht es an dieselbe Stelle der Seite.

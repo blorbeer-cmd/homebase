@@ -29,7 +29,19 @@ export function starten(anbindung) {
   });
   $("#fenster").addEventListener("close", () => { if (aufgebaut()) abgleichen(); });
   setInterval(() => { if (!document.hidden && aufgebaut()) abgleichen(); }, ABGLEICH_MS);
+  ergebnisHoeheFolgen();
 }
+
+/* Der Hinweis auf einen fertigen Auftrag haftet ganz oben, der zur Prüfung direkt darunter (essen-neu.css). Dafür braucht der zweite die Höhe des ersten;
+   die Bestelloberfläche legt ihn neben dem Banner an und entfernt ihn wieder. */
+function ergebnisHoeheFolgen() {
+  const merken = () => document.documentElement.style.setProperty("--ergebnis-hoehe", `${ergebnisHoehe()}px`);
+  const groesse = new ResizeObserver(merken);
+  const neu = () => { groesse.disconnect(); if ($("#ergebnis-hinweis")) groesse.observe($("#ergebnis-hinweis")); merken(); };
+  new MutationObserver(neu).observe($("#banner").parentElement, { childList: true });
+  neu();
+}
+const ergebnisHoehe = () => $("#ergebnis-hinweis")?.offsetHeight || 0;
 
 const aufgebaut = () => homebase.sichtbar() && Boolean($("#essen-neu")) && ansichtAufgebaut();
 
@@ -358,7 +370,7 @@ function auswahlZeigen(block) {
   const kopf = $(".essen-neu-kopf"), hinweis = $("#essen-neu-hinweis").getBoundingClientRect(), woche = block.getBoundingClientRect();
   const leiste = document.querySelector("#essen-neu .auswahlleiste")?.getBoundingClientRect();
   const fehlt = woche.bottom + 8 - (leiste?.height ? Math.min(leiste.top, window.innerHeight) : window.innerHeight);
-  const platz = getComputedStyle(kopf).position === "sticky" ? woche.top - hinweis.height - 8 : hinweis.top - 8;
+  const platz = getComputedStyle(kopf).position === "sticky" ? woche.top - hinweis.height - ergebnisHoehe() - 8 : hinweis.top - ergebnisHoehe() - 8;
   if (fehlt > 0 || platz < 0) window.scrollBy(0, Math.min(Math.max(fehlt, 0), platz));
 }
 
