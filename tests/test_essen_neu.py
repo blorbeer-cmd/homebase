@@ -838,6 +838,13 @@ class OberflaecheEssenNeu(EssenNeu):
                     seite.wait_for_function("() => scrollY > 0")
                 y = self.zelle(seite, "anna", datum).bounding_box()["y"]
                 self.assertTrue(0 <= y <= HANDY[1], y)
+        # Runde 3: Ein vergangenes Datum zeigt die Liste nicht, es bleibt aber gewählt.
+        frueher = date(2026, 11, 20)
+        ansicht_oeffnen(seite, f"#/tag/{frueher}")
+        seite.locator("[data-nav=organisieren]:visible").first.click()
+        self.zelle(seite, "anna", MONTAG).wait_for()
+        seite.locator("[data-nav=uebersicht]:visible").first.click()
+        seite.wait_for_function("(ziel) => location.hash === ziel && document.getElementById('inhalt').dataset.route === ziel", arg=f"#/tag/{frueher}", timeout=5000)
 
     def test_ausnahme_hinter_den_naechsten_zwoelf_wochen(self):
         # Die Liste beginnt dann mit der Woche der Ausnahme; „Ab heute“ und das nächste gewöhnliche Öffnen führen zurück.
