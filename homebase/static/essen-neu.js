@@ -229,7 +229,7 @@ function tagZeigen(kind, datum) {
   const quadrate = [...document.querySelectorAll("#essen-neu [data-quadrat]")].filter((q) => q.dataset.quadrat.split("|")[1] === datum);
   const quadrat = quadrate.find((q) => q.dataset.quadrat.split("|")[0] === kind) || quadrate[0];
   const block = quadrat?.closest(".wochenblock") || document.querySelector(`#essen-neu [data-einzelheit="${datum}"]`)?.closest(".wochenblock");
-  if (!block) return;
+  if (!block) return wocheZeigen(datum);  // Wochenende ohne Betreuung: Den Tag selbst zeigt die Liste nicht
   const ziele = [quadrat, block.querySelector(`[data-einzelheit="${datum}"]`)].filter(Boolean);
   for (const z of ziele) z.classList.add("ziel-tag");
   setTimeout(() => { for (const z of ziele) z.classList.remove("ziel-tag"); }, 2500);

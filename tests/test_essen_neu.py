@@ -846,6 +846,17 @@ class OberflaecheEssenNeu(EssenNeu):
         seite.locator("[data-nav=uebersicht]:visible").first.click()
         seite.wait_for_function("(ziel) => location.hash === ziel && document.getElementById('inhalt').dataset.route === ziel", arg=f"#/tag/{frueher}", timeout=5000)
 
+    def test_ruecksprung_vom_wochenende_zeigt_dessen_woche(self):
+        # Review PR #74 (Runde 4): Ein Samstag ohne Betreuung hat kein Quadrat, seine aufgeklappte Woche lag außerhalb des Bildes.
+        seite, samstag = self.seite(HANDY, person="mama"), MONTAG + timedelta(weeks=5, days=5)
+        ansicht_oeffnen(seite, f"#/tag/{samstag}")
+        seite.locator('#inhalt .kuerzel[aria-label^="Anna"]').first.click()
+        seite.get_by_role("link", name="Mehrere Tage bestellen oder abbestellen").click()
+        woche = seite.locator(f"#einzelheiten-{samstag - timedelta(days=5)}")
+        woche.wait_for()
+        seite.wait_for_function("(id) => { const r = document.getElementById(id).getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight; }",
+                                arg=woche.get_attribute("id"), timeout=5000)
+
     def test_ausnahme_hinter_den_naechsten_zwoelf_wochen(self):
         # Die Liste beginnt dann mit der Woche der Ausnahme; „Ab heute“ und das nächste gewöhnliche Öffnen führen zurück.
         seite = self.seite(HANDY)
