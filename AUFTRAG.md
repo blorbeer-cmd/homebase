@@ -1,10 +1,10 @@
-# Aktueller Auftrag: Bestellkern 1.4.3 übernehmen
+# Aktueller Auftrag: Hinweise oben in „Tag“
 
-**22.12.2026** · Vor dem Einschalten der neuen Essen-Ansicht übernimmt homebase den freigegebenen Bestellkern `kern-v1.4.3` aus LunchLoop als
-byte-gleiche Kopie: Bewegungen beim Bestellen (1.4.0), Betreuungstage am Wochenende in der Zwölf-Wochen-Übersicht (1.4.1), die Rückfrage, die
-sich am Handy wegziehen lässt (1.4.2), und das Schließen der Fenster in älteren Browsern (1.4.3). Eigene Übergangslösungen in homebase entfallen; am Küchentablet bleiben alle Fenster in der Mitte. Stand in
-[`docs/bestellkern-abgleich.md`](docs/bestellkern-abgleich.md), Abschnitt 5.11 (wortgleich in LunchLoop). Der Schalter `HOMEBASE_ESSEN_NEU` bleibt
-standardmäßig aus. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+**23.12.2026** · „Heute“ sammelt ganz oben alle offenen Punkte von heute und den nächsten sieben Tagen (Abholung, Bringen, Termine in der
+Betreuungszeit, Essen) mit Frist, Aktion und Quelle. Der Server liefert sie als `feed` in `/api/tag` nach denselben Regeln und Rechten wie am
+Tag selbst; die Liste ist die Grundlage für ein späteres Android-Widget. Neu ist der Hinweis „Essen noch bestellt“ mit „Abbestellen“, solange die Frist
+läuft. Am Bestellweg ändert sich nichts. Wetter, Energie und die Android-App gehören nicht dazu. Nur Simulator und erfundene Daten, kein
+Merge durch Claude.
 
 ## Frühere Aufträge
 
