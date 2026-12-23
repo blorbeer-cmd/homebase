@@ -217,6 +217,23 @@ class Oberflaeche(EssenNeu):
         self.assertEqual(seite.locator(".hinweis-feed").count(), 0)
         seite.locator("#inhalt .hinweis", has_text="Anna · Essen noch bestellt").get_by_role("button", name="Essen für Anna abbestellen", exact=False).wait_for()
 
+    def test_tag_bearbeiten_bietet_die_essensaktion_am_hinweis_nur_einmal(self):
+        self.anbieter.bestellt.discard(("ben", FREITAG))
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=10))  # Anna krank und bestellt, Bens Essen fehlt
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, f"#/tag/{FREITAG}")
+        seite.get_by_role("button", name="Tag bearbeiten").first.click()
+        dialog = seite.locator("#tag-dialog")
+        for name, text, aktion in (("Anna", "Essen noch bestellt", "abbestellen"), ("Ben", "Essen fehlt", "bestellen")):
+            with self.subTest(name=name):
+                hinweis = dialog.locator(".hinweis", has_text=f"{name} · {text}")
+                hinweis.wait_for()
+                self.assertEqual(hinweis.get_by_role("button").all_inner_texts(), [f"Essen für {name} {aktion} …"])
+        dialog.get_by_role("button", name="Essen für Anna abbestellen …").click()
+        dialog.locator('.einzel-bestaetigung[data-kind="anna"]').get_by_role("button").first.wait_for()
+        self.assertEqual(seite.locator("dialog[open]").count(), 1)  # Vorschau im selben Fenster, kein zweites darüber
+        self.assertEqual(self.anbieter.gesendet, [])
+
 
 if __name__ == "__main__":
     unittest.main()

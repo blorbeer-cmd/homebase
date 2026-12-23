@@ -1718,32 +1718,33 @@ function hinweisGruppen(tag) {
   return [...gruppen.values()];
 }
 
-function hinweisListe(tag, kompakt = false, { abruf = true } = {}) {
-  const ergebnis = abruf ? mensaErgebnisFuer(tag) : null;
+// essenAktionen: Knöpfe zum Abrufen, Bestellen und Abbestellen am Hinweis; „Tag bearbeiten“ hat dafür eigene.
+function hinweisListe(tag, kompakt = false, { essenAktionen = true } = {}) {
+  const ergebnis = essenAktionen ? mensaErgebnisFuer(tag) : null;
   if (!tag.hinweise.length && !ergebnis) return null;
   return el("ul", { class: "hinweise", "aria-label": "Zu klären" },
     ergebnis ? abrufErgebnisZeile(ergebnis) : null,
-    hinweisGruppen(tag).map((gruppe) => hinweisZeile(tag, gruppe, { kompakt, abruf })));
+    hinweisGruppen(tag).map((gruppe) => hinweisZeile(tag, gruppe, { kompakt, essenAktionen })));
 }
 function abrufErgebnisZeile(ergebnis) {
   return el("li", { class: "hinweis", "data-kind": ergebnis.kinder.map((k) => k.id).join(" "), role: "status" },
     el("strong", {}, `${namenListe(ergebnis.kinder.map((k) => k.name))} · Essen neu abgerufen`),
     el("span", { class: ergebnis.fehler ? "problem" : null }, ergebnis.text));
 }
-function hinweisZeile(tag, gruppe, { kompakt = false, abruf = true } = {}) {
+function hinweisZeile(tag, gruppe, { kompakt = false, essenAktionen = true } = {}) {
   const h = gruppe[0];
   return el("li", { class: "hinweis", "data-kind": gruppe.map((x) => x.kind).join(" ") },
     el("strong", {}, `${hinweisNamen(tag, gruppe)} · ${h.text}`),
     // Die Woche zeigt kein Detail; ein Grund aus veraltetem Kalender bleibt trotzdem als vorläufig erkennbar.
     kompakt && h.vorlaeufig ? el("span", { class: "vorlaeufig" }, "Vorläufig: Kalender veraltet") : null,
-    ...(kompakt ? [] : hinweisInhalt(tag, gruppe)),
-    ...(abruf && h.art === "mittagessen_pruefen" ? essenNeuAbrufenGruppe(tag, gruppe) : []));
+    ...(kompakt ? [] : hinweisInhalt(tag, gruppe, { essenAktionen })),
+    ...(essenAktionen && h.art === "mittagessen_pruefen" ? essenNeuAbrufenGruppe(tag, gruppe) : []));
 }
 function hinweisNamen(tag, gruppe) {
   return namenListe(gruppe.map((x) => tag.kinder.find((k) => k.id === x.kind)?.name));
 }
 // Grund, Frist und Aktion eines Hinweises.
-function hinweisInhalt(tag, gruppe) {
+function hinweisInhalt(tag, gruppe, { essenAktionen = true } = {}) {
   const h = gruppe[0];
   const eigene = persoenlicheAnsicht() ? zustand.person?.id : null;
   // „Wer übernimmt?“ öffnet die Ausnahme für das erste Kind der Gruppe; die eigene Person ist schon eingetragen.
@@ -1752,7 +1753,7 @@ function hinweisInhalt(tag, gruppe) {
     el("span", {}, [h.detail, h.essen?.frist].filter(Boolean).join(" ")),
     aktion ? el("a", { class: "nav-btn ghost hinweis-aktion", href: `#/organisieren/ausnahmen?${new URLSearchParams(aktion)}` },
       aktion.art === "zustaendigkeit" ? "Wer übernimmt?" : "Ausnahme eintragen") : null,
-    hinweisEssenKnopf(tag, gruppe)].filter(Boolean);
+    essenAktionen ? hinweisEssenKnopf(tag, gruppe) : null].filter(Boolean);
 }
 const essenStandUnbekannt = (tag, h) => h.art === "mittagessen_pruefen"
   && tag.kinder.find((k) => k.id === h.kind)?.essen.status === "unbekannt";
@@ -3666,7 +3667,7 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
   const fuerAlle = essenKinder(tag).length > 1 && !standVeraltet
     ? essenSchnellKnoepfe(tag, essenKinder(tag), { klein: true, fokusPraefix: "tag-alle", vorher: () => dialog.close() }) : [];
   // Am Hinweis "Essen fehlt" direkt die passende Essensaktion des Kindes anbieten (öffnet dort die Vorschau).
-  const zuKlaeren = hinweisListe(tag, false, { abruf: false });  // das erneute Lesen steht bei den Kindern unter „Mittagessen“
+  const zuKlaeren = hinweisListe(tag, false, { essenAktionen: false });  // eigene Knöpfe unten; das erneute Lesen steht unter „Mittagessen“
   const namen = Object.fromEntries(tag.kinder.map((k) => [k.id, k.name]));
   for (const li of zuKlaeren?.querySelectorAll(".hinweis") || []) {
     if (!/essen/i.test(li.querySelector("strong")?.textContent || "")) continue;
