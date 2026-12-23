@@ -19,6 +19,14 @@ export function fensterVon() {
   if (zustand.fensterVon) return zustand.fensterVon;  // ein gewählter Zeitraum hält sein Fenster fest, bis man aus ihm herausblättert
   return von >= heute && isoPlus(von, 7 * (zustand.spanne - 1)) <= isoPlus(heute, 7 * (zustand.wochen - 1)) ? heute : von;
 }
+/* Ohne Detailtafel gibt es keinen gewählten Zeitraum und keine Filter: Gezeigt, gelesen und abgerufen werden immer dieselben zwölf Wochen, ab dieser
+   Woche oder ab einer späteren, zu der die App gesprungen ist (zustand.fensterVon). */
+export function listeFestlegen() {
+  const heute = montagVon(heuteIso());
+  if (zustand.fensterVon && zustand.fensterVon <= heute) zustand.fensterVon = null;
+  Object.assign(zustand, {von: zustand.fensterVon || heute, spanne: UEBERSICHT_WOCHEN, wochen: UEBERSICHT_WOCHEN, eigen: null});
+  zustand.kinderAus.clear(); zustand.wochentageAus.clear();
+}
 export function uebersichtPfad() { return `uebersicht?wochen=${zustand.wochen}&von=${fensterVon()}`; }
 
 /* Zwischen dem Wechsel von Zeitraum oder Woche und dem Neuaufbau der Tafel zeigen Beschriftung und Zellen noch den alten Stand: Aktionen warten, bis der neue Zeitraum geladen ist. */

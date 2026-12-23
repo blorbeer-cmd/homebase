@@ -108,18 +108,23 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
 
 ### Neue Essen-Ansicht (Schalter `HOMEBASE_ESSEN_NEU`, standardmäßig aus)
 
-Mit dem Schalter zeigt Organisieren → Essen die gemeinsame Bestelloberfläche von homebase und LunchLoop: Zeitraum von einer bis zwölf Wochen, Tafel
-mit Kästchen je Kind und Tag, eine Aktionsleiste, Vorschau und Ergebnis, darunter die nächsten zwölf Wochen. Gestaltet wird sie in LunchLoop. Für
-homebase gilt zusätzlich:
+Mit dem Schalter zeigt Organisieren → Essen die gemeinsame Bestelloberfläche von homebase und LunchLoop als eine Liste der nächsten zwölf Wochen mit
+Aktionsleiste, Vorschau und Ergebnis. Die Detailtafel mit Zeitraum und Filtern hat nur LunchLoop, weil man dort das Menü wählt (Entscheidung des Nutzers
+vom 23.12.2026). Gestaltet wird sie in LunchLoop. Für homebase gilt zusätzlich:
 
-- Am Handy (bis 560 px) liegen Kinder, Zeitraum und Wochentage hinter einem Knopf, je Kind und Tag gibt es ein Feld zum Antippen, und die Aktionsleiste
-  schwebt über der Navigation. Ohne Navigation (Küchentablet, gemeinsamer Zugang) schwebt sie am unteren Rand.
-- Keine Menüwahl. Planhinweise stehen als kurzer Text am Tag, ohne Grund und für alle Rollen gleich.
-- Kommt man aus dem Essensfenster, steht oben „‹ Zurück zu Heute“, „zum Tag“ oder „zur Woche“. Der Tag ist in Sicht und kurz farbig hervorgehoben, ohne
-  Bewegung. Zurück geht es an dieselbe Stelle der Seite.
-- „Abbestellung prüfen“ nach einer Ausnahme hakt Tage nur an. Eine Zeile über der Ansicht nennt Zeitraum, Anzahl und Tage mit unbekanntem Stand.
+- Je Woche steht ein Quadrat je Kind und Tag, darüber Wochentag und Datum; das heutige Datum ist hervorgehoben. Ein Tipp auf das Quadrat wählt den Tag,
+  ein Tipp auf den Kopf der Woche klappt Gericht, Preis und Hinweise auf.
+- Die Aktionsleiste schwebt am unteren Rand, am Handy über der Navigation. Der Hinweis auf einen fertigen Auftrag bleibt beim Scrollen oben sichtbar.
+- Die Liste beginnt mit der laufenden Woche. Gehört das gemeinsame Datum zu einer späteren Woche, ist diese beim Öffnen in Sicht. Ein
+  vergangenes Datum zeigt die Liste nicht; Übersicht und Ausnahmen machen trotzdem dort weiter.
+- Nach „Abbestellung prüfen“ haftet der Hinweis zur Prüfung oben, solange Tage der Ausnahme angehakt sind, und die erste angehakte Woche steht
+  darunter in Sicht. Gibt es zugleich einen Hinweis auf einen fertigen Auftrag, stehen beide untereinander. In niedrigen Fenstern (unter 600 px) haftet er nicht. Dort wird nur so weit gescrollt, wie der Hinweis ganz zu sehen bleibt.
+- Keine Menüwahl. Planhinweise stehen als kurzer Text in den aufgeklappten Einzelheiten der Woche, ohne Grund und für alle Rollen gleich.
+- Kommt man aus dem Essensfenster, steht oben „‹ Zurück zu Heute“, „zum Tag“ oder „zur Woche“. Die Woche ist
+  aufgeklappt, der Tag in Sicht und kurz farbig hervorgehoben, ohne Bewegung. Zurück geht es an dieselbe Stelle der Seite.
+- „Abbestellung prüfen“ nach einer Ausnahme wählt Tage nur aus. Eine Zeile über der Ansicht nennt Zeitraum, Anzahl und Tage mit unbekanntem Stand.
 - Ohne Verbindung steht überall „Stand unbekannt“, die Aktionen sind gesperrt, und das Banner nennt den Grund.
-- Ist Buchen ausgeschaltet, fehlen Kästchen und Aktionen; ein Satz erklärt es.
+- Ist Buchen ausgeschaltet, sind die Quadrate reine Anzeige und die Aktionen fehlen; ein Satz erklärt es.
 
 ## Visuelle Regeln
 

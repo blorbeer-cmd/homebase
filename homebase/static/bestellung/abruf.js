@@ -71,7 +71,7 @@ export async function abrufen(alle = false) {
     zeigen(r.daten.fehler); sperren(false);
     // Ein abgelehnter Start kann den Abrufstand entwertet haben: Zeilen sofort neu lesen.
     if (!await app.statusLaden()) { zeilenUnbekannt(); return; }  // ohne gültigen Status keine alten Zeilen stehen lassen
-    if ($("#wochenkarte")) await statusZeilenAktualisieren();
+    if ($(".ueberblick")) await statusZeilenAktualisieren();
     return;
   }
   if (teil) zeigen(`Es werden nur ${wochen} von ${zustand.wochen} angezeigten Wochen gelesen (vergangene Wochen und Wochen weiter voraus sind bei MensaMax nicht abrufbar).`);

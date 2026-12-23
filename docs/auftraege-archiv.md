@@ -2,6 +2,14 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Hinweise oben in „Tag“, erledigt (PR #72)
+
+**23.12.2026** · „Heute“ sammelt ganz oben alle offenen Punkte von heute und den nächsten sieben Tagen (Abholung, Bringen, Termine in der
+Betreuungszeit, Essen) mit Frist, Aktion und Quelle. Der Server liefert sie als `feed` in `/api/tag` nach denselben Regeln und Rechten wie am
+Tag selbst; die Liste ist die Grundlage für ein späteres Android-Widget. Neu ist der Hinweis „Essen noch bestellt“ mit „Abbestellen“, solange die Frist
+läuft. Am Bestellweg ändert sich nichts. Wetter, Energie und die Android-App gehören nicht dazu. Nur Simulator und erfundene Daten, kein
+Merge durch Claude.
+
 ## Kompakte Essen-Ansicht am Handy (Bestellkern 1.5.0), erledigt (PR #73)
 
 **23.12.2026** · Rückmeldung des Nutzers nach dem Ausprobieren am Handy: Filter und Zeitraum zusammenklappen, die Aktionsleiste viel kleiner und schwebend, die

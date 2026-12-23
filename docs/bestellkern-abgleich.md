@@ -311,7 +311,7 @@ homebase übernimmt die Kernversionen 1.4.0 bis 1.4.3 zusammen, bevor der Nutzer
 | Fenster am Handy | bis 40rem Breite zieht der Kern Vorschau, Kalender und Rückfrage selbst weg, darüber bis 759 px homebase | Die Handyansicht von homebase reicht weiter als die von LunchLoop, zum Beispiel am quer gehaltenen Handy. |
 | Fenster am Küchentablet | bleiben in homebase immer in der Mitte und lassen sich nicht wegziehen (`essen-neu.css`) | So verhalten sich dort alle Fenster von homebase; LunchLoop kennt kein Küchentablet. |
 
-### 5.12 Stand mit Kern 1.5.0 (kompakte Ansicht am Handy)
+### 5.12 Stand mit Kern 1.5.0 und 1.6.0 (kompakte Ansicht am Handy, Wochenliste)
 
 Der Nutzer hat die neue Ansicht in homebase am 23.12.2026 am Handy erprobt. Zeitraum, Kinder und Wochentage, die Aktionsleiste und die Kästchen brauchten
 zu viel Platz. Die Änderung liegt im gemeinsamen Ordner und gilt deshalb auch in LunchLoop. An Bestellweg, Rechten und Daten ändert sich nichts.
@@ -319,6 +319,9 @@ zu viel Platz. Die Änderung liegt im gemeinsamen Ordner und gilt deshalb auch i
 | Thema | Umsetzung | Grund |
 |---|---|---|
 | Schwebende Aktionsleiste | CSS-Variable `--leiste-unten` der App | Beide Apps haben am Handy eine eigene Navigation am unteren Rand, das Küchentablet keine. |
+| Hinweis auf fertigen Auftrag (1.6.0) | `#ergebnis-hinweis` bleibt in beiden Apps beim Scrollen oben sichtbar (`app.css` bzw. `essen-neu.css`) | Er liegt außerhalb des gemeinsamen Ordners; die Kopfzeilen der Apps unterscheiden sich. |
+| Detailtafel (1.6.0) | Angabe `detailtafel`: LunchLoop `true`, homebase `false` (nur die Zwölf-Wochen-Liste, Einzelheiten je Woche zum Aufklappen) | Entscheidung des Nutzers vom 23.12.2026: Ohne Menüwahl bietet die Tafel gegenüber der Übersicht zu wenig. LunchLoop braucht sie für das Menü je Tag. |
+| Heute und Auswahl in der Übersicht (1.6.0) | Auswahl mit Rahmen und Marke in der Ecke, „heute“ hervorgehoben im Datum über den Quadraten | Beide Rahmen lagen fast übereinander (Rückmeldung des Nutzers). |
 | Breite | bis 560 px kompakt, darüber wie bisher | Am Tablet und PC ist genug Platz für alle Angaben. |
 
 Offen bis zum Abschluss (Paket 6): Erprobung durch den Nutzer mit eingeschaltetem Schalter, danach entfallen alte Ansicht und Schalter.

@@ -89,6 +89,7 @@ export function auswahlAufhebenFragen() {
 export const MAX_TAGE_AUFTRAG = 200;
 
 export function aktionStarten(aktion) {
+  if (!app.detailtafel && !zustand.auswahl.size) return;  // ohne Zeitraum gibt es nichts, was ungewählt gemeint sein könnte
   if (zustand.laedt) return;  // der gewählte Zeitraum ist noch nicht geladen: nichts aus dem alten Stand wählen oder bestellen
   let zeitraum = null;
   if (!zustand.auswahl.size) {
@@ -161,10 +162,12 @@ export function auswahlAktualisieren({bewegt = false} = {}) {
   const gewaehlt = [...zustand.auswahl];
   const zahl = gewaehlt.length;
   const mitStatus = (schluessel, status) => schluessel.filter((s) => (preise[s] || {}).status === status);
-  const bestellen = zahl ? mitStatus(gewaehlt, "nicht_bestellt") : austauschbar.wochenTage("nicht_bestellt").map((x) => x.schluessel);
-  const abbestellen = zahl ? mitStatus(gewaehlt, "bestellt") : austauschbar.wochenTage("bestellt").map((x) => x.schluessel);
+  // Ohne Auswahl gelten die Tage des angezeigten Zeitraums; ohne Detailtafel gibt es keinen, dann gilt nur die Auswahl.
+  const imZeitraum = (status) => app.detailtafel ? austauschbar.wochenTage(status).map((x) => x.schluessel) : [];
+  const bestellen = zahl ? mitStatus(gewaehlt, "nicht_bestellt") : imZeitraum("nicht_bestellt");
+  const abbestellen = zahl ? mitStatus(gewaehlt, "bestellt") : imZeitraum("bestellt");
   // Noch nicht gelesene Tage: Sie werden beim Bestellen erst gelesen und nur bestellt, wenn MensaMax sie dann als offen zeigt.
-  const lesen = (zahl ? mitStatus(gewaehlt, "unbekannt") : austauschbar.wochenTage("unbekannt").map((x) => x.schluessel)).filter((st) => ungelesenLesbar(st));
+  const lesen = (zahl ? mitStatus(gewaehlt, "unbekannt") : imZeitraum("unbekannt")).filter((st) => ungelesenLesbar(st));
   const namen = Object.fromEntries((zustand.kinder || []).map((k) => [k.id, k.name]));
   const alle = [...bestellen, ...abbestellen, ...lesen];
   // Je Kind: wie viele Tage bestellt, abbestellt und (mit „?“) erst nach dem Lesen bestellt werden („Anna 25 / 12 / 5 ?“). Mit Auswahl zählt die Auswahl,
@@ -186,6 +189,9 @@ export function auswahlAktualisieren({bewegt = false} = {}) {
   if (zahl) {
     z.textContent = `${zahl} gewählt`;
     $("#auswahlsumme").replaceChildren(...kindZahlen());
+  } else if (!app.detailtafel) {
+    z.textContent = "Nichts gewählt";
+    $("#auswahlsumme").textContent = "Tage antippen";
   } else {
     const tage = (zustand.uebersicht ? zustand.uebersicht.kinder : []).filter((k) => kindAktiv(k.id)).flatMap((k) => k.tage.filter((t) => zustand.von && t.datum >= zustand.von && t.datum <= bereichBis(zustand.von) && !wochentagAus(t.datum) && tagSichtbar(t)).map((t) => (ungelesenBestellbar(t) ? "gelesen-wird" : fristVorbei(t) ? "frist" : statusEff(k.id, t))));  // Tage, die beim Bestellen gelesen werden, stehen als „?“ in den Zahlen
     const unbekannt = tage.filter((st) => st === "unbekannt").length, gesperrt = tage.filter((st) => st === "nicht_bestellbar").length, frist = tage.filter((st) => st === "frist").length;  // frist: das Essen wird angeboten, ist aber nicht mehr änderbar
@@ -216,12 +222,14 @@ export function auswahlAktualisieren({bewegt = false} = {}) {
     abbestellen: [`${na} ${zahl ? "abbestellen" : "bestellte abbestellen"} · ${erstattung} …`, `${na} abbestellen\n${erstattung} …`, na],
     beides: [`${nb} bestellen · ${na} abbestellen · ${netto} …`, `${nb} + ${na}\n${netto} …`, nb && na],
   }[modus];
-  haupt.querySelector(".lang").textContent = lang; haupt.querySelector(".kurz").textContent = kurz;
+  const ohneTage = !app.detailtafel && !zahl;
+  haupt.querySelector(".lang").textContent = ohneTage ? "Bestellen" : lang; haupt.querySelector(".kurz").textContent = ohneTage ? "Bestellen" : kurz;
   haupt.querySelector(".kurz").dataset.reserve = na && (nb + nl) ? `${na} abbestellen\n${erstattung} …` : "";
   haupt.disabled = !anzahl;
   const lesenText = nl ? (nb ? `${nb} bestellen und ${nl} nach dem Lesen bestellen` : `${nl} nach dem Lesen bestellen`) : "";  // für den Vorleser: die Zahlen „9 + 10“ allein sagen das nicht
-  haupt.setAttribute("aria-label", modus === "bestellen" && nl ? `${lesenText} …` : lang);
-  $("#aktion-menue").disabled = false;
+  haupt.setAttribute("aria-label", modus === "bestellen" && nl ? `${lesenText} …` : ohneTage ? "Bestellen: nichts gewählt" : lang);
+  $("#aktion-menue").disabled = ohneTage;
+  if (ohneTage) aktionsMenueSchliessen();
   const eintraege = {
     bestellen: [nl ? (nb ? `${nb} sicher, ${nl} nach dem Lesen` : `${nl} nach dem Lesen`) : `${tageText(nb)}${preisText}`, nb + nl], abbestellen: [tageText(na) + " · " + erstattung, na],
     beides: [`${nb} + ${na} Tage · ${netto}${nl ? ` · ohne ${nl} ungelesene` : ""}`, nb && na],

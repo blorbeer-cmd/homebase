@@ -5,15 +5,16 @@ import {abschluesseZeigen} from "./ergebnis.js";
 import {fokusMerken, fokusZurueck} from "./fenster.js";
 import {$, el, euro, montagVon, statusSetzen, symbol} from "./grund.js";
 import {guthabenStand, guthabenText} from "./guthaben.js";
-import {auswahlAktualisieren} from "./leiste.js";
+import {auswahlAktualisieren, auswahlLeiste} from "./leiste.js";
 import {gerichteJeKind, wochenKarte, wochenZaehlung, zelleBedienbar} from "./tafel.js";
 import {bestelltesMenue, kindAktiv, menueWaehlbar, preiseMerken, statusEff, tagAnzeige, tageImBereich, tagSichtbar, uebersichtNormalisieren, waehlbar} from "./tage.js";
-import {aufgabenListe, blockTage, quadratSetzen, uebersichtLeiste, uebersichtMenues, wochenblockName, wochenwahlSetzen} from "./uebersicht.js";
-import {bereichBis, UEBERSICHT_WOCHEN, uebersichtPfad} from "./zeitraum.js";
+import {aufgabenListe, blockTage, einzelheitenZeigen, guthabenZahl, quadratSetzen, uebersichtLeiste, uebersichtMenues, wochenblockName, wochenwahlSetzen} from "./uebersicht.js";
+import {bereichBis, listeFestlegen, UEBERSICHT_WOCHEN, uebersichtPfad} from "./zeitraum.js";
 import {app, heuteIso, zustand} from "./zustand.js";
 
 /* Oben der gewählte Zeitraum als Tafel mit der Aktionsleiste, darunter die Zwölf-Wochen-Übersicht. Die Leiste bestellt oder bestellt ab, was angehakt ist;
-   ohne Haken meint sie die offenen bzw. bestellten Tage des Zeitraums. Beides öffnet zuerst die Vorschau. */
+   ohne Haken meint sie die offenen bzw. bestellten Tage des Zeitraums. Beides öffnet zuerst die Vorschau. Ohne Detailtafel (app.detailtafel) steht nur die
+   Übersicht da, und die Leiste gilt allein für gewählte Tage. */
 export async function ansicht(ziel) {
   // Ohne gültigen Stand der App ist das heutige Datum unbekannt: erst laden; gelingt das nicht, eine Meldung statt einer Tafel zeigen.
   if (!standGueltig()) await app.statusLaden();
@@ -22,7 +23,7 @@ export async function ansicht(ziel) {
     return;
   }
   const nr = ++zustand.zeilenNr;  // gemeinsame Nummerierung mit statusZeilenAktualisieren: nur die jüngste Antwort zählt
-  zustand.von = zustand.von ? montagVon(zustand.von) : montagVon(heuteIso());
+  if (app.detailtafel) zustand.von = zustand.von ? montagVon(zustand.von) : montagVon(heuteIso()); else listeFestlegen();
   const r = await app.api("GET", uebersichtPfad());
   if (nr !== zustand.zeilenNr) return ansicht(ziel);  // eine jüngere Abfrage hat begonnen: neu lesen statt Älteres zu zeigen
   const wechsel = zustand.laedt;  // ein anderer Zeitraum ersetzt die Tafel immer
@@ -52,7 +53,8 @@ export async function ansicht(ziel) {
     return;
   }
   const fokus = ziel.contains(document.activeElement) ? fokusMerken() : null;
-  ziel.replaceChildren(kopf, aufgabenListe(u), wochenKarte(u.kinder, zustand.von), uebersichtLeiste(u, zustand.von));
+  ziel.replaceChildren(kopf, aufgabenListe(u), ...(app.detailtafel ? [wochenKarte(u.kinder, zustand.von), uebersichtLeiste(u, zustand.von)]
+    : [el("div", {klasse: "wochenansicht"}, uebersichtLeiste(u, null), el("div", {klasse: "aktionen unten"}, auswahlLeiste(u.kinder)))]));
   auswahlAktualisieren();
   fokusZurueck(fokus);  // das fokussierte Element wurde ersetzt, z. B. der Auslöser eines eben geschlossenen Fensters
   if (document.body.classList.contains("ohneverbindung")) zeilenUnbekannt();  // Fehlerbanner aktiv: nie „Nicht bestellt“ aufbauen
@@ -77,12 +79,14 @@ export function zeilenUnbekannt() {
       q.setAttribute("aria-disabled", "true"); q.tabIndex = -1; q.setAttribute("aria-label", "Stand unbekannt (nicht wählbar)");
     }
   }
+  einzelheitenZeigen();
   const aufgaben = document.querySelector(".aufgaben");
   if (aufgaben) aufgaben.hidden = true;  // ohne gültigen Stand keine Aussage wie „noch nicht bestellt“
 }
 
 /* Statuszeilen an Ort und Stelle aktualisieren (Eingaben, Fokus und offene Formulare bleiben unberührt). */
 export async function statusZeilenAktualisieren() {
+  if (!app.detailtafel) listeFestlegen();  // eine neue Woche hat begonnen: die Liste beginnt dann mit ihr
   const nr = ++zustand.zeilenNr;
   const r = await app.api("GET", uebersichtPfad());
   if (nr !== zustand.zeilenNr) return true;  // eine neuere Abfrage läuft oder ist fertig: diese späte Antwort wird verworfen
@@ -91,11 +95,12 @@ export async function statusZeilenAktualisieren() {
   let abweichung = auswahlPruefen(r.daten.kinder).length > 0;  // geändertes oder entferntes Konto: Ansicht neu aufbauen
   const bekannt = new Set(r.daten.kinder.map((k) => k.id));
   if ([...document.querySelectorAll("[data-guthaben]")].some((e) => !bekannt.has(e.dataset.guthaben)) || (zustand.kinder || []).some((k) => !bekannt.has(k.id))) abweichung = true;
-  if (r.daten.kinder.length && !document.querySelector("#wochenkarte")) abweichung = true;  // erstes Kind in der leeren Ansicht
-  if (document.querySelector("#wochenkarte") && r.daten.kinder.some((k) => !(zustand.kinder || []).some((x) => x.id === k.id))) abweichung = true;  // neues Kind (Vergleich mit den gezeigten Kindern, nicht mit der Tabelle: ein leerer Filter hat keinen Kopf)
-  if (document.querySelectorAll("[data-montag]").length !== r.daten.wochen) abweichung = true;  // anderes Fenster
+  if (r.daten.kinder.length && !document.querySelector(".ueberblick")) abweichung = true;  // erstes Kind in der leeren Ansicht
+  if (document.querySelector(".ueberblick") && r.daten.kinder.some((k) => !(zustand.kinder || []).some((x) => x.id === k.id))) abweichung = true;  // neues Kind (Vergleich mit den gezeigten Kindern, nicht mit der Tabelle: ein leerer Filter hat keinen Kopf)
+  if (document.querySelectorAll("[data-montag]").length !== r.daten.wochen || (r.daten.wochen && !document.querySelector(`[data-montag="${r.daten.von}"]`))) abweichung = true;  // anderes Fenster
   if ([...document.querySelectorAll("[data-montag]")].some((b) => b.dataset.tage !== blockTage(r.daten.kinder, b.dataset.montag).join("|"))) abweichung = true;  // ein Betreuungstag am Wochenende kam dazu oder fiel weg, auch außerhalb des angezeigten Zeitraums
-  { const leiste = document.querySelector(".wochenbloecke"); if (leiste && leiste.dataset.menues !== uebersichtMenues(r.daten).join("|")) abweichung = true; }  // ein neues bestelltes Menü braucht einen Eintrag in der Legende
+  { const leiste = document.querySelector(".wochenbloecke"); if (leiste && leiste.dataset.menues !== uebersichtMenues(r.daten).join("|")) abweichung = true;  // ein neues bestelltes Menü braucht einen Eintrag in der Legende
+    if (leiste && leiste.dataset.heute !== heuteIso()) abweichung = true; }  // nach Mitternacht ist ein anderes Datum hervorgehoben
   preiseMerken(r.daten.kinder);
   const wocheBis = zustand.von ? bereichBis(zustand.von) : null;
   const erwartet = zustand.von ? new Set(tageImBereich(r.daten.kinder, zustand.von)) : new Set();  // Tage, die die Tafel mit den gewählten Wochentagen zeigt
@@ -104,7 +109,7 @@ export async function statusZeilenAktualisieren() {
       if (!tagSichtbar(t) || !waehlbar(t, kind)) zustand.auswahl.delete(kind.id + "|" + t.datum);  // ein nicht mehr wählbarer Tag (auch ausgeblendet, Frist vorbei, außerhalb des Zeitraums) bleibt nicht in der Auswahl
       const q = document.querySelector(`[data-quadrat="${CSS.escape(kind.id + "|" + t.datum)}"]`);
       if (q) quadratSetzen(q, kind, t, t.datum);
-      if (!wocheBis || t.datum < zustand.von || t.datum > wocheBis) continue;  // Zeilen gibt es nur für den angezeigten Zeitraum
+      if (!app.detailtafel || !wocheBis || t.datum < zustand.von || t.datum > wocheBis) continue;  // Zeilen gibt es nur für den angezeigten Zeitraum
       // Planhinweis der App: steht auch in einer leeren Zelle ohne Bestellzeile (nur das andere Kind hat an diesem Tag Betreuung); ein anderer Text baut neu auf.
       const hinweis = document.querySelector(`[data-planhinweis="${CSS.escape(kind.id + "|" + t.datum)}"]`);
       if ((hinweis ? hinweis.textContent : "") !== (erwartet.has(t.datum) && t.planhinweis || "")) abweichung = true;
@@ -127,13 +132,14 @@ export async function statusZeilenAktualisieren() {
       }
     }
     const stand = document.querySelector(`[data-guthaben="${CSS.escape(kind.id)}"]`);
-    if (stand) { stand.textContent = guthabenText(kind); stand.title = guthabenStand(kind); }
+    if (stand) { stand.textContent = app.detailtafel ? guthabenText(kind) : guthabenZahl(kind); stand.title = guthabenStand(kind); }
   }
   zustand.unbekannt = false;  // gültiger Stand
   for (const g of document.querySelectorAll("[data-gerichte]")) g.textContent = gerichteJeKind(r.daten.kinder, g.dataset.gerichte);
   for (const z of document.querySelectorAll("[data-zaehlung]")) { const text = wochenZaehlung(r.daten.kinder, z.dataset.zaehlung); z.textContent = text ? "· " + text : ""; }
   for (const block of document.querySelectorAll("[data-montag]")) block.setAttribute("aria-label", wochenblockName(block.dataset.montag, r.daten.kinder));
   zustand.uebersicht = r.daten;
+  einzelheitenZeigen();
   zustand.kinder = r.daten.kinder;  // Gruppenkästchen und Sammelknöpfe prüfen denselben, aktuellen Stand wie die Zeilen
   if ($("#auswahlzahl")) auswahlAktualisieren();
   const aufgaben = document.querySelector(".aufgaben");
@@ -173,4 +179,4 @@ export async function vonSelbstNeuLaden() {
 export async function neuaufbauNachholen() {
   if (neuaufbauOffen && app.sichtbar() && !zustand.laedt && !zustand.unbekannt) await ansichtAbgleichen(true);
 }
-export function ansichtAufgebaut() { return !!(document.querySelector("#wochenkarte") || document.querySelector("#wochenleer")); }
+export function ansichtAufgebaut() { return !!(document.querySelector(".ueberblick") || document.querySelector("#wochenleer")); }

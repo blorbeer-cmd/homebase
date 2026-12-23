@@ -5792,9 +5792,10 @@ function essenNeuStandGilt(status) {
 }
 
 // Blättern in der Ansicht ändert die Adresse nicht. Das gemeinsame Datum folgt trotzdem, damit „Ausnahmen“ und „Übersicht“ dort weitermachen.
+// Ein Datum vor der laufenden Woche zeigt die Liste nie; es bleibt gewählt, sonst ginge es allein durch das Öffnen verloren.
 function essenNeuDatumMerken(von, bis) {
   const jetzt = zustand.wahlDatum || heuteBerlin();
-  if (jetzt >= von && jetzt <= bis) return;
+  if ((jetzt >= von && jetzt <= bis) || jetzt < montagVon(heuteBerlin())) return;
   zustand.wahlDatum = von;
   for (const link of document.querySelectorAll("[data-nav=uebersicht]")) link.setAttribute("href", uebersichtPfad());
   for (const link of inhalt.querySelectorAll('.unter-reiter a[href^="#/organisieren/ausnahmen"]')) link.setAttribute("href", ausnahmenBereichPfad());

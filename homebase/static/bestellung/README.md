@@ -29,6 +29,7 @@ Beim Start ruft sie einmal `einrichten({...})` auf. Fehlt eine Angabe oder ist e
 | `leer` | Text, solange kein Kind eingerichtet ist | Verweis auf „Kinder“ |
 | `spaeter` | wo ein noch offener Ausgang später steht | „LunchLoop später unter „Meldungen“ ansehen“ |
 | `menuewahl` | Menü je Tag wählbar? | `true` (homebase: `false`) |
+| `detailtafel` | Tafel mit wählbarem Zeitraum und Filtern über der Zwölf-Wochen-Übersicht? `menuewahl: true` braucht sie | `true` (homebase: `false`) |
 | `api(methode, pfad, inhalt)` | Anfrage an den Dienst, liefert `{ok, status, daten}` und wirft nie; `status` 0 heißt „keine eindeutige Antwort“, bei Fehlern steht der Text in `daten.fehler` | `fetch("/api/" + pfad)` |
 | `statusLaden()` | holt den Stand der App, gibt ihn an `statusUebernehmen()` und liefert, ob das gelang | `GET status` |
 | `neuLaden()` | baut die sichtbare Ansicht neu auf | Router |
@@ -47,7 +48,12 @@ Deshalb muss das Versprechen von `neuLaden()` erst enden, wenn die Ansicht aufge
 bestelltes Menü und die Kürzel in der Übersicht werden trotzdem angezeigt. Der Server der App muss ein Menü je Tag zusätzlich selbst ablehnen
 (`MENUEWAHL = False` in der Steuerung des Bestellkerns).
 
-**Planhinweis:** Liefert die App an einem Tag der Übersicht das Feld `planhinweis` (Text), steht er in der Zelle des Kindes. Hat an
+**Ohne Detailtafel** (`detailtafel: false`) zeigt die Ansicht nur die Liste der nächsten zwölf Wochen. Der Kopf einer Woche klappt Gerichte, Preise und
+Hinweise auf (`zustand.offeneWochen`, Montage). Einen gewählten Zeitraum und Filter gibt es nicht: Die Leiste gilt allein für gewählte Tage, der
+Abrufknopf liest alle gezeigten Wochen. Zu einer Woche hinter den nächsten zwölf springt die App mit `zustand.fensterVon` (Montag) vor `neuLaden()`.
+
+**Planhinweis:** Liefert die App an einem Tag der Übersicht das Feld `planhinweis` (Text), steht er in der Zelle des Kindes (ohne Detailtafel in den
+aufgeklappten Einzelheiten der Woche, mit dem Namen des Kindes). Hat an
 einem Tag kein Kind Betreuung (z. B. Schließtag), bekommt der Tag dafür eine eigene Zeile ohne Kästchen. Ein Hinweis ändert nichts daran, was sich bestellen
 lässt. LunchLoop nutzt das Feld nicht. Die App liefert nur Hinweise, die die angemeldete Person sehen darf.
 
@@ -79,5 +85,6 @@ Farben für hell und dunkel, Schriftgrößen, Abstände und Maße kommen aus der
 - Zustände: `--mint`, `--pine`, `--apricot`, `--alert`, `--rose`, `--berry`, `--stone`, `--stone-ink`, `--sky`, `--sky-ink`, `--sq-rand`
 - Schrift und Maße: `--text-s`, `--text-m`, `--text-l`, `--text-xl`, `--space-1` bis `--space-5`, `--radius-s`, `--radius-m`, `--touch`, `--knopf`
 - Handy: `--leiste-unten`, die Höhe einer festen Leiste der App am unteren Rand (sonst `0px`); darüber schwebt die Aktionsleiste
+- `#ergebnis-hinweis` (Hinweis auf einen fertigen Auftrag, direkt nach `#banner`): Die App gestaltet ihn und hält ihn beim Scrollen sichtbar (`position: sticky`).
 
 Die Schriftart erbt die Oberfläche von der App.
