@@ -262,6 +262,7 @@ class Speicher:
             return nullcontext(offen)
         db = sqlite3.connect(self.pfad, timeout=10, isolation_level=None)
         db.execute("PRAGMA foreign_keys = ON")
+        db.execute("PRAGMA secure_delete = ON")  # Gelöschtes (z. B. das Foto eines Kindes) auch in der Datei überschreiben
         return _Transaktion(db)
 
     @contextmanager

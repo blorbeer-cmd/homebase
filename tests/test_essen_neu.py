@@ -243,6 +243,9 @@ class Kinderzeichen(EssenNeu):
         status, antwort = self.api("PUT", "/api/familie", {**koerper, "bestaetigt": antwort["wirkung"]})
         self.assertEqual(status, 200, antwort)
         self.assertEqual(self.zustand.speicher.kinderzeichen(), {"anna": {"farbe": "pink", "foto": JPEG}})
+        self.assertTrue(JPEG.encode() in self.zustand.speicher.pfad.read_bytes())
+        self.setzen("anna", {"foto": None})
+        self.assertFalse(JPEG.encode() in self.zustand.speicher.pfad.read_bytes())  # auch aus der Datei, nicht nur aus der Tabelle
 
 
 @unittest.skipIf(sync_playwright is None and not PFLICHT, "Playwright nicht installiert")
@@ -896,6 +899,52 @@ class OberflaecheEssenNeu(EssenNeu):
         self.assertEqual(set(zeichen), {kinder[0]["id"]})
         self.assertEqual(zeichen[kinder[0]["id"]]["farbe"], "pink")
         self.assertTrue(zeichen[kinder[0]["id"]]["foto"])
+
+    def test_foto_oeffnet_sich_erst_nach_dem_verlassen_oder_verwerfen(self):
+        # Review PR #75: Der Entwurf entstand erst mit dem geöffneten Bild und landete dann in der Zeile eines anderen Kindes oder kam nach „Verwerfen“ zurück.
+        seite = self.seite(PC)
+        ansicht_oeffnen(seite, "#/profil/familie/kind/ben")
+        seite.evaluate("""() => { const echt = createImageBitmap; window.createImageBitmap = (...a) =>
+            new Promise((weiter) => { window.oeffnen = () => { weiter(echt(...a)); }; }); }""")
+        anna = seite.locator(".familie-liste .familie-zeile", has_text="Anna")
+        ben = seite.locator(".familie-liste .familie-zeile", has_text="Ben")
+        vorher = anna.inner_text()
+        seite.locator("[data-foto-datei]").set_input_files(self.png())
+        ben.get_by_text("Nicht gespeichert").wait_for()
+        ansicht_oeffnen(seite, "#/profil/familie/kind/anna")
+        seite.locator("#detail-titel", has_text="Anna").wait_for()
+        seite.evaluate("() => oeffnen()")
+        ansicht_oeffnen(seite, "#/profil/familie/kind/ben")
+        seite.locator(".foto-probe img").wait_for()  # das Foto ist bei Ben angekommen
+        self.assertEqual(anna.inner_text(), vorher)
+        seite.locator("[data-foto-datei]").set_input_files(self.png())
+        seite.get_by_role("button", name="Verwerfen").click()
+        ben.get_by_text("Nicht gespeichert").wait_for(state="detached")
+        seite.evaluate("async () => { oeffnen(); await new Promise((f) => setTimeout(f, 300)); }")  # es darf nichts geschehen, kein Ereignis zum Warten
+        self.assertNotIn("Nicht gespeichert", ben.inner_text())
+        ansicht_oeffnen(seite, "#/profil/familie/kind/anna")
+        seite.locator("#detail-titel", has_text="Anna").wait_for()
+        ansicht_oeffnen(seite, "#/profil/familie/kind/ben")
+        seite.locator("#detail-titel", has_text="Ben").wait_for()
+        self.assertEqual(seite.locator(".foto-probe img").count(), 0)
+
+    def test_ausschnitt_ist_waehrend_des_speicherns_gesperrt(self):
+        # Review PR #75: Der Ausschnitt ließ sich weiter verschieben, gespeichert war aber der alte.
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/profil/familie/kind/ben")
+        seite.locator("[data-foto-datei]").set_input_files(self.png())
+        seite.locator(".foto-probe img").wait_for()
+        seite.get_by_label("Vergrößern").fill("2")
+        rahmen = "document.querySelector('.kinderzeichen-rahmen')"
+        angehalten = []
+        seite.route("**/api/familie", lambda route: angehalten.append(route) if route.request.method == "PUT" else route.continue_())
+        with seite.expect_request(lambda r: r.method == "PUT" and r.url.endswith("/api/familie")):
+            seite.locator("#familie-speichern").click()
+        self.assertTrue(seite.evaluate(f"{rahmen}.inert"))
+        self.assertFalse(seite.evaluate("() => { const f = document.querySelector('.foto-flaeche'); f.focus(); return document.activeElement === f; }"))
+        angehalten[0].fulfill(status=503, content_type="application/json", body='{"fehler": "Testfehler."}')
+        seite.get_by_text("Testfehler.").wait_for()
+        seite.wait_for_function(f"() => !{rahmen}.inert")  # nach einem Fehler geht es weiter
 
     def test_hinweis_zur_pruefung_und_erste_gewaehlte_woche_sind_zusammen_zu_sehen(self):
         # Review PR #74: Das Scrollen zur gewählten Woche schob „Stand unbekannt“ und „Abbestellfrist ist vorbei“ am Handy aus dem Bild.

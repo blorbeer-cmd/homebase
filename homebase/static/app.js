@@ -4935,11 +4935,15 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
       Object.defineProperty(kinder[i], "name", { enumerable: true, get: () => halter.wert.name || "" });
       zeichen = Object.assign(halter, zeichenModul.kinderzeichenFelder(kinder, i));
       // Jede Änderung zeichnet die Probe neu; so zählt auch das Verschieben des Ausschnitts.
+      // Der Entwurf entsteht schon mit der Auswahl: Das Foto öffnet sich vielleicht erst, wenn die Seite verlassen oder die Eingabe verworfen ist.
+      halter.feld.addEventListener("change", () => halter.geaendert());
       new MutationObserver(() => halter.geaendert()).observe(halter.feld.querySelector(".foto-probe"), { childList: true });
     }
     zeichen.wert = w;
     zeichen.geaendert = geaendert;
-    return el("div", { class: "bestellung kinderzeichen-rahmen" }, zeichen.feld);
+    const rahmen = el("div", { class: "bestellung kinderzeichen-rahmen" }, zeichen.feld);
+    rahmen.inert = familieSperren().has(schluessel);
+    return rahmen;
   }
 
   // Nur was sich geändert hat. null: Ein gewähltes Foto ließ sich nicht öffnen (die Meldung steht beim Foto).
@@ -5141,6 +5145,9 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
     // Auch hier während des Speicherns nur lesen: Eingaben danach gälten sonst als gespeichert.
     const knoepfe = [...huelle.querySelectorAll("fieldset.familie-felder, fieldset.familie-aktionen, .vorschau-box button")];
     knoepfe.forEach((k) => { k.disabled = true; });
+    // Der Ausschnitt des Fotos ist kein Formularfeld; „disabled“ sperrt ihn nicht.
+    const zeichenSperren = (an) => huelle.querySelectorAll(".kinderzeichen-rahmen").forEach((k) => { k.inert = an; });
+    zeichenSperren(true);
     const vorher = new Set([...geladen.kinder, ...geladen.personen, ...geladen.kalender].map((x) => x.id));
     if (neu && eintrag && !eintrag.vorher) eintrag.vorher = [...vorher];
     let fertig;
@@ -5205,6 +5212,7 @@ function familieDetail(geladen, auswahl, aktuell, rueckmeldung) {
       knoepfe.forEach((k) => { k.disabled = false; });
       // Während des Speicherns neu gezeichnete Teile (z. B. nach dem Laden der Kalenderliste) wieder freigeben.
       huelle.querySelectorAll("fieldset.familie-felder, fieldset.familie-aktionen").forEach((k) => { k.disabled = false; });
+      zeichenSperren(false);
       huelle.querySelector(".familie-sperrhinweis")?.remove();
     }
   }
