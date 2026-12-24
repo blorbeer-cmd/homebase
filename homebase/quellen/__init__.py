@@ -1,5 +1,5 @@
-"""Lesende Anbindung echter Quellen (lesender Pilot): Google Kalender und MensaMax.
+"""Anbindung echter Quellen: Google Kalender (nur lesend) und die Zuordnung der Konten je Person (`konfiguration`).
 
-Hier wird nur gelesen. Bestellen, Abbestellen und Umplanen laufen weiter ausschließlich gegen die
-Simulatoren mit Beispieldaten (Etappe E braucht eine eigene Freigabe).
+MensaMax lesen, bestellen und abbestellen liegt im gemeinsamen Bestellkern (`homebase/bestellkern/mensamax.py`). Echte Buchungen gibt
+es nur mit dem Schalter `HOMEBASE_BUCHEN` (`docs/mensamax-buchen.md`).
 """

@@ -30,7 +30,7 @@ nachts und auf Knopfdruck (`DEVELOPMENT_GUIDELINES.md`, Abschnitt 4).
 - `PROJEKTKONZEPT.md`, `FAMILIENALLTAG-REGELN.md`: Ziele, Architektur, fachliche Regeln
 - `DESIGN.md`, `design/homebase.html`: Ansichten, Zustände, klickbarer Entwurf
 - `MARKTVERGLEICH.md`: geprüfte fertige Angebote
-- `homebase/quellen/`, `homebase/abruf.py`, `homebase/einrichten.py`, `homebase/familie.py`: lesender
+- `homebase/quellen/` (Google Kalender, Zuordnung der Konten), `homebase/abruf.py`, `homebase/einrichten.py`, `homebase/familie.py`: lesender
   Pilot (Google, MensaMax) und Profil-Reiter „Familie“ und „Quellen“, Bedienung in `docs/lesender-pilot.md`
 - `homebase/zeitplan.py`, `docs/server-betrieb.md`: echte Daten auf dem Home-Lab-Server (Schalter `HOMEBASE_SERVER`, Startregel,
   geplante Abrufe, Einrichtung per SSH)
