@@ -523,6 +523,23 @@ class OberflaecheEssenNeu(EssenNeu):
             seite.evaluate("() => { aktualisierenMitVersion(); }")
             seite.wait_for_function("() => !window.altesProgramm")
 
+    def test_neue_version_laedt_nicht_neu_solange_eine_aenderung_unterwegs_ist(self):
+        # Auch aus einer schon verlassenen Ansicht: Das Neuladen bräche sie ab oder verlöre ihre Antwort und Folgeschritte.
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, f"#/tag/{DONNERSTAG}")
+        gehalten = []
+        seite.route("**/api/essen/abschluesse/quittieren", lambda r: gehalten.append(r))
+        seite.evaluate("""() => { window.altesProgramm = true;
+            api('/api/essen/abschluesse/quittieren', { method: 'POST', body: '{}' }).catch(() => {}); }""")
+        with patch.object(server, "oberflaeche_version", return_value="neu-1"):
+            seite.evaluate("async () => { await aktualisierenMitVersion(); }")
+            seite.locator("#neue-version").wait_for()
+            self.assertTrue(seite.evaluate("() => window.altesProgramm"))
+            gehalten.pop().continue_()
+            seite.wait_for_function("() => !schreibend.size")
+            seite.evaluate("() => { aktualisierenMitVersion(); }")
+            seite.wait_for_function("() => !window.altesProgramm")
+
     def test_neue_version_laedt_je_version_nur_einmal_neu(self):
         # Kommt die Startseite weiter aus einem alten Stand, bleibt es beim Hinweis statt einer Schleife.
         seite = self.seite(HANDY)

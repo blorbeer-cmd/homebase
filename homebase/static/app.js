@@ -315,8 +315,15 @@ const SITZUNGSUNABHAENGIG = new Set(["/api/anmelden", "/api/abmelden", "/api/sit
 async function api(pfad, optionen = {}) {
   return (await apiAntwort(pfad, optionen)).daten;
 }
+// Gesendete Änderungen ohne Antwort, je mit der Anmeldung, die sie gesendet hat. Solange eine aussteht, lädt die App sich nicht selbst neu.
+const schreibend = new Set();
 // Wie api(), aber mit dem HTTP-Status der erfolgreichen Antwort (202: angenommen, noch kein Ergebnis).
 async function apiAntwort(pfad, optionen = {}) {
+  const lauf = (optionen.method || "GET") === "GET" ? null : { sitzung: zustand.sitzung };
+  if (lauf) schreibend.add(lauf);
+  try { return await apiAbruf(pfad, optionen); } finally { schreibend.delete(lauf); }
+}
+async function apiAbruf(pfad, optionen) {
   const sitzung = zustand.sitzung;
   const verwerfen = () => !SITZUNGSUNABHAENGIG.has(pfad) && sitzung !== zustand.sitzung;
   let antwort;
@@ -396,10 +403,12 @@ function neuLadenErlaubt() {
   if (zustand.standUngeprueft && !essenNeuSichtbar()) return false;
   if (!DATENANSICHTEN.has(aktuelleRoute().ansicht) && !essenNeuSichtbar()) return false;
   if (zustand.essenAuftragLaeuft || [...zustand.offeneAuftraege.values()].some((a) => a.geklaertUm === null)) return false;
+  // Jede gesendete Änderung, auch aus einer inzwischen verlassenen Ansicht; „Speichern“ unter Familie sendet mehrere nacheinander.
+  if ([...schreibend].some((l) => l.sitzung === zustand.sitzung) || familieSperren().size) return false;
   if (essenVorhaben || (essenNeuModul && !essenNeuModul.neuLadenMoeglich())) return false;
   if (document.querySelector(`dialog[open], ${ESSEN_VORSCHAUEN}, .handy-monat:not([hidden]):not(.fest)`)) return false;
-  // Nur Felder zum Ausfüllen: Der Umschalter „Tag/Woche“ (Radio-Knöpfe) behält nach dem Antippen den Fokus.
-  if (document.activeElement?.matches("input:not([type=radio]):not([type=checkbox]), select, textarea")) return false;
+  // Nur Felder, in die man schreibt: Umschalter, Auswahllisten und Datumsfelder behalten nach der Wahl den Fokus, ohne dass etwas verloren ginge.
+  if (document.activeElement?.matches("textarea, input:not([type=radio]):not([type=checkbox]):not([type=date])")) return false;
   if (familieEntwurfsliste().size) return false;  // ungespeicherte Eingaben unter Profil → Familie liegen nur in dieser Seite
   try { return sessionStorage.getItem(NEU_GELADEN) !== neueVersion; } catch { return false; }  // ohne Merker kein Schutz vor einer Schleife
 }

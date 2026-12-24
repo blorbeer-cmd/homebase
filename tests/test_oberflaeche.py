@@ -732,6 +732,15 @@ class OberflaecheA6(unittest.TestCase):
             seite.evaluate("() => { aktualisierenMitVersion(); }")
             seite.wait_for_function("() => !window.altesProgramm")
 
+    def test_neue_version_laedt_auch_mit_fokus_im_datumsfeld_neu(self):
+        # Am PC behält das Datumsfeld nach der Wahl den Fokus; dabei geht nichts verloren.
+        seite = self.persoenliche_handyseite(breite=1366, hoehe=900)
+        seite.locator("#inhalt input.datum-wahl").first.focus()
+        seite.evaluate("() => { window.altesProgramm = true; }")
+        with mock.patch.object(server, "oberflaeche_version", return_value="neu-1"):
+            seite.evaluate("() => { aktualisierenMitVersion(); }")
+            seite.wait_for_function("() => !window.altesProgramm")
+
     def test_wochenpfeile_bleiben_bei_320_px_fuer_tastatur_erreichbar(self):
         seite = self.persoenliche_handyseite()
         seite.locator(".handy-umschalter").get_by_text("Woche").tap()

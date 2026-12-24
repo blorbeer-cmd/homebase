@@ -505,7 +505,7 @@ export function adresseGewechselt() { offen = null; }
    Unterbrochenes stehen nur im Speicher dieser Seite. Prüfung und Unterbrochenes zählen nur, solange die Ansicht noch offen ist (auch ausgeblendet durch
    eine Störung): Wer eine andere Adresse öffnet, bekommt sie ohnehin nicht zurück. `wartet`: Antwort auf eine gesendete Bestellung steht noch aus. */
 export function neuLadenMoeglich() {
-  return !zustand.auswahl.size && !zustand.wartet.size && !(offen && (pruefung || unfertig || nachholen)) && !umbauen
+  return !zustand.auswahl.size && !zustand.wartet.size && !(offen && (pruefung || unfertig || nachholen || umbauen))
     && !$("#fenster").open && !$("#kalender").open && !$("#ergebnis-hinweis");
 }
 
