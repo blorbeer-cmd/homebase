@@ -12,6 +12,20 @@ import {menueKuerzel} from "./uebersicht.js";
 import {aktuellerZeitraum, bereichBis, kalenderOeffnen, SPANNEN, spanneSetzen, wocheSetzen} from "./zeitraum.js";
 import {app, wochenName, zustand} from "./zustand.js";
 
+/* Passt die Tafel nicht in ihren Rahmen (viele Kinder, mittlere Breite), schiebt der Finger sie seitlich, statt den Zeitraum zu blättern (wischen.js). */
+const rahmenMessen = new ResizeObserver((eintraege) => {
+  for (const {target} of eintraege) {
+    const rahmen = target.closest(".tafel-rahmen");
+    rahmen?.classList.toggle("breit", rahmen.scrollWidth > rahmen.clientWidth + 1);
+  }
+});
+function tafelRahmen(mehrere, tafel) {
+  const rahmen = el("div", {klasse: "tafel-rahmen" + (mehrere ? " lang" : "")}, tafel);
+  rahmenMessen.observe(rahmen);
+  rahmenMessen.observe(tafel);
+  return rahmen;
+}
+
 /* Bedienbar ist eine Zelle nur, wenn das Kind gewählt ist und eine Aktion möglich ist; sonst zeigt die Tafel sie nur an. */
 export function zelleBedienbar(kind, t) { return kindAktiv(kind.id) && waehlbar(t, kind); }
 
@@ -206,7 +220,7 @@ export function wochenKarte(kinder, montag) {
   const tafel = !app.detailtafel ? [] : [el("div", {klasse: "aktionen"}, auswahlLeiste(kinder)),
     Object.entries(zustand.menueVerfallen).filter(([k]) => k.split("|")[1] >= montag && k.split("|")[1] <= bereichBis(montag))
       .map(([k, text]) => el("p", {klasse: "meldung schlecht", role: "status", "data-menue-verfallen": k}, text)),
-    zeilen.length ? el("div", {klasse: "tafel-rahmen" + (mehrere ? " lang" : "")}, el("table", {klasse: "tafel"}, el("thead", {}, kopf), el("tbody", {}, koerper)))
+    zeilen.length ? tafelRahmen(mehrere, el("table", {klasse: "tafel"}, el("thead", {}, kopf), el("tbody", {}, koerper)))
       : el("p", {klasse: "muted tafel-leer"}, zustand.spanne === 1 ? `Keine ${app.tag}e mehr in dieser Woche.` : `Keine ${app.tag}e im Zeitraum (mit diesen Einstellungen).`)];
   return el("section", {klasse: "woche karte" + (zustand.filterOffen ? " filter-offen" : ""), id: "wochenkarte", "aria-label": `${name}, ${datumKurz(montag)} bis ${datumKurz(bis)}`},
     el("div", {klasse: "woche-kopf", onkeydown: (e) => { if (e.key === "Escape" && zustand.filterOffen) { e.preventDefault(); e.stopPropagation(); filterSetzen(false, true); } }},

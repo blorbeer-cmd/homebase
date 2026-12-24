@@ -222,4 +222,15 @@ Zeitraum durch Wischen blättern (Wunsch des Nutzers vom 24.12.2026). Nur Oberfl
 - Mit dem Finger nach links wischen zeigt den nächsten, nach rechts den vorherigen Zeitraum, um dieselbe Länge wie die Pfeile. Der Inhalt folgt dem Finger,
   gleitet hinaus, und der neue kommt von der anderen Seite herein; zu kurz gezogen federt er zurück. „Bewegung reduzieren“ blendet nur über.
 - Gewischt wird auf der Wochenliste und der Zeile mit dem Zeitraum, mit Detailtafel auf der Tafel. Häkchen bleiben erhalten.
+- Zwei Finger, eine vergrößerte Seite und eine Tafel, die breiter als ihr Rahmen ist, blättern nicht: Dort verschiebt der Finger den Ausschnitt.
 - Neues Modul `static/bestellung/wischen.js`; eine App mit eigener Dateiliste (Service Worker) nimmt es auf. Ihr Hauptbereich braucht `overflow-x: clip`.
+
+## 1.13.0
+
+Karussell beim Wischen (Entscheidung des Nutzers vom 25.12.2026). Nur Oberfläche; die Python-Module sind unverändert.
+
+- Der nächste oder vorherige Zeitraum hängt neben dem gezeigten und kommt schon beim Ziehen mit herein. Losgelassen rastet er ein oder beide federn zurück.
+  Bisher glitt erst der alte Inhalt hinaus und dann der neue herein.
+- Meist liegt der Nachbar im schon geladenen Fenster von zwölf Wochen. Sonst wird er beim Ziehen gelesen; bis zur Antwort steht dort „wird geladen“, nie ein
+  Status ohne gültigen Stand. Er ist nur ein Bild: Bedienbar ist der Zeitraum, sobald er wie bei den Pfeilen geladen ist.
+- „Bewegung reduzieren“ blendet weiter nur über.

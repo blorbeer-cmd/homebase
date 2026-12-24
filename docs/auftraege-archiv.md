@@ -8,6 +8,13 @@ Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nac
 wie in der Essen-Ansicht, nur mit den gewählten Tagen, dazu Kosten, Guthaben und Abweichungen. Umgesetzt ist das in der gemeinsamen Bestelloberfläche (LunchLoop
 PR #58, `kern-v1.11.0`), homebase übernimmt sie als byte-gleiche Kopie. Kein Eingriff in den Bestellweg. Nur Simulator und erfundene Daten, kein Merge durch Claude.
 
+## Offene App lädt sich nach einem Update selbst neu, erledigt (PR #83)
+
+**24.12.2026** · Rückmeldung des Nutzers vom Handy: Nach dem Update auf dem Server erschien in der noch offenen App die ganz alte Essen-Ansicht. Das alte
+Programm lief im Arbeitsspeicher weiter und deutete den entfallenen Schalter als „aus“; der Hinweis auf die neue Version war aus dem Bild gescrollt. Die App
+lädt sich deshalb in Übersicht und Essen selbst neu, sobald dabei nichts verloren geht (`pwa.md`, „Updates“). Nur Oberfläche, Simulator und erfundene
+Daten, kein Merge durch Claude.
+
 ## Doppeltes nach dem gemeinsamen Kern entfernen (Arbeitspaket 6, Teil 2), erledigt (PR #82)
 
 **24.12.2026** · Abschluss der sechs Arbeitspakete aus dem [gemeinsamen Bestellprozess](gemeinsamer-bestellprozess.md), nachdem die alte Essen-Ansicht
