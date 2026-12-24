@@ -46,12 +46,13 @@ export function guthabenVorschau(kinder, ab, be) {
     const a = ab?.kinder.find(x => x.kind === k.id && x.abbestellen);
     const b = be?.kinder.find(x => x.kind === k.id && x.bestellen);
     if (!a && !b) return [];
-    const cent = saldo(a, b);
-    const stand = k.guthaben_abgerufen ? k.guthaben_cent : null;
-    const rest = stand != null && cent != null ? ` · danach ca. ${euro(stand + cent)}` : "";
-    return [el("div", {"data-konto": k.id}, el("strong", {}, k.name), ` · ${stand == null ? "Stand unbekannt" : euro(stand)} · ${saldoText(cent)}${rest}`)];
+    const cent = saldo(a, b), stand = k.guthaben_abgerufen ? k.guthaben_cent : null;
+    const essen = a && b ? `${b.bestellen} bestellen, ${a.abbestellen} abbestellen` : `${(a || b).bestellen || (a || b).abbestellen} Essen`;
+    const betrag = a && !b || cent == null ? saldoText(cent) : b && !a ? euro(-cent) : saldoText(cent);
+    return [el("div", {"data-konto": k.id, title: stand == null ? null : `Guthaben jetzt ${euro(stand)}, ${guthabenStand(k)}`}, el("span", {}, el("strong", {}, k.name), ` ${essen} · ${betrag}`),
+      el("span", {}, stand == null ? "Guthaben unbekannt" : cent == null ? `Guthaben ${euro(stand)}` : `danach ca. ${euro(stand + cent)}`))];
   });
-  return el("div", {klasse: "meldung"}, el("strong", {}, "Guthaben je Kind (geschätzt)"), zeilen,
+  return el("div", {klasse: "v-konten"}, el("div", {klasse: "muted"}, "Guthaben je Kind (geschätzt)"), zeilen,
     ab && be ? el("div", {}, `Erst abbestellen (${saldoText(saldo(ab))}), dann bestellen (${saldoText(saldo(null, be))}). Insgesamt ${saldoText(saldo(ab, be))}.`) : null);
 }
 
@@ -75,8 +76,8 @@ export function guthabenHinweise(v, kinder, ab = null) {
       rest -= tag.preis_cent;
       letzter = tag.datum;
     }
-    const reichweite = letzter ? `Voraussichtlich reicht es bis einschließlich ${datumKurz(letzter)}.` : "Voraussichtlich reicht es für kein ausgewähltes Essen.";
+    const reichweite = letzter ? `bis einschließlich ${datumKurz(letzter)}` : "für kein ausgewähltes Essen";
     return [el("p", {klasse: "meldung schlecht", "data-guthaben-warnung": k.kind},
-      `${k.name}: Das zuletzt abgerufene Guthaben (${euro(konto.guthaben_cent)}, Stand ${zeit(konto.guthaben_abgerufen)}) reicht${frei ? " auch mit " + euro(frei) + " aus Abbestellungen" : ""} nicht für alle ausgewählten Essen (${euro(summe)}). ${reichweite} MensaMax entscheidet bei jeder Bestellung; der Kontostand kann sich geändert haben.`)];
+      `${k.name}: ${euro(konto.guthaben_cent)} Guthaben (Stand ${zeit(konto.guthaben_abgerufen)}) ${frei ? `und ${euro(frei)} aus Abbestellungen reichen` : "reichen"} nicht für ${euro(summe)}, voraussichtlich nur ${reichweite.replace(/\.$/, "")}. MensaMax entscheidet bei jeder Bestellung.`)];
   });
 }

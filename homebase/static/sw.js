@@ -28,7 +28,7 @@ const HUELLE = ["/", "/index.html", "/app.css", "/app.js", "/icon.svg", "/manife
   "/essen-neu.js", "/essen-neu.css", "/bestellung/abruf.js", "/bestellung/ansicht.js", "/bestellung/auftrag.js",
   "/bestellung/auswahl.js", "/bestellung/bestellung.css", "/bestellung/bewegung.js", "/bestellung/ergebnis.js", "/bestellung/fenster.js",
   "/bestellung/grund.js", "/bestellung/guthaben.js", "/bestellung/heute.js", "/bestellung/index.js", "/bestellung/kinderzeichen.js", "/bestellung/leiste.js",
-  "/bestellung/tafel.js", "/bestellung/tage.js", "/bestellung/uebersicht.js", "/bestellung/vorschau.js",
+  "/bestellung/tafel.js", "/bestellung/tage.js", "/bestellung/uebersicht.js", "/bestellung/vorschau.js", "/bestellung/vorschauwochen.js",
   "/bestellung/zeitraum.js", "/bestellung/zustand.js"];
 
 let laufendesUpdate = null;

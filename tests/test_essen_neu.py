@@ -853,6 +853,31 @@ class OberflaecheEssenNeu(EssenNeu):
         self.assertIn(f"anna|{MONTAG}", self.gewaehlt(seite))
         self.assertEqual(self.anbieter.gesendet, [])
 
+    def test_vorschau_ist_dieselbe_wochenliste_mit_kosten_und_abweichungen(self):
+        from playwright.sync_api import expect
+        # Wunsch des Nutzers vom 24.12.2026 (Bestellkern 1.11.0): Am Handy passen drei Wochen für zwei Kinder in ein Fenster.
+        self.anbieter.preise = {MONTAG + timedelta(days=2): 450}
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        for groesse in (HANDY, (1200, 800)):
+            with self.subTest(groesse=groesse):
+                seite = self.seite(groesse)
+                ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+                for kind in ("anna", "ben"):
+                    for tag in range(3):
+                        self.zelle(seite, kind, MONTAG + timedelta(days=tag)).click()
+                seite.locator("#aktion").click()
+                fenster = seite.locator("#fenster[open]")
+                fenster.wait_for()
+                expect(fenster.locator("[data-tag]")).to_have_count(6)
+                expect(fenster.locator(".v-grund")).to_have_text("Tagesessen Kita · je 3,80 €")
+                expect(fenster.locator(".v-hinweise li")).to_contain_text(["4,50 € statt sonst 3,80 €"])
+                expect(fenster.locator(".v-summe")).to_have_text("6 Essen · 24,20 €")
+                self.assertLess(fenster.locator(".wochenblock").bounding_box()["height"], 200)
+                self.assertTrue(fenster.locator(".v-liste").evaluate("l => l.scrollWidth <= l.clientWidth"))
+                fenster.locator("[data-tag]").first.click()
+                expect(seite.locator("#bestaetigen")).to_have_text("5 Essen bestellen (20,40 €)")
+        self.assertEqual(self.anbieter.gesendet, [])
+
     def test_wegziehen_ohne_requestclose_im_browser(self):
         # Review PR #71: Ohne requestClose() blieben Fenster am Handy nach dem Wegziehen offen und verschoben (Bestellkern 1.4.3).
         self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))

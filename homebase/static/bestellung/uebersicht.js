@@ -94,7 +94,7 @@ export function wochenwahlSetzen(knopf, kinder) {
   knopf.classList.toggle("starr", !tage.length);
 }
 
-function wahlMarke(status) { return el("span", {klasse: "wahl-marke", "aria-hidden": "true"}, symbol(status === "bestellt" ? "schliessen" : "haken")); }
+export function wahlMarke(status) { return el("span", {klasse: "wahl-marke", "aria-hidden": "true"}, symbol(status === "bestellt" ? "schliessen" : "haken")); }
 
 export function quadratSetzen(knoten, kind, t, datum) {
   const [status, text] = quadratStatus(t);
@@ -130,14 +130,21 @@ export function uebersichtMenues(u) {
   return [...namen].sort();
 }
 
-function tagKnapp(datum) { return [WOCHENTAGE_ALLE.find(([kz]) => kz === KUERZEL_TAG[new Date(datum + "T12:00:00").getDay()])[1], String(Number(datum.slice(8)))]; }
+export function tagKnapp(datum) { return [WOCHENTAGE_ALLE.find(([kz]) => kz === KUERZEL_TAG[new Date(datum + "T12:00:00").getDay()])[1], String(Number(datum.slice(8)))]; }
 
 /* Wochentag und Datum über den Quadraten, das heutige Datum hervorgehoben. Nur für das Auge: Vorgelesen steht beides schon im Namen jedes Quadrats. */
-function tagesKopf(tage) {
+export function tagesKopf(tage) {
   const felder = tage.map((datum) => el("span", {klasse: "sq-tag" + (datum < heuteIso() ? " vorbei" : "") + (datum === heuteIso() ? " heute" : "") + ([0, 6].includes(new Date(datum + "T12:00:00").getDay()) ? " wochenende" : "")},
     tagKnapp(datum).map((teil) => el("span", {}, teil))));
-  return el("div", {klasse: "quadrate tageskopf" + (tage.length > 5 ? " mit-wochenende" : ""), "aria-hidden": "true"}, el("span", {klasse: "wochenwahl-platz"}), felder.slice(0, 5),
-    tage.length > 5 ? el("div", {klasse: "wochenend-tage"}, felder.slice(5)) : null);
+  const kopf = tagesReihe(el("span", {klasse: "wochenwahl-platz"}), felder);
+  kopf.classList.add("tageskopf");
+  kopf.setAttribute("aria-hidden", "true");
+  return kopf;
+}
+
+/* Eine Zeile eines Wochenblocks: vorn das Zeichen des Kindes, dann Montag bis Freitag, Samstag und Sonntag als eigene Gruppe. */
+export function tagesReihe(vorn, felder) {
+  return el("div", {klasse: "quadrate" + (felder.length > 5 ? " mit-wochenende" : "")}, vorn, felder.slice(0, 5), felder.length > 5 ? el("div", {klasse: "wochenend-tage"}, felder.slice(5)) : null);
 }
 
 /* Einzelheiten einer Woche (ohne Detailtafel): je Tag Gericht und Preis, darunter was sonst zu wissen ist. Gilt etwas für alle Kinder mit Betreuung an diesem
@@ -196,13 +203,17 @@ export function uebersichtLeiste(u, aktiv) {
     const tage = blockTage(u.kinder, m), ende = datumKnapp(tage.at(-1));
     // Zeilen: ein Kürzel nur zur Orientierung, dahinter die Quadrate (Knöpfe: Tag dieses Kindes an- oder abwählen).
     const wochenwahl = [];
-    const zeilen = u.kinder.map((k, i) => el("div", {klasse: "quadrate" + (tage.length > 5 ? " mit-wochenende" : "")}, (() => {
+    const zeilen = u.kinder.map((k, i) => {
       // Der Buchstabe vor den Kästchen wählt oder löscht die ganze Woche dieses Kindes.
       const w = el("button", {klasse: "wochenwahl", type: "button", "data-kind": k.id, "data-woche": m, "aria-label": `${k.name}: Tage der KW ${kalenderwoche(m)} wählen oder abwählen`, title: `${k.name}: ganze Woche wählen`,
         onclick: () => kindWocheUmschalten(k.id, m)}, kinderzeichen(u.kinder, i, "klein"));
-      wochenwahl.push(w); return w; })(),
-      ...((quadrate) => [quadrate.slice(0, 5), tage.length > 5 ? el("div", {klasse: "wochenend-tage"}, quadrate.slice(5)) : null])(tage.map((datum) => { const q = el("button", {type: "button", "data-quadrat": k.id + "|" + datum, onclick: () => quadratUmschalten(k.id, datum)});
-        quadratSetzen(q, k, k.tage.find((t) => t.datum === datum), datum); return q; }))));
+      wochenwahl.push(w);
+      return tagesReihe(w, tage.map((datum) => {
+        const q = el("button", {type: "button", "data-quadrat": k.id + "|" + datum, onclick: () => quadratUmschalten(k.id, datum)});
+        quadratSetzen(q, k, k.tage.find((t) => t.datum === datum), datum);
+        return q;
+      }));
+    });
     for (const knopf of wochenwahl) wochenwahlSetzen(knopf, u.kinder);
     const tafel = app.detailtafel, offen = zustand.offeneWochen.has(m);
     const imZeitraum = tafel && m >= aktiv && m <= bereichBis(aktiv);  // alle Wochen des angezeigten Zeitraums sind hervorgehoben

@@ -622,22 +622,29 @@
   .ueberblick-kopf { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); }
   .gruppenwahl.leer { visibility: hidden; }
 
-  /* Vorschau vor dem Bestellen: Spalten oben bündig, Preis rechts, Knöpfe mit Abstand zur Tabelle. */
-  .vorschau-tabelle { width: 100%; margin-bottom: var(--space-4); border-collapse: collapse; }
-  .vorschau-tabelle th, .vorschau-tabelle td { padding: var(--space-2) var(--space-3) var(--space-2) 0; text-align: left; vertical-align: top; border-top: 1px solid var(--edge); }
-  .vorschau-tabelle thead th { border-top: 0; padding-top: 0; font-size: var(--text-s); font-weight: 600; color: var(--muted-ink); }
-  .vorschau-tabelle .v-kind span, .vorschau-tabelle .v-aktion span { display: block; }
-  .vorschau-tabelle .v-tag { white-space: nowrap; }
-  .vorschau-tabelle .v-preis { padding-right: 0; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  @media (max-width: 36rem) {
-    .vorschau-tabelle thead { display: none; }
-    .vorschau-tabelle tr { display: grid; grid-template-columns: 1fr auto; column-gap: var(--space-3); border-top: 1px solid var(--edge); padding: var(--space-2) 0; }
-    .vorschau-tabelle td { padding: 2px 0; border: 0; }
-    .vorschau-tabelle .v-kind { grid-column: 1; grid-row: 1; }
-    .vorschau-tabelle .v-preis { grid-column: 2; grid-row: 1; }
-    .vorschau-tabelle .v-tag { grid-column: 1 / -1; grid-row: 2; }
-    .vorschau-tabelle .v-aktion { grid-column: 1 / -1; grid-row: 3; }
+  /* Vorschau vor dem Bestellen: die Wochenliste mit den Tagen dieser Aktion (vorschauwochen.js). Jedes Quadrat ist ein Kästchen zum Abwählen. */
+  .v-konten { display: grid; gap: 2px; padding: var(--space-2) var(--space-3); border: 1px solid var(--edge); border-radius: var(--radius-s); font-size: var(--text-s); font-variant-numeric: tabular-nums; }
+  .v-konten > [data-konto] { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--space-3); }
+  .v-meldungen { display: grid; gap: var(--space-2); }
+  .v-wochen { margin-block: var(--space-2) var(--space-3); }
+  .v-grund { margin: 0 0 var(--space-1); }
+  .v-kopf { display: flex; align-items: center; gap: var(--space-2); }
+  .wochenliste .v-kopf .block-kopf { flex: 1; min-width: 0; flex-wrap: wrap; gap: 0 var(--space-2); }
+  .v-kopf .block-mehr { color: var(--plum); font-variant-numeric: tabular-nums; }
+  .v-woche { display: grid; place-items: center; flex: none; width: 26px; min-height: var(--touch); cursor: pointer; }
+  .v-wochen label.sq { cursor: pointer; }
+  .v-wochen :is(.sq, .v-kindwoche) > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .v-wochen :is(.sq, .v-kindwoche):has(:focus-visible) { outline: 2px solid var(--plum); outline-offset: 2px; }
+  .v-kindwoche { position: relative; display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 50%; }
+  .sq.abgewaehlt { background: transparent; color: var(--muted-ink); box-shadow: none; outline: 1.5px dashed var(--field-edge); outline-offset: -1.5px; }
+  .v-hinweise { list-style: none; margin: var(--space-1) 0 0; padding: 0; color: var(--alert); }
+  .v-hinweise .muted { color: var(--muted-ink); }
+  .v-wochen :is(button, input) { scroll-margin-bottom: var(--space-4); }
+  @media (max-width: 52rem), (pointer: coarse) {
+    .v-woche, .v-kindwoche { width: 32px; height: var(--touch); margin-right: -4px; }
+    .v-kindwoche .kuerzel.klein:not(.mit-foto) { width: 20px; height: 20px; font-size: 0.625rem; margin-right: 0; }
   }
+  @media (max-width: 22.5rem) { .v-woche, .v-kindwoche { width: 28px; } }
   .textknopf { display: inline-flex; align-items: center; min-height: var(--touch); padding: 0; font: inherit; font-size: var(--text-s); font-weight: 600; color: var(--plum); background: none; border: 0; cursor: pointer; text-align: left; }
   .textknopf .unterstrichen { text-decoration: underline; }
   /* Nur die Liste scrollt. Auch lange Bestätigungen dürfen am Handy umbrechen. */
@@ -653,16 +660,9 @@
   .v-aktionen .haupt { flex: 1 1 9rem; }
   .v-liste { padding-bottom: var(--space-4); scroll-padding-bottom: var(--space-4); overflow: auto; overflow-wrap: anywhere; }
   .v-wahl { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: var(--touch); cursor: pointer; }
-  .v-preis .v-wahl { justify-content: end; min-width: var(--touch); }
-  .v-woche .v-wahl { font-size: var(--text-s); color: var(--plum); }
-  .v-liste tr:has(.v-abwahl:checked) .v-aus, .v-liste tr:has(.v-abwahl:not(:checked)) .v-ein { display: none; }
-  .v-liste tr:has(.v-abwahl:not(:checked)) { color: var(--muted-ink); background: var(--paper); }
   #abwahl-frage p { margin: var(--space-2) 0 var(--space-4); }
   #abwahl-frage .knopf { white-space: normal; }
   @media (max-width: 36rem) { #abwahl-frage .knopf { width: 100%; } }
-  .v-liste .v-gruppe { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
-  .v-liste .v-woche th { padding: 0; grid-column: 1 / -1; }
-  .v-liste #lesen-tabelle .v-preis { white-space: normal; max-width: 7rem; }
   @media (max-height: 22rem) {
     dialog[open]:has(.v-liste) { padding-block: var(--space-1); }
     dialog:has(.v-liste) .kopf { margin-bottom: 0; }
