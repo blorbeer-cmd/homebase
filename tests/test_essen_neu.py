@@ -415,6 +415,142 @@ class OberflaecheEssenNeu(EssenNeu):
                 self.auf_stand_warten(seite, "anna", tag, "Bestellt")
         self.assertEqual(len(self.anbieter.gesendet), 6)  # je Kind und Tag genau einmal
 
+    def test_offene_app_laedt_sich_nach_einem_update_selbst_neu(self):
+        # Rückmeldung des Nutzers vom 24.12.2026: Das alte Programm lief am Handy nach dem Update weiter.
+        zurueckkehren = "() => document.dispatchEvent(new Event('visibilitychange'))"
+        for ziel, fertig in ((f"#/tag/{DONNERSTAG}", "#inhalt .kuerzel"), (f"#/organisieren/essen/{DONNERSTAG}", "#essen-neu .sq")):
+            with self.subTest(ziel=ziel):
+                seite = self.seite(HANDY)
+                ansicht_oeffnen(seite, ziel)
+                seite.locator(fertig).first.wait_for()
+                seite.evaluate("() => { window.altesProgramm = true; }")
+                with patch.object(server, "oberflaeche_version", return_value=f"neu-{ziel}"):
+                    seite.evaluate(zurueckkehren)
+                    seite.wait_for_function("() => !window.altesProgramm")
+                    seite.locator(fertig).first.wait_for()  # dieselbe Ansicht, weiter angemeldet
+                    self.assertEqual(seite.evaluate("() => location.hash"), ziel)
+                    self.assertEqual(seite.locator("#neue-version").count(), 0)
+
+    def test_neue_version_laedt_nicht_neu_solange_etwas_verloren_ginge(self):
+        pruefen = "async () => { await aktualisierenMitVersion(); }"
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, f"#/organisieren/essen/{DONNERSTAG}")
+        for kind in ("anna", "ben"):
+            self.zelle(seite, kind, DONNERSTAG + timedelta(days=4)).click()
+        seite.evaluate("() => { window.altesProgramm = true; }")
+        with patch.object(server, "oberflaeche_version", return_value="neu-1"):
+            seite.evaluate(pruefen)
+            seite.locator("#neue-version").wait_for()  # Hinweis statt Neuladen
+            self.assertEqual(len(self.gewaehlt(seite)), 2)
+            ansicht_oeffnen(seite, f"#/tag/{DONNERSTAG}")  # die Auswahl bleibt auch in einer anderen Ansicht gemerkt
+            seite.evaluate(pruefen)
+            ansicht_oeffnen(seite, f"#/organisieren/essen/{DONNERSTAG}")
+            self.zelle(seite, "anna", DONNERSTAG).wait_for()
+            self.assertEqual(len(self.gewaehlt(seite)), 2)
+            seite.locator("#aktion").click()  # offene Vorschau
+            seite.locator("#fenster[open]").wait_for()
+            seite.evaluate(pruefen)
+            self.assertTrue(seite.evaluate("() => window.altesProgramm"))
+            self.assertTrue(seite.locator("#fenster[open]").is_visible())
+
+    def test_neue_version_laedt_auch_nach_einer_pruefung_nach_ausnahme(self):
+        # Review PR #83: Die laufende Prüfung sperrte das Neuladen weiter, obwohl längst die Übersicht offen war.
+        self.anbieter.bestellt = {("ben", MONTAG)}
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        seite.evaluate(f"() => essenZeitraumOeffnen('abbestellen', ['anna'], '{MONTAG}', '{MONTAG}')")
+        seite.locator("#essen-neu-hinweis").get_by_text("nichts abzubestellen", exact=False).wait_for()
+        seite.evaluate("() => { window.altesProgramm = true; }")
+        with patch.object(server, "oberflaeche_version", return_value="neu-1"):
+            seite.evaluate("async () => { await aktualisierenMitVersion(); }")  # in der Essen-Ansicht bleibt die Prüfung stehen
+            seite.locator("#neue-version").wait_for()
+            self.assertTrue(seite.evaluate("() => window.altesProgramm"))
+            ansicht_oeffnen(seite, f"#/tag/{DONNERSTAG}")
+            seite.evaluate("() => { aktualisierenMitVersion(); }")
+            seite.wait_for_function("() => !window.altesProgramm")
+
+    def test_neue_version_laedt_nicht_neu_solange_die_antwort_auf_eine_bestellung_fehlt(self):
+        # Review PR #83: Nach Bestätigen, Schließen und Abwählen war das Neuladen erlaubt; Ausgang und Nachlesen wären verloren.
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, f"#/organisieren/essen/{DONNERSTAG}")
+        self.zelle(seite, "anna", DONNERSTAG).click()
+        gehalten = []
+        seite.route("**/api/essen/bestellen", lambda r: gehalten.append(r))
+        seite.locator("#aktion").click()
+        seite.locator("#fenster").get_by_role("button", name="1 Essen bestellen").click()
+        seite.keyboard.press("Escape")
+        seite.locator("#fenster[open]").wait_for(state="detached")
+        seite.evaluate("async () => { (await import('/bestellung/zustand.js')).zustand.auswahl.clear(); }")
+        seite.evaluate("() => { window.altesProgramm = true; }")
+        with patch.object(server, "oberflaeche_version", return_value="neu-1"):
+            seite.evaluate("async () => { await aktualisierenMitVersion(); }")
+            seite.locator("#neue-version").wait_for()
+            self.assertTrue(seite.evaluate("() => window.altesProgramm"))
+        self.assertEqual(len(gehalten), 1)
+
+    def test_neue_version_laedt_nicht_ohne_verbindung_neu(self):
+        # Review PR #83: In der Essen-Ansicht lud die App ohne Verbindung neu und zeigte die Fehlerseite des Browsers.
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, f"#/organisieren/essen/{DONNERSTAG}")
+        kasten = self.zelle(seite, "anna", DONNERSTAG)
+        kasten.click()
+        seite.evaluate("() => { window.altesProgramm = true; }")
+        with patch.object(server, "oberflaeche_version", return_value="neu-1"):
+            seite.evaluate("async () => { await aktualisierenMitVersion(); }")
+            seite.locator("#neue-version").wait_for()
+            kasten.click()
+            seite.context.set_offline(True)
+            seite.evaluate("async () => { await aktualisierenMitVersion(); }")
+            self.assertTrue(seite.evaluate("() => window.altesProgramm"))
+            seite.context.set_offline(False)
+            seite.evaluate("() => { aktualisierenMitVersion(); }")
+            seite.wait_for_function("() => !window.altesProgramm")
+
+    def test_neue_version_laedt_in_essen_auch_nach_einer_frueheren_stoerung_neu(self):
+        # Review PR #83: Nach einer kurzen Störung in der Übersicht blieb ihr Merker stehen und sperrte das Neuladen in Essen.
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, f"#/tag/{DONNERSTAG}")
+        seite.context.set_offline(True)
+        seite.evaluate("async () => { await aktualisieren(); }")
+        seite.wait_for_function("() => zustand.standUngeprueft")
+        seite.context.set_offline(False)
+        ansicht_oeffnen(seite, f"#/organisieren/essen/{DONNERSTAG}")
+        self.zelle(seite, "anna", DONNERSTAG).wait_for()
+        self.assertTrue(seite.evaluate("() => zustand.standUngeprueft"))
+        seite.evaluate("() => { window.altesProgramm = true; }")
+        with patch.object(server, "oberflaeche_version", return_value="neu-1"):
+            seite.evaluate("() => { aktualisierenMitVersion(); }")
+            seite.wait_for_function("() => !window.altesProgramm")
+
+    def test_neue_version_laedt_nicht_neu_solange_eine_aenderung_unterwegs_ist(self):
+        # Auch aus einer schon verlassenen Ansicht: Das Neuladen bräche sie ab oder verlöre ihre Antwort und Folgeschritte.
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, f"#/tag/{DONNERSTAG}")
+        gehalten = []
+        seite.route("**/api/essen/abschluesse/quittieren", lambda r: gehalten.append(r))
+        seite.evaluate("""() => { window.altesProgramm = true;
+            api('/api/essen/abschluesse/quittieren', { method: 'POST', body: '{}' }).catch(() => {}); }""")
+        with patch.object(server, "oberflaeche_version", return_value="neu-1"):
+            seite.evaluate("async () => { await aktualisierenMitVersion(); }")
+            seite.locator("#neue-version").wait_for()
+            self.assertTrue(seite.evaluate("() => window.altesProgramm"))
+            gehalten.pop().continue_()
+            seite.wait_for_function("() => !schreibend.size")
+            seite.evaluate("() => { aktualisierenMitVersion(); }")
+            seite.wait_for_function("() => !window.altesProgramm")
+
+    def test_neue_version_laedt_je_version_nur_einmal_neu(self):
+        # Kommt die Startseite weiter aus einem alten Stand, bleibt es beim Hinweis statt einer Schleife.
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, f"#/tag/{DONNERSTAG}")
+        seite.evaluate("() => { window.altesProgramm = true; }")
+        with patch.object(server, "oberflaeche_version", return_value="neu-1"):
+            seite.evaluate("() => sessionStorage.setItem('homebase-neu-geladen', 'neu-1')")
+            seite.evaluate("async () => { await aktualisierenMitVersion(); }")
+            seite.locator("#neue-version").wait_for()
+            self.assertTrue(seite.evaluate("() => window.altesProgramm"))
+
     def test_ruecksprung_an_die_urspruengliche_stelle(self):
         # Das Essensfenster der Tagesansicht kann auch den Folgetag zeigen: Zurück geht es trotzdem zum angezeigten Tag.
         freitag = DONNERSTAG + timedelta(days=1)
