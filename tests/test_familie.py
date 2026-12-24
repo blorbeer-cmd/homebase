@@ -1314,7 +1314,7 @@ class ReviewBefunde(FamilieApi):
             speicher_modul.Speicher(anderer, familie_roh(), echt=False)
 
     def test_quellwechsel_und_entfernen_ist_sofort_unbekannt(self):
-        from homebase.quellen import mensamax
+        from homebase.bestellkern import mensamax
         from .test_quellen import MO, ANNA_KONTO, woche, zelle
         s = self.abruf_speicher()
         termine, _ = google_kalender.umwandeln([{"id": "e1", "summary": "Elternabend", "start": {"date": "2026-12-03"},
@@ -1345,7 +1345,7 @@ class ReviewBefunde(FamilieApi):
     def test_erneut_zugeordnetes_konto_braucht_neuen_abruf(self):
         # Codex-Review PR #7: Konto entfernen und wieder zuordnen darf alte Stände nicht zurückbringen.
         from homebase import abruf
-        from homebase.quellen import mensamax
+        from homebase.bestellkern import mensamax
         from .test_quellen import MO, ANNA_KONTO, woche, zelle
         s = self.abruf_speicher()
         anna = mensamax.woche_auswerten(woche(zelle(DONNERSTAG, 1, klassen=("speiseplan-menue", "tdselected"))), MO)
@@ -1375,7 +1375,7 @@ class ReviewBefunde(FamilieApi):
         # Codex-Review PR #7: Konto A durch B ersetzt, während der Abruf noch die Zuordnung von A kennt.
         from unittest.mock import patch
         from homebase import abruf
-        from homebase.quellen import mensamax
+        from homebase.bestellkern import mensamax
         from .test_quellen import MO, woche, zelle
         s = self.abruf_speicher()
         veraltet = konfiguration.lesen(s.familie())  # main() hat die Konten vor dem Google-Abruf geladen (Konto A)
@@ -1570,7 +1570,7 @@ class ReviewBefunde(FamilieApi):
     def test_loeschfrist_auch_ohne_weitere_abrufe(self):
         # Codex-Review PR #7 (8451a43): Die Webansicht liefert nach einem Jahr keine alten Stände mehr.
         from .test_quellen import MO, woche, zelle
-        from homebase.quellen import mensamax
+        from homebase.bestellkern import mensamax
         s = self.abruf_speicher()
         alt = JETZT - timedelta(days=366)
         termine, _ = google_kalender.umwandeln([{"id": "e1", "summary": "Alter Termin", "start": {"date": "2026-12-03"},

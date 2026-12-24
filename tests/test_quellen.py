@@ -19,7 +19,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from homebase import abruf, ansicht, daten, einrichten, geheim, regeln, server, speicher as speicher_modul
-from homebase.quellen import google_kalender, konfiguration, mensamax
+from homebase.bestellkern import mensamax
+from homebase.quellen import google_kalender, konfiguration
 
 from . import test_api
 from .hilfen import ansicht_oeffnen, roh_mit

@@ -18,8 +18,8 @@ from contextlib import closing, contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import bestandsvergleich, daten as daten_modul, familie as familie_modul, regeln
-from .bestellkern import anbieter as kern_anbieter
+from . import daten as daten_modul, familie as familie_modul, regeln
+from .bestellkern import anbieter as kern_anbieter, bestandsvergleich
 from .quellen import konfiguration
 
 DATEI = "homebase.sqlite3"

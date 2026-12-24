@@ -11,8 +11,7 @@ import time
 from datetime import timedelta
 from unittest.mock import patch
 
-from homebase.bestellkern import ablauf, steuerung
-from homebase.quellen import mensamax
+from homebase.bestellkern import ablauf, mensamax, steuerung
 
 from . import test_api, test_buchen
 from .kern.test_buchen import Anbieter as KernAnbieter

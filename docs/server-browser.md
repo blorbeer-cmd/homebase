@@ -25,7 +25,7 @@ Warum diese Wahl:
 - **Kein FFmpeg:** `playwright install` legt FFmpeg (Build 1013) zusätzlich ab; Playwright braucht es nur für
   Videoaufnahmen, die homebase nie macht. Das Dockerfile löscht es direkt danach wieder, die CI prüft, dass es fehlt.
 - **Sicherheitslage:** Chromium bekommt Sicherheitskorrekturen nur mit neuen Playwright-Versionen (etwa monatlich).
-  Der Browser öffnet ausschließlich die MensaMax-Seite des Anbieters (`START_URL` in `homebase/quellen/mensamax.py`),
+  Der Browser öffnet ausschließlich die MensaMax-Seite des Anbieters (`START_URL` in `homebase/bestellkern/mensamax.py`),
   keine beliebigen Seiten. Updates von Playwright kommen per PR (wie alle fremden Pakete); dabei
   `homebase/requirements.txt` und `requirements.txt` gemeinsam anheben.
 

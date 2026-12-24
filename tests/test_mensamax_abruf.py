@@ -11,7 +11,8 @@ from datetime import date, datetime, timedelta, timezone
 from unittest.mock import patch
 
 from homebase import abruf, regeln, server, speicher as speicher_modul
-from homebase.quellen import konfiguration, mensamax
+from homebase.bestellkern import mensamax
+from homebase.quellen import konfiguration
 
 from . import test_api
 from .hilfen import ansicht_oeffnen, beruehrhoehe

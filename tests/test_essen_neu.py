@@ -76,7 +76,7 @@ class Abrufstand(EssenNeu):
             ergebnis = lesen(*args, **kwargs)
             ergebnis["ben"]["wochen"][MO] = "MensaMax nicht erreichbar."
             return ergebnis
-        with patch("homebase.quellen.mensamax.lesen", ben_fehlt):
+        with patch("homebase.bestellkern.mensamax.lesen", ben_fehlt):
             self.abrufen(self.zustand.jetzt() - timedelta(hours=1))
         stand = self.abrufstand()
         self.assertEqual((stand["zustand"], stand["text"]), ("fehler", "Abruf um 06:00 Uhr für 2 Wochen ab 30.11.2026 mit Problemen: 1 von 4 Kind-Wochen unvollständig (Stand unbekannt)."))

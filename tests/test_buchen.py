@@ -20,8 +20,9 @@ from unittest.mock import patch
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from homebase import abruf, buchen, geheim, regeln, server, speicher as speicher_modul
-from homebase.quellen import konfiguration, mensamax
+from homebase import abruf, geheim, regeln, server, speicher as speicher_modul
+from homebase.bestellkern import buchungen as buchen, mensamax
+from homebase.quellen import konfiguration
 
 from . import test_api
 from .hilfen import ansicht_oeffnen

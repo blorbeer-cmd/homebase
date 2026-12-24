@@ -60,7 +60,7 @@ Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, sti
   Klick wird die Woche vor dem nächsten Tag neu gelesen und neu geprüft.
 - Das MensaMax-Konto des Kindes ist seit der Vorschau unverändert (auch während des Browserlaufs, geprüft
   unmittelbar vor dem Speichern von „gesendet“).
-- **Seitencheck** (`quellen/seitencheck.py`, aus LunchLoop übernommen, 12/2026): Vor dem Anmelden müssen alle Anmeldefelder da
+- **Seitencheck** (`homebase/bestellkern/seitencheck.py`, 12/2026): Vor dem Anmelden müssen alle Anmeldefelder da
   sein, danach der Menüpunkt „Essen bestellen / stornieren“, die Wochenanzeige mit lesbarem Datum, die Markierung
   „= bereits bestellt“, die Menüzeile und lesbare Kennungen der Menüzellen; mindestens eine nicht gesperrte Zelle nach
   heute muss „Bestellen“ oder „Stornieren“ anbieten, schon beim Abruf und beim Bestellen auch nach jedem Klick erneut. Vergangene
@@ -173,7 +173,7 @@ erneutes Senden, abgelaufene Frist): `docs/lesender-pilot.md`, Prüfschritt 9; a
 
 ## 7. Automatisch bestellen (standardmäßig aus)
 
-Stand 07.12.2026. Einmal je Woche bestellt homebase die Essen einer Woche im Voraus selbst (`homebase/automatik.py`). Die
+Stand 07.12.2026. Einmal je Woche bestellt homebase die Essen einer Woche im Voraus selbst (`homebase/bestellkern/automatik.py`). Die
 Dauerbestellung von MensaMax wird bewusst nicht genutzt: So gelten Wochenrhythmus, Ausnahmen, Frist und Preisprüfung wie
 beim Bestellen von Hand.
 
