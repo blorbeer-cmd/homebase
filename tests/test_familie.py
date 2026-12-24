@@ -10,6 +10,7 @@ import unittest
 import urllib.parse
 import urllib.request
 from datetime import date, timedelta
+from unittest.mock import patch
 
 from homebase import ansicht, daten, familie, geheim, regeln, server, speicher as speicher_modul
 from homebase.quellen import google_kalender, konfiguration
@@ -662,6 +663,20 @@ class FamilieImBrowser(unittest.TestCase):
         seite.get_by_role("button", name="So entfernen").click()
         seite.get_by_text("Familienkalender entfernt.").wait_for()
         self.assertEqual([k["id"] for k in self.api.lesen()["kalender"]], ["mama-privat"])
+
+    def test_neue_version_laedt_nicht_neu_solange_ein_entwurf_offen_ist(self):
+        # Review PR #83: Das automatische Neuladen verwarf ungespeicherte Angaben unter Profil → Familie.
+        seite = self.seite(1366)
+        self.oeffnen(seite, "Anna")
+        seite.locator("#fd-name").fill("Annika")
+        ansicht_oeffnen(seite, "#/heute")
+        seite.evaluate("() => { window.altesProgramm = true; }")
+        with patch.object(server, "oberflaeche_version", return_value="neu-1"):
+            seite.evaluate("async () => { await aktualisierenMitVersion(); }")
+            seite.locator("#neue-version").wait_for()
+            self.assertTrue(seite.evaluate("() => window.altesProgramm"))
+            seite.evaluate("() => { familieEntwurfsliste().clear(); aktualisierenMitVersion(); }")
+            seite.wait_for_function("() => !window.altesProgramm")
 
     def test_entwurf_bleibt_und_ueberschreibt_keine_fremde_aenderung(self):
         seite = self.seite(1366)

@@ -51,7 +51,7 @@ Zwischenspeicher mit anderem Namen werden dabei gelöscht.
 
 Eine schon offene App läuft nach einem Update zunächst mit dem alten Programm weiter, am Handy auch tagelang im Hintergrund. Beim
 Zurückkehren in die App und alle fünf Minuten vergleicht sie deshalb ihre Version mit dem Server und lädt sich in Übersicht und Essen
-selbst neu. Das geschieht nur, wenn nichts verloren geht: kein offenes Fenster, keine Vorschau, keine angehakten Tage, keine Eingabe und
+selbst neu. Das geschieht nur, wenn nichts verloren geht: kein offenes Fenster, keine Vorschau, keine angehakten Tage, keine Eingabe, keine ungespeicherten Angaben unter Profil → Familie,
 kein laufender Auftrag, keine ausstehende Antwort, und der Server antwortet gerade (ohne Verbindung wird nie neu geladen). Sonst und in den übrigen Bereichen bleibt die Meldung „Neue Version von homebase verfügbar“ mit „Neu laden“
 oben auf der Seite. Je Version lädt sich die App höchstens einmal selbst neu.
 

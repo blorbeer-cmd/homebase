@@ -397,6 +397,7 @@ function neuLadenErlaubt() {
   if (essenVorhaben || (essenNeuModul && !essenNeuModul.neuLadenMoeglich())) return false;
   if (document.querySelector(`dialog[open], ${ESSEN_VORSCHAUEN}, .handy-monat:not([hidden]):not(.fest)`)) return false;
   if (document.activeElement?.matches("input, select, textarea")) return false;
+  if (familieEntwurfsliste().size) return false;  // ungespeicherte Eingaben unter Profil → Familie liegen nur in dieser Seite
   try { return sessionStorage.getItem(NEU_GELADEN) !== neueVersion; } catch { return false; }  // ohne Merker kein Schutz vor einer Schleife
 }
 // Vor dem Neuladen fragt die App den Server: Ohne Verbindung stünde danach die Fehlerseite des Browsers da. Die Essen-Ansicht merkt
