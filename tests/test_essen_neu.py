@@ -882,6 +882,52 @@ class OberflaecheEssenNeu(EssenNeu):
                 seite.locator("#inhalt[data-route]").wait_for(state="attached")
                 ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
 
+    def test_unterbrochenes_oeffnen_kommt_beim_gewuenschten_tag_an(self):
+        # Review PR #77: Scheiterte das Laden beim Öffnen mit einem späteren Tag, zeigte die Liste danach die laufenden Wochen und verschob das gemeinsame Datum.
+        fern = MONTAG + timedelta(weeks=6)
+        for stelle in ("status", "uebersicht"):
+            for weg in ("abgleich", "knopf"):
+                with self.subTest(stelle=stelle, weg=weg):
+                    seite = self.seite(HANDY)
+                    seite.clock.set_fixed_time(self.zustand.jetzt())
+                    ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+                    seite.route(f"**/api/essen/{stelle}*", lambda r: r.fulfill(status=503, content_type="application/json", body='{"fehler": "Gestört"}'))
+                    seite.evaluate(f"() => {{ location.hash = '#/organisieren/essen/{fern}?zurueck=tag&kind=anna'; }}")
+                    erneut = seite.locator("#essen-neu").get_by_role("button", name="Erneut laden")
+                    erneut.wait_for()
+                    seite.unroute(f"**/api/essen/{stelle}*")
+                    if weg == "abgleich":
+                        seite.evaluate("() => route({ hintergrund: true })")
+                    else:
+                        erneut.click()
+                    self.zelle(seite, "anna", fern).wait_for()
+                    seite.locator("#essen-neu .ziel-tag").first.wait_for()
+                    self.assertTrue(seite.locator('.unter-reiter a[href^="#/organisieren/ausnahmen"]').get_attribute("href").endswith(str(fern)))
+                    seite.context.close()
+
+    def test_erneut_pruefen_ohne_verbindung_behaelt_die_laufende_pruefung(self):
+        # Review PR #77: Der Hinweis blieb nach der Rückkehr der Verbindung auf „Stand unbekannt“, und später öffnete sich ungefragt ein Fenster.
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        seite.evaluate(f"() => essenZeitraumOeffnen('abbestellen', ['anna'], '{MONTAG}', '{MONTAG}')")
+        hinweis = seite.locator("#essen-neu-hinweis")
+        hinweis.get_by_text("1 Tag ist zum Abbestellen angehakt", exact=False).wait_for()
+        seite.context.set_offline(True)
+        hinweis.get_by_text("Stand unbekannt", exact=False).wait_for()
+        hinweis.get_by_role("button", name="Erneut prüfen").click()
+        hinweis.get_by_text("Stand unbekannt", exact=False).wait_for()
+        seite.context.set_offline(False)
+        hinweis.get_by_text("1 Tag ist zum Abbestellen angehakt", exact=False).wait_for()
+        seite.route("**/api/essen/uebersicht*", lambda r: r.abort())
+        seite.get_by_role("button", name="Eine Woche weiter").click()
+        seite.locator("#essen-neu").get_by_role("button", name="Erneut laden").wait_for()
+        seite.unroute("**/api/essen/uebersicht*")
+        seite.evaluate("() => route({ hintergrund: true })")
+        self.zelle(seite, "anna", MONTAG + timedelta(weeks=1)).wait_for()
+        self.assertEqual(seite.locator("#fenster[open]").count(), 0)
+
     def test_ohne_buchen_bleibt_heute_erreichbar(self):
         self.zustand.buchen = False
         seite = self.seite(HANDY)

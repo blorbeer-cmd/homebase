@@ -18,7 +18,7 @@ let statusLauf = null;
 let zeigenNr = 0;
 let umbauen = false;       // Buchen wurde auf dem Server ein- oder ausgeschaltet: Die Ansicht wird neu aufgebaut, sobald kein Fenster offen ist
 let pruefung = null;       // laufende Prüfung nach einer Ausnahme: {v, von, bis, gezeigt}; ihr Hinweis folgt Stand und Auswahl (pruefungZeigen)
-let ungeprueft = null;     // Ausnahme, deren Tage nicht geladen werden konnten (vorhabenUnbekannt); mit der Verbindung wird sie noch einmal geprüft
+let unfertig = null;       // Aufruf von zeigen(), dessen Ziel an der Verbindung scheiterte, mit dem damals gewählten Zeitraum; er läuft mit der Verbindung noch einmal
 let gemeldet = null;       // zuletzt gemeldeter Zeitraum für das gemeinsame Datum
 let vorherigeWahl = null;  // Zeitraum und Filter vor einer Prüfung nach einer Ausnahme (wahlMerken)
 
@@ -30,7 +30,7 @@ export function starten(anbindung) {
     name: "homebase", tag: "Betreuungstag", fristVon: "der Betreuung", menuewahl: false, detailtafel: false,
     leer: "Noch kein Kind mit Essen über MensaMax. Einrichten geht unter Profil → Familie.",
     spaeter: "homebase später erneut öffnen: Der Tag bleibt „Stand unbekannt“, bis MensaMax ihn bestätigt",
-    api, statusLaden, neuLaden: () => ungeprueft && !ansichtAufgebaut() ? listeZurueck() : neuLaden(), sichtbar: homebase.sichtbar,
+    api, statusLaden, neuLaden: vonDerListe, sichtbar: homebase.sichtbar,
   });
   $("#fenster").addEventListener("close", () => { if (aufgebaut()) abgleichen(); });
   setInterval(() => { if (!document.hidden && aufgebaut()) abgleichen(); }, ABGLEICH_MS);
@@ -168,18 +168,27 @@ export async function abgleichen() {
   if (ok) {
     // Scheiterte ein Zeitraumwechsel an der Verbindung, steht statt der Liste nur die Meldung da: Sie kommt mit der Verbindung von selbst zurück.
     await kette;
-    if (homebase.sichtbar() && $("#essen-neu") && !ansichtAufgebaut()) await listeZurueck();
+    if (homebase.sichtbar() && $("#essen-neu") && !$("#fenster").open && !$("#kalender").open && (unfertig || !ansichtAufgebaut())) await listeZurueck();
   }
   pruefungZeigen();
 }
 
-/* Die Liste nach einem Ladefehler. Eine offene Prüfung nach einer Ausnahme läuft dabei noch einmal, sonst zeigte die Liste auch die übrigen Kinder. Der
-   Tastaturfokus bleibt an seiner Stelle, auch wenn wieder nur die Meldung kommt. */
+/* Die Liste nach einem Ladefehler. Ein unterbrochener Aufruf (Tag aus der Adresse, Rücksprung, Prüfung nach einer Ausnahme) läuft dabei ganz von vorn,
+   sonst zeigte sie andere Tage oder Kinder als gewünscht. Der Tastaturfokus bleibt an seiner Stelle, auch wenn wieder nur die Meldung kommt. */
 async function listeZurueck() {
-  const fokus = ["#essen-neu-hinweis", "#essen-neu"].filter((ort) => $(ort)?.contains(document.activeElement));
-  if (ungeprueft) await zeigen($("#inhalt"), { vorhaben: ungeprueft });
+  const fokus = ["#essen-neu-hinweis", ".essen-neu-kopf", "#essen-neu"].filter((ort) => $(ort)?.contains(document.activeElement));
+  if (unfertig) await zeigen($("#inhalt"), unfertig.ziel);
   else await neuLaden();
-  if (fokus.length && (!document.activeElement || document.activeElement === document.body)) (document.querySelector(`${fokus[0]} button`) || document.querySelector("#essen-neu button"))?.focus({ preventScroll: true });
+  if (fokus.length && (!document.activeElement || document.activeElement === document.body)) (document.querySelector(`${fokus[0]} :is(button, a)`) || document.querySelector("#essen-neu button"))?.focus({ preventScroll: true });
+}
+
+const zeitraumText = () => zustand.von ? zeitraum().join() : "";
+const offenLassen = (ziel) => { unfertig = { ziel, zeitraum: zeitraumText() }; };
+
+/* Neu laden aus der Bestelloberfläche. Wer in der noch stehenden Liste selbst einen anderen Zeitraum wählt, will nicht mehr zum unterbrochenen Ziel. */
+function vonDerListe() {
+  if (ansichtAufgebaut()) { if (unfertig && unfertig.zeitraum !== zeitraumText()) unfertig = null; return neuLaden(); }
+  return unfertig ? listeZurueck() : neuLaden();
 }
 
 /* --- Aufbau -------------------------------------------------------------------------------------------------------- */
@@ -191,7 +200,7 @@ function neuLaden(oeffnen = false) {
     umbauen = false;
     await ansicht(ziel);
     aktionenSperren(document.body.classList.contains("ohneverbindung"));
-    if (!zustand.von) return;
+    if (!zustand.von || unfertig) return;  // ein unterbrochener Aufruf hat sein Ziel noch nicht gezeigt: Das Datum bleibt
     const jetzt = zeitraum();
     if (oeffnen || jetzt.join() !== gemeldet) homebase.datumMerken(...jetzt, oeffnen);  // nur ein gewechselter Zeitraum ersetzt ein vergangenes Datum
     gemeldet = jetzt.join();
@@ -213,23 +222,27 @@ export async function zeigen(inhalt, { datum, kind, zurueck, vorhaben }) {
     window.scrollTo(0, 0);
   }
   $("#essen-neu").inert = false;  // eine überholte Vorauswahl (vorhabenAnwenden) sperrt nichts mehr
+  const vorige = vorhaben && pruefung?.v === vorhaben && ansichtAufgebaut() ? pruefung : null;
   pruefung = null;
-  ungeprueft = null;
   if (!vorhaben) wahlZurueck();
+  offenLassen({ datum, kind, zurueck, vorhaben });
   const herkunft = datum && Object.hasOwn(RUECKSPRUNG, zurueck || "") ? zurueck : null;
   $(".essen-neu-kopf").replaceChildren(...[
     herkunft && el("a", { klasse: "nav-btn ghost", id: "essen-zurueck", href: homebase.ruecksprung(herkunft, datum) }, RUECKSPRUNG[herkunft]),
     el("div", { id: "essen-neu-hinweis", role: "status", hidden: true })].filter(Boolean));
   if (!await statusLaden()) {
+    if (vorige && aktuell()) { unfertig = null; pruefung = { ...vorige, gezeigt: null }; pruefungZeigen(); return; }  // die Liste steht noch: Der Hinweis folgt ihrem Stand
     if (aktuell() && !ansichtAufgebaut()) await neuLaden();  // zeigt „nicht geladen“ mit „Erneut laden“
-    if (aktuell() && vorhaben) vorhabenUnbekannt(vorhaben);
+    if (aktuell() && vorhaben) melden(unbekanntText(vorhaben), erneutPruefen(vorhaben));
     return;
   }
   if (!aktuell()) return;
+  unfertig = null;
   if (!vorhaben) springen(datum || zustand.status.jetzt.slice(0, 10));
   if (herkunft && !vorhaben) { zustand.offeneWochen.add(homebase.montagVon(datum)); einblenden(kind, datum); }
   await neuLaden(true);
   if (!aktuell()) return;
+  if (!vorhaben && !ansichtAufgebaut()) return offenLassen({ datum, kind, zurueck });
   if (vorhaben) await vorhabenPruefen(vorhaben, aktuell);
   else if (herkunft) tagZeigen(kind, datum);
   else if (datum) wocheZeigen(datum);
@@ -325,7 +338,8 @@ async function vorhabenPruefen(v, aktuell) {
 /* Ohne geladenen Stand gibt es keine Aussage darüber, ob etwas bestellt ist. */
 const erneutPruefen = (v) => el("button", { klasse: "ghost", type: "button", onclick: () => zeigen($("#inhalt"), { vorhaben: v }) }, "Erneut prüfen");
 const unbekanntText = (v) => `Stand unbekannt: homebase konnte die Bestellungen nicht laden. Ob nach der Ausnahme etwas ${v.aktion === "abbestellen" ? "abzubestellen" : "zu bestellen"} ist, ist noch offen.`;
-function vorhabenUnbekannt(v) { pruefung = null; ungeprueft = v; melden(unbekanntText(v), erneutPruefen(v)); }
+/* Steht die Liste, fehlen nur einzelne Tage: Dann hilft kein neuer Versuch von selbst. */
+function vorhabenUnbekannt(v) { pruefung = null; if (!ansichtAufgebaut()) offenLassen({ vorhaben: v }); melden(unbekanntText(v), erneutPruefen(v)); }
 
 /* Der Hinweis zur Prüfung wird nie gespeichert, sondern nach jeder Änderung der Ansicht neu aus dem aktuellen Stand, dem Familienplan und der Auswahl
    berechnet. So kann er keinem von ihnen widersprechen. Neu geschrieben wird er nur, wenn sich der Text ändert (Vorleser). */
@@ -451,7 +465,7 @@ export function zuruecksetzen() {
   zeigenNr++;
   umbauen = false;
   pruefung = null;
-  ungeprueft = null;
+  unfertig = null;
   gemeldet = null;
   vorherigeWahl = null;
   document.body.classList.remove("ohneverbindung");

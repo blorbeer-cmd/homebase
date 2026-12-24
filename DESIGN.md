@@ -131,7 +131,7 @@ vom 23.12.2026). Gestaltet wird sie in LunchLoop. Für homebase gilt zusätzlich
 - „Abbestellung prüfen“ nach einer Ausnahme wählt Tage nur aus. Die Ansicht zeigt so lange nur die Tage und Kinder der Ausnahme, beim nächsten
   gewöhnlichen Öffnen gelten Zeitraum und Filter wie davor. Eine Zeile über der Ansicht nennt Zeitraum, Anzahl und Tage mit unbekanntem Stand.
 - Ohne Verbindung steht überall „Stand unbekannt“, die Aktionen sind gesperrt, und das Banner nennt den Grund.
-  Kommt sie zurück, erscheint die Liste von selbst wieder, und eine gescheiterte Prüfung nach einer Ausnahme läuft noch einmal.
+  Kommt sie zurück, erscheint die Liste von selbst wieder, und zwar bei dem Tag, dem Rücksprung oder der Prüfung nach einer Ausnahme, mit denen sie geöffnet wurde.
 - Ist Buchen ausgeschaltet, sind die Quadrate reine Anzeige und die Aktionen fehlen; ein Satz erklärt es.
 
 ## Visuelle Regeln
