@@ -411,7 +411,8 @@
     .wochenansicht .filterknopf > :not(:first-child) { display: none; }
     .wochenansicht .filterknopf[aria-expanded="true"] { background: var(--lilac); }
     .wochenansicht .filterknopf.gefiltert::after { content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--plum); }
-    .wochenansicht .filterfeld { max-height: calc(100dvh - var(--leiste-oben, 0px) - var(--leiste-unten) - var(--touch) - var(--space-5)); overflow-y: auto; overscroll-behavior: contain; }
+    .wochenansicht .filterfeld { max-height: calc(100dvh - var(--leiste-oben, 0px) - var(--leiste-unten) - var(--touch) - var(--space-5)); overflow-y: auto; }  /* am Ende des Felds scrollt die Seite weiter: Steht die Zeile noch tiefer, ist sonst der Rest nicht zu erreichen */
+    .wochenansicht:has(.aktionsmenue:not([hidden])) > .woche.karte { z-index: 4; }  /* in niedrigen Fenstern reicht das Aktionsmenü bis unter die Zeile */
     .wochenliste :is(button, input, a) { scroll-margin-top: calc(var(--leiste-oben, 0px) + var(--touch) + var(--space-3)); }
 
     .aktionen { display: contents; }  /* die Leiste schwebt, hier bleibt keine Lücke */
