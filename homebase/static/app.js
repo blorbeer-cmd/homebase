@@ -315,8 +315,15 @@ const SITZUNGSUNABHAENGIG = new Set(["/api/anmelden", "/api/abmelden", "/api/sit
 async function api(pfad, optionen = {}) {
   return (await apiAntwort(pfad, optionen)).daten;
 }
+// Gesendete Änderungen ohne Antwort, je mit der Anmeldung, die sie gesendet hat. Solange eine aussteht, lädt die App sich nicht selbst neu.
+const schreibend = new Set();
 // Wie api(), aber mit dem HTTP-Status der erfolgreichen Antwort (202: angenommen, noch kein Ergebnis).
 async function apiAntwort(pfad, optionen = {}) {
+  const lauf = (optionen.method || "GET") === "GET" ? null : { sitzung: zustand.sitzung };
+  if (lauf) schreibend.add(lauf);
+  try { return await apiAbruf(pfad, optionen); } finally { schreibend.delete(lauf); }
+}
+async function apiAbruf(pfad, optionen) {
   const sitzung = zustand.sitzung;
   const verwerfen = () => !SITZUNGSUNABHAENGIG.has(pfad) && sitzung !== zustand.sitzung;
   let antwort;
@@ -365,6 +372,7 @@ async function apiAntwort(pfad, optionen = {}) {
 
 // Ändert sich die Oberfläche auf dem Server, bleibt eine offene Seite sonst beim alten Stand.
 let geladeneVersion = null;
+let neueVersion = null;  // Version auf dem Server, sobald sie von der geladenen abweicht
 // Version der tatsächlich geladenen Oberfläche: Sie kommt vom Service Worker, der weiß, welche Startseite (und damit welches Skript)
 // dieses Fenster geladen hat. Ohne Service Worker oder ohne Angabe gilt die erste API-Version.
 // Version der tatsächlich geladenen Oberfläche: Die Startseite trägt sie selbst (Meta-Angabe, vom Server beim Ausliefern gesetzt, auch
@@ -377,10 +385,42 @@ function versionPruefen(version) {
 function versionVergleichen(version, eigene) {
   if (eigene) geladeneVersion = eigene;
   else if (geladeneVersion === null) { geladeneVersion = version; return; }
+  neueVersion = version === geladeneVersion ? null : version;
   if (version === geladeneVersion || document.getElementById("neue-version")) return;
   document.body.prepend(el("div", { id: "neue-version", class: "neue-version", role: "status" },
     el("span", {}, "Neue Version von homebase verfügbar."),
     el("button", { type: "button", class: "primary klein", onclick: () => location.reload() }, "Neu laden")));
+}
+
+// Nach einem Update lädt sich eine offene Seite selbst neu (Rückmeldung des Nutzers vom 24.12.2026: Das alte Programm blieb am Handy im
+// Arbeitsspeicher, und der Hinweis oben war aus dem Bild gescrollt). Nur, wenn dabei nichts verloren geht: in Übersicht und Essen, ohne
+// offenes Fenster, Vorschau, Auswahl, Eingabe oder laufenden Auftrag. Sonst bleibt der Hinweis mit „Neu laden“, und der nächste
+// Abgleich versucht es wieder. Je Version höchstens einmal, damit eine Seite aus dem Zwischenspeicher nie in einer Schleife lädt.
+const NEU_GELADEN = "homebase-neu-geladen";
+function neuLadenErlaubt() {
+  if (!neueVersion || document.hidden || !zustand.rolle || inhalt.inert) return false;
+  // Die Essen-Ansicht setzt den Merker nach einer früheren Störung nicht zurück; dort genügt die Frage an den Server vor dem Neuladen.
+  if (zustand.standUngeprueft && !essenNeuSichtbar()) return false;
+  if (!DATENANSICHTEN.has(aktuelleRoute().ansicht) && !essenNeuSichtbar()) return false;
+  if (zustand.essenAuftragLaeuft || [...zustand.offeneAuftraege.values()].some((a) => a.geklaertUm === null)) return false;
+  // Jede gesendete Änderung, auch aus einer inzwischen verlassenen Ansicht; „Speichern“ unter Familie sendet mehrere nacheinander.
+  if ([...schreibend].some((l) => l.sitzung === zustand.sitzung) || familieSperren().size) return false;
+  if (essenVorhaben || (essenNeuModul && !essenNeuModul.neuLadenMoeglich())) return false;
+  // Essensvorschauen stehen nur in Fenstern. Nach dem Schließen bleiben ihre (auch leeren) Hüllen im Dokument und zählen deshalb nicht.
+  if (document.querySelector("dialog[open], .handy-monat:not([hidden]):not(.fest)")) return false;
+  // Nur Felder, in die man schreibt: Umschalter, Auswahllisten und Datumsfelder behalten nach der Wahl den Fokus, ohne dass etwas verloren ginge.
+  if (document.activeElement?.matches("textarea, input:not([type=radio]):not([type=checkbox]):not([type=date])")) return false;
+  if (familieEntwurfsliste().size) return false;  // ungespeicherte Eingaben unter Profil → Familie liegen nur in dieser Seite
+  try { return sessionStorage.getItem(NEU_GELADEN) !== neueVersion; } catch { return false; }  // ohne Merker kein Schutz vor einer Schleife
+}
+// Vor dem Neuladen fragt die App den Server: Ohne Verbindung stünde danach die Fehlerseite des Browsers da. Die Essen-Ansicht merkt
+// sich eine Störung nicht in `standUngeprueft`. Während der Frage kann sich alles geändert haben, deshalb wird danach neu geprüft.
+async function neuLadenOhneVerlust() {
+  if (!neuLadenErlaubt()) return;
+  try { await api("/api/sitzung"); } catch { return; }
+  if (!neuLadenErlaubt()) return;
+  try { sessionStorage.setItem(NEU_GELADEN, neueVersion); } catch { return; }
+  location.reload();
 }
 
 // ---------- Anmeldung ----------
@@ -861,16 +901,24 @@ function verbindungsfehlerZeigen(verbindung, text = "") {
 
 // Regelmäßiges Nachladen: Das Profil wird nicht neu gezeichnet, damit Eingaben erhalten bleiben.
 function aktualisieren() {
-  if (document.hidden || !zustand.rolle) return;
-  if (inhalt.inert) { sitzungNachpruefen(); return; }  // gesperrte Planung: nur prüfen, ob homebase wieder erreichbar ist
-  if (essenNeuSichtbar()) { route({ hintergrund: true }); return; }  // gleicht sich selbst ab, auch unter offenen Fenstern
+  if (document.hidden || !zustand.rolle) return undefined;
+  if (inhalt.inert) return sitzungNachpruefen();  // gesperrte Planung: nur prüfen, ob homebase wieder erreichbar ist
+  if (essenNeuSichtbar()) return route({ hintergrund: true });  // gleicht sich selbst ab, auch unter offenen Fenstern
   // Der aufgeklappte Handy-Kalender (nicht die feste PC-Spalte) hält den Takt an, außer der Stand ist ungeprüft: Dann wird geprüft,
   // Kalender, Monat und Fokus bleiben beim Neuzeichnen erhalten.
-  if (inhalt.querySelector(".handy-monat:not([hidden]):not(.fest)") && !zustand.standUngeprueft) return;
+  if (inhalt.querySelector(".handy-monat:not([hidden]):not(.fest)") && !zustand.standUngeprueft) return undefined;
   const fokus = document.activeElement;
-  if (fokus && inhalt.contains(fokus) && fokus.matches("input, select, textarea")) return;
-  if (!DATENANSICHTEN.has(aktuelleRoute().ansicht)) return;
-  route({ hintergrund: true });
+  if (fokus && inhalt.contains(fokus) && fokus.matches("input, select, textarea")) return undefined;
+  if (!DATENANSICHTEN.has(aktuelleRoute().ansicht)) return undefined;
+  return route({ hintergrund: true });
+}
+// Beim Zurückkehren in die App und im Takt: erst abgleichen (dabei meldet der Server seine Version), dann bei Bedarf neu laden.
+async function aktualisierenMitVersion() {
+  const abgleich = aktualisieren();
+  // Lässt der Abgleich das Neuzeichnen aus (Fokus, aufgeklappter Kalender), erfährt die App die neue Version sonst nie.
+  if (abgleich) await abgleich;
+  else if (!document.hidden && DATENANSICHTEN.has(aktuelleRoute().ansicht)) await sitzungNachpruefen();
+  await neuLadenOhneVerlust();
 }
 
 function bannerSetzen(text) {
@@ -1066,8 +1114,8 @@ window.addEventListener("storage", (ereignis) => {
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
   zeigeAnmeldung();
 });
-document.addEventListener("visibilitychange", aktualisieren);
-setInterval(aktualisieren, AKTUALISIEREN_MS);
+document.addEventListener("visibilitychange", aktualisierenMitVersion);
+setInterval(aktualisierenMitVersion, AKTUALISIEREN_MS);
 // Echtes MensaMax: Solange ein Auftrag mit unklaren Tagen offen ist, fragt die Seite öfter nach seinem endgültigen Ausgang.
 setInterval(() => {
   if (zustand.buchen && !document.hidden && [...zustand.offeneAuftraege.values()].some((a) => a.geklaertUm === null && !a.unterwegs)) offeneAuftraegeKlaeren();
