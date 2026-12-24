@@ -443,6 +443,13 @@ class OberflaecheEssenNeu(EssenNeu):
         self.auf_stand_warten(seite, "anna", MONTAG, "Bestellt")
         self.assertTrue(seite.locator("#banner").is_hidden())
         self.assertFalse(seite.evaluate(gesperrt))
+        # Review PR #77: Wer ohne Verbindung blättert, sieht nur die Meldung. Mit der Verbindung kommt die Liste von selbst zurück, im gewählten Zeitraum.
+        seite.context.set_offline(True)
+        seite.get_by_role("button", name="4 Wochen weiter").click()
+        seite.locator("#essen-neu").get_by_role("button", name="Erneut laden").wait_for()
+        seite.context.set_offline(False)
+        seite.evaluate("() => route({ hintergrund: true })")
+        self.zelle(seite, "anna", MONTAG + timedelta(weeks=4)).wait_for()
 
     def test_ohne_buchen_nur_ansehen(self):
         self.zustand.buchen = False

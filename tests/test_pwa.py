@@ -10,7 +10,7 @@ import os
 import re
 import threading
 import unittest
-
+from pathlib import Path
 from unittest import mock
 
 from homebase import daten, server
@@ -107,6 +107,11 @@ class PwaDateien(unittest.TestCase):
         self.assertIn("/app.js", pfade)
         for pfad in pfade:
             self.assertEqual(self.holen(pfad)[0], 200, pfad)
+        # Umgekehrt fehlt kein Modul der Bestelloberfläche (Review PR #77): Ohne eines davon lädt die Essen-Ansicht nach einem Start ohne Netz nicht.
+        ordner = Path(server.__file__).parent / "static" / "bestellung"
+        module = {f"/bestellung/{d.name}" for d in ordner.iterdir() if d.suffix in (".js", ".css")}
+        self.assertTrue(module)
+        self.assertEqual(module - set(pfade), set())
 
     def test_daten_der_api_bleiben_ohne_zwischenspeicher(self):
         status, _, cache, _ = self.holen("/api/sitzung")

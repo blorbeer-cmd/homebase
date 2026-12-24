@@ -163,6 +163,11 @@ export async function abgleichen() {
   if (!homebase.sichtbar() || !$("#essen-neu")) return;
   if (ok && umbauen && aufgebaut() && !$("#fenster").open && !$("#kalender").open) await neuLaden();
   else await ansichtAbgleichen(ok);
+  if (ok) {
+    // Scheiterte ein Zeitraumwechsel an der Verbindung, steht statt der Liste nur die Meldung da: Sie kommt mit der Verbindung von selbst zurück.
+    await kette;
+    if (homebase.sichtbar() && $("#essen-neu") && !ansichtAufgebaut()) await neuLaden();
+  }
   pruefungZeigen();
 }
 
