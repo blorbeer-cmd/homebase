@@ -862,7 +862,15 @@ class OberflaecheEssenNeu(EssenNeu):
         seite.get_by_role("button", name="4 Wochen zurück").click()
         seite.wait_for_function(f"() => ({ziel})().endsWith('2026-11-02')")
         seite.locator("#heute-sprung").click()
-        seite.wait_for_function(f"() => ({ziel})().endsWith('2026-11-30')")
+        seite.wait_for_function(f"() => ({ziel})() === '#/organisieren/ausnahmen'")
+        # Review PR #77: Als Datum gilt heute, nicht der Montag der Liste; eine neue Ausnahme begänne sonst in der Vergangenheit.
+        seite.locator(".unter-reiter").get_by_role("link", name="Ausnahmen").click()
+        seite.wait_for_function(f"() => [...document.querySelectorAll('input[type=date]')].some((f) => f.value === '{self.zustand.jetzt().date()}')")
+        # Steht die laufende Woche schon in der Liste, scrollt „Heute“ nur. Das Datum gilt trotzdem als zurückgesetzt.
+        ansicht_oeffnen(seite, "#/organisieren/essen/2026-12-23")
+        seite.locator("#heute-sprung").click()
+        seite.wait_for_function(f"() => ({ziel})() === '#/organisieren/ausnahmen'")
+        self.assertEqual(seite.evaluate("location.hash"), "#/organisieren/essen")
 
     def test_gescheiterte_pruefung_laeuft_mit_der_verbindung_noch_einmal(self):
         # Review PR #77: Scheiterte schon das erste Laden, kam die Liste ohne den Kinderfilter zurück und bot auch Bens Essen an.

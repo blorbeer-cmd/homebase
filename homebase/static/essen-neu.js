@@ -36,6 +36,11 @@ export function starten(anbindung) {
     api, statusLaden, neuLaden: vonDerListe, sichtbar: homebase.sichtbar,
   });
   $("#fenster").addEventListener("close", () => { if (!aufgebaut()) return; nachholen = null; abgleichen(); });
+  // „Heute“ setzt auch das gemeinsame Datum zurück, selbst wenn die Liste dafür nur scrollt.
+  document.addEventListener("click", (e) => {
+    const heute = e.target.closest?.("#heute-sprung") && zustand.status?.jetzt.slice(0, 10);
+    if (heute) homebase.datumMerken(heute, heute);
+  }, true);
   setInterval(() => { if (!document.hidden && aufgebaut()) abgleichen(); }, ABGLEICH_MS);
   ergebnisHoeheFolgen();
 }

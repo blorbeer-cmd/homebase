@@ -5870,7 +5870,8 @@ function essenNeuDatumMerken(von, bis, oeffnen) {
   if (!essenNeuSichtbar()) return;  // inzwischen eine andere Ansicht: deren Adresse und Datum gelten
   const jetzt = zustand.wahlDatum || heuteBerlin();
   if ((jetzt >= von && jetzt <= bis) || (oeffnen && jetzt < montagVon(heuteBerlin()))) return;
-  zustand.wahlDatum = von;
+  const heute = heuteBerlin();
+  zustand.wahlDatum = von <= heute && heute <= bis ? null : von;  // sonst begänne eine neue Ausnahme am Montag statt heute
   history.replaceState(null, "", essenBereichPfad());
   for (const [auswahl, pfad] of [["[data-nav=uebersicht]", uebersichtPfad()], ["[data-nav=organisieren]", essenBereichPfad()],
     ['.unter-reiter a[href^="#/organisieren/essen"]', essenBereichPfad()], ['.unter-reiter a[href^="#/organisieren/ausnahmen"]', ausnahmenBereichPfad()]]) {
