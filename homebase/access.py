@@ -151,6 +151,10 @@ class Pruefer:
 
     def pruefen(self, nachweis: str | None) -> str:
         """Gibt die Kennung der Person zurück oder löst Abgelehnt bzw. NichtPruefbar aus."""
+        return self.pruefen_mit_zeiten(nachweis)[0]
+
+    def pruefen_mit_zeiten(self, nachweis: str | None) -> tuple[str, int, int]:
+        """Wie pruefen, dazu Ausstellung und Ablauf des Nachweises (Unixzeit)."""
         if not isinstance(nachweis, str) or not nachweis or len(nachweis) > MAX_NACHWEIS:
             raise Abgelehnt("kein Nachweis")
         try:
@@ -174,4 +178,4 @@ class Pruefer:
         person = self.zuordnung.get(email.strip().casefold())
         if person is None:
             raise Abgelehnt("E-Mail-Adresse nicht freigegeben")
-        return person
+        return person, int(inhalt["iat"]), int(inhalt["exp"])

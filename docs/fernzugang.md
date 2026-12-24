@@ -50,12 +50,25 @@ DEVELOPMENT_GUIDELINES Abschnitt 2):
 | `HOMEBASE_ACCESS` | `ein` schaltet den externen Eingang ein (ohne Angabe: aus) |
 | `HOMEBASE_ACCESS_TEAM` | Teamadresse, z. B. `familie.cloudflareaccess.com` |
 | `HOMEBASE_ACCESS_AUD` | Anwendungskennung (AUD-Tag) der Access-Anwendung, 64 Zeichen |
+| `HOMEBASE_ACCESS_APP_AUD` | nur für den Versuch der App-Anmeldung mit Beispieldaten (Abschnitt unten): Anwendungskennung der zweiten Access-Anwendung |
 | `HOMEBASE_ACCESS_PERSONEN` | JSON, E-Mail → Elternteil, z. B. `{"mama@example.org": "mama", "papa@example.org": "papa"}` |
 | `HOMEBASE_ACCESS_PORT` | Port des externen Eingangs (Standard 8081, nicht gleich `HOMEBASE_PORT`) |
 | `HOMEBASE_ACCESS_HOST` | Adresse des externen Eingangs (Standard wie `HOMEBASE_HOST`) |
 | `HOMEBASE_PROXY` | Adresse oder Netz von Traefik (z. B. `172.18.0.0/24`): nur von dort zählen `X-Forwarded-For` und `X-Forwarded-Proto` |
 
 Fehlerhafte Angaben verhindern den Start mit einer Meldung. Die E-Mail-Adressen erscheinen nicht in der Startausgabe.
+
+## Versuch der App-Anmeldung
+
+Vorbereitung für die Android-App (ADR 0009 im Home-Lab-Repo, Schritt 1), standardmäßig aus. Mit `HOMEBASE_ACCESS_APP_AUD` gilt am
+externen Eingang für `/api/app` und alles darunter eine zweite Access-Anwendung mit eigener Kennung:
+
+- Dort zählt nur der Nachweis der App. Er öffnet nichts außerhalb von `/api/app`, und der Nachweis der Web-App gilt dort nicht.
+- Einzige Adresse ist `GET /api/app/versuch`. Sie nennt Person, Ausstellung und Ablauf des Nachweises, sonst nichts.
+- homebase startet damit nur mit Beispieldaten, nie mit `HOMEBASE_QUELLEN=echt`.
+
+Die Testversion der App liegt in `android/versuch/`, Aufbau und Abbau des Versuchs stehen im Home-Lab-Repo
+(`docs/anleitungen/homebase-app-versuch.md`).
 
 ## Oberfläche am Fernzugang
 

@@ -315,6 +315,62 @@ class Eingaenge(unittest.TestCase):
         self.assertEqual(antwort.status, 403)
 
 
+class AppAnmeldung(Eingaenge):
+    """Versuch der App-Anmeldung (ADR 0009, Schritt 1): eigene Access-Anwendung nur für /api/app. Erbt die Prüfungen des
+    Fernzugangs: Der eingeschaltete Versuch ändert für die Web-App nichts."""
+
+    AUD_APP = "c" * 64
+
+    def setUp(self):
+        super().setUp()
+        self.schluessel_app = Schluesselserver("k1")
+        self.zustand.access_app = access.Pruefer(TEAM, self.AUD_APP, PERSONEN, holen=self.schluessel_app)
+
+    def test_nachweis_der_app_nennt_person_und_gueltigkeit(self):
+        for email, person in (("mama@example.org", "mama"), ("papa@example.org", "papa")):
+            jetzt = int(time.time())
+            token = nachweis(email=email, aud=[self.AUD_APP], iat=jetzt, exp=jetzt + 900)
+            antwort, inhalt = self.extern_mit("GET", "/api/app/versuch", token=token)
+            self.assertEqual(antwort.status, 200, inhalt)
+            daten_ = json.loads(inhalt)
+            self.assertEqual((daten_["person"], daten_["ausgestellt"], daten_["gueltig_bis"]), (person, jetzt, jetzt + 900))
+            self.assertNotIn("example.org", inhalt)
+
+    def test_nachweis_der_app_oeffnet_nichts_ausserhalb_ihres_bereichs(self):
+        token = nachweis(aud=[self.AUD_APP])
+        for pfad in ("/", "/api/tag", "/api/sitzung", "/api/familie", "/api/quellen", "/api/apps", "/api/app/../tag", "/api//app/versuch"):
+            with self.subTest(pfad=pfad):
+                antwort, inhalt = self.extern_mit("GET", pfad, token=token)
+                self.assertIn(antwort.status, (401, 404))
+                self.assertNotIn("kinder", inhalt)
+        for methode in ("POST", "PUT", "DELETE"):
+            with self.subTest(methode=methode):
+                self.assertEqual(self.extern_mit(methode, "/api/app/versuch", {}, token=token)[0].status, 405)
+                self.assertEqual(self.extern_mit(methode, "/api/familie", {}, token=token)[0].status, 401)
+
+    def test_nachweis_der_web_app_gilt_nicht_im_bereich_der_app(self):
+        antwort, inhalt = self.extern_mit("GET", "/api/app/versuch")
+        self.assertEqual(antwort.status, 401)
+        self.assertEqual(json.loads(inhalt)["access"], "abgelehnt")
+        for token in (nachweis(aud=[self.AUD_APP], email="fremd@example.org"), nachweis(aud=[self.AUD_APP], privat=FREMD),
+                      nachweis(aud=[self.AUD_APP], exp=int(time.time()) - 600)):
+            self.assertEqual(self.extern_mit("GET", "/api/app/versuch", token=token)[0].status, 401)
+        self.assertEqual(self.anfrage(self.extern, "GET", "/api/app/versuch")[0].status, 401)
+
+    def test_ohne_schluessel_ist_es_eine_stoerung_keine_ablehnung(self):
+        self.schluessel_app.fehler = True
+        antwort, inhalt = self.extern_mit("GET", "/api/app/versuch", token=nachweis(aud=[self.AUD_APP]))
+        self.assertEqual(antwort.status, 503)
+        self.assertNotIn("access", json.loads(inhalt))
+
+    def test_am_internen_eingang_und_ohne_schalter_gibt_es_den_bereich_nicht(self):
+        kopf = {access.KOPF: nachweis(aud=[self.AUD_APP]), "Cookie": self.keks(ELTERN)}
+        self.assertEqual(self.anfrage(self.intern, "GET", "/api/app/versuch", kopf=kopf)[0].status, 404)
+        self.zustand.access_app = None
+        self.assertEqual(self.extern_mit("GET", "/api/app/versuch", token=nachweis(aud=[self.AUD_APP]))[0].status, 401)
+        self.assertEqual(self.extern_mit("GET", "/api/app/versuch")[0].status, 404)
+
+
 class Grenzen(unittest.TestCase):
     def setUp(self):
         self.daten = daten.laden()
@@ -778,6 +834,21 @@ class Startschalter(unittest.TestCase):
                 self.assertEqual(code, 2, ausgabe)
                 self.assertIn("homebase startet nicht", ausgabe)
                 erzeugen.assert_not_called()
+
+    def test_app_anmeldung_nur_mit_eigener_kennung_und_beispieldaten(self):
+        app = {"HOMEBASE_ACCESS_APP_AUD": "c" * 64}
+        code, ausgabe, _ = self.starten({**self.ACCESS, **app})
+        self.assertEqual(code, 0, ausgabe)
+        self.assertIn("Versuch der App-Anmeldung", ausgabe)
+        for name, umgebung in {"ohne Fernzugang": app, "gleiche Kennung": {**self.ACCESS, "HOMEBASE_ACCESS_APP_AUD": AUD},
+                               "keine Kennung": {**self.ACCESS, "HOMEBASE_ACCESS_APP_AUD": "app"}}.items():
+            with self.subTest(fall=name):
+                code, ausgabe, erzeugen = self.starten(umgebung)
+                self.assertEqual(code, 2, ausgabe)
+                self.assertIn("HOMEBASE_ACCESS_APP_AUD", ausgabe)
+                erzeugen.assert_not_called()
+        with patch.dict(os.environ, app), self.assertRaises(ValueError):
+            server.access_app_einrichten(True, access.Pruefer(TEAM, AUD, PERSONEN, holen=Schluesselserver("k1")))
 
     def test_nicht_mit_echten_daten(self):
         code, ausgabe, _ = self.starten({**self.ACCESS, "HOMEBASE_QUELLEN": "echt", "HOMEBASE_DATEN": "/tmp/familie.json"})
