@@ -23,7 +23,7 @@ from unittest.mock import patch
 from homebase import abruf, server
 
 from . import test_api
-from .hilfen import ansicht_oeffnen, ausnahme_kinder_waehlen, ausnahme_tage_waehlen
+from .hilfen import ansicht_oeffnen, ausnahme_kinder_waehlen, ausnahme_tage_waehlen, HANDY_TIPP
 from .test_bestellkern_server import UNGELESEN, KernServer
 from .test_buchen import DIENSTAG, FREITAG, HANDY, MONTAG, PC, PFLICHT, browser_starten, sync_playwright
 from .test_quellen import MO
@@ -658,6 +658,32 @@ class OberflaecheEssenNeu(EssenNeu):
                 self.assertIn("gewaehlt", quadrat.get_attribute("class"))
                 self.assertLessEqual(seite.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
 
+    def test_kleinere_groessen_nur_am_handy_mit_persoenlichem_zugang(self):
+        # Entscheidung des Nutzers vom 24.12.2026 („Stufe 2“): am PC und am Küchentablet, auch schmal, bleibt alles wie bisher.
+        for groesse, rolle, person, soll in ((HANDY, test_api.ELTERN, "mama", (36, 32)), (PC, test_api.ELTERN, "mama", (44, 40)), ((700, 844), test_api.FAMILIE, None, (44, 40))):
+            with self.subTest(groesse=groesse, rolle=rolle):
+                seite = self.seite(groesse, rolle, person)
+                ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+                knopf = seite.locator("#filter-umschalten" if groesse == HANDY else ".wochenwahl button").first
+                self.assertEqual((round(knopf.bounding_box()["width"]), round(seite.locator("#aktion").bounding_box()["height"])), soll)
+                self.assertLessEqual(seite.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
+
+    def test_text_der_leiste_sitzt_am_pc_und_kuechentablet_ohne_und_mit_auswahl_gleich(self):
+        # Review PR #79: Die Regel .zeitraum aus app.css schob den Text ohne Auswahl nach unten, beim ersten Haken sprang die Leiste.
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        for groesse, rolle, person in ((PC, test_api.ELTERN, "mama"), ((1024, 768), test_api.FAMILIE, None)):
+            with self.subTest(groesse=groesse):
+                seite = self.seite(groesse, rolle, person)
+                ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+                text = seite.locator("#auswahlzahl.zeitraum")
+                text.wait_for()
+                masse = "() => { const r = (e) => document.querySelector(e).getBoundingClientRect(); return [r('.auswahlleiste').height, r('#auswahlzahl').top - r('.auswahlleiste').top]; }"
+                ohne = seite.evaluate(masse)
+                self.zelle(seite, "anna", MONTAG).click()
+                seite.locator("#auswahlzahl:not(.zeitraum)").wait_for()
+                for vorher, nachher in zip(ohne, seite.evaluate(masse)):
+                    self.assertAlmostEqual(vorher, nachher, delta=1)
+
     def test_ergebnis_der_pruefung_folgt_dem_familienplan(self):
         # Review PR #67: Wird der ungelesene Samstag erst danach zum Betreuungstag, ändert sich sein Bestellstand nicht („unbekannt“), wohl aber die Aussage.
         samstag = date(2026, 12, 26)
@@ -940,7 +966,7 @@ class OberflaecheEssenNeu(EssenNeu):
         seite.evaluate("() => essenZeitraumOeffnen('abbestellen', ['ben'], '2026-11-02', '2026-11-02')")
         seite.locator("#essen-neu-hinweis").get_by_text("liegt in der Vergangenheit", exact=False).wait_for()
         self.assertEqual(seite.locator("#essen-neu [data-montag]").count(), 4)
-        self.assertIn("Anna, Ben", seite.locator("#filter-umschalten").inner_text())
+        self.assertIn("Anna, Ben", seite.locator("#filter-umschalten").get_attribute("aria-label"))
         # Beginnt während einer Prüfung eine neue Woche, beginnt die Liste danach mit ihr.
         ansicht_oeffnen(seite, f"#/organisieren/essen/{DONNERSTAG}")
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
@@ -1422,6 +1448,9 @@ class OberflaecheEssenNeu(EssenNeu):
                     seite.evaluate("() => window.scrollBy(0, 400)")
                     seite.wait_for_function("""() => { const [a, b] = ['#ergebnis-hinweis', '#essen-neu-hinweis'].map((w) => document.querySelector(w).getBoundingClientRect());
                         return Math.round(a.top) === 0 && Math.abs(b.top - a.bottom) <= 1; }""")
+                    if groesse == HANDY:  # die Zeile mit dem Zeitraum steht darunter
+                        seite.wait_for_function("""() => { const [b, c] = ['#essen-neu-hinweis', '#wochenkarte'].map((w) => document.querySelector(w).getBoundingClientRect());
+                            return c.top >= b.bottom && c.top <= b.bottom + 8; }""")
                     seite.locator("#ergebnis-hinweis").get_by_role("button", name="Ansehen").click()
                     seite.wait_for_function("() => Math.round(document.querySelector('#essen-neu-hinweis').getBoundingClientRect().top) === 0")
                 elif vorher:
@@ -1442,7 +1471,7 @@ class OberflaecheEssenNeu(EssenNeu):
                 stand = seite.locator("#stand-kurz")
                 self.assertRegex(stand.inner_text(), r"^Stand 06:56$")
                 lage = kopf.bounding_box()
-                self.assertEqual((round(lage["y"]), round(lage["height"])), (0, 52))
+                self.assertEqual((round(lage["y"]), round(lage["height"])), (0, 40))
                 self.assertFalse(seite.get_by_role("navigation", name="Organisieren").is_visible())
                 self.assertEqual(seite.locator("#handy-nav [aria-current=page]").all_inner_texts(), ["Essen"])
                 stand.click()
@@ -1463,15 +1492,15 @@ class OberflaecheEssenNeu(EssenNeu):
                     ansicht_oeffnen(seite, ziel)
                     seite.locator("#abrufstand").get_by_text("Noch nicht abgerufen.").wait_for()
                     seite.evaluate("window.scrollTo(0, 0)")
-                    self.assertEqual(seite.evaluate(titel), [0, 26, 26])
+                    self.assertEqual(seite.evaluate(titel), [0, 20, 20])
                     seite.evaluate("""() => { const h = document.querySelector("#essen-neu-hinweis"); h.textContent = "Hinweis"; h.hidden = false; }""")
-                    self.assertEqual(seite.evaluate(titel), [0, 26, 26])
-                    self.assertGreaterEqual(seite.locator("#essen-neu-hinweis").bounding_box()["y"], 52)
+                    self.assertEqual(seite.evaluate(titel), [0, 20, 20])
+                    self.assertGreaterEqual(seite.locator("#essen-neu-hinweis").bounding_box()["y"], 40)
                     self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= innerWidth"))
                     if "zurueck" in ziel:
                         pfeil = seite.get_by_role("link", name="‹ Zurück zum Tag")
                         lage, h1 = pfeil.bounding_box(), seite.locator("#essen-neu h1").bounding_box()
-                        self.assertGreaterEqual(min(lage["width"], lage["height"]), 44)
+                        self.assertGreaterEqual(min(lage["width"], lage["height"]), HANDY_TIPP)
                         self.assertLessEqual(lage["x"] + lage["width"], h1["x"])
                         pfeil.click()
                         seite.wait_for_function("(ziel) => document.getElementById('inhalt').dataset.route === ziel", arg=f"#/tag/{DONNERSTAG}")

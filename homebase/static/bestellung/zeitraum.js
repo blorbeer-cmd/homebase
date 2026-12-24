@@ -44,12 +44,21 @@ export function zeitraumLaedt() {
   sammelnSperren(true);  // auch die Gruppenkästchen warten auf den neuen Zeitraum
 }
 
-export function wocheSetzen(montag) {
+/* Am Handy bleibt die Zeile mit dem Zeitraum beim Scrollen oben stehen (Wochenliste). Ein neuer Zeitraum beginnt dann wieder mit seiner ersten Woche. */
+function anListenanfang() {
+  const ansicht = document.querySelector(".wochenansicht"), zeile = ansicht?.querySelector(".woche.karte");
+  if (!zeile || getComputedStyle(zeile).position !== "sticky") return;
+  const weg = ansicht.getBoundingClientRect().top - parseFloat(getComputedStyle(zeile).top);
+  if (weg < 0) scrollBy({top: weg, behavior: "instant"});
+}
+
+export async function wocheSetzen(montag) {
   zeitraumLaedt();
   zustand.eigen = null;  // Blättern verlässt einen eigenen Zeitraum, die Länge bleibt
   zustand.von = montag;
   if (zustand.fensterVon && (montag < zustand.fensterVon || isoPlus(montag, 7 * (zustand.spanne - 1)) > isoPlus(zustand.fensterVon, 7 * (zustand.wochen - 1)))) { zustand.fensterVon = null; zustand.wochen = fensterWochen(); }
-  app.neuLaden();
+  await app.neuLaden();
+  anListenanfang();
 }
 
 /* „Heute“: zurück zur aktuellen Woche, die Länge des Zeitraums bleibt. */
@@ -72,6 +81,7 @@ export async function spanneSetzen(wochen) {
   zustand.fensterVon = null;
   zustand.wochen = fensterWochen();
   await app.neuLaden();
+  anListenanfang();
   if (zustand.eigen) return;  // inzwischen im Kalender gewählt
   // Bei schnellen Wechseln baut schon die ältere Antwort die Tafel mit der jüngsten Wahl auf: Markierung und Fokus gehören immer zu dieser.
   gleitenFortsetzen(chip(zustand.spanne));
@@ -143,6 +153,7 @@ export function kalenderOeffnen() {
     zustand.filterOffen = false;  // am Handy gibt das Filterfeld den Blick auf den gewählten Zeitraum frei
     fenster.close();
     await app.neuLaden();
+    anListenanfang();
     const feld = document.getElementById("eigener-zeitraum");
     (dargestellt(feld) ? feld : document.getElementById("filter-umschalten"))?.focus();
   };

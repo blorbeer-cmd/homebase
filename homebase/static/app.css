@@ -332,15 +332,19 @@ input.datum-wahl { width: auto; background: var(--sheet); }
 .handy-nav { display: none; }
 @media (max-width: 759px) {
   .persoenlicher-zugang {
-    --handy-kopf-hoehe: 52px;
-    --handy-titel: 1.125rem;
-    --handy-nav-hoehe: calc(56px + env(safe-area-inset-bottom, 0px));
-    --handy-leisten-hoehe: calc(52px + var(--handy-markier-platz, 0px));
+    /* Alles eine Nummer kleiner als am PC und Küchentablet (Entscheidung des Nutzers vom 24.12.2026, „Stufe 2“ in DESIGN.md) */
+    --touch: 36px; --knopf: 32px; --knopf-klein: 28px;
+    --text-s: 0.75rem; --text-m: 0.875rem; --text-l: 0.95rem; --text-xl: 1.15rem;
+    --space-2: 7px; --space-3: 9px; --space-4: 12px; --space-5: 16px;
+    --handy-kopf-hoehe: 40px;
+    --handy-titel: 1rem;
+    --handy-nav-hoehe: calc(46px + env(safe-area-inset-bottom, 0px));
+    --handy-leisten-hoehe: calc(44px + var(--handy-markier-platz, 0px));
   }
   html:has(.handy-datumsleiste:not([hidden]) > .handy-markierstatus:not(:empty)) {
     --handy-markier-platz: 2.5rem;
   }
-  html:has(.handy-nav:not([hidden])) { scroll-padding-bottom: calc(112px + var(--handy-markier-platz, 0px)); }
+  html:has(.handy-nav:not([hidden])) { scroll-padding-bottom: calc(96px + var(--handy-markier-platz, 0px)); }
   .persoenlicher-zugang .appbar { display: block; padding-block: 0; }
   .persoenlicher-zugang .appbar:not(:has(.stand-wrap:not([hidden]))) { display: none; }
   .persoenlicher-zugang .appbar :is(.brand, nav, .profil-link, .dashboard-knopf) { display: none; }
@@ -356,9 +360,12 @@ input.datum-wahl { width: auto; background: var(--sheet); }
     background: var(--sheet); border-top: 1px solid var(--edge);
   }
   .handy-nav a {
-    display: grid; place-content: center; justify-items: center; gap: 2px; min-height: var(--touch);
-    border-radius: var(--radius-s); color: var(--ink); text-align: center; text-decoration: none; font-size: 0.75rem;
+    display: grid; place-content: center; justify-items: center; gap: 0; min-height: var(--touch);
+    border-radius: var(--radius-s); color: var(--ink); text-align: center; text-decoration: none; font-size: 0.6875rem; line-height: 1.2;
   }
+  .handy-nav a .icon { width: 18px; height: 18px; }
+  /* iOS vergrößert die Seite beim Antippen von Feldern unter 16 px */
+  @supports (-webkit-touch-callout: none) { .persoenlicher-zugang :is(input, select, textarea) { font-size: 1rem; } }
   .handy-nav a[aria-current="page"], .handy-nav a:hover { background: var(--lilac); color: var(--plum); }
   /* Kopfzeile: in jedem Bereich dieselbe flache Zeile, links Titel oder Datum, rechts die Knöpfe (Entscheidung des Nutzers vom 24.12.2026).
      Die der neuen Essen-Ansicht steht in essen-neu.css. */
@@ -477,7 +484,7 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   .kuerzel-mini .marke { min-width: 0; height: 20px; padding: 0 4px; border-width: 1.5px; font-size: 0.6875rem; }
   .kuerzel-mini .marke .zeichen { font-size: 0.625rem; }
   .handy-wochenhinweis { margin-top: var(--space-2); }
-  .handy-tag { display: grid; align-content: start; gap: var(--space-3); font-size: 0.9375rem; }
+  .handy-tag { display: grid; align-content: start; gap: var(--space-3); font-size: var(--text-m); }
   .handy-tag > .panel { padding: var(--space-3); }
   .handy-tag h2 { font-size: var(--text-m); }
   .handy-tag h3 { font-size: var(--text-s); }

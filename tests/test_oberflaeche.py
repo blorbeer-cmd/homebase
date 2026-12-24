@@ -21,7 +21,7 @@ from unittest import mock
 from homebase import daten, mensamax_sim, server, speicher, zugang
 from homebase.ansicht import ELTERN, FAMILIE
 
-from .hilfen import ansicht_oeffnen, ausnahme_kinder, ausnahme_kinder_waehlen, ausnahme_tage_waehlen, beruehrhoehe
+from .hilfen import ansicht_oeffnen, ausnahme_kinder, ausnahme_kinder_waehlen, ausnahme_tage_waehlen, beruehrhoehe, HANDY_TIPP
 
 try:
     from playwright.sync_api import sync_playwright
@@ -534,7 +534,7 @@ class OberflaecheA6(unittest.TestCase):
         self.assertGreaterEqual(len(abrufe), 2, "kein zweiter Abruf ausgelöst")
         self.pruefe_wischuebergang(seite, uebergaenge, verschoben=True)
 
-    def test_kalendertage_in_den_formularen_sind_bei_320_px_mindestens_44_px_breit(self):
+    def test_kalendertage_in_den_formularen_sind_bei_320_px_gross_genug(self):
         seite = self.persoenliche_handyseite(breite=320)
         for pfad, wurzel in (("#/organisieren/ausnahmen/neu", "form .zeitraum-monat"), ("#/organisieren/essen/zeitraum", ".zeitraum-monat")):
             with self.subTest(pfad=pfad):
@@ -542,8 +542,8 @@ class OberflaecheA6(unittest.TestCase):
                 tag = seite.locator(f"{wurzel} .handy-datum").first
                 tag.wait_for()
                 box = tag.bounding_box()
-                self.assertGreaterEqual(box["width"], 44)
-                self.assertGreaterEqual(box["height"], 44)
+                self.assertGreaterEqual(box["width"], 40)
+                self.assertGreaterEqual(box["height"], HANDY_TIPP)
                 self.pruefe_ohne_ueberlauf(seite, f"Formularkalender {pfad}")
 
     def test_kopfzeile_bricht_in_allen_ansichten_am_selben_punkt_um(self):
@@ -682,7 +682,7 @@ class OberflaecheA6(unittest.TestCase):
         self.assertIn("Kita geschlossen (Teamtag) · Mila & Jonas", name)
         self.assertIn("Termine: 19:30 Elternabend Schule", name)
         self.pruefe_ohne_ueberlauf(seite, "Handy-Woche mit Ausnahmen")
-        # Essen je Kind klein unter dem Datum (mit Zeichen, nicht nur Farbe) als ein Knopf mit 44 px Berührungsfläche;
+        # Essen je Kind klein unter dem Datum (mit Zeichen, nicht nur Farbe) als ein Knopf in Berührungsgröße;
         # der Text der Ausnahmen nutzt die ganze restliche Breite.
         for i in range(7):
             link = zeilen.nth(i).locator(".handy-wochentag").bounding_box()
@@ -690,7 +690,7 @@ class OberflaecheA6(unittest.TestCase):
             self.assertGreaterEqual(link["x"] + link["width"], zeile_box["x"] + zeile_box["width"] - 2, i)
             essen = zeilen.nth(i).locator(".kuerzel-mini").bounding_box()
             self.assertLessEqual(essen["x"] + essen["width"], link["x"] + 1, i)
-            self.assertGreaterEqual(min(essen["width"], essen["height"]), 44, i)
+            self.assertGreaterEqual(min(essen["width"], essen["height"]), HANDY_TIPP, i)
         donnerstag = zeilen.nth(3).get_by_role("button", name="Essen am Donnerstag, 3. Dezember: Mila Bestellt, Jonas Nicht bestellt. Details öffnen")
         self.assertEqual(donnerstag.locator(".marke").all_text_contents(), ["M✓", "J✕"])
         # Der Knopf zeigt den ausgeschriebenen Status je Kind (auch neutrale Zustände unterscheidbar) und führt zu den Details.
@@ -700,10 +700,10 @@ class OberflaecheA6(unittest.TestCase):
         dialog.wait_for()
         self.assertIn("Mila: Abbestellt", dialog.inner_text())
         self.assertIn("Jonas: Bestellt", dialog.inner_text())
-        # Statt „Schließen“ ein kleines Kreuz (44 px Fläche); ein Tipp neben das Fenster schließt es, einer hinein nicht.
+        # Statt „Schließen“ ein kleines Kreuz in Berührungsgröße; ein Tipp neben das Fenster schließt es, einer hinein nicht.
         kreuz = dialog.get_by_role("button", name="Schließen")
         self.assertEqual(kreuz.inner_text().strip(), "")
-        self.assertGreaterEqual(min(kreuz.bounding_box()["width"], kreuz.bounding_box()["height"]), 44)
+        self.assertGreaterEqual(min(kreuz.bounding_box()["width"], kreuz.bounding_box()["height"]), HANDY_TIPP)
         seite.wait_for_function("() => document.getAnimations().length === 0")  # Fenster ist angekommen
         box = dialog.bounding_box()
         seite.mouse.click(box["x"] + 20, box["y"] + box["height"] - 6)
@@ -841,14 +841,14 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(liste.locator("a.handy-wochentag").count(), 5)  # 30. und 31.12.2019 liegen außerhalb und sind nur Text
         self.assertEqual(liste.locator("a[href='#/tag/2019-12-30']").count(), 0)
 
-    def test_ruecksprung_aus_dem_wochenrhythmus_ist_ueberall_44_px_hoch(self):
+    def test_ruecksprung_aus_dem_wochenrhythmus_ist_ueberall_hoch_genug(self):
         seite = self.persoenliche_handyseite(breite=1366, hoehe=900)
         for breite in (1366, 800, 320):
             self.breite_setzen(seite, breite, 900)
             ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
             zurueck = seite.locator(".handy-zurueck").first
             zurueck.wait_for()
-            self.assertGreaterEqual(zurueck.bounding_box()["height"], 44, f"Breite {breite}")
+            self.assertGreaterEqual(zurueck.bounding_box()["height"], HANDY_TIPP if breite < 760 else 44, f"Breite {breite}")
 
     def test_offene_wochenvorschau_offline_zeigt_stand_unbekannt_und_sperrt_bestaetigung(self):
         # Gesamtreview PR #9 (Skill): Die Vorschau bleibt, die übrige Essensansicht zeigt nie den alten Stand.
@@ -2183,7 +2183,7 @@ class OberflaecheA6(unittest.TestCase):
         unten = seite.locator("#handy-nav")
         self.assertTrue(unten.is_visible())
         self.assertEqual(unten.get_by_role("link", name="Übersicht").get_attribute("aria-current"), "page")
-        self.assertGreaterEqual(unten.get_by_role("link", name="Profil").bounding_box()["height"], 44)
+        self.assertGreaterEqual(unten.get_by_role("link", name="Profil").bounding_box()["height"], HANDY_TIPP)
         ablauf = seite.get_by_role("region", name="Tagesablauf")
         self.assertEqual(ablauf.locator(".tagesablauf-kopf .kuerzel").count(), 2)
         ablauf.locator(".kuerzel").first.tap()
@@ -2221,7 +2221,7 @@ class OberflaecheA6(unittest.TestCase):
         monat.wait_for()
         self.assertFalse(seite.get_by_role("navigation", name="Datumsleiste").is_visible())
         monat.locator("[data-datum='2026-11-30'][data-aenderung]").wait_for()
-        self.assertGreaterEqual(monat.locator("[data-datum='2026-11-30']").bounding_box()["width"], 44)
+        self.assertGreaterEqual(monat.locator("[data-datum='2026-11-30']").bounding_box()["width"], HANDY_TIPP)
         self.pruefe_ohne_ueberlauf(seite, "Monatsraster")
         monat.get_by_role("button", name="Nächster Monat").tap()
         dezember = seite.get_by_role("region", name="Dezember 2026")
@@ -2325,7 +2325,7 @@ class OberflaecheA6(unittest.TestCase):
             with self.subTest(pfad=vorher):
                 ansicht_oeffnen(seite, vorher)
                 knopf = seite.locator(".handy-datumkopf").get_by_role("button", name="Heute", exact=True)
-                self.assertGreaterEqual(beruehrhoehe(seite, knopf), 44)
+                self.assertGreaterEqual(beruehrhoehe(seite, knopf), HANDY_TIPP)
                 knopf.tap()
                 seite.locator(f"main[data-route='{heute}']").wait_for()
                 self.assertEqual(knopf.count(), 0)  # am Ziel gibt es nichts mehr zu springen
@@ -2350,12 +2350,12 @@ class OberflaecheA6(unittest.TestCase):
                     kopf.wait_for()
                     seite.evaluate("scrollTo(0, 0)")
                     lage = kopf.bounding_box()
-                    self.assertEqual((round(lage["y"]), round(lage["height"])), (0, 52))
+                    self.assertEqual((round(lage["y"]), round(lage["height"])), (0, 40))
                     self.assertEqual(" ".join(kopf.locator(".handy-datumwahl, h1:not(.visually-hidden)").first.text_content().split()), titel)
                     self.assertEqual(leiste.locator("[aria-current=page]").all_inner_texts(), [eintrag])
                     self.assertEqual(seite.locator("main .unter-reiter").count(), reiter)
                     if reiter:
-                        self.assertGreaterEqual(seite.locator("main .unter-reiter").bounding_box()["y"], 52)
+                        self.assertGreaterEqual(seite.locator("main .unter-reiter").bounding_box()["y"], 40)
                     self.pruefe_ohne_ueberlauf(seite, f"{pfad} bei {breite} px")
             seite.get_by_role("link", name="Zurück zu Einstellungen").click()
             seite.get_by_role("heading", name="Profil · Einstellungen", exact=True).wait_for()
@@ -2415,7 +2415,7 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(knopf.get_attribute("aria-expanded"), "false")
         text = seite.locator(f"#{knopf.get_attribute('aria-controls')}")
         self.assertTrue(text.is_hidden())
-        self.assertGreaterEqual(min(*[knopf.bounding_box()[k] for k in ("width", "height")]), 44)
+        self.assertGreaterEqual(min(*[knopf.bounding_box()[k] for k in ("width", "height")]), HANDY_TIPP)
         knopf.tap()
         self.assertEqual(knopf.get_attribute("aria-expanded"), "true")
         self.assertTrue(text.is_visible())
@@ -2454,7 +2454,7 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.locator(".abruf-block").count(), 2)
 
     def pruefe_wochenkopf(self, seite, name, pfeile=None):
-        """Der Wochentitel ist nie abgeschnitten oder überlagert; sichtbare Pfeile haben 44 px."""
+        """Der Wochentitel ist nie abgeschnitten oder überlagert; sichtbare Pfeile sind groß genug."""
         self.warte_bis(seite, lambda: seite.evaluate(
             "() => { const b = document.querySelector('.handy-datumwahl'); return b.scrollWidth <= b.clientWidth + 1; }"),
             f"Wochentitel passt ({name})")
@@ -2464,7 +2464,7 @@ class OberflaecheA6(unittest.TestCase):
         if sichtbar:
             for pfeil in ("Vorige Woche", "Nächste Woche"):
                 box = seite.get_by_role("link", name=pfeil).bounding_box()
-                self.assertGreaterEqual(min(box["width"], box["height"]), 44, f"{name}: {pfeil}")
+                self.assertGreaterEqual(min(box["width"], box["height"]), HANDY_TIPP, f"{name}: {pfeil}")
         self.pruefe_ohne_ueberlauf(seite, f"Handy-Woche {name}")
         self.assertLessEqual(seite.locator(".handy-kopf").bounding_box()["height"], 56, name)
 
@@ -2483,13 +2483,14 @@ class OberflaecheA6(unittest.TestCase):
     def pruefe_ansicht(self, seite, name):
         breite = seite.evaluate("() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]")
         self.assertLessEqual(breite[0], breite[1], f"{name}: waagerechtes Scrollen")
+        mindestens = HANDY_TIPP if seite.evaluate("innerWidth < 760 && document.body.matches('.persoenlicher-zugang')") else 44
         kuerzel = seite.locator("button.kuerzel")
         self.assertGreater(kuerzel.count(), 0)
         for i in range(kuerzel.count()):
             knopf = kuerzel.nth(i)
             box = knopf.bounding_box()
-            self.assertGreaterEqual(box["width"], 44, f"{name}: Kürzel zu schmal")
-            self.assertGreaterEqual(box["height"], 44, f"{name}: Kürzel zu niedrig")
+            self.assertGreaterEqual(box["width"], mindestens, f"{name}: Kürzel zu schmal")
+            self.assertGreaterEqual(box["height"], mindestens, f"{name}: Kürzel zu niedrig")
             beschriftung = knopf.get_attribute("aria-label") or ""
             self.assertRegex(beschriftung, r"^(Mila|Jonas), .+: .+", f"{name}: Kürzel ohne Namen")
         self.pruefe_ohne_ueberlauf(seite, name)
