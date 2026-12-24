@@ -108,7 +108,7 @@ dabei den Stand der Hauptansicht oder lädt seinen Tag selbst; gelingt das nicht
 „Bestellen“ sendet an einen **Simulator**, der nur mit den Beispieldaten arbeitet; bei MensaMax wird
 nichts bestellt. Danach liest homebase jeden Tag erneut. Die Rückmeldung zeigt je Kind und Tag:
 
-- **Gebucht** – nur Tage, die der Anbieter als bestellt bestätigt, mit Summe.
+- **Gebucht** – nur Tage, die der Anbieter als bestellt bestätigt.
 - **Nicht gebucht** – mit Grund (abgelehnt, Stand unbekannt, Frist abgelaufen).
 - **Unklar** – keine Bestätigung. Der Tag steht danach auf „Stand unbekannt“, nie auf „nicht
   bestellt“ – das gilt auch für eine unbestätigte Abbestellung eines bisher bestellten Essens.

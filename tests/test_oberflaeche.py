@@ -1493,6 +1493,26 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_text("Keine Ausnahme passt zu diesem Filter.").wait_for()
         self.pruefe_ohne_ueberlauf(seite, "Ausnahmen-Filter")
 
+    def test_ausnahmen_kalender_beginnt_mit_frueherem_tag_neu_und_behaelt_den_fokus(self):
+        seite = self.persoenliche_handyseite()
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen/neu")
+        seite.locator("#a-art").select_option("krank")
+        kalender = seite.locator("form .zeitraum-monat")
+        ausnahme_tage_waehlen(seite, "2026-12-08")
+        self.assertIn("Ende antippen", kalender.get_by_role("status").inner_text())
+        ausnahme_tage_waehlen(seite, "2026-12-02")  # früher als der Anfang: neuer Zeitraum, das Ende fehlt noch
+        self.assertIn("Ende antippen", kalender.get_by_role("status").inner_text())
+        self.assertEqual(kalender.locator("[aria-pressed=true]").evaluate_all("t => t.map((e) => e.dataset.datum)"), ["2026-12-02"])
+        ausnahme_tage_waehlen(seite, "2026-12-04")
+        self.assertEqual(kalender.locator("[aria-pressed=true]").evaluate_all("t => t.map((e) => e.dataset.datum)"),
+                         ["2026-12-02", "2026-12-03", "2026-12-04"])
+        # Tastatur: Nach der Wahl bleibt der Fokus auf dem Tag, obwohl der Kalender neu gezeichnet wird.
+        kalender.locator("[data-datum='2026-12-07']").focus()
+        seite.keyboard.press("Enter")
+        self.assertEqual(seite.evaluate("document.activeElement.dataset.datum"), "2026-12-07")
+        seite.keyboard.press("Tab")
+        self.assertEqual(seite.evaluate("document.activeElement.dataset.datum"), "2026-12-08")
+
     def test_ausnahmen_kalender_markiert_tage_und_zeigt_die_ausnahmen_der_gewaehlten_tage(self):
         seite = self.persoenliche_handyseite(breite=1200, hoehe=900)
         seite.evaluate("location.hash = '#/organisieren/ausnahmen'")

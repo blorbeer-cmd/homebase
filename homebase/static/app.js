@@ -1204,8 +1204,7 @@ function standSetzen(stand) {
 }
 
 // ---------- Abrufe: Kalender und MensaMax (nur Eltern, nur im Lesebetrieb) ----------
-// Beide Abrufe sitzen beim Datenstand; dieselben Bausteine (gleiche Begriffe, gleicher Ablauf) stehen unter Organisieren → Essen
-// und neben „Mittagessen prüfen“ / „Stand unbekannt“. Der Zustand liegt hier, weil die Ansichten im Hintergrund neu gezeichnet
+// Beide Abrufe sitzen beim Datenstand; dieselben Bausteine (gleiche Begriffe, gleicher Ablauf) stehen neben „Mittagessen prüfen“ / „Stand unbekannt“. Der Zustand liegt hier, weil die Ansichten im Hintergrund neu gezeichnet
 // werden: Jeder Baustein registriert eine Funktion, die ihn am aktuellen Zustand ausrichtet (ohne ihn neu zu bauen, der Fokus
 // bleibt).
 const MENSA_ABFRAGE_MS = 1500;
@@ -2773,7 +2772,7 @@ const ECHT_BUCHEN_HINWEIS = "Echtes MensaMax: Gesendet wird nur, was die Vorscha
 
 // Zeitraum im Monatskalender wählen (Handy): erster Tipp setzt den Anfang, der zweite das Ende. Die Datumsfelder bleiben die
 // Quelle der Werte (versteckt), damit Prüfung und Vorschau unverändert bleiben.
-function monatsZeitraum(von, bis, heute, { schluessel = "essen", einzeln = () => false, markiert = null } = {}) {
+function monatsZeitraum(von, bis, heute, { schluessel, einzeln = () => false, markiert = null } = {}) {
   // Fortschritt und Monat überstehen ein Neuzeichnen (Hintergrundabruf), solange die Felder unverändert sind.
   const alt = zustand.zeitraumKalender;
   const passt = alt && alt.schluessel === schluessel && alt.von === von.value && alt.bis === bis.value;
