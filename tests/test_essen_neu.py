@@ -844,6 +844,44 @@ class OberflaecheEssenNeu(EssenNeu):
         self.zelle(seite, "anna", MONTAG).wait_for()
         self.assertEqual(seite.locator("#essen-neu [data-montag]").first.get_attribute("data-montag"), MONTAG.isoformat())
 
+    def test_gemeinsames_datum_folgt_dem_blaettern_aus_der_vergangenheit(self):
+        # Review PR #77: Einmal zurückgeblättert, zeigten „Übersicht“ und „Ausnahmen“ auch nach „Heute“ weiter auf die vergangene Woche.
+        seite = self.seite(HANDY)
+        seite.clock.set_fixed_time(self.zustand.jetzt())
+        ansicht_oeffnen(seite, "#/organisieren/essen")
+        self.zelle(seite, "anna", MONTAG).wait_for()
+        ziel = "() => document.querySelector('.unter-reiter a[href^=\"#/organisieren/ausnahmen\"]').getAttribute('href')"
+        seite.get_by_role("button", name="4 Wochen zurück").click()
+        seite.wait_for_function(f"() => ({ziel})().endsWith('2026-11-02')")
+        seite.locator("#heute-sprung").click()
+        seite.wait_for_function(f"() => ({ziel})().endsWith('2026-11-30')")
+
+    def test_gescheiterte_pruefung_laeuft_mit_der_verbindung_noch_einmal(self):
+        # Review PR #77: Scheiterte schon das erste Laden, kam die Liste ohne den Kinderfilter zurück und bot auch Bens Essen an.
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        for abgleich in ("route", "knopf"):
+            with self.subTest(abgleich=abgleich):
+                seite.route("**/api/essen/uebersicht*", lambda r: r.fulfill(status=503, content_type="application/json", body='{"fehler": "Gestört"}'))
+                seite.evaluate(f"() => essenZeitraumOeffnen('bestellen', ['anna'], '{MONTAG}', '{MONTAG}')")
+                seite.locator("#essen-neu-hinweis").get_by_text("Stand unbekannt", exact=False).wait_for()
+                erneut = seite.locator("#essen-neu").get_by_role("button", name="Erneut laden")
+                erneut.focus()
+                seite.evaluate("() => route({ hintergrund: true })")  # scheitert wieder: Der Fokus bleibt auf dem Knopf
+                seite.wait_for_function("() => document.activeElement.closest('#essen-neu') && !document.querySelector('#essen-neu').inert")
+                self.assertEqual(seite.evaluate("document.activeElement.innerText"), "Erneut laden")
+                seite.unroute("**/api/essen/uebersicht*")
+                if abgleich == "route":
+                    seite.evaluate("() => route({ hintergrund: true })")
+                else:
+                    erneut.click()
+                seite.locator("#essen-neu-hinweis").get_by_text("1 Tag ist zum Bestellen angehakt", exact=False).wait_for()
+                self.assertEqual(self.gewaehlt(seite), {f"anna|{MONTAG}"})
+                self.assertNotIn("Ben", seite.locator("#filter-umschalten").inner_text())
+                seite.reload()
+                seite.locator("#inhalt[data-route]").wait_for(state="attached")
+                ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+
     def test_ohne_buchen_bleibt_heute_erreichbar(self):
         self.zustand.buchen = False
         seite = self.seite(HANDY)

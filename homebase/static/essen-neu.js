@@ -18,6 +18,8 @@ let statusLauf = null;
 let zeigenNr = 0;
 let umbauen = false;       // Buchen wurde auf dem Server ein- oder ausgeschaltet: Die Ansicht wird neu aufgebaut, sobald kein Fenster offen ist
 let pruefung = null;       // laufende Prüfung nach einer Ausnahme: {v, von, bis, gezeigt}; ihr Hinweis folgt Stand und Auswahl (pruefungZeigen)
+let ungeprueft = null;     // Ausnahme, deren Tage nicht geladen werden konnten (vorhabenUnbekannt); mit der Verbindung wird sie noch einmal geprüft
+let gemeldet = null;       // zuletzt gemeldeter Zeitraum für das gemeinsame Datum
 let vorherigeWahl = null;  // Zeitraum und Filter vor einer Prüfung nach einer Ausnahme (wahlMerken)
 
 /* Einmal je Seitenaufruf. */
@@ -28,7 +30,7 @@ export function starten(anbindung) {
     name: "homebase", tag: "Betreuungstag", fristVon: "der Betreuung", menuewahl: false, detailtafel: false,
     leer: "Noch kein Kind mit Essen über MensaMax. Einrichten geht unter Profil → Familie.",
     spaeter: "homebase später erneut öffnen: Der Tag bleibt „Stand unbekannt“, bis MensaMax ihn bestätigt",
-    api, statusLaden, neuLaden, sichtbar: homebase.sichtbar,
+    api, statusLaden, neuLaden: () => ungeprueft && !ansichtAufgebaut() ? listeZurueck() : neuLaden(), sichtbar: homebase.sichtbar,
   });
   $("#fenster").addEventListener("close", () => { if (aufgebaut()) abgleichen(); });
   setInterval(() => { if (!document.hidden && aufgebaut()) abgleichen(); }, ABGLEICH_MS);
@@ -166,21 +168,33 @@ export async function abgleichen() {
   if (ok) {
     // Scheiterte ein Zeitraumwechsel an der Verbindung, steht statt der Liste nur die Meldung da: Sie kommt mit der Verbindung von selbst zurück.
     await kette;
-    if (homebase.sichtbar() && $("#essen-neu") && !ansichtAufgebaut()) await neuLaden();
+    if (homebase.sichtbar() && $("#essen-neu") && !ansichtAufgebaut()) await listeZurueck();
   }
   pruefungZeigen();
 }
 
+/* Die Liste nach einem Ladefehler. Eine offene Prüfung nach einer Ausnahme läuft dabei noch einmal, sonst zeigte die Liste auch die übrigen Kinder. Der
+   Tastaturfokus bleibt an seiner Stelle, auch wenn wieder nur die Meldung kommt. */
+async function listeZurueck() {
+  const fokus = ["#essen-neu-hinweis", "#essen-neu"].filter((ort) => $(ort)?.contains(document.activeElement));
+  if (ungeprueft) await zeigen($("#inhalt"), { vorhaben: ungeprueft });
+  else await neuLaden();
+  if (fokus.length && (!document.activeElement || document.activeElement === document.body)) (document.querySelector(`${fokus[0]} button`) || document.querySelector("#essen-neu button"))?.focus({ preventScroll: true });
+}
+
 /* --- Aufbau -------------------------------------------------------------------------------------------------------- */
 /* Eine Anzeige nach der anderen. Das Versprechen endet erst, wenn die Ansicht steht (Vertrag in bestellung/README.md). */
-function neuLaden() {
+function neuLaden(oeffnen = false) {
   const lauf = kette.then(async () => {
     const ziel = $("#essen-neu");
     if (!ziel || !homebase.sichtbar()) return;
     umbauen = false;
     await ansicht(ziel);
     aktionenSperren(document.body.classList.contains("ohneverbindung"));
-    if (zustand.von) homebase.datumMerken(...zeitraum());
+    if (!zustand.von) return;
+    const jetzt = zeitraum();
+    if (oeffnen || jetzt.join() !== gemeldet) homebase.datumMerken(...jetzt, oeffnen);  // nur ein gewechselter Zeitraum ersetzt ein vergangenes Datum
+    gemeldet = jetzt.join();
   });
   kette = lauf.catch(() => {});
   return lauf;
@@ -200,6 +214,7 @@ export async function zeigen(inhalt, { datum, kind, zurueck, vorhaben }) {
   }
   $("#essen-neu").inert = false;  // eine überholte Vorauswahl (vorhabenAnwenden) sperrt nichts mehr
   pruefung = null;
+  ungeprueft = null;
   if (!vorhaben) wahlZurueck();
   const herkunft = datum && Object.hasOwn(RUECKSPRUNG, zurueck || "") ? zurueck : null;
   $(".essen-neu-kopf").replaceChildren(...[
@@ -213,7 +228,7 @@ export async function zeigen(inhalt, { datum, kind, zurueck, vorhaben }) {
   if (!aktuell()) return;
   if (!vorhaben) springen(datum || zustand.status.jetzt.slice(0, 10));
   if (herkunft && !vorhaben) { zustand.offeneWochen.add(homebase.montagVon(datum)); einblenden(kind, datum); }
-  await neuLaden();
+  await neuLaden(true);
   if (!aktuell()) return;
   if (vorhaben) await vorhabenPruefen(vorhaben, aktuell);
   else if (herkunft) tagZeigen(kind, datum);
@@ -230,7 +245,7 @@ function springen(datum) {
   zustand.spanne ||= grundspanne();
   if (zustand.von) {
     const [von, bis] = zeitraum();
-    if (datum < start ? bis >= start : von <= datum && datum <= bis) return;
+    if ((von <= datum && datum <= bis) || (datum < start && bis >= start)) return;
   }
   Object.assign(zustand, { von: montag > start && datum > homebase.plusTage(start, 7 * zustand.spanne - 1) ? montag : start, eigen: null, fensterVon: null, wochen: WOCHEN });
 }
@@ -310,7 +325,7 @@ async function vorhabenPruefen(v, aktuell) {
 /* Ohne geladenen Stand gibt es keine Aussage darüber, ob etwas bestellt ist. */
 const erneutPruefen = (v) => el("button", { klasse: "ghost", type: "button", onclick: () => zeigen($("#inhalt"), { vorhaben: v }) }, "Erneut prüfen");
 const unbekanntText = (v) => `Stand unbekannt: homebase konnte die Bestellungen nicht laden. Ob nach der Ausnahme etwas ${v.aktion === "abbestellen" ? "abzubestellen" : "zu bestellen"} ist, ist noch offen.`;
-function vorhabenUnbekannt(v) { pruefung = null; melden(unbekanntText(v), erneutPruefen(v)); }
+function vorhabenUnbekannt(v) { pruefung = null; ungeprueft = v; melden(unbekanntText(v), erneutPruefen(v)); }
 
 /* Der Hinweis zur Prüfung wird nie gespeichert, sondern nach jeder Änderung der Ansicht neu aus dem aktuellen Stand, dem Familienplan und der Auswahl
    berechnet. So kann er keinem von ihnen widersprechen. Neu geschrieben wird er nur, wenn sich der Text ändert (Vorleser). */
@@ -400,8 +415,9 @@ async function vorhabenLaden(v, aktuell) {
     const vorher = zustand.uebersicht;
     await neuLaden();
     if (!aktuell()) return false;
-    if (zustand.uebersicht === vorher || !pruefungsTage({ v, von, bis })) { vorhabenUnbekannt(v); return false; }
+    if (zustand.uebersicht === vorher) { vorhabenUnbekannt(v); return false; }
   } while (nurKinder(v.kinder));  // beim ersten Laden sind die anderen Kinder erst danach bekannt
+  if (!pruefungsTage({ v, von, bis })) { vorhabenUnbekannt(v); return false; }
   const quadrate = pruefungsTage({ v, von, bis }).filter((t) => t.status === passend(v) && t.waehlbar)
     .map((t) => document.querySelector(`#essen-neu button[data-quadrat="${CSS.escape(t.schluessel)}"][aria-pressed="false"]`)).filter(Boolean);
   if (quadrate.length) zustand.aktionModus = v.aktion;  // ohne angehakten Tag bleibt die Leiste beim Üblichen und bietet nie von selbst das Abbestellen an
@@ -435,6 +451,8 @@ export function zuruecksetzen() {
   zeigenNr++;
   umbauen = false;
   pruefung = null;
+  ungeprueft = null;
+  gemeldet = null;
   vorherigeWahl = null;
   document.body.classList.remove("ohneverbindung");
   $("#ergebnis-hinweis")?.remove();
