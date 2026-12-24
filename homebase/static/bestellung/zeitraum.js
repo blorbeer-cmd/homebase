@@ -1,7 +1,7 @@
 /* Angezeigter Zeitraum: Woche, 1 bis 12 Wochen und der Kalender für einen eigenen Zeitraum. */
 import {abrufSperreAnwenden} from "./abruf.js";
 import {gleiten, gleitenFortsetzen} from "./bewegung.js";
-import {$, datumKurz, el, isoPlus, kalendertage, kalenderwoche, montagVon, symbol, WOCHENTAGE_ALLE} from "./grund.js";
+import {$, dargestellt, datumKurz, el, isoPlus, kalendertage, kalenderwoche, montagVon, symbol, WOCHENTAGE_ALLE} from "./grund.js";
 import {sammelnSperren} from "./leiste.js";
 import {app, heuteIso, zustand} from "./zustand.js";
 
@@ -19,14 +19,21 @@ export function fensterVon() {
   if (zustand.fensterVon) return zustand.fensterVon;  // ein gewählter Zeitraum hält sein Fenster fest, bis man aus ihm herausblättert
   return von >= heute && isoPlus(von, 7 * (zustand.spanne - 1)) <= isoPlus(heute, 7 * (zustand.wochen - 1)) ? heute : von;
 }
-/* Ohne Detailtafel gibt es keinen gewählten Zeitraum und keine Filter: Gezeigt, gelesen und abgerufen werden immer dieselben zwölf Wochen, ab dieser
-   Woche oder ab einer späteren, zu der die App gesprungen ist (zustand.fensterVon). */
-export function listeFestlegen() {
-  const heute = montagVon(heuteIso());
-  if (zustand.fensterVon && zustand.fensterVon <= heute) zustand.fensterVon = null;
-  Object.assign(zustand, {von: zustand.fensterVon || heute, spanne: UEBERSICHT_WOCHEN, wochen: UEBERSICHT_WOCHEN, eigen: null});
-  zustand.kinderAus.clear(); zustand.wochentageAus.clear();
+/* Ohne Detailtafel zeigt die Liste nur die Wochen des gewählten Zeitraums (Montage), mit ihr die Übersicht das ganze geladene Fenster. */
+export function gezeigteWochen(u) {
+  return Array.from({length: u.wochen}, (_, w) => isoPlus(u.von, 7 * w)).filter((m) => app.detailtafel || (m >= zustand.von && m <= bereichBis(zustand.von)));
 }
+
+/* Vor jedem Laden: Montag und Länge des Zeitraums festlegen. Die Wochenliste bleibt oft lange offen (Küchentablet): Beginnt eine neue Woche und zeigte sie die
+   bisherige, geht sie mit. */
+export function zeitraumFestlegen() {
+  const heute = montagVon(heuteIso());
+  zustand.spanne ||= grundspanne();
+  if (!app.detailtafel && !zustand.eigen && zustand.von && zustand.von === zustand.laufendeWoche) zustand.von = heute;
+  zustand.von = zustand.von ? montagVon(zustand.von) : heute;
+  zustand.laufendeWoche = heute;
+}
+export function grundspanne() { return app.detailtafel ? 1 : 4; }
 export function uebersichtPfad() { return `uebersicht?wochen=${zustand.wochen}&von=${fensterVon()}`; }
 
 /* Zwischen dem Wechsel von Zeitraum oder Woche und dem Neuaufbau der Tafel zeigen Beschriftung und Zellen noch den alten Stand: Aktionen warten, bis der neue Zeitraum geladen ist. */
@@ -43,6 +50,16 @@ export function wocheSetzen(montag) {
   zustand.von = montag;
   if (zustand.fensterVon && (montag < zustand.fensterVon || isoPlus(montag, 7 * (zustand.spanne - 1)) > isoPlus(zustand.fensterVon, 7 * (zustand.wochen - 1)))) { zustand.fensterVon = null; zustand.wochen = fensterWochen(); }
   app.neuLaden();
+}
+
+/* „Heute“: zurück zur aktuellen Woche, die Länge des Zeitraums bleibt. */
+export function aktuellerZeitraum() {
+  zeitraumLaedt();
+  zustand.eigen = null;
+  zustand.von = null;
+  zustand.fensterVon = null;
+  zustand.wochen = fensterWochen();
+  return app.neuLaden();
 }
 
 export async function spanneSetzen(wochen) {
@@ -75,6 +92,7 @@ export function kalenderOeffnen() {
   let monat = (von || heute).slice(0, 8) + "01";  // erster Tag des linken Monats
   const titel = el("h2", {id: "kalender-titel"}, "Eigener Zeitraum");
   const status = el("p", {klasse: "kal-status", role: "status", "aria-live": "polite"});
+  const nurWoche = () => !app.detailtafel && !!von && !bis;  // Wochenliste: Ein einzelner Tag springt zu seiner Woche
   const uebernehmen = el("button", {klasse: "knopf haupt", type: "button", id: "kal-uebernehmen"}, "Übernehmen");
   const monate = el("div", {klasse: "kal-monate"});
   const naechsterMonat = (iso, n) => { const d = new Date(iso + "T12:00:00"); d.setDate(1); d.setMonth(d.getMonth() + n); return isoPlus(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`, 0); };
@@ -108,21 +126,25 @@ export function kalenderOeffnen() {
     monate.replaceChildren(monatBlock(monat), monatBlock(naechsterMonat(monat, 1)));
     const wochen = von && bis ? zeitraumWochen(von, bis) : 0;
     status.textContent = von && bis ? `${datumKurz(von)} bis ${datumKurz(bis)} · ${wochen === 1 ? "1 Woche" : wochen + " Wochen"} (KW ${kalenderwoche(montagVon(von))}${wochen > 1 ? "–" + kalenderwoche(montagVon(bis)) : ""})`
-      : von ? `Beginn ${datumKurz(von)}. Jetzt das Ende wählen (höchstens ${WOCHEN_MAX} Wochen).` : "Beginn wählen.";
-    uebernehmen.disabled = !(von && bis);
+      : von ? `Beginn ${datumKurz(von)}. Jetzt das Ende wählen (höchstens ${WOCHEN_MAX} Wochen)` + (nurWoche() ? " oder nur diese Woche zeigen." : ".") : app.detailtafel ? "Beginn wählen." : "Tag einer Woche oder Beginn eines Zeitraums wählen.";
+    uebernehmen.disabled = !(von && bis) && !nurWoche();
+    uebernehmen.textContent = nurWoche() ? `KW ${kalenderwoche(montagVon(von))} zeigen` : "Übernehmen";
   };
   const blaettern = (n) => { monat = naechsterMonat(monat, n); zeichnen(); };
   uebernehmen.onclick = async () => {
-    if (!von || !bis || bis < von || zeitraumWochen(von, bis) > WOCHEN_MAX) return;  // Beginn und Ende müssen gültig sein
+    const woche = nurWoche();
+    if (!woche && (!von || !bis || bis < von || zeitraumWochen(von, bis) > WOCHEN_MAX)) return;  // Beginn und Ende müssen gültig sein
     zeitraumLaedt();
-    zustand.eigen = {von, bis};
-    zustand.spanne = zeitraumWochen(von, bis);
+    zustand.eigen = woche ? null : {von, bis};
+    zustand.spanne = woche ? 1 : zeitraumWochen(von, bis);
     zustand.von = montagVon(von);
     zustand.fensterVon = null;
     zustand.wochen = fensterWochen();
+    zustand.filterOffen = false;  // am Handy gibt das Filterfeld den Blick auf den gewählten Zeitraum frei
     fenster.close();
     await app.neuLaden();
-    document.getElementById("eigener-zeitraum")?.focus();
+    const feld = document.getElementById("eigener-zeitraum");
+    (dargestellt(feld) ? feld : document.getElementById("filter-umschalten"))?.focus();
   };
   fenster.onkeydown = (e) => {  // Pfeiltasten bewegen sich durch die Tage
     const tag = e.target.closest && e.target.closest("[data-kal]");

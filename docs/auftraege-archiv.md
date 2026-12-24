@@ -2,6 +2,13 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Kein Fehlalarm der Seitenprüfung in der Weihnachtswoche (Bestellkern 1.7.1), erledigt (PR #76)
+
+**23.12.2026** · homebase meldete „MensaMax hat seine Seite geändert“ und sperrte Bestellen, Abbestellen und Automatik für alle Wochen, vermutlich nur weil
+die Weihnachtswoche keine Knöpfe mehr zeigt. Behoben ist das im gemeinsamen Bestellkern (LunchLoop PR #52): Vergangene Tage zählen nicht mehr mit, einzelne
+Wochen ohne Knöpfe sperren nicht mehr alles, und die Meldung nennt die Woche. Bei einer echten Seitenänderung bleibt der Stopp. homebase übernimmt
+`kern-v1.7.1` als byte-gleiche Kopie und berichtigt die Anleitung zur Pause. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+
 ## Farbe und Foto je Kind einstellen (Bestellkern 1.7.0), erledigt (PR #75)
 
 **23.12.2026** · Entscheidung des Nutzers: Die Kinder sollen sich in der Essen-Ansicht leichter unterscheiden lassen. Eltern stellen je Kind eine Farbe und

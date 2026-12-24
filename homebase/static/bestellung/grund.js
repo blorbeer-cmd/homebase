@@ -85,3 +85,6 @@ export function statusSetzen(knoten, status) {
   knoten.dataset.kurz = STATUS_KURZ[status] || status;
   knoten.replaceChildren(symbol(STATUS_SYMBOL[status] || "kreis"), el("span", {klasse: "status-text"}, STATUS_TEXT[status] || status));
 }
+
+/* Ob ein Element gerade dargestellt wird (nicht mit display: none). Safari kennt checkVisibility() erst ab 17.4. */
+export function dargestellt(knoten) { return !!knoten && knoten.getClientRects().length > 0; }

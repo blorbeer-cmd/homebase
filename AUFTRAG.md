@@ -1,9 +1,9 @@
-# Aktueller Auftrag: Kein Fehlalarm der Seitenprüfung in der Weihnachtswoche (Bestellkern 1.7.1)
+# Aktueller Auftrag: Zeitraum in der Wochenliste wählen (Bestellkern 1.8.0)
 
-**23.12.2026** · homebase meldete „MensaMax hat seine Seite geändert“ und sperrte Bestellen, Abbestellen und Automatik für alle Wochen, vermutlich nur weil
-die Weihnachtswoche keine Knöpfe mehr zeigt. Behoben ist das im gemeinsamen Bestellkern (LunchLoop PR #52): Vergangene Tage zählen nicht mehr mit, einzelne
-Wochen ohne Knöpfe sperren nicht mehr alles, und die Meldung nennt die Woche. Bei einer echten Seitenänderung bleibt der Stopp. homebase übernimmt
-`kern-v1.7.1` als byte-gleiche Kopie und berichtigt die Anleitung zur Pause. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+**23.12.2026** · Rückmeldung des Nutzers nach dem Ausprobieren: In der Wochenliste ließen sich mehrere Wochen nur Tag für Tag wählen, und „Heute“ fehlte.
+Entscheidung: Bedienung wie vorher mit Kalender, Wochenzahl, Pfeilen, „Heute“ und Filtern, nur ohne Detailtafel. Umgesetzt ist das in der gemeinsamen
+Bestelloberfläche (LunchLoop PR #53); homebase übernimmt `kern-v1.8.0` als byte-gleiche Kopie und passt Einstiege und Prüfung nach einer Ausnahme an.
+Sichtbar ist es nur mit `HOMEBASE_ESSEN_NEU`. Kein Eingriff in den Bestellweg. Nur Simulator und erfundene Daten, kein Merge durch Claude.
 
 ## Frühere Aufträge
 

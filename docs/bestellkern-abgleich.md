@@ -339,6 +339,19 @@ Entscheidung des Nutzers vom 23.12.2026: Farbe und Foto der Kinder sind in beide
 Gemeinsam sind die Prüfung (`kinderzeichen.py`), das Zeichen und die Felder zum Einstellen (`kinderzeichen.js`). Das Foto wird im Browser zugeschnitten und
 auf 192 × 192 Punkte verkleinert; das Original und seine Zusatzdaten (Ort, Gerät) verlassen das Gerät nicht. Fotos gehen an niemanden außerhalb der App.
 
+### 5.14 Stand mit Kern 1.8.0 (Zeitraum in der Wochenliste)
+
+Rückmeldung des Nutzers vom 23.12.2026 nach dem Einsatz der Wochenliste in homebase: Mehrere Wochen ließen sich nur einzeln wählen, und „Heute“ fehlte.
+Die Bedienung ist deshalb wieder wie vor 1.6.0, nur die Detailtafel bleibt weg.
+
+| Thema | Umsetzung | Grund |
+|---|---|---|
+| Zeitraum und Filter | derselbe Kopf wie über der Tafel von LunchLoop; darunter die Wochen des Zeitraums | Entscheidung des Nutzers vom 23.12.2026; ein Code für beide Apps |
+| „Heute“ | in der Wochenliste ein schwebender Knopf, nur wenn die aktuelle Woche nicht zu sehen ist; in LunchLoop fest im Kopf | Wunsch des Nutzers vom 23.12.2026; neben der Tafel gibt es nichts zurückzuscrollen. |
+| Filterfeld am Handy | liegt aufgeklappt über dem Inhalt, in beiden Apps | Wunsch des Nutzers vom 23.12.2026: Der Inhalt soll sich nicht verschieben. |
+| Vorgabe | homebase vier Wochen, LunchLoop eine | Eine Woche füllt die Liste nicht, die Tafel schon. |
+| Kalender | in der Wochenliste genügt ein Tag für seine Woche | So springt man direkt zu einer Woche; in LunchLoop geht das über die Übersicht. |
+
 ## 6. Offene Punkte für den Nutzer
 
 - Name des Kernordners (`bestellkern`) und Form der Freigabe (Tag `kern-vX.Y.Z`) bestätigen.

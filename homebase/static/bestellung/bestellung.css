@@ -90,9 +90,10 @@
 
   .woche { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
   .woche-kopf { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
-  .woche-kopf .filter { margin-left: auto; }
+  .filterfeld > .filter { margin-left: auto; }
   .filterknopf, .gericht-je-kind, .name-kurz { display: none; }  /* nur am Handy, siehe „Handy“ unten */
-  .filterzeile { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-2) var(--space-5); }
+  .filterfeld { display: contents; }
+  .filterzeile { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-2) var(--space-5); }
   .chips.filter { align-items: center; gap: var(--space-1) var(--space-2); }
   .chips-titel { font-size: var(--text-s); font-weight: 650; color: var(--muted-ink); margin-right: var(--space-1); }
   .chips.filter .chip { min-height: 34px; padding: 0 var(--space-3); gap: var(--space-1); font-size: var(--text-s); }
@@ -222,6 +223,7 @@
   .sq.kein { background: transparent; color: var(--muted-ink); box-shadow: none; }
   .sq.nicht_bestellbar { background: transparent; color: var(--muted-ink); box-shadow: inset 0 0 0 1px var(--edge); }
   .sq.vorbei { opacity: 0.55; }
+  .sq.aus:not(.gewaehlt) { opacity: 0.35; }
   /* Gewählt ist ein Rahmen mit Marke in der Ecke, der Stand darunter bleibt erkennbar. „Heute“ steht im Datum über den Quadraten. */
   .sq.gewaehlt { box-shadow: inset 0 0 0 2.5px var(--plum); }
   .sq.bestellt.gewaehlt { box-shadow: inset 0 0 0 2.5px var(--berry); }
@@ -238,7 +240,7 @@
   .legenden-punkt .sq { flex: none; width: 26px; height: 22px; }
   .ueberblick { display: grid; gap: var(--space-2); }
 
-  /* Ohne Detailtafel: Die Übersicht ist die ganze Ansicht. Jede Woche klappt Gerichte, Preise und Hinweise auf. */
+  /* Ohne Detailtafel: unter der Wahl des Zeitraums nur die Liste seiner Wochen. Jede Woche klappt Gerichte, Preise und Hinweise auf. */
   .wochenliste .wochenbloecke { grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); align-items: start; gap: var(--space-2); }
   .ueberblick.wochenliste > .karte { padding: 0; border: 0; background: none; }
   .wochenliste .block-kopfzeile { display: block; }
@@ -270,6 +272,12 @@
   .aktionen.unten { position: sticky; z-index: 5; bottom: calc(var(--leiste-unten) + var(--space-2)); }
   .aktionen.unten .auswahlleiste { background: var(--sheet); border-color: var(--field-edge); box-shadow: 0 4px 18px var(--schatten); }
   .aktionen.unten .auswahlleiste.aktiv { border-color: var(--plum); }
+  /* „Heute“ schwebt über der Leiste und macht ihrem Menü Platz. */
+  .auswahlleiste { position: relative; }
+  .heute-sprung { position: absolute; right: 0; bottom: calc(100% + var(--space-2)); min-height: var(--touch); border-radius: 999px; box-shadow: 0 4px 18px var(--schatten); }
+  .heute-sprung.nach-oben .symbol { transform: rotate(180deg); }
+  .auswahlleiste:has(.aktionsmenue:not([hidden])) .heute-sprung { display: none; }
+  .wochenansicht .legende { padding-bottom: calc(var(--touch) + var(--space-2)); }  /* ihr Ende bleibt über dem Knopf lesbar; immer frei, damit sein Erscheinen nichts verschiebt */
   .aktionen.unten .aktionsmenue { top: auto; bottom: calc(100% + var(--space-3)); transform-origin: calc(100% - var(--knopf) / 2) calc(100% + var(--space-2)); }
   .wochenliste :is(button, input, a) { scroll-margin-bottom: calc(var(--leiste-unten) + 3 * var(--touch)); }
 
@@ -356,7 +364,8 @@
     .woche.karte { padding: var(--space-3); }
 
     /* Kopf: blättern und „Heute“ in einer Zeile, darunter ein Knopf mit der aktuellen Wahl. Er klappt Kinder, Zeitraum und Wochentage auf. */
-    .woche-kopf { gap: var(--space-2); }
+    .woche-kopf { position: relative; gap: var(--space-2); }
+    .woche-kopf:not(:has(.heute-knopf)) .wochenwahl { flex: 1; }
     .wochenwahl { min-height: calc(var(--touch) + 2px); }
     .heute-knopf { padding: 0 var(--space-2); }
     .filterknopf { display: flex; flex: 1 0 100%; align-items: center; gap: var(--space-2); min-height: var(--touch); min-width: 0; padding: 0 var(--space-3); border: 1px solid var(--edge); border-radius: var(--radius-s); background: var(--paper); font-size: var(--text-s); font-weight: 600; text-align: left; cursor: pointer; }
@@ -364,9 +373,12 @@
     .filterknopf .symbol:last-child { transition: transform 0.15s; }
     .filterknopf[aria-expanded="true"] .symbol:last-child { transform: rotate(180deg); }
     .filtertext { flex: 1; min-width: 0; padding-block: var(--space-1); line-height: 1.25; overflow-wrap: anywhere; }  /* bricht um, damit die ganze Wahl lesbar bleibt */
-    .woche:not(.filter-offen) :is(.filterzeile, .woche-kopf .filter) { display: none; }
+    /* aufgeklappt über dem Inhalt, auch über der Aktionsleiste */
+    .filterfeld { position: absolute; z-index: 7; inset: calc(100% + var(--space-1)) 0 auto; display: grid; gap: var(--space-3); padding: var(--space-3); background: var(--sheet); border: 1px solid var(--field-edge); border-radius: var(--radius-m); box-shadow: 0 8px 28px var(--schatten); }
+    .woche:not(.filter-offen) .filterfeld { display: none; }
+    .filter-offen ~ .ueberblick { min-height: 28rem; align-content: start; }  /* auch bei einer einzigen Woche lässt sich das ganze Filterfeld über die Leisten scrollen */
     .filterzeile { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--space-2); }
-    .woche-kopf .filter { margin: 0; flex-basis: 100%; }
+    .filterfeld > .filter { margin: 0; }
     .chips.filter { gap: var(--space-1); }
     .chips.filter .chips-titel { flex: 0 0 100%; margin: 0; }
     .chips.filter .chip { flex: 1 1 var(--touch); justify-content: center; padding: 0 var(--space-1); }
