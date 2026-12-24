@@ -658,7 +658,9 @@ class Speicher:
     def letzter_mensamax_abruf(self) -> dict | None:
         """Der jüngste gespeicherte Abruf, der wie der geplante mindestens die damals laufende und die nächste Woche aller jetzt
         zugeordneten Kinder umfasst: {"zeit", "wochen": [Montage], "kinder", "probleme": nicht vollständig gelesene Kind-Wochen}.
-        Das Nachlesen einzelner Tage nach einer Bestellung und die Automatik stehen im selben Protokoll und zählen deshalb nicht.
+        Bestellen, Nachlesen offener Buchungen und Automatik lesen nur die Wochen, die sie brauchen, stehen aber im selben Protokoll. Sie
+        zählen nie, auch wenn sie zufällig alle Kinder und beide Wochen umfassen: Auf eine Bestellung folgen in derselben Transaktion ihre
+        Einträge "mensamax-buchen", auf das Nachlesen der Vermerk "mensamax-nachlesen" mit demselben Zeitpunkt.
         Ein Abruf vor einer Änderung der Zuordnung zählt nicht: Seine Stände zeigt homebase auch nicht mehr an."""
         with self.eine_transaktion(), self._verbindung() as db:
             konten = self.mensamax_kennzeichen()
@@ -677,14 +679,22 @@ class Speicher:
                 return {"zeit": zeit, "wochen": wochen, "kinder": len(konten), "probleme": sum(not eintraege[(k, w)] for k in konten for w in wochen)}
 
             # Vom jüngsten Eintrag rückwärts, nur so weit wie nötig. Alle Einträge eines Abrufs tragen denselben Zeitpunkt (seinen Beginn).
-            zeit, eintraege = None, {}
-            for z, ziel, ok in db.execute("SELECT zeit, ziel, ok FROM abruf_protokoll WHERE quelle = 'mensamax' ORDER BY rowid DESC"):
-                if z != zeit:
-                    if zeit is not None and (abruf := pruefen(zeit, eintraege)):
+            zeit, eintraege, danach = None, {}, None  # danach: der Eintrag direkt nach dem Abruf
+            zeilen = db.execute("SELECT quelle, zeit, ziel, ok FROM abruf_protokoll "
+                                "WHERE quelle IN ('mensamax', 'mensamax-buchen', 'mensamax-nachlesen') ORDER BY rowid DESC")
+            for quelle, z, ziel, ok in zeilen:
+                if zeit is not None and (quelle != "mensamax" or z != zeit):
+                    if abruf := pruefen(zeit, eintraege):
                         return abruf
-                    zeit, eintraege = z, {}
-                kind, _, woche = ziel.rpartition(" ")
-                eintraege.setdefault((kind, woche), bool(ok))
+                    zeit, eintraege, danach = None, {}, None
+                if quelle != "mensamax":
+                    danach = (quelle, z)
+                    continue
+                if zeit is None:
+                    zeit, zaehlt = z, danach is None or (danach[0] != "mensamax-buchen" and danach != ("mensamax-nachlesen", z))
+                if zaehlt:
+                    kind, _, woche = ziel.rpartition(" ")
+                    eintraege.setdefault((kind, woche), bool(ok))
             return pruefen(zeit, eintraege) if zeit is not None else None
 
     def aufraeumen(self, jetzt: datetime) -> int:

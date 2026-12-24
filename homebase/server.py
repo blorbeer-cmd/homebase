@@ -167,6 +167,7 @@ class Zustand(steuerung.Bestellsteuerung):
         # "MensaMax abrufen": läuft im Hintergrund (Browser, Sekunden bis Minuten); die Oberfläche fragt den Status ab.
         self.mensamax_sperre = threading.Lock()
         self._mensamax_abruf: dict = {"zustand": "leer"}  # laufender oder letzter Abruf
+        self._abruf_vor_nachlesen: dict = {"zustand": "leer"}  # der letzte Abruf, der kein Nachlesen offener Buchungen war
         self._mensamax_nr = 0
         self._mensamax_abbruch = threading.Event()
         self._letzter_mensamax: float | None = None  # zeit.monotonic() des letzten Starts
@@ -248,10 +249,11 @@ class Zustand(steuerung.Bestellsteuerung):
         return HTTPStatus.OK, {"ok": not probleme, "abgerufen": jetzt.isoformat(timespec="seconds"),
                                "kalender": len(meldungen), "probleme": len(probleme), "meldungen": meldungen}
 
-    def mensamax_abruf_starten(self, datum, anzahl=1, kind=None) -> tuple[HTTPStatus, dict]:
+    def mensamax_abruf_starten(self, datum, anzahl=1, kind=None, nachlesen=False) -> tuple[HTTPStatus, dict]:
         """Startet das Lesen von `anzahl` Wochen ab der Woche von `datum` (alle Kinder mit MensaMax-Konto, oder nur `kind`)
         im Hintergrund und gibt sofort den Status zurück. Nur im Lesebetrieb. Gleiche Sperre wie der Kommandozeilen-Abruf (abruf.allein), sie wird schon hier
-        belegt: Läuft ein anderer Abruf, gibt es sofort eine Meldung statt einer Wartezeit. Höchstens ein Abruf je Minute."""
+        belegt: Läuft ein anderer Abruf, gibt es sofort eine Meldung statt einer Wartezeit. Höchstens ein Abruf je Minute.
+        nachlesen: Lesen offener Buchungen; es zählt nicht als Abrufstand der Essen-Ansicht (essen_abrufstand)."""
         if not self.echt or self.speicher is None:
             return HTTPStatus.CONFLICT, {"fehler": "Abrufen ist nur im Lesebetrieb mit echten Daten möglich (HOMEBASE_QUELLEN=echt)."}
         try:
@@ -286,8 +288,10 @@ class Zustand(steuerung.Bestellsteuerung):
             self._letzter_mensamax = jetzt_zeit
             self._mensamax_nr += 1
             status = {"nr": self._mensamax_nr, "zustand": "laeuft", "woche": wochen[0].isoformat(),
-                      "wochen": [w.isoformat() for w in wochen], "kind": kind, "fortschritt": None, "abbruch": False,
+                      "wochen": [w.isoformat() for w in wochen], "kind": kind, "nachlesen": nachlesen, "fortschritt": None, "abbruch": False,
                       "gestartet": jetzt.isoformat(timespec="seconds"), "beendet": None, "ok": None, "text": None, "meldungen": []}
+            if not self._mensamax_abruf.get("nachlesen"):
+                self._abruf_vor_nachlesen = self._mensamax_abruf
             self._mensamax_abruf = status
             self._mensamax_abbruch = threading.Event()
             try:
@@ -310,8 +314,12 @@ class Zustand(steuerung.Bestellsteuerung):
         try:
             with stapel:  # gibt die Sperre am Ende frei
                 kanal = os.environ.get("HOMEBASE_BROWSER_KANAL", "msedge") or None
-                meldungen = abruf_modul.mensamax_abrufen(self.speicher, quellen, geheim, jetzt, kanal, wochen, kind=kind,
-                                                         fortschritt=fortschritt, abbruch=abbruch.is_set if abbruch else None)
+                try:
+                    meldungen = abruf_modul.mensamax_abrufen(self.speicher, quellen, geheim, jetzt, kanal, wochen, kind=kind,
+                                                             fortschritt=fortschritt, abbruch=abbruch.is_set if abbruch else None)
+                finally:
+                    if status["nachlesen"]:  # Vermerk für Speicher.letzter_mensamax_abruf
+                        self.speicher.protokollieren("mensamax-nachlesen", "offene Buchungen", True, None, jetzt)
             self.auffrischen()
             probleme = [m for m in meldungen if "Stand unbekannt" in m]
             kinder = 1 if kind else len(quellen.mensamax)
@@ -446,7 +454,7 @@ class Zustand(steuerung.Bestellsteuerung):
         if not wochen:
             return HTTPStatus.OK, {"offen": False, "text": "Es gibt nichts nachzulesen."}
         self._nachlesen_zeit = zeit.monotonic()
-        return self.mensamax_abruf_starten(wochen[0].isoformat(), (wochen[-1] - wochen[0]).days // 7 + 1)
+        return self.mensamax_abruf_starten(wochen[0].isoformat(), (wochen[-1] - wochen[0]).days // 7 + 1, nachlesen=True)
 
     # --- Automatisch bestellen (automatik.py, docs/mensamax-buchen.md Abschnitt 7) -------------------------------
     def automatik_ziel(self, ziel: date) -> str | None:
@@ -1044,8 +1052,13 @@ class Zustand(steuerung.Bestellsteuerung):
     def essen_abrufstand(self, jetzt: datetime) -> dict:
         """Abrufstand für die neue Essen-Ansicht: der letzte Abruf aus der App oder, wenn er jünger ist, der letzte gespeicherte.
         Den schreibt auch der Zeitplan-Dienst, und er bleibt nach einem Neustart (Entscheidung des Nutzers vom 24.12.2026).
+        Das Nachlesen offener Buchungen ist nur zu sehen, solange es läuft; danach gilt wieder der Stand davor.
         kurz: Kurzform mit den gelesenen Wochen, falls die Ansicht mehr Wochen zeigt."""
-        stand = self.mensamax_abruf_status()[1]
+        with self.mensamax_sperre:
+            stand = self._mensamax_abruf
+            if stand.get("nachlesen") and stand["zustand"] != "laeuft":
+                stand = self._abruf_vor_nachlesen
+            stand = dict(stand)
         gespeichert = None if stand.get("zustand") == "laeuft" else self.speicher.letzter_mensamax_abruf()
         if gespeichert and ("gestartet" not in stand or datetime.fromisoformat(gespeichert["zeit"]) > datetime.fromisoformat(stand["gestartet"])):
             stand = _gespeicherter_abrufstand(gespeichert, jetzt)

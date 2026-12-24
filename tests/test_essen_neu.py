@@ -98,6 +98,51 @@ class Abrufstand(EssenNeu):
         abruf.mensamax_abrufen(self.zustand.speicher, None, self.ablage, jetzt - timedelta(minutes=10), None, kind="anna")
         self.assertEqual(self.abrufstand()["kurz"], "Stand 06:00 (KW 49–52)")
 
+    def test_bestellung_fuer_alle_kinder_in_beiden_wochen_aendert_den_stand_nicht(self):
+        # Die Bestellung speichert die gelesenen Wochen wie ein Abruf: hier beide Kinder in laufender und nächster Woche (Review PR #80).
+        self.abrufen(self.zustand.jetzt() - timedelta(hours=1), [MO + timedelta(weeks=w) for w in range(4)])
+        self.zustand.auffrischen()
+        status, antwort = self.senden(*[(kind, tag) for kind in ("anna", "ben") for tag in (FREITAG, MONTAG)])
+        self.assertEqual((status, len(self.anbieter.gesendet)), (201, 4), antwort)
+        self.assertEqual(self.abrufstand()["kurz"], "Stand 06:00 (KW 49–52)")
+        self.zustand.jetzt_fest = self.zustand.jetzt() + timedelta(hours=7)  # der nächste geplante Abruf zählt wieder
+        self.abrufen(self.zustand.jetzt())
+        self.assertEqual(self.abrufstand()["kurz"], "Stand 14:00 (KW 49–50)")
+
+    def nachlesen(self):
+        """Offene Buchungen beider Kinder in laufender und nächster Woche nachlesen: umfasst so viel wie ein geplanter Abruf."""
+        speicher, jetzt = self.zustand.speicher, self.zustand.jetzt()
+        if not speicher.buchungen(nur_offen=True):
+            paare = [(kind, tag.isoformat(), 380) for kind in ("anna", "ben") for tag in (FREITAG, MONTAG)]
+            speicher.buchung_planen("offen-0001", "bestellen", paare, jetzt, speicher.mensamax_kennzeichen())
+            for kind, tag, _ in paare:
+                speicher.buchung_senden("offen-0001", kind, tag, jetzt)
+        self.zustand._letzter_mensamax = None  # die Pause zwischen zwei Abrufen ist hier nicht das Thema
+        status, antwort = self.zustand.buchungen_nachlesen()
+        self.assertEqual((status, antwort["wochen"]), (202, ["2026-11-30", "2026-12-07"]), antwort)
+        return self.abwarten()
+
+    def test_nachlesen_offener_buchungen_aendert_den_stand_nicht(self):
+        self.zustand._nachlesen_zeit = float("inf")  # kein Nachlesen von selbst: hier stößt es der Test an
+        self.abrufen(self.zustand.jetzt() - timedelta(hours=1), [MO + timedelta(weeks=w) for w in range(4)])
+        self.anbieter.lesen_fehler = "MensaMax nicht erreichbar."
+        self.assertEqual(self.nachlesen()["zustand"], "fehler")
+        self.assertEqual(self.abrufstand()["kurz"], "Stand 06:00 (KW 49–52)")
+        self.anbieter.lesen_fehler = None
+        self.assertEqual(self.nachlesen()["zustand"], "fertig")
+        self.assertEqual(self.abrufstand()["kurz"], "Stand 06:00 (KW 49–52)")
+        self.assertEqual(self.zustand.speicher.letzter_mensamax_abruf()["wochen"][-1], "2026-12-21")  # auch nach einem Neustart
+
+    def test_nachlesen_verdraengt_den_abruf_aus_der_app_nicht(self):
+        self.zustand._nachlesen_zeit = float("inf")
+        self.assertEqual(self.api("POST", "/api/quellen/mensamax/abrufen", {"woche": MO.isoformat(), "anzahl": 3})[0], 202)
+        self.abwarten()
+        for _ in range(2):  # auch wiederholtes Nachlesen
+            self.zustand.jetzt_fest = self.zustand.jetzt() + timedelta(minutes=5)
+            self.anbieter.lesen_fehler = "MensaMax nicht erreichbar."
+            self.nachlesen()
+            self.assertEqual(self.abrufstand()["kurz"], "Stand 07:00 (KW 49–51)")
+
     def test_neuerer_abruf_aus_der_app_gewinnt_und_umgekehrt(self):
         self.abrufen(self.zustand.jetzt() - timedelta(hours=1))
         self.assertEqual(self.api("POST", "/api/quellen/mensamax/abrufen", {"woche": MO.isoformat()})[0], 202)
