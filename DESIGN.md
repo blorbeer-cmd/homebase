@@ -126,6 +126,10 @@ vom 23.12.2026). Gestaltet wird sie in LunchLoop. Für homebase gilt zusätzlich
 - Vor jedem Kind steht ein Kreis in seiner Farbe, auf Wunsch mit Foto. Eltern stellen beides unter Profil → Familie beim Kind ein; ohne eigene Wahl
   gilt eine Farbe nach der Reihenfolge der Kinder. Das Foto wird im Browser zugeschnitten. Auch das Küchentablet zeigt es, ändern kann es dort niemand
   (Entscheidung des Nutzers vom 23.12.2026). Der Name steht immer daneben oder am Knopf.
+- Der kurze Text „Noch nicht abgerufen.“ steht am Handy wie „Stand 06:56“ in der Kopfzeile, nicht darunter (Rückmeldung des Nutzers vom 24.12.2026).
+- Der Abrufstand zählt auch die automatischen Abrufe um 6 und 14 Uhr und bleibt nach einem Neustart erhalten (Entscheidung des Nutzers vom 24.12.2026).
+  Zeigt die Ansicht mehr Wochen, als gelesen wurden, nennt die Kurzform die gelesenen: „Stand 14:00 (KW 52–53)“. Bestellen, Abbestellen und das
+  Nachlesen offener Buchungen ändern ihn nicht; ein laufendes Nachlesen zeigt „Wird gelesen …“. War ein automatischer Abruf unvollständig, steht das ausgeschrieben da.
 - Keine Menüwahl. Planhinweise stehen als kurzer Text in den aufgeklappten Einzelheiten der Woche, ohne Grund und für alle Rollen gleich.
 - Kommt man aus dem Essensfenster, steht oben „‹ Zurück zu Heute“, „zum Tag“ oder „zur Woche“, am Handy als Pfeil links
   neben „Essen“. Die Woche ist

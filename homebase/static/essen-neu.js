@@ -2,6 +2,7 @@
    Übersetzung der API-Pfade, der Stand für die Kopfzeile, Rücksprünge und die Vorauswahl nach einer Ausnahme. Wochenliste, Auswahl, Vorschau und Ergebnis
    gehören der gemeinsamen Oberfläche und werden in LunchLoop geändert (docs/bestellkern-abgleich.md). Entschieden wird immer auf dem Server. */
 import { $, ansicht, ansichtAbgleichen, ansichtAufgebaut, datumKurz, einrichten, el, fensterOeffnen, statusUebernehmen, zustand } from "./bestellung/index.js";
+import { abrufText } from "./bestellung/abruf.js";
 import { KUERZEL_TAG } from "./bestellung/grund.js";
 import { waehlbar } from "./bestellung/tage.js";
 import { grundspanne } from "./bestellung/zeitraum.js";
@@ -146,6 +147,19 @@ function nurAnzeigen() {
   for (const knopf of document.querySelectorAll("#essen-neu.nur-lesen .quadrate > button.wochenwahl")) knopf.replaceWith(...knopf.childNodes);
 }
 
+/* „Noch nicht abgerufen.“ ist so kurz wie „Stand 06:56“ und steht am Handy an derselben Stelle in der Kopfzeile (essen-neu.css). Zeigt die Ansicht mehr
+   Wochen, als der Abruf gelesen hat (der automatische liest zwei), nennt die Kurzform vom Server diese Wochen; Antippen zeigt den ganzen Text. Fehler
+   behalten ihre eigene Zeile. Auch die Kopfzeile baut die gemeinsame Oberfläche selbst neu auf (MutationObserver in zeigen). */
+function standEinordnen() {
+  const stand = $("#abrufstand"), kurz = $("#stand-kurz"), abruf = zustand.status?.abruf;
+  if (!stand || !kurz) return;
+  stand.classList.toggle("in-kopfzeile", stand.textContent === abrufText(null));
+  if (kurz.hidden && abruf?.kurz && stand.textContent === abruf.text) {
+    kurz.textContent = abruf.kurz;
+    kurz.hidden = false;
+  }
+}
+
 function bannerZeigen(status) {
   const texte = [];
   if (status.seitencheck) texte.push(`MensaMax hat seine Seite geändert. Bestellen und Automatik sind pausiert: ${status.seitencheck.text}`);
@@ -234,7 +248,7 @@ export async function zeigen(inhalt, { datum, kind, zurueck, vorhaben }) {
     inhalt.replaceChildren(homebase.reiter(), el("div", { klasse: "essen-neu-kopf" }),
       el("p", { klasse: "small muted", id: "essen-neu-lesen", hidden: true }, "homebase liest MensaMax hier nur. Bestellen und Abbestellen sind auf dem Server ausgeschaltet."),
       el("div", { klasse: "bestellung", id: "essen-neu" }, el("p", { klasse: "state", role: "status" }, "Lädt …")));
-    new MutationObserver(() => { nurAnzeigen(); pruefungZeigen(); }).observe($("#essen-neu"), { childList: true, subtree: true });
+    new MutationObserver(() => { nurAnzeigen(); standEinordnen(); pruefungZeigen(); }).observe($("#essen-neu"), { childList: true, subtree: true });
     window.scrollTo(0, 0);
   }
   $("#essen-neu").inert = false;  // eine überholte Vorauswahl (vorhabenAnwenden) sperrt nichts mehr

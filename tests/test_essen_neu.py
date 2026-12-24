@@ -16,8 +16,9 @@ import unittest
 import urllib.request
 import zlib
 from datetime import date, timedelta
+from unittest.mock import patch
 
-from homebase import server
+from homebase import abruf, server
 
 from . import test_api
 from .hilfen import ansicht_oeffnen, ausnahme_kinder_waehlen, ausnahme_tage_waehlen, HANDY_TIPP
@@ -44,6 +45,124 @@ class EssenNeu(KernServer):
         self.zustand.speicher.ausnahme_anlegen(ausnahme, f"ausnahme-{len(self.zustand.speicher.daten()['ausnahmen'])}", self.zustand.jetzt())
         self.zustand.auffrischen()
         self.zustand.daten_neu_laden()
+
+
+    def abrufen(self, zeit, wochen=None):
+        """Wie der Zeitplan-Dienst (ohne wochen: laufende und nächste Woche) oder, mit Wochen, wie ein Abruf vor einem Neustart."""
+        return abruf.mensamax_abrufen(self.zustand.speicher, None, self.ablage, zeit, None, wochen)
+
+    def abrufstand(self):
+        return self.api("GET", "/api/essen/status")[1]["abruf"]
+
+
+class Abrufstand(EssenNeu):
+    """Entscheidung des Nutzers vom 24.12.2026: Der Stand in Essen zählt auch die automatischen Abrufe."""
+
+    def test_geplanter_abruf_zaehlt_und_bleibt_nach_neustart(self):
+        self.assertEqual(self.abrufstand(), {"zustand": "leer"})
+        self.abrufen(self.zustand.jetzt() - timedelta(hours=1))
+        stand = self.abrufstand()
+        self.assertEqual((stand["zustand"], stand["wochen"], stand["kurz"]), ("fertig", ["2026-11-30", "2026-12-07"], "Stand 06:00 (KW 49–50)"))
+        self.assertEqual(stand["text"], "MensaMax um 06:00 Uhr abgerufen für 2 Wochen ab 30.11.2026 (Kinder: 2).")
+        self.zustand.jetzt_fest = self.zustand.jetzt() + timedelta(days=1)  # am nächsten Tag steht das Datum dabei
+        stand = self.abrufstand()
+        self.assertEqual(stand["kurz"], "Stand 03.12., 06:00 (KW 49–50)")
+        self.assertIn("am 03.12., 06:00 Uhr", stand["text"])
+
+    def test_fehler_eines_kindes_ist_kein_stand(self):
+        lesen = self.anbieter.lesen
+
+        def ben_fehlt(*args, **kwargs):
+            ergebnis = lesen(*args, **kwargs)
+            ergebnis["ben"]["wochen"][MO] = "MensaMax nicht erreichbar."
+            return ergebnis
+        with patch("homebase.quellen.mensamax.lesen", ben_fehlt):
+            self.abrufen(self.zustand.jetzt() - timedelta(hours=1))
+        stand = self.abrufstand()
+        self.assertEqual((stand["zustand"], stand["text"]), ("fehler", "Abruf um 06:00 Uhr für 2 Wochen ab 30.11.2026 mit Problemen: 1 von 4 Kind-Wochen unvollständig (Stand unbekannt)."))
+        self.assertNotIn("kurz", stand)
+        self.abrufen(self.zustand.jetzt() - timedelta(minutes=30))  # der nächste Abruf gelingt wieder
+        self.assertEqual(self.abrufstand()["kurz"], "Stand 06:30 (KW 49–50)")
+
+    def test_einzelne_wochen_und_kinder_ersetzen_den_stand_nicht(self):
+        # Nachlesen nach einer Bestellung und die Automatik lesen nur einzelne Wochen; der Stand gälte sonst für zu wenig.
+        jetzt = self.zustand.jetzt()
+        self.abrufen(jetzt - timedelta(hours=1), [MO + timedelta(weeks=w) for w in range(4)])
+        self.abrufen(jetzt - timedelta(minutes=20), [MO + timedelta(weeks=1)])
+        abruf.mensamax_abrufen(self.zustand.speicher, None, self.ablage, jetzt - timedelta(minutes=10), None, kind="anna")
+        self.assertEqual(self.abrufstand()["kurz"], "Stand 06:00 (KW 49–52)")
+
+    def test_bestellung_fuer_alle_kinder_in_beiden_wochen_aendert_den_stand_nicht(self):
+        # Die Bestellung speichert die gelesenen Wochen wie ein Abruf: hier beide Kinder in laufender und nächster Woche (Review PR #80).
+        self.abrufen(self.zustand.jetzt() - timedelta(hours=1), [MO + timedelta(weeks=w) for w in range(4)])
+        self.zustand.auffrischen()
+        status, antwort = self.senden(*[(kind, tag) for kind in ("anna", "ben") for tag in (FREITAG, MONTAG)])
+        self.assertEqual((status, len(self.anbieter.gesendet)), (201, 4), antwort)
+        self.assertEqual(self.abrufstand()["kurz"], "Stand 06:00 (KW 49–52)")
+        self.zustand.jetzt_fest = self.zustand.jetzt() + timedelta(hours=7)  # der nächste geplante Abruf zählt wieder
+        self.abrufen(self.zustand.jetzt())
+        self.assertEqual(self.abrufstand()["kurz"], "Stand 14:00 (KW 49–50)")
+
+    def nachlesen(self):
+        """Offene Buchungen beider Kinder in laufender und nächster Woche nachlesen: umfasst so viel wie ein geplanter Abruf."""
+        speicher, jetzt = self.zustand.speicher, self.zustand.jetzt()
+        if not speicher.buchungen(nur_offen=True):
+            paare = [(kind, tag.isoformat(), 380) for kind in ("anna", "ben") for tag in (FREITAG, MONTAG)]
+            speicher.buchung_planen("offen-0001", "bestellen", paare, jetzt, speicher.mensamax_kennzeichen())
+            for kind, tag, _ in paare:
+                speicher.buchung_senden("offen-0001", kind, tag, jetzt)
+        self.zustand._letzter_mensamax = None  # die Pause zwischen zwei Abrufen ist hier nicht das Thema
+        status, antwort = self.zustand.buchungen_nachlesen()
+        self.assertEqual((status, antwort["wochen"]), (202, ["2026-11-30", "2026-12-07"]), antwort)
+        return self.abwarten()
+
+    def test_nachlesen_offener_buchungen_aendert_den_stand_nicht(self):
+        self.zustand._nachlesen_zeit = float("inf")  # kein Nachlesen von selbst: hier stößt es der Test an
+        self.abrufen(self.zustand.jetzt() - timedelta(hours=1), [MO + timedelta(weeks=w) for w in range(4)])
+        self.anbieter.lesen_fehler = "MensaMax nicht erreichbar."
+        self.assertEqual(self.nachlesen()["zustand"], "fehler")
+        self.assertEqual(self.abrufstand()["kurz"], "Stand 06:00 (KW 49–52)")
+        self.anbieter.lesen_fehler = None
+        self.assertEqual(self.nachlesen()["zustand"], "fertig")
+        self.assertEqual(self.abrufstand()["kurz"], "Stand 06:00 (KW 49–52)")
+        self.assertEqual(self.zustand.speicher.letzter_mensamax_abruf()["wochen"][-1], "2026-12-21")  # auch nach einem Neustart
+
+    def test_nachlesen_verdraengt_den_abruf_aus_der_app_nicht(self):
+        self.zustand._nachlesen_zeit = float("inf")
+        self.assertEqual(self.api("POST", "/api/quellen/mensamax/abrufen", {"woche": MO.isoformat(), "anzahl": 3})[0], 202)
+        self.abwarten()
+        for _ in range(2):  # auch wiederholtes Nachlesen
+            self.zustand.jetzt_fest = self.zustand.jetzt() + timedelta(minutes=5)
+            self.anbieter.lesen_fehler = "MensaMax nicht erreichbar."
+            self.nachlesen()
+            self.assertEqual(self.abrufstand()["kurz"], "Stand 07:00 (KW 49–51)")
+
+    def test_neuerer_abruf_aus_der_app_gewinnt_und_umgekehrt(self):
+        self.abrufen(self.zustand.jetzt() - timedelta(hours=1))
+        self.assertEqual(self.api("POST", "/api/quellen/mensamax/abrufen", {"woche": MO.isoformat()})[0], 202)
+        self.abwarten()
+        self.assertEqual(self.abrufstand()["kurz"], "Stand 07:00 (KW 49)")
+        self.zustand.jetzt_fest = self.zustand.jetzt() + timedelta(hours=7)
+        self.abrufen(self.zustand.jetzt())
+        self.assertEqual(self.abrufstand()["kurz"], "Stand 14:00 (KW 49–50)")
+
+    def test_abruf_eines_frueheren_kontos_zaehlt_nicht(self):
+        self.abrufen(self.zustand.jetzt() - timedelta(hours=1))
+        with patch.object(self.zustand.speicher, "mensamax_kennzeichen", lambda: {**self.konten, "ben": "anderes-konto"}):
+            self.assertIsNone(self.zustand.speicher.letzter_mensamax_abruf())
+        self.assertIsNotNone(self.zustand.speicher.letzter_mensamax_abruf())
+
+    def test_abruf_aus_der_app_vor_einem_kontowechsel_zaehlt_nicht(self):
+        speicher = self.zustand.speicher
+        for kind, wechsel, stand in ((None, "ben", "leer"), ("anna", "ben", "fertig"), ("anna", "anna", "leer")):
+            with self.subTest(kind=kind, wechsel=wechsel):
+                self.zustand._letzter_mensamax = None  # ohne die Pause zwischen zwei Abrufen
+                angaben = {"woche": MO.isoformat(), "anzahl": 2, **({"kind": kind} if kind else {})}
+                self.assertEqual(self.api("POST", "/api/quellen/mensamax/abrufen", angaben)[0], 202)
+                self.abwarten()
+                self.assertEqual(self.abrufstand()["zustand"], "fertig")
+                with patch.object(speicher, "mensamax_kennzeichen", lambda: {**self.konten, wechsel: "anderes-konto"}):
+                    self.assertEqual(self.abrufstand()["zustand"], stand)
 
 
 class Grenzen(EssenNeu):
@@ -312,6 +431,51 @@ class OberflaecheEssenNeu(EssenNeu):
                 seite.get_by_role("link", name=zurueck).click()
                 seite.wait_for_function("(ziel) => document.getElementById('inhalt').dataset.route === ziel", arg=ziel)
                 seite.wait_for_function("(oben) => Math.abs(window.scrollY - oben) <= 2", arg=oben)
+
+    def test_noch_nicht_abgerufen_steht_am_handy_in_der_kopfzeile(self):
+        # Rückmeldung des Nutzers vom 24.12.2026: Der kurze Text stand als eigene Zeile unter „Essen“. Lange Texte (Fehler) bleiben darunter.
+        lage = """() => { const r = (e) => document.querySelector(e).getBoundingClientRect(), [k, h, s, a] = [".seitenkopf", ".seitenkopf h1", "#abrufstand", "#abrufen"].map((e) => r(`#essen-neu ${e}`));
+          const titel = document.createRange(); titel.selectNodeContents(document.querySelector("#essen-neu .seitenkopf h1"));
+          return { einzeilig: k.height <= h.height + 1.5 && titel.getClientRects().length === 1, daneben: s.left >= h.left && s.right <= a.left && s.top >= h.top && s.bottom <= h.bottom, darunter: s.top >= h.bottom,
+            passt: document.documentElement.scrollWidth <= innerWidth }; }"""
+        melden = """async (abruf) => { const { abrufstandZeigen } = await import("/bestellung/abruf.js"); abrufstandZeigen(abruf); }"""
+        for breite in (320, 390):
+            for ziel in ("#/organisieren/essen", f"#/organisieren/essen/{DONNERSTAG}?zurueck=tag&kind=anna"):
+                with self.subTest(breite=breite, ziel=ziel):
+                    seite = self.seite((breite, 800), person="mama")
+                    ansicht_oeffnen(seite, ziel)
+                    seite.locator("#abrufstand").get_by_text("Noch nicht abgerufen.").wait_for()
+                    in_der_zeile = {"einzeilig": True, "daneben": True, "darunter": False, "passt": True}
+                    self.assertEqual(seite.evaluate(lage), in_der_zeile)
+                    seite.evaluate(melden, {"zustand": "fehler", "text": "MensaMax ist gerade nicht erreichbar. Bitte später noch einmal versuchen."})
+                    self.assertEqual(seite.evaluate(lage), {"einzeilig": False, "daneben": False, "darunter": True, "passt": True})
+                    seite.evaluate(melden, None)
+                    self.assertEqual(seite.evaluate(lage), in_der_zeile)
+
+    def test_automatischer_abruf_steht_am_handy_kurz_in_der_kopfzeile(self):
+        # Entscheidung des Nutzers vom 24.12.2026. Der automatische Abruf liest zwei Wochen, die Liste zeigt vier: Die Kurzform nennt die gelesenen.
+        jetzt = self.zustand.jetzt()
+        self.abrufen(jetzt - timedelta(hours=1))
+        for breite in (320, 390):
+            for ziel in ("#/organisieren/essen", f"#/organisieren/essen/{DONNERSTAG}?zurueck=tag&kind=anna"):
+                with self.subTest(breite=breite, ziel=ziel):
+                    self.zustand.jetzt_fest = jetzt
+                    seite = self.seite((breite, 800), person="mama")
+                    ansicht_oeffnen(seite, ziel)
+                    kurz, kopf, titel = seite.locator("#stand-kurz"), seite.locator("#essen-neu .seitenkopf"), seite.locator("#essen-neu .seitenkopf h1")
+                    kurz.get_by_text("Stand 06:00 (KW 49–50)").wait_for()
+                    einzeilig = lambda: kopf.bounding_box()["height"] <= titel.bounding_box()["height"] + 1.5  # noqa: E731
+                    self.assertTrue(einzeilig())
+                    kurz.click()
+                    self.assertEqual(kurz.get_attribute("aria-expanded"), "true")
+                    self.assertFalse(einzeilig())  # der ganze Text steht darunter
+                    kurz.click()
+                    # Nach dem nächsten Abgleich und an einem anderen Tag gilt dasselbe, mit Datum.
+                    self.zustand.jetzt_fest = jetzt + timedelta(days=1)
+                    seite.evaluate("async () => { await (await import('/essen-neu.js')).abgleichen(); }")
+                    kurz.get_by_text("Stand 03.12., 06:00 (KW 49–50)").wait_for()
+                    self.assertTrue(einzeilig())
+                    self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= innerWidth"))
 
     def test_nach_krank_wird_die_abbestellung_nur_vorbereitet(self):
         self.anbieter.bestellt = {("anna", MONTAG), ("anna", DIENSTAG), ("ben", MONTAG)}
