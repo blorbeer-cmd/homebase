@@ -43,7 +43,7 @@ COOKIE = "homebase_sitzung"
 SITZUNGSDAUER = {ELTERN: 12 * 3600, FAMILIE: 90 * 24 * 3600}
 MAX_KOERPER = 16384
 MAX_ESSEN = 200  # Tage je Bestellung (Bestellkern)
-MAX_ESSEN_WOCHEN = 12  # Zeitraum der neuen Essen-Ansicht
+MAX_ESSEN_WOCHEN = 12  # Zeitraum der Essen-Ansicht
 # Bis zu 200 Tage mit Kind, Datum, Preis und Kontozuordnung; beim kombinierten Auftrag zusätzlich je Teil. Grenze wie in LunchLoop.
 MAX_KOERPER_ESSEN = 384 * 1024
 MAX_KOERPER_ZEICHEN = 48 * 1024  # ein kleines Foto (kinderzeichen.MAX_FOTO) als Text
@@ -87,8 +87,7 @@ class Zustand(steuerung.Bestellsteuerung):
                  datenordner: Path | str | None = None, iterationen: int = zugang.ITERATIONEN,
                  basis_roh: dict | None = None, echt: bool = False, geheim_fabrik=geheim_modul.standard,
                  google_urls: dict | None = None, personen_codes: dict[str, str] | None = None,
-                 buchen: bool = False, buchen_fn=None, access=None, proxys=(), server_betrieb: bool = False,
-                 essen_neu: bool = False):
+                 buchen: bool = False, buchen_fn=None, access=None, proxys=(), server_betrieb: bool = False):
         for rolle, code in codes.items():
             if rolle not in ansicht.ROLLEN or not isinstance(code, str) or not MIN_CODE_LAENGE <= len(code) <= MAX_CODE_LAENGE:
                 raise ValueError(f"Zugangscode für '{rolle}' muss {MIN_CODE_LAENGE} bis {MAX_CODE_LAENGE} Zeichen haben")
@@ -104,9 +103,6 @@ class Zustand(steuerung.Bestellsteuerung):
         if buchen and not echt:
             raise ValueError("Buchen (HOMEBASE_BUCHEN=ein) gibt es nur im Lesebetrieb mit echten Daten (HOMEBASE_QUELLEN=echt)")
         self.buchen = buchen
-        # Neue Essen-Ansicht (HOMEBASE_ESSEN_NEU=ein, Paket 5), standardmäßig aus. Sie bestellt über den Bestellkern und gibt es deshalb nur
-        # mit echten Daten; der Beispielbetrieb behält die bisherige Ansicht. Rechte und Buchen ändert der Schalter nicht.
-        self.essen_neu = bool(essen_neu and echt)
         # Fernzugang über Cloudflare Access (ADR 0007): Prüfer für den externen Eingang, sonst None. Echte Daten über den
         # Fernzugang kommen erst mit dem Serverbetrieb (Schritt 6); bis dahin nur Beispieldaten.
         if access is not None and echt and not server_betrieb:
@@ -946,7 +942,7 @@ class Zustand(steuerung.Bestellsteuerung):
         return self._rolle(self.konto(token))
 
     def sitzungsinfo(self, konto: str) -> dict:
-        info = {"rolle": self._rolle(konto), "lesebetrieb": self.echt, "buchen": self.buchen, "essen_neu": self.essen_neu}
+        info = {"rolle": self._rolle(konto), "lesebetrieb": self.echt, "buchen": self.buchen}
         person = self.person(konto)
         if person is not None:
             info["person"] = {"id": person, "name": self.daten["personen"][person]["name"]}
@@ -1014,7 +1010,7 @@ class Zustand(steuerung.Bestellsteuerung):
         return {(b["kind"], b["datum"]) for b in self.speicher.buchungen(nur_offen=True) if b["anfrage_id"] not in laufend}
 
     def essen_uebersicht(self, von: date, wochen: int) -> dict:
-        """Stand aller Kinder für die neue Essen-Ansicht (ansicht.essen_uebersicht). Liest nur gespeicherte Abrufe, nie bei MensaMax."""
+        """Stand aller Kinder für die Essen-Ansicht (ansicht.essen_uebersicht). Liest nur gespeicherte Abrufe, nie bei MensaMax."""
         with self.speicher.eine_transaktion():  # ein Stand: erst die offenen Aufträge, dann Essensdaten, Plan und Konten
             offen = self.laufende_paare()  # ein Auftrag, der danach endet, hat seine Daten schon gespeichert und wird mitgelesen
             daten = self.speicher.daten()
@@ -1034,7 +1030,7 @@ class Zustand(steuerung.Bestellsteuerung):
                 for kind, z in self.speicher.kinderzeichen().items()}
 
     def essen_status(self) -> dict:
-        """Kopfdaten der neuen Essen-Ansicht: Uhrzeit des Servers, Grenzen, laufender Abruf, noch nicht gezeigte Ausgänge und Störungen."""
+        """Kopfdaten der Essen-Ansicht: Uhrzeit des Servers, Grenzen, laufender Abruf, noch nicht gezeigte Ausgänge und Störungen."""
         jetzt = self.jetzt()
         letzter = ansicht.tag_montag(regeln.lokal(jetzt).date()) + timedelta(weeks=abruf_modul.MENSAMAX_MAX_WOCHEN_VORAUS)
         return {"jetzt": regeln.lokal(jetzt).isoformat(timespec="seconds"), "max_essen": MAX_ESSEN, "abrufbar_bis": letzter.isoformat(),
@@ -1115,7 +1111,7 @@ def einstellungen_pruefen(alt: Einstellungen, eingabe) -> Einstellungen:
 ABRUF_PAUSE = 60  # Sekunden zwischen zwei Abrufen per Knopf
 GOOGLE_EINFUEGEN_FRIST = 900  # Sekunden für Zustimmung und Einfügen der Rückleitung in der App (Server ohne Browser)
 LOKALE_ADRESSEN = ("127.0.0.1", "localhost")  # der Webserver bindet nur IPv4; "::1" ginge nicht
-NUR_ECHT = "Die neue Essen-Ansicht gibt es nur im Lesebetrieb mit echten Daten (HOMEBASE_QUELLEN=echt)."
+NUR_ECHT = "Die Essen-Ansicht gibt es nur im Lesebetrieb mit echten Daten (HOMEBASE_QUELLEN=echt)."
 NUR_LESEN = ("Lesebetrieb mit echten Daten: Bestellen, Abbestellen und Umplanen sind hier gesperrt. "
              "Bitte direkt in MensaMax bzw. im Kalender ändern.")
 AUTO_KENNUNG = "Kennungen, die mit „auto-“ beginnen, sind dem automatischen Bestellen vorbehalten."
@@ -1808,8 +1804,7 @@ class Anfrage(BaseHTTPRequestHandler):
             # Die Kontozuordnung braucht nur der Durchgang mit ungelesenen Tagen („lesen“), wie die Vorschau
             status, ergebnis = z.bestellen(z.bestell_konten(eingabe) if isinstance(eingabe, dict) and eingabe.get("lesen") else eingabe)
             z.daten_neu_laden()
-            if z.essen_neu:  # nur die neue Ansicht zeigt gemerkte Ausgänge
-                z.abschluss_merken(eingabe.get("anfrage_id") if isinstance(eingabe, dict) else None, status, ergebnis)
+            z.abschluss_merken(eingabe.get("anfrage_id") if isinstance(eingabe, dict) else None, status, ergebnis)
             return self._json(status, ergebnis)
         try:
             anfrage_id = eingabe.get("anfrage_id") if isinstance(eingabe, dict) else None
@@ -1851,12 +1846,11 @@ class Anfrage(BaseHTTPRequestHandler):
             return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
         status, ergebnis = z.beides(eingabe)
         z.daten_neu_laden()
-        if z.essen_neu:
-            z.abschluss_merken(eingabe.get("anfrage_id") if isinstance(eingabe, dict) else None, status, ergebnis)
+        z.abschluss_merken(eingabe.get("anfrage_id") if isinstance(eingabe, dict) else None, status, ergebnis)
         return self._json(status, ergebnis)
 
     def _abschluss_quittieren(self):
-        """Die neue Essen-Ansicht hat einen Ausgang gezeigt, der nichts gesendet hat; er erscheint danach nicht noch einmal."""
+        """Die Essen-Ansicht hat einen Ausgang gezeigt, der nichts gesendet hat; er erscheint danach nicht noch einmal."""
         z = self.zustand
         if not z.echt or z.speicher is None:
             return self._fehler(HTTPStatus.CONFLICT, NUR_ECHT)
@@ -2700,8 +2694,8 @@ class Anfrage(BaseHTTPRequestHandler):
             if pfad == "/api/essen/status":
                 if not z.echt or z.speicher is None:
                     return self._fehler(HTTPStatus.CONFLICT, NUR_ECHT)
-                # Zugang und Schalter gehen mit: Die Seite merkt so einen Wechsel der Anmeldung in einem anderen Tab oder einen Neustart.
-                return self._json(HTTPStatus.OK, {**z.essen_status(), "rolle": rolle, "person": z.person(konto), "essen_neu": z.essen_neu})
+                # Der Zugang geht mit: Die Seite merkt so einen Wechsel der Anmeldung in einem anderen Tab.
+                return self._json(HTTPStatus.OK, {**z.essen_status(), "rolle": rolle, "person": z.person(konto)})
             if pfad == "/api/essen/auftrag":
                 return self._auftrag_status(abfrage)
             if pfad == "/api/persoenliche-aenderungen":
@@ -2725,7 +2719,6 @@ class Anfrage(BaseHTTPRequestHandler):
                 antwort["beispieldaten"] = not z.echt
                 antwort["lesebetrieb"] = z.echt
                 antwort["buchen"] = z.buchen
-                antwort["essen_neu"] = z.essen_neu
                 # Automatisch bestellen wirkt (Datenstand-Menü nennt es neben den Buchungen von Hand)
                 antwort["automatik"] = bool(z.echt and z.buchen and z.speicher is not None and z.automatik.ein)
                 return self._json(HTTPStatus.OK, ansicht.essen_in_bearbeitung(antwort, laufend, unklar))
@@ -2878,10 +2871,6 @@ def main() -> int:
         print("homebase startet nicht: HOMEBASE_BUCHEN=ein gilt nur zusammen mit HOMEBASE_QUELLEN=echt. In den Beispieldaten "
               "bestellt homebase im Simulator.", file=sys.stderr)
         return 2
-    essen_neu_wert = os.environ.get("HOMEBASE_ESSEN_NEU", "").strip().lower()
-    if essen_neu_wert not in ("", "aus", "ein"):
-        print("homebase startet nicht: HOMEBASE_ESSEN_NEU muss 'ein' oder 'aus' sein (ohne Angabe: aus).", file=sys.stderr)
-        return 2
     port = int(os.environ.get("HOMEBASE_PORT", "8080"))
     try:
         proxys = proxys_lesen(os.environ.get("HOMEBASE_PROXY", ""))
@@ -2906,8 +2895,7 @@ def main() -> int:
                 raise zugang.ZugangFehler("HOMEBASE_CODE_PERSONEN muss ein JSON-Objekt mit persönlichen Codes sein") from None
         zustand = Zustand(daten, codes, jetzt_fest, os.environ.get("HOMEBASE_DATENORDNER") or None,
                          basis_roh=basis_roh, echt=echt, personen_codes=personen_codes,
-                         buchen=buchen_wert == "ein", access=pruefer, proxys=proxys, server_betrieb=server_betrieb,
-                         essen_neu=essen_neu_wert == "ein")
+                         buchen=buchen_wert == "ein", access=pruefer, proxys=proxys, server_betrieb=server_betrieb)
     except (zugang.ZugangFehler, daten_modul.DatenFehler, sqlite3.Error) as fehler:
         print(f"homebase startet nicht: {fehler}", file=sys.stderr)
         return 2

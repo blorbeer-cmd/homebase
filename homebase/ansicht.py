@@ -675,7 +675,7 @@ def plan_haken(daten: dict):
 
 
 def planhinweis(daten: dict, kind: str, tag_: date) -> str | None:
-    """Kurzer Hinweis aus dem Familienplan für die neue Essen-Ansicht (Feld „planhinweis“): Schließtag, krank, isst nicht mit, Betreuung
+    """Kurzer Hinweis aus dem Familienplan für die Essen-Ansicht (Feld „planhinweis“): Schließtag, krank, isst nicht mit, Betreuung
     entfällt, Betreuungszeit prüfen, Bringen oder Abholung klären. Nur, wo der Tag vom Wochenrhythmus abweicht oder etwas zu klären ist.
     Der Text ist für jede Rolle gleich und nennt nie einen Grund: Notizen zu Krankheit, Termine und Gründe der Erwachsenen gehören nicht in
     die gemeinsame Bestellansicht (docs/gemeinsamer-bestellprozess.md), auch nicht für Eltern."""

@@ -22,7 +22,7 @@ from homebase import abruf, ansicht, daten, einrichten, geheim, regeln, server, 
 from homebase.quellen import google_kalender, konfiguration, mensamax
 
 from . import test_api
-from .hilfen import roh_mit
+from .hilfen import ansicht_oeffnen, roh_mit
 
 JETZT = datetime(2026, 12, 3, 7, 0, tzinfo=regeln.ZEITZONE)  # Donnerstag
 VON, BIS = date(2026, 11, 30), date(2026, 12, 13)
@@ -1269,10 +1269,11 @@ class LesebetriebImBrowser(unittest.TestCase):
                 seite.goto(f"http://127.0.0.1:{web.server_address[1]}/#/organisieren/essen")
                 seite.get_by_label("Zugangscode").fill(test_api.CODES[test_api.ELTERN])
                 seite.get_by_role("button", name="Anmelden").click()
-                seite.get_by_text("homebase liest MensaMax nur").wait_for()
+                seite.get_by_text("homebase liest MensaMax hier nur").wait_for()
                 self.assertEqual(seite.get_by_role("button", name="Bestellen", exact=True).count(), 0)
-                self.assertEqual(seite.get_by_text("Für einen Zeitraum bestellen").count(), 0)
-                self.assertIn("Echte Daten", seite.locator("#stand-info").inner_text())
+                self.assertFalse(seite.locator("#aktion").is_visible())
+                ansicht_oeffnen(seite, "#/woche")
+                seite.locator("#stand-info").get_by_text("Echte Daten").first.wait_for(state="attached")
                 self.assertNotIn("Beispieldaten", seite.locator("#stand-info").inner_text())
                 self.assertEqual(fehler, [])
                 kontext.close()

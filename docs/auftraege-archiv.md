@@ -2,6 +2,13 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Kleinere Bedienung am Handy (Bestellkern 1.10.0), erledigt (PR #79)
+
+**24.12.2026** · Rückmeldung des Nutzers: Die Leiste zum Bestellen und überhaupt alle Knöpfe am Handy sind zu groß. Er hat aus einem Entwurf mit Bildern
+„Stufe 2“ gewählt; die Zahlen je Kind in der Leiste bleiben, Zeitraum und „noch nicht bestellbar“ entfallen dort. Der Zeitraum bleibt beim Scrollen oben
+stehen (gemeinsame Bestelloberfläche, LunchLoop PR #55, `kern-v1.10.0`). PC und Küchentablet bleiben unverändert. Kein Eingriff in den Bestellweg. Nur
+Simulator und erfundene Daten, kein Merge durch Claude.
+
 ## Gleiche Kopfzeile und neue Fußleiste am Handy (Bestellkern 1.9.0), erledigt (PR #78)
 
 **24.12.2026** · Rückmeldung des Nutzers: Am Handy sieht die Kopfzeile in jedem Bereich anders aus, die von „Organisieren“ ist groß. Er hat einen Entwurf

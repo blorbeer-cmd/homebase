@@ -92,9 +92,8 @@ Termin-Menü beschreibt [`etappe-b.md`](etappe-b.md) (Abschnitt „Bedienung“)
   „Stand unklar“ steht dann im Fenster und im Namen des Knopfs.
 - **Profil:** Farbschema (gilt für dieses Gerät), Abmelden und für Eltern „Eltern-Code ändern“
   und die Einstellungen.
-- **Organisieren → Essen:** Eltern sehen Guthaben und Preise. Nach der Vorschau (Anzahl und Preis)
-  senden „Bestellen“ und „Abbestellen“ an einen **MensaMax-Simulator** mit Beispieldaten; bei
-  MensaMax wird nichts bestellt. Ablauf und Rückmeldung: [`etappe-b.md`](etappe-b.md), Abschnitt
+- **Organisieren → Essen:** mehrere Tage und Wochen, nur mit echten Daten. Einzelne Essen gehen über das Essenskürzel und „Tag bearbeiten“: Nach der
+  Vorschau senden „Bestellen“ und „Abbestellen“ mit Beispieldaten an einen **MensaMax-Simulator**; bei MensaMax wird nichts bestellt. Ablauf und Rückmeldung: [`etappe-b.md`](etappe-b.md), Abschnitt
   „Bestellen mit Rückmeldung“.
 
 ## Familientest (Abnahmekriterium A7)

@@ -1,15 +1,13 @@
-"""Paket 5: neue Essen-Ansicht hinter dem Schalter HOMEBASE_ESSEN_NEU (homebase/static/essen-neu.js mit der gemeinsamen Bestelloberfläche).
+"""Essen-Ansicht für mehrere Tage und Wochen (homebase/static/essen-neu.js mit der gemeinsamen Bestelloberfläche).
 
-Geprüft wird die Anbindung: Schalter, Übersicht und Status je Rolle, Planhinweise ohne Gründe und die Bedienung im Browser. Die Bestelloberfläche
+Geprüft wird die Anbindung: Übersicht und Status je Rolle, Planhinweise ohne Gründe und die Bedienung im Browser. Die Bestelloberfläche
 selbst prüft LunchLoop. Nur Simulator und erfundene Daten für zwei Kinder.
 """
 
 from __future__ import annotations
 
 import base64
-import contextlib
 import copy
-import io
 import json
 import os
 import re
@@ -18,7 +16,6 @@ import unittest
 import urllib.request
 import zlib
 from datetime import date, timedelta
-from unittest.mock import patch
 
 from homebase import server
 
@@ -34,10 +31,6 @@ GEHEIM = "Magen-Darm streng geheim"  # erfundener Krankheitsgrund: darf nie in d
 
 
 class EssenNeu(KernServer):
-    def setUp(self):
-        super().setUp()
-        self.zustand.essen_neu = True
-
     def uebersicht(self, wochen=4, von=MO, keks="eltern"):
         status, antwort = self.api("GET", f"/api/essen/uebersicht?von={von.isoformat()}&wochen={wochen}", keks=keks)
         self.assertEqual(status, 200, antwort)
@@ -53,30 +46,8 @@ class EssenNeu(KernServer):
         self.zustand.daten_neu_laden()
 
 
-class Schalter(EssenNeu):
-    def test_standardmaessig_aus_und_nur_mit_echten_daten(self):
-        self.assertFalse(server.Zustand(None, dict(test_api.CODES), None, self.ordner.name, basis_roh=self.roh, echt=True,
-                                        geheim_fabrik=lambda: self.ablage).essen_neu)
-        beispiel = server.Zustand(server.daten_modul.laden(), dict(test_api.CODES), essen_neu=True)
-        self.assertFalse(beispiel.essen_neu)  # Beispielbetrieb behält die bisherige Ansicht
-
-    def test_unbekannter_wert_verhindert_den_start(self):
-        meldung = io.StringIO()
-        umgebung = {"HOMEBASE_CODE_ELTERN": test_api.CODES[test_api.ELTERN], "HOMEBASE_CODE_FAMILIE": test_api.CODES[test_api.FAMILIE],
-                    "HOMEBASE_ESSEN_NEU": "ja"}
-        with patch.dict(os.environ, umgebung, clear=True), patch.object(server, "erzeugen") as erzeugen, contextlib.redirect_stderr(meldung):
-            self.assertEqual(server.main(), 2)
-        erzeugen.assert_not_called()
-        self.assertIn("HOMEBASE_ESSEN_NEU", meldung.getvalue())
-
-    def test_schalter_steht_in_sitzung_tag_woche_und_status(self):
-        for an in (True, False):
-            self.zustand.essen_neu = an
-            for pfad in ("/api/sitzung", f"/api/tag?datum={FREITAG}", f"/api/woche?datum={FREITAG}", "/api/essen/status"):
-                with self.subTest(an=an, pfad=pfad):
-                    self.assertIs(self.api("GET", pfad)[1]["essen_neu"], an)
-
-    def test_schalter_schaltet_das_buchen_nicht_ein(self):
+class Grenzen(EssenNeu):
+    def test_ansicht_schaltet_das_buchen_nicht_ein(self):
         self.zustand.buchen = False
         self.assertFalse(self.api("GET", "/api/essen/status")[1]["buchen"])
         for pfad in ("vorschau", "bestellen", "beides"):
@@ -163,9 +134,6 @@ class Ausgaenge(EssenNeu):
         self.assertEqual(hinweise(), [erster, zweiter])
         self.assertEqual(self.api("POST", "/api/essen/abschluesse/quittieren", {"anfrage_id": "ausgang-0001"})[0], 200)
         self.assertEqual(hinweise(), [zweiter])  # nur der gezeigte Hinweis verschwindet
-        self.zustand.essen_neu = False  # ohne den Schalter merkt sich der Server nichts, was niemand quittiert
-        ablehnen("ausgang-0003", "anna")
-        self.assertEqual(hinweise(), [zweiter])
         self.assertEqual(self.anbieter.gesendet, [])
 
     def test_200_tage_passen_in_eine_anfrage(self):
@@ -309,15 +277,6 @@ class OberflaecheEssenNeu(EssenNeu):
     def gewaehlt(self, seite):
         return set(seite.evaluate("""() => [...document.querySelectorAll('#essen-neu .sq.gewaehlt[aria-pressed=true]')].map((x) => x.dataset.quadrat)"""))
 
-    def test_ohne_schalter_bleibt_die_bisherige_ansicht(self):
-        self.zustand.essen_neu = False
-        seite = self.seite(HANDY)
-        geladen = []
-        seite.on("request", lambda r: geladen.append(r.url))
-        ansicht_oeffnen(seite, "#/organisieren/essen")
-        self.assertEqual(seite.locator("#essen-neu").count(), 0)
-        self.assertFalse([u for u in geladen if "essen-neu.js" in u or "/api/essen/uebersicht" in u])
-
     def test_bestellen_fuer_zwei_kinder_auf_handy_tablet_und_pc(self):
         for nr, (groesse, rolle) in enumerate(((HANDY, test_api.ELTERN), (TABLET, test_api.FAMILIE), (PC, test_api.ELTERN))):
             with self.subTest(groesse=groesse):
@@ -369,6 +328,19 @@ class OberflaecheEssenNeu(EssenNeu):
         self.assertEqual(self.gewaehlt(seite), {f"anna|{MONTAG}", f"anna|{DIENSTAG}"})
         self.assertEqual(self.aufklappen(seite, MONTAG).get_by_text("Krank", exact=False).all_inner_texts(), ["Anna: Krank"] * 2)
         self.assertNotIn(GEHEIM, seite.locator("#essen-neu").inner_text())
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_nach_dem_loeschen_von_krank_wird_das_bestellen_nur_vorbereitet(self):
+        self.ausnahme(art="krank", kind="anna", von=MONTAG.isoformat(), bis=DIENSTAG.isoformat())
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        seite.once("dialog", lambda d: d.accept())
+        seite.locator("ul.ausnahmen > li", has_text="Krank").get_by_role("button", name="Löschen", exact=False).first.click()
+        seite.get_by_role("button", name="Essen wieder bestellen: Anna").click()
+        self.zelle(seite, "anna", MONTAG).wait_for()
+        seite.locator("#essen-neu-hinweis").wait_for()
+        self.assertEqual(self.gewaehlt(seite), {f"anna|{MONTAG}", f"anna|{DIENSTAG}"})  # nur Anna, nur diese Tage
         self.assertEqual(self.anbieter.gesendet, [])
 
     def test_bestellung_nach_fristende_gilt_nie_als_erledigt(self):
@@ -1111,40 +1083,6 @@ class OberflaecheEssenNeu(EssenNeu):
         ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
         self.zelle(seite, "anna", MONTAG).wait_for()
         self.assertEqual(self.gewaehlt(seite), set())
-
-    def test_schalter_waehrend_der_benutzung_aus_zeigt_die_bisherige_ansicht(self):
-        seite = self.seite()
-        ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
-        self.zelle(seite, "anna", MONTAG).wait_for()
-        self.zustand.essen_neu = False
-        seite.evaluate("() => { route({ hintergrund: true }); }")
-        seite.locator("#essen-neu").wait_for(state="detached")
-        seite.get_by_role("heading", name="Mittagessen der Woche").wait_for()
-
-    def test_schalter_aus_schliesst_offene_fenster(self):
-        # Review PR #67: Ein geleertes, aber noch offenes Fenster sperrte die bisherige Ansicht.
-        def vorschau(seite):
-            self.zelle(seite, "anna", MONTAG).click()
-            seite.locator("#aktion").click()
-            seite.locator("#bestaetigen").wait_for()
-
-        def rueckfrage(seite):
-            vorschau(seite)
-            seite.locator("#fenster input:checked").first.uncheck()
-            seite.locator("#fenster .schliessen").click()
-            seite.locator("#abwahl-frage").wait_for()
-
-        for oeffnen in (vorschau, rueckfrage):
-            with self.subTest(fenster=oeffnen.__name__):
-                self.zustand.essen_neu = True
-                seite = self.seite(HANDY)
-                ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
-                self.zelle(seite, "anna", MONTAG).wait_for()
-                oeffnen(seite)
-                self.zustand.essen_neu = False
-                seite.evaluate("() => { route({ hintergrund: true }); }")
-                seite.get_by_role("heading", name="Mittagessen der Woche").wait_for()
-                self.assertEqual(seite.locator("dialog:modal").count(), 0)
 
     def test_aktionsleiste_schwebt_am_handy_ueber_der_navigation(self):
         # Mit persönlichem Zugang liegt unten die Navigation von homebase, am Küchentablet und beim gemeinsamen Zugang nichts.

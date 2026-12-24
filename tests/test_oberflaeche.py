@@ -209,84 +209,28 @@ class OberflaecheA6(unittest.TestCase):
         seite.locator("#a-holt").wait_for()
         self.assertEqual(seite.locator("#a-holt").input_value(), "mama")  # Mama ist eingetragen und kann es ändern
 
-    def test_essen_am_handy_wie_die_uebersicht(self):
-        for schema in ("light", "dark"):
-            with self.subTest(schema=schema):
-                seite = self.persoenliche_handyseite(schema=schema)
-                seite.locator("#handy-nav").get_by_role("link", name="Essen").tap()
-                liste = seite.get_by_role("list", name="Mittagessen der Woche")
-                liste.wait_for()
-                datumswahl = seite.locator(".handy-datumwahl")
-                self.assertIn("30.11.", datumswahl.inner_text())
-                # Gleicher Kopf wie die Übersicht, aber ohne Tag/Woche; heller Unter-Reiter; Kürzel je Tag.
-                self.assertEqual(seite.locator(".handy-umschalter").count(), 0)
-                self.assertEqual(seite.get_by_role("link", name="Essen", exact=True).get_attribute("aria-current"), "page")
-                self.assertEqual(liste.locator(".kuerzel").count(), 14)
-                self.assertEqual(seite.get_by_role("heading", name="Essen", level=1).count(), 1)
-                aufruf = seite.locator(".handy-essen-aufruf")
-                self.assertIn("1 Essen fehlt", aufruf.inner_text())
-                self.assertIn("Jonas · Do 3.12.", aufruf.inner_text())
-                self.assertLess(aufruf.bounding_box()["y"] + aufruf.bounding_box()["height"], 640)
-                self.pruefe_ohne_ueberlauf(seite, f"Essen am Handy {schema}")
-                # „Bestellen …“ führt zur bestehenden Auswahl mit Vorschau.
-                aufruf.get_by_role("button", name="Bestellen …").tap()
-                auswahl = seite.get_by_label("Jonas · Donnerstag, 3. Dezember", exact=False)
-                self.assertTrue(auswahl.evaluate("e => e === document.activeElement"))
-                self.assertTrue(auswahl.is_checked())
-                # Monatskalender wählt die Woche, Wischen wechselt sie.
-                datumswahl.tap()
-                seite.get_by_role("region", name="November 2026").get_by_role("button", name="Nächster Monat").tap()
-                seite.get_by_role("region", name="Dezember 2026").locator("[data-datum='2026-12-09']").tap()
-                self.warte_bis(seite, lambda: "7.12." in datumswahl.inner_text(), "gewählte Woche im Essen")
-                self.assertIn("#/organisieren/essen/2026-12-09", seite.url)
-                self.wischen(seite, seite.get_by_role("list", name="Mittagessen der Woche").locator("li").nth(3), 84)
-                self.warte_bis(seite, lambda: "30.11." in datumswahl.inner_text(), "vorige Woche nach Wischen")
-                # Zeitraum auf eigener Seite mit Monatskalender statt Datumsfeldern.
-                seite.get_by_role("link", name="Für einen Zeitraum bestellen oder abbestellen", exact=False).click()
-                zeitraum = seite.get_by_role("group", name="Zeitraum", exact=True)
-                zeitraum.wait_for()
-                self.assertFalse(seite.locator("#z-von").is_visible())
-                zeitraum.get_by_role("button", name="Nächster Monat").click()
-                zeitraum.locator("[data-datum='2026-12-07']").click()
-                self.assertIn("Ende antippen", zeitraum.get_by_role("status").inner_text())
-                zeitraum.locator("[data-datum='2026-12-11']").click()
-                self.assertEqual((seite.locator("#z-von").input_value(), seite.locator("#z-bis").input_value()),
-                                 ("2026-12-07", "2026-12-11"))
-                self.assertEqual(zeitraum.locator("[data-im-zeitraum]").count(), 3)
-                # Ein früherer Tag beginnt einen neuen Zeitraum.
-                zeitraum.locator("[data-datum='2026-12-08']").click()
-                zeitraum.locator("[data-datum='2026-12-02']").click()
-                self.assertEqual(seite.locator("#z-von").input_value(), "2026-12-02")
-                # Ein Hintergrundabruf (Rückkehr zur App) zeichnet neu, ohne die halbe Auswahl zu verlieren (Codex-Review PR #6).
-                seite.evaluate("() => { document.querySelector('.zeitraum-monat').dataset.alt = '1';"
-                               " document.dispatchEvent(new Event('visibilitychange')); }")
-                self.warte_bis(seite, lambda: seite.locator(".zeitraum-monat[data-alt]").count() == 0
-                               and seite.locator(".zeitraum-monat").count() == 1, "Neuzeichnen nach Hintergrundabruf")
-                self.assertIn("Ende antippen", zeitraum.get_by_role("status").inner_text())
-                self.assertEqual(zeitraum.locator("h3").inner_text(), "Dezember 2026")
-                zeitraum.locator("[data-datum='2026-12-04']").click()
-                self.assertEqual((seite.locator("#z-von").input_value(), seite.locator("#z-bis").input_value()),
-                                 ("2026-12-02", "2026-12-04"))
-                self.pruefe_ohne_ueberlauf(seite, f"Zeitraum am Handy {schema}")
-                seite.get_by_role("button", name="Vorschau berechnen").click()
-                seite.locator(".zeitraum-ergebnis").get_by_role("button", name="Essen bestellen").click()
-                # Das Ergebnis erscheint auf der Zeitraumseite selbst (Codex-Review PR #6).
-                ergebnis = seite.get_by_role("status").filter(has_text="Ergebnis der Bestellung")
-                ergebnis.wait_for()
-                self.assertIn("#/organisieren/essen/zeitraum", seite.url)
-                # Wechsel über die Handybreite zeichnet Essen neu: am PC sichtbare Datumsfelder, am Handy der Kalender.
-                seite.set_viewport_size({"width": 1000, "height": 800})
-                seite.locator("#z-von").wait_for()
-                self.assertEqual(seite.locator(".zeitraum-monat").count(), 0)
-                seite.set_viewport_size({"width": 320, "height": 640})
-                seite.get_by_role("group", name="Zeitraum", exact=True).wait_for()
-                self.assertFalse(seite.locator("#z-von").is_visible())
-                # Zurück zur Woche; „Abbestellen …“ öffnet den Zeitraum mit gewählter Aktion.
-                seite.get_by_role("link", name="Essen", exact=True).last.click()
-                seite.get_by_role("list", name="Mittagessen der Woche").wait_for()
-                seite.get_by_role("button", name="Abbestellen …").click()
-                seite.get_by_role("group", name="Zeitraum", exact=True).wait_for()
-                self.assertTrue(seite.locator("#z-aktion-abbestellen").is_checked())
+    def test_essen_mit_beispieldaten_verweist_auf_die_uebersicht(self):
+        # Mehrere Tage bestellt nur die gemeinsame Bestelloberfläche, und die gibt es nur mit echten Daten.
+        for breite, hoehe in ((320, 640), (1200, 900)):
+            for schema in ("light", "dark"):
+                with self.subTest(breite=breite, schema=schema):
+                    seite = self.persoenliche_handyseite(breite=breite, hoehe=hoehe, schema=schema)
+                    geladen = []
+                    seite.on("request", lambda r: geladen.append(r.url))
+                    ansicht_oeffnen(seite, "#/tag/2026-12-02")
+                    ansicht_oeffnen(seite, "#/organisieren/essen/2026-12-02")
+                    seite.get_by_role("heading", name="Mehrere Tage bestellen").wait_for()
+                    self.assertEqual(seite.get_by_role("heading", name="Essen", level=1).count(), 1)
+                    self.pruefe_ohne_ueberlauf(seite, f"Essen mit Beispieldaten {breite} px {schema}")
+                    self.assertFalse([u for u in geladen if "essen-neu.js" in u or "/api/essen/" in u])
+                    seite.get_by_role("link", name="Zur Übersicht").click()
+                    seite.locator("main[data-route='#/tag/2026-12-02']").wait_for()
+
+    def test_fruehere_adresse_der_zeitraumseite_oeffnet_essen(self):
+        seite = self.persoenliche_handyseite()
+        ansicht_oeffnen(seite, "#/organisieren/essen/zeitraum/2026-12-16")
+        seite.get_by_role("heading", name="Mehrere Tage bestellen").wait_for()
+        self.assertEqual(seite.locator("#handy-nav a[data-nav=essen]").get_attribute("href"), "#/organisieren/essen/2026-12-16")
 
     def test_pc_tag_einzeilige_kopfzeile_kalenderspalte_und_etiketten(self):
         seite = self.persoenliche_handyseite(breite=1366, hoehe=900)
@@ -337,39 +281,6 @@ class OberflaecheA6(unittest.TestCase):
         seite.on("request", lambda r: abrufe.append(r.url) if "/api/tag" in r.url else None)
         seite.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
         self.warte_bis(seite, lambda: bool(abrufe), "Nachladen trotz fester Kalenderspalte")
-
-    def test_essen_am_handy_zeigt_status_je_kind_und_kehrt_zur_woche_zurueck(self):
-        seite = self.persoenliche_handyseite()
-        seite.locator("#handy-nav").get_by_role("link", name="Essen").tap()
-        liste = seite.get_by_role("list", name="Mittagessen der Woche")
-        liste.wait_for()
-        # Jede Zeile nennt Status und Hinweis je Kind; ein Hinweis eines Kindes ersetzt nie den Status des anderen.
-        zeile = liste.locator("li", has_text="Do 3.12.")
-        self.assertEqual(zeile.locator("small").count(), 2)
-        self.assertIn("Jonas:", zeile.inner_text())
-        self.assertIn("Mila:", zeile.inner_text())
-        jonas = zeile.locator("small", has_text="Jonas:").inner_text()
-        self.assertRegex(jonas, r"Jonas: .+")
-        self.assertIn("Mila:", zeile.locator("small", has_text="Mila:").inner_text())
-        self.assertNotIn("Jonas", zeile.locator("small", has_text="Mila:").inner_text())
-        # Zeitraumseite öffnen: „‹ Essen“ führt zur Ausgangswoche zurück, nicht zur laufenden.
-        seite.locator(".handy-datumwahl").tap()
-        seite.get_by_role("region", name="November 2026").get_by_role("button", name="Nächster Monat").tap()
-        seite.get_by_role("region", name="Dezember 2026").locator("[data-datum='2026-12-16']").tap()
-        self.warte_bis(seite, lambda: "14.12." in seite.locator(".handy-datumwahl").inner_text(), "Woche vom 14.12.")
-        seite.get_by_role("link", name="Für einen Zeitraum bestellen oder abbestellen", exact=False).click()
-        seite.get_by_role("group", name="Zeitraum", exact=True).wait_for()
-        # Der gewählte Tag (nicht der Montag) bleibt auf dem Umweg erhalten (Codex-Review PR #39).
-        self.assertTrue(seite.url.endswith("/zeitraum/2026-12-16"), seite.url)
-        # Auch nach dem Neuladen der Zeitraumseite tragen die übrigen Wege das Datum (Codex-Review PR #39).
-        seite.reload()
-        seite.get_by_role("group", name="Zeitraum", exact=True).wait_for()
-        self.assertEqual(seite.locator("#handy-nav a[data-nav=uebersicht]").get_attribute("href"), "#/tag/2026-12-16")
-        self.assertEqual(seite.locator("#handy-nav a[data-nav=essen]").get_attribute("href"), "#/organisieren/essen/2026-12-16")
-        seite.get_by_role("link", name="Essen", exact=True).last.click()
-        seite.get_by_role("list", name="Mittagessen der Woche").wait_for()
-        self.assertIn("14.12.", seite.locator(".handy-datumwahl").inner_text())
-        self.assertTrue(seite.url.endswith("#/organisieren/essen/2026-12-16"), seite.url)
 
     def wischgeste(self, seite, flaeche, dx, schritte=8, loslassen=True, y=None):
         """Echte Touch-Geste über die DevTools (Pointer-Ereignisse mit pointerType "touch") quer über eine Fläche (Höhe y
@@ -536,7 +447,7 @@ class OberflaecheA6(unittest.TestCase):
 
     def test_kalendertage_in_den_formularen_sind_bei_320_px_gross_genug(self):
         seite = self.persoenliche_handyseite(breite=320)
-        for pfad, wurzel in (("#/organisieren/ausnahmen/neu", "form .zeitraum-monat"), ("#/organisieren/essen/zeitraum", ".zeitraum-monat")):
+        for pfad, wurzel in (("#/organisieren/ausnahmen/neu", "form .zeitraum-monat"),):
             with self.subTest(pfad=pfad):
                 ansicht_oeffnen(seite, pfad)  # erst messen, wenn die Ansicht steht: Die vorige hat auch einen Kalender
                 tag = seite.locator(f"{wurzel} .handy-datum").first
@@ -548,7 +459,7 @@ class OberflaecheA6(unittest.TestCase):
 
     def test_kopfzeile_bricht_in_allen_ansichten_am_selben_punkt_um(self):
         seite = self.persoenliche_handyseite(breite=1366, hoehe=900)
-        pfade = ("#/heute", "#/woche", "#/organisieren/essen")
+        pfade = ("#/heute", "#/woche")
         for breite, einzeilig in ((1000, False), (1279, False), (1359, False), (1360, True), (1440, True)):
             self.breite_setzen(seite, breite, 900)
             for pfad in pfade:
@@ -581,7 +492,8 @@ class OberflaecheA6(unittest.TestCase):
 
     def test_zeitraumkalender_verlaesst_den_erlaubten_bereich_weder_per_pfeil_noch_per_wischen(self):
         seite = self.persoenliche_handyseite()
-        seite.evaluate("location.hash = '#/organisieren/essen/zeitraum'")
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen/neu")
+        seite.locator("#a-art").select_option("krank")
         zeitraum = seite.get_by_role("group", name="Zeitraum", exact=True)
         zeitraum.wait_for()
         weiter = zeitraum.get_by_role("button", name="Nächster Monat")
@@ -605,24 +517,6 @@ class OberflaecheA6(unittest.TestCase):
             self.breite_setzen(seite, breite, hoehe)
             seite.locator("#a-art").wait_for()
             self.assertEqual((seite.locator("#a-art").input_value(), seite.locator("#a-datum").input_value()), ("krank", "2026-12-09"))
-
-    def test_viele_kinder_verdecken_die_tageszeile_nicht(self):
-        # Gesamtreview PR #9: Bis zu sechs Kinder bei 320 px; Kürzel und Text dürfen sich nicht überlagern.
-        seite = self.persoenliche_handyseite()
-        seite.locator("#handy-nav").get_by_role("link", name="Essen").tap()
-        liste = seite.get_by_role("list", name="Mittagessen der Woche")
-        liste.wait_for()
-        seite.evaluate("""() => { for (const reihe of document.querySelectorAll('.handy-woche .kuerzel-reihe')) {
-            while (reihe.children.length < 6) reihe.append(reihe.children[0].cloneNode(true)); } }""")
-        for i in range(liste.locator("li").count()):
-            zeile = liste.locator("li").nth(i)
-            link = zeile.locator(".handy-wochentag").bounding_box()
-            reihe = zeile.locator(".kuerzel-reihe").bounding_box()
-            ueberlappt = link["x"] < reihe["x"] + reihe["width"] - 1 and reihe["x"] < link["x"] + link["width"] - 1 \
-                and link["y"] < reihe["y"] + reihe["height"] - 1 and reihe["y"] < link["y"] + link["height"] - 1
-            self.assertFalse(ueberlappt, f"Zeile {i}: Kürzel verdecken den Tageslink")
-            self.assertGreaterEqual(link["width"], 150)
-        self.pruefe_ohne_ueberlauf(seite, "Essen mit sechs Kindern")
 
     def test_heute_steht_rechts_und_springt_beim_blaettern_nicht(self):
         # Wunsch des Nutzers vom 07.12.2026: Das Datum behält seine natürliche Breite; „Heute“ steht rechts neben Tag/Woche
@@ -833,14 +727,6 @@ class OberflaecheA6(unittest.TestCase):
         self.wischen(seite, spalte.locator(".handy-monatstage"), -84)
         self.warte_bis(seite, lambda: spalte.locator("#handy-monat-titel").inner_text() != vorher, "Monat nach Wischen")
 
-    def test_essenswoche_am_rand_des_erlaubten_bereichs_verlinkt_keine_ungueltigen_tage(self):
-        seite = self.persoenliche_handyseite()
-        seite.evaluate("location.hash = '#/organisieren/essen/2020-01-01'")
-        liste = seite.get_by_role("list", name="Mittagessen der Woche")
-        liste.wait_for()
-        self.assertEqual(liste.locator("a.handy-wochentag").count(), 5)  # 30. und 31.12.2019 liegen außerhalb und sind nur Text
-        self.assertEqual(liste.locator("a[href='#/tag/2019-12-30']").count(), 0)
-
     def test_ruecksprung_aus_dem_wochenrhythmus_ist_ueberall_hoch_genug(self):
         seite = self.persoenliche_handyseite(breite=1366, hoehe=900)
         for breite in (1366, 800, 320):
@@ -849,103 +735,6 @@ class OberflaecheA6(unittest.TestCase):
             zurueck = seite.locator(".handy-zurueck").first
             zurueck.wait_for()
             self.assertGreaterEqual(zurueck.bounding_box()["height"], HANDY_TIPP if breite < 760 else 44, f"Breite {breite}")
-
-    def test_offene_wochenvorschau_offline_zeigt_stand_unbekannt_und_sperrt_bestaetigung(self):
-        # Gesamtreview PR #9 (Skill): Die Vorschau bleibt, die übrige Essensansicht zeigt nie den alten Stand.
-        seite = self.persoenliche_handyseite()
-        seite.evaluate("location.hash = '#/organisieren/essen'")
-        seite.locator(".handy-essen-aufruf").wait_for()
-        seite.get_by_role("button", name="Bestellen", exact=True).click()
-        senden = seite.locator(".vorschau-platz .vorschau-box .actions .primary")
-        senden.wait_for()
-        seite.context.set_offline(True)
-        seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
-        self.warte_bis(seite, lambda: senden.is_disabled(), "Bestätigung offline gesperrt")
-        text = seite.locator("main").inner_text()
-        self.assertNotIn("Nicht bestellt", text)
-        self.assertNotIn("1 Essen fehlt", text)
-        self.assertIn("Stand unbekannt", text)
-        self.assertEqual(seite.locator(".vorschau-box").count(), 1)
-        # Abbrechen funktioniert weiterhin auf der erhaltenen Vorschau.
-        seite.locator(".vorschau-box").get_by_role("button", name="Abbrechen").click()
-        self.assertEqual(seite.locator(".vorschau-box").count(), 0)
-        seite.context.set_offline(False)
-
-    def test_erhaltene_zeitraumvorschau_gehoert_zum_neuen_formular(self):
-        # Codex-Review PR #10: Nach dem Offline-Neuzeichnen verwerfen Eingaben die alte Vorschau; sie sendet nie die alte Auswahl.
-        seite = self.persoenliche_handyseite()
-        seite.evaluate("location.hash = '#/organisieren/essen/zeitraum'")
-        zeitraum = seite.get_by_role("group", name="Zeitraum", exact=True)
-        zeitraum.wait_for()
-        zeitraum.get_by_role("button", name="Nächster Monat").click()
-        zeitraum.locator("[data-datum='2026-12-07']").click()
-        zeitraum.locator("[data-datum='2026-12-09']").click()
-        seite.get_by_role("button", name="Vorschau berechnen").click()
-        senden = seite.locator(".zeitraum-ergebnis .vorschau-box .actions .primary")
-        senden.wait_for()
-        seite.context.set_offline(True)
-        seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
-        self.warte_bis(seite, lambda: senden.is_disabled(), "Bestätigung offline gesperrt")
-        # Eine Änderung der Auswahl im neu gezeichneten Formular entfernt die alte Vorschau.
-        seite.locator("#z-kind-" + seite.locator("[id^='z-kind-']").first.get_attribute("id").removeprefix("z-kind-")).evaluate(
-            "e => { e.click(); }")
-        self.warte_bis(seite, lambda: seite.locator(".zeitraum-ergebnis .vorschau-box").count() == 0, "alte Vorschau verworfen")
-        seite.context.set_offline(False)
-
-    def test_ladende_vorschau_haelt_die_uebrige_ansicht_offline_nicht_auf_altem_stand(self):
-        seite = self.persoenliche_handyseite()
-        seite.evaluate("location.hash = '#/organisieren/essen'")
-        seite.locator(".handy-essen-aufruf").wait_for()
-        seite.route("**/api/essen/vorschau", lambda r: None)  # Antwort bleibt aus: die Vorschau lädt
-        seite.get_by_role("button", name="Bestellen", exact=True).click()
-        seite.locator(".vorschau-laedt, .vorschau-platz:not(:empty)").first.wait_for()
-        seite.context.set_offline(True)
-        seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
-        self.warte_bis(seite, lambda: "1 Essen fehlt" not in seite.locator("main").inner_text(), "Ansicht offline auf Stand unbekannt")
-        self.assertNotIn("Nicht bestellt", seite.locator("main").inner_text())
-        seite.context.set_offline(False)
-
-    def test_spaet_eintreffende_vorschau_bleibt_gesperrt_bis_ein_abruf_gelingt(self):
-        # Skill-Review PR #10: Das Browserereignis „online“ gibt nichts frei; nur ein erfolgreicher Abruf.
-        seite = self.persoenliche_handyseite()
-        seite.evaluate("location.hash = '#/organisieren/essen'")
-        seite.locator(".handy-essen-aufruf").wait_for()
-        gehalten = []
-        seite.route("**/api/essen/vorschau", lambda r: gehalten.append(r))
-        seite.get_by_role("button", name="Bestellen", exact=True).click()
-        self.warte_bis(seite, lambda: bool(gehalten), "Vorschauanfrage unterwegs")
-        seite.context.set_offline(True)
-        seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
-        gehalten[0].fulfill(response=gehalten[0].fetch())  # die Antwort trifft erst nach dem Offline-Ereignis ein
-        senden = seite.locator(".vorschau-platz .vorschau-box .actions .primary")
-        senden.wait_for(state="attached")
-        self.assertTrue(senden.is_disabled())
-        # online: Die Vorschau aus der Zeit der Störung wird nach dem erfolgreichen Abruf verworfen, nie freigegeben.
-        seite.context.set_offline(False)
-        seite.evaluate("() => window.dispatchEvent(new Event('online'))")
-        self.warte_bis(seite, lambda: seite.locator(".vorschau-box").count() == 0, "Vorschau nach dem Wiederverbinden verworfen")
-        self.assertIn("Wieder verbunden", seite.locator("#banner").inner_text())
-
-    def test_fehlgeschlagener_hintergrundabruf_mit_offener_vorschau(self):
-        seite = self.persoenliche_handyseite()
-        seite.evaluate("location.hash = '#/organisieren/essen'")
-        seite.locator(".handy-essen-aufruf").wait_for()
-        wochen = []
-        seite.route("**/api/woche*", lambda r: wochen.append(r))
-        seite.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")  # Hintergrundabruf startet
-        self.warte_bis(seite, lambda: bool(wochen), "Hintergrundabruf unterwegs")
-        seite.get_by_role("button", name="Bestellen", exact=True).click()
-        senden = seite.locator(".vorschau-platz .vorschau-box .actions .primary")
-        senden.wait_for()
-        wochen[0].fulfill(status=503, json={"fehler": "nicht erreichbar"})
-        self.warte_bis(seite, lambda: senden.is_disabled(), "Bestätigung nach Abruffehler gesperrt")
-        self.assertIn("Abruf ist fehlgeschlagen", seite.locator("#banner").inner_text())
-        text = seite.locator("main").inner_text()
-        self.assertNotIn("Nicht bestellt", text)
-        # Ursache steht überall als fehlgeschlagener Abruf, nicht als Offline (auch im Datenstand).
-        self.assertIn("Abruf fehlgeschlagen", text)
-        self.assertNotIn("Offline:", text)
-        seite.unroute("**/api/woche*")
 
     def test_offline_neuzeichnen_behaelt_den_fokus_im_handykalender(self):
         seite = self.persoenliche_handyseite()
@@ -1101,15 +890,6 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.locator("#handy-monat-titel").inner_text(), titel)
         self.assertEqual(seite.evaluate("() => document.activeElement?.getAttribute('aria-label')"), "Nächster Monat")
 
-    def test_zurueck_aus_dem_zeitraum_am_datumsrand_fuehrt_auf_gueltigen_tag(self):
-        seite = self.persoenliche_handyseite()
-        seite.evaluate("location.hash = '#/organisieren/essen/2020-01-01'")
-        seite.get_by_role("link", name="Für einen Zeitraum bestellen oder abbestellen", exact=False).click()
-        seite.get_by_role("group", name="Zeitraum", exact=True).wait_for()
-        seite.get_by_role("link", name="Essen", exact=True).last.click()
-        seite.get_by_role("list", name="Mittagessen der Woche").wait_for()
-        self.assertEqual(seite.get_by_text("Datum liegt außerhalb", exact=False).count(), 0)
-
     def test_serverfehler_beim_nachladen_wird_nicht_offline_genannt(self):
         seite = self.persoenliche_handyseite(breite=1366, hoehe=900)
         seite.get_by_role("complementary", name="Monatskalender").wait_for()
@@ -1208,23 +988,10 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.locator("[data-aenderung]").count(), 0)
         self.pruefe_ohne_ueberlauf(seite, "Küchentablet Tag")
 
-    def test_vorschauen_ueberstehen_den_breitenwechsel(self):
+    def test_vorschau_uebersteht_den_breitenwechsel(self):
         # Abschluss-Review Finding 2: eine berechnete Vorschau verschwindet nicht durch Drehen des Geräts.
         seite = self.persoenliche_handyseite()
-        seite.evaluate("location.hash = '#/organisieren/essen/zeitraum'")
-        zeitraum = seite.get_by_role("group", name="Zeitraum", exact=True)
-        zeitraum.wait_for()
-        zeitraum.get_by_role("button", name="Nächster Monat").click()
-        zeitraum.locator("[data-datum='2026-12-07']").click()
-        zeitraum.locator("[data-datum='2026-12-09']").click()
-        seite.get_by_role("button", name="Vorschau berechnen").click()
-        knopf = seite.locator(".zeitraum-ergebnis").get_by_role("button", name="Essen bestellen")
-        knopf.wait_for()
-        seite.set_viewport_size({"width": 800, "height": 500})
-        seite.wait_for_function("() => matchMedia('(min-width: 760px)').matches")
-        self.assertTrue(knopf.is_visible())
         # Ausnahme, per Adresse vollständig vorausgefüllt: Vorschau ohne weitere Eingabe, danach Drehen.
-        seite.set_viewport_size({"width": 320, "height": 640})
         seite.evaluate("location.hash = '#/organisieren/ausnahmen?art=krank&kind=mila&datum=2026-12-08'")
         seite.get_by_role("button", name="Vorschau anzeigen").click()
         speichern = seite.get_by_role("button", name="Speichern", exact=True)
@@ -1250,15 +1017,12 @@ class OberflaecheA6(unittest.TestCase):
     def test_offline_zeigt_nie_alte_essensstaende_oder_bestellaktionen(self):
         # Abschluss-Review Finding 1: Ein alter Stand ist offline nur "Stand unbekannt", ohne Aufforderung zum Bestellen.
         seite = self.persoenliche_handyseite()
-        seite.evaluate("location.hash = '#/organisieren/essen'")
-        aufruf = seite.locator(".handy-essen-aufruf")
-        aufruf.wait_for()
-        self.assertIn("Essen fehlt", aufruf.inner_text())
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        haupt = seite.locator("main")
+        self.warte_bis(seite, lambda: "Essen fehlt" in haupt.inner_text(), "Essen fehlt online")
         seite.context.set_offline(True)
-        self.warte_bis(seite, lambda: seite.locator(".handy-essen-aufruf").count() == 0, "Aufruf verschwindet offline")
-        text = seite.locator("main").inner_text()
-        self.assertNotIn("Essen fehlt", text)
-        self.assertIn("Stand unbekannt", text)
+        self.warte_bis(seite, lambda: "Essen fehlt" not in haupt.inner_text(), "Hinweis verschwindet offline")
+        self.assertIn("Mittagessen prüfen", haupt.inner_text())
         seite.context.set_offline(False)
 
     def test_tagesdialog_zeigt_offline_stand_unbekannt_und_sperrt_bestellen(self):
@@ -1277,45 +1041,21 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(dialog.get_by_role("button", name="Bestellen", exact=True).count(), 0)
         seite.context.set_offline(False)
 
-    def test_bestellvorschau_ueberlebt_verbindungsabbruch_gesperrt_bis_online(self):
-        # Gesamtreview PR #9: Offline ersetzt das Zeitraumformular nicht; bestätigt wird erst nach dem Wiederverbinden.
-        seite = self.persoenliche_handyseite()
-        seite.evaluate("location.hash = '#/organisieren/essen/zeitraum'")
-        zeitraum = seite.get_by_role("group", name="Zeitraum", exact=True)
-        zeitraum.wait_for()
-        zeitraum.get_by_role("button", name="Nächster Monat").click()
-        zeitraum.locator("[data-datum='2026-12-07']").click()
-        zeitraum.locator("[data-datum='2026-12-09']").click()
-        seite.get_by_role("button", name="Vorschau berechnen").click()
-        senden = seite.locator(".zeitraum-ergebnis .vorschau-box .actions .primary")
-        senden.wait_for()
-        self.assertTrue(senden.is_enabled())
-        seite.context.set_offline(True)
-        seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
-        self.warte_bis(seite, lambda: senden.is_disabled(), "Bestätigung offline gesperrt")
-        self.assertEqual(seite.locator(".zeitraum-ergebnis .vorschau-box").count(), 1)
-        self.assertEqual((seite.locator("#z-von").input_value(), seite.locator("#z-bis").input_value()), ("2026-12-07", "2026-12-09"))
-        # Skill-Review PR #10 (P1): Nach dem Wiederverbinden ist die Auswahl neu zu berechnen (andere Wochen sind ungeprüft).
-        seite.context.set_offline(False)
-        seite.evaluate("() => window.dispatchEvent(new Event('online'))")
-        self.warte_bis(seite, lambda: seite.locator(".zeitraum-ergebnis .vorschau-box").count() == 0, "Vorschau verworfen")
-        self.assertEqual((seite.locator("#z-von").input_value(), seite.locator("#z-bis").input_value()), ("2026-12-07", "2026-12-09"))
-        seite.get_by_role("button", name="Vorschau berechnen").click()
-        self.warte_bis(seite, lambda: senden.count() == 1 and senden.is_enabled(), "neu berechnete Vorschau bestätigbar")
-
     def essen_vorschau_mit_gehaltenem_abruf(self):
-        """Handy, Essen: Ein Hintergrundabruf der Woche bleibt unterwegs, während die Bestellvorschau geöffnet wird."""
+        """Handy, Tag: Ein Hintergrundabruf bleibt unterwegs, während im Tagesfenster die Bestellvorschau geöffnet wird."""
         seite = self.persoenliche_handyseite()
-        seite.evaluate("location.hash = '#/organisieren/essen'")
-        seite.locator(".handy-essen-aufruf").wait_for()
-        wochen = []
-        seite.route("**/api/woche*", lambda r: wochen.append(r))
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.locator("#tag-dialog")
+        dialog.get_by_role("button", name="Bestellen", exact=True).wait_for()
+        tage = []
+        seite.route("**/api/tag*", lambda r: tage.append(r))
         seite.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
-        self.warte_bis(seite, lambda: bool(wochen), "Hintergrundabruf unterwegs")
-        seite.get_by_role("button", name="Bestellen", exact=True).click()
-        senden = seite.locator(".vorschau-platz .vorschau-box .actions .primary")
+        self.warte_bis(seite, lambda: bool(tage), "Hintergrundabruf unterwegs")
+        dialog.get_by_role("button", name="Bestellen", exact=True).click()
+        senden = dialog.locator(".einzel-bestaetigung .actions .primary")
         senden.wait_for()
-        return seite, wochen[0], senden
+        return seite, tage[0], senden
 
     def antwort_zustellen(self, seite, anfrage, aendern=None):
         """Liefert die gehaltene Antwort (optional mit geänderten Daten) und wartet, bis die Seite sie verarbeitet hat."""
@@ -1338,7 +1078,7 @@ class OberflaecheA6(unittest.TestCase):
         self.antwort_zustellen(seite, anfrage)
         self.assertTrue(senden.is_disabled())
         self.assertIn("Offline", seite.locator("#banner").inner_text())
-        seite.unroute("**/api/woche*")
+        seite.unroute("**/api/tag*")
         seite.context.set_offline(False)
 
     def test_erfolgreicher_abruf_mit_geaendertem_essen_verwirft_die_offene_vorschau(self):
@@ -1346,86 +1086,15 @@ class OberflaecheA6(unittest.TestCase):
         seite, anfrage, senden = self.essen_vorschau_mit_gehaltenem_abruf()
 
         def unbekannt(daten):
-            for tag in daten["tage"]:
-                for kind in tag["kinder"]:
-                    if kind["essen"].get("hinweis_art") == "essen_fehlt":
-                        kind["essen"].update(status="unbekannt", text="Stand unbekannt", hinweis_art="mittagessen_pruefen",
-                                             hinweis="Mittagessen prüfen", abruf_fehler=True)
-                        kind["essen"].pop("preis_cent", None)
+            for kind in daten["tag"]["kinder"]:
+                if kind["essen"].get("hinweis_art") == "essen_fehlt":
+                    kind["essen"].update(status="unbekannt", text="Stand unbekannt", hinweis_art="mittagessen_pruefen",
+                                         hinweis="Mittagessen prüfen", abruf_fehler=True)
+                    kind["essen"].pop("preis_cent", None)
         self.antwort_zustellen(seite, anfrage, unbekannt)
-        self.warte_bis(seite, lambda: seite.locator(".vorschau-box").count() == 0, "Vorschau verworfen")
-        self.assertIn("Essensstand hat sich geändert", seite.locator("#banner").inner_text())
-        self.assertNotIn("Nicht bestellt", seite.locator("main").inner_text())
-        seite.unroute("**/api/woche*")
-
-    def test_wiederverbinden_zeigt_frischen_stand_und_verwirft_die_vorschau(self):
-        # Skill-Reviews PR #10 (P1): Nach dem Wiederverbinden zeigen Banner und Liste den geprüften Stand; die Vorschau aus der
-        # Zeit der Störung wird verworfen und lässt sich neu berechnen.
-        seite = self.persoenliche_handyseite()
-        seite.evaluate("location.hash = '#/organisieren/essen'")
-        seite.locator(".handy-essen-aufruf").wait_for()
-        seite.get_by_role("button", name="Bestellen", exact=True).click()
-        senden = seite.locator(".vorschau-platz .vorschau-box .actions .primary")
-        senden.wait_for()
-        seite.context.set_offline(True)
-        seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
-        self.warte_bis(seite, lambda: senden.is_disabled(), "Bestätigung offline gesperrt")
-        self.assertIn("Stand unbekannt", seite.locator(".vorschau-box").inner_text())
-        # Bannertexte mitschreiben: Wieder online kann ein zweites Neuladen (Browserereignis und das hier ausgelöste) den Hinweis
-        # gleich wieder durch den normalen Stand ersetzen. Geprüft wird, dass er beim Verwerfen erschien.
-        seite.evaluate("""() => { window.__banner = []; const b = document.getElementById('banner');
-            new MutationObserver(() => window.__banner.push(b.textContent)).observe(b, { childList: true, characterData: true, subtree: true }); }""")
-        seite.context.set_offline(False)
-        seite.evaluate("() => window.dispatchEvent(new Event('online'))")
-        self.warte_bis(seite, lambda: seite.locator(".vorschau-box").count() == 0, "Vorschau verworfen")
-        self.warte_bis(seite, lambda: any("Wieder verbunden" in t for t in seite.evaluate("window.__banner")), "Hinweis „Wieder verbunden“")
-        self.assertIn("Essen fehlt", seite.locator(".handy-essen-aufruf").inner_text())
-        seite.get_by_role("button", name="Bestellen", exact=True).click()
-        self.warte_bis(seite, lambda: senden.count() == 1 and senden.is_enabled(), "neue Vorschau bestätigbar")
-
-    def test_erhaltene_abbestellvorschau_kennzeichnet_den_unbekannten_stand_in_den_zeilen(self):
-        # Skill-Review PR #10 (P1): Zahlen und Tageszeilen der erhaltenen Vorschau gelten offline nicht mehr als gesichert.
-        seite = self.persoenliche_handyseite()
-        seite.evaluate("location.hash = '#/organisieren/essen/zeitraum'")
-        zeitraum = seite.get_by_role("group", name="Zeitraum", exact=True)
-        zeitraum.wait_for()
-        zeitraum.get_by_role("button", name="Nächster Monat").click()
-        zeitraum.locator("[data-datum='2026-12-07']").click()
-        zeitraum.locator("[data-datum='2026-12-09']").click()
-        seite.locator("#z-aktion-abbestellen").check()
-        seite.get_by_role("button", name="Vorschau berechnen").click()
-        box = seite.locator(".zeitraum-ergebnis .vorschau-box")
-        box.wait_for()
-        self.assertNotIn("Stand unbekannt", box.inner_text())
-        seite.context.set_offline(True)
-        seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
-        self.warte_bis(seite, lambda: box.locator(".vorschau-ungeprueft").count() == 1, "Vorschau als ungeprüft gekennzeichnet")
-        zeilen = box.locator(".vorschau-liste > li > .small, .vorschau-liste details li")
-        self.assertGreater(zeilen.count(), 1)
-        for zeile in zeilen.all():
-            self.assertIn("Stand unbekannt", zeile.text_content())
-        self.assertIn("Stand unbekannt", box.locator("h3").inner_text())
-        seite.context.set_offline(False)
-        seite.evaluate("() => window.dispatchEvent(new Event('online'))")
-        self.warte_bis(seite, lambda: box.count() == 0, "Vorschau nach dem Wiederverbinden verworfen")
-
-    def test_verspaeteter_vorschaufehler_erscheint_nach_dem_offline_neuzeichnen(self):
-        # Skill-Review PR #10 (P2): Die Fehlermeldung landet im sichtbaren Formular, nicht im entfernten Element.
-        seite = self.persoenliche_handyseite()
-        seite.evaluate("location.hash = '#/organisieren/essen'")
-        seite.locator(".handy-essen-aufruf").wait_for()
-        gehalten = []
-        seite.route("**/api/essen/vorschau", lambda r: gehalten.append(r))
-        seite.get_by_role("button", name="Bestellen", exact=True).click()
-        self.warte_bis(seite, lambda: bool(gehalten), "Vorschauanfrage unterwegs")
-        seite.context.set_offline(True)
-        seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
-        self.warte_bis(seite, lambda: "Offline" in seite.locator("#banner").inner_text(), "offline gezeichnet")
-        gehalten[0].fulfill(status=503, json={"fehler": "nicht erreichbar"})
-        self.warte_bis(seite, lambda: seite.locator(".form-meldung").filter(has_text="nicht erreichbar").count() == 1,
-                       "Fehlermeldung der Vorschau sichtbar")
-        self.assertEqual(seite.locator(".vorschau-laedt").count(), 0)
-        seite.context.set_offline(False)
+        self.warte_bis(seite, lambda: senden.count() == 0, "Vorschau verworfen")
+        self.assertIn("Stand unbekannt", seite.locator("#tag-dialog").inner_text())
+        seite.unroute("**/api/tag*")
 
     def test_verspaeteter_vorschaufehler_im_tagesdialog_erscheint_im_neuen_dialog(self):
         self.planen_einrichten()
@@ -1442,25 +1111,6 @@ class OberflaecheA6(unittest.TestCase):
         self.warte_bis(seite, lambda: "Nicht bestellt" not in dialog.inner_text(), "Dialog offline neu gezeichnet")
         gehalten[0].fulfill(status=503, json={"fehler": "nicht erreichbar"})
         self.warte_bis(seite, lambda: "nicht erreichbar" in dialog.inner_text(), "Fehlermeldung im sichtbaren Dialog")
-        seite.context.set_offline(False)
-
-    def test_pc_zeitraumvorschau_bleibt_beim_wechsel_auf_handybreite_und_offline_sichtbar(self):
-        # Skill-Review PR #10 (P2): Die mobile Wochenliste hat keinen eingebetteten Platz, die Vorschau bekommt einen eigenen.
-        seite = self.persoenliche_handyseite(breite=1200, hoehe=900)
-        seite.evaluate("location.hash = '#/organisieren/essen'")
-        seite.locator("#z-von").wait_for()
-        seite.locator("#z-von").fill("2026-12-07")
-        seite.locator("#z-bis").fill("2026-12-09")
-        seite.locator("#z-von").dispatch_event("input")
-        seite.get_by_role("button", name="Vorschau berechnen").click()
-        senden = seite.locator(".zeitraum-ergebnis .vorschau-box .actions .primary")
-        senden.wait_for()
-        self.breite_setzen(seite, 390, 800)
-        seite.context.set_offline(True)
-        seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
-        self.warte_bis(seite, lambda: "Offline" in seite.locator("#banner").inner_text(), "offline gezeichnet")
-        self.assertEqual(seite.locator(".vorschau-box").count(), 1)
-        self.assertTrue(seite.locator(".vorschau-box .actions .primary").is_disabled())
         seite.context.set_offline(False)
 
     def test_datenstand_nennt_offline_und_bei_serverfehler_jede_quelle_ungeprueft(self):
@@ -1564,9 +1214,6 @@ class OberflaecheA6(unittest.TestCase):
                          "#/tag/2020-01-01")
         self.assertEqual(seite.locator("a[aria-label='Vorwoche']").count(), 0)
         self.assertEqual(seite.locator("[aria-label='Vorwoche'][aria-disabled='true']").count(), 1)
-        ansicht_oeffnen(seite, "#/organisieren/essen/2020-01-01")
-        seite.locator(".essen-tag").first.wait_for()
-        self.assertEqual(seite.locator("a[href='#/tag/2019-12-30'], a[href='#/tag/2019-12-31']").count(), 0)
         ansicht_oeffnen(seite, "#/tag/2020-01-01")
         seite.locator("[aria-label='Vorheriger Tag']").wait_for()
         self.assertEqual(seite.locator("a[aria-label='Vorheriger Tag']").count(), 0)
@@ -1574,8 +1221,7 @@ class OberflaecheA6(unittest.TestCase):
     def test_verspaeteter_erstabruf_zeigt_offline_keinen_alten_essensstand(self):
         # Skill-Review PR #10 Runde 2 (P1): Auch ohne gespeicherten Stand entwertet der Abbruch einen laufenden Erstabruf.
         seite = self.persoenliche_handyseite()
-        seite.evaluate("location.hash = '#/organisieren/essen'")
-        seite.locator(".handy-essen-aufruf").wait_for()
+        ansicht_oeffnen(seite, "#/woche/2026-11-30")
         wochen = []
         seite.route("**/api/woche*", lambda r: wochen.append(r))
         seite.reload()
@@ -1614,47 +1260,17 @@ class OberflaecheA6(unittest.TestCase):
         seite.unroute("**/api/tag*")
         seite.context.set_offline(False)
 
-    def test_spaete_vorschau_ohne_aktion_wird_offline_gekennzeichnet(self):
-        # Skill-Review PR #10 Runde 2 (P1): Auch eine Vorschau ohne mögliche Aktion trägt „Stand unbekannt“.
-        seite = self.persoenliche_handyseite()
-        seite.evaluate("location.hash = '#/organisieren/essen/zeitraum'")
-        zeitraum = seite.get_by_role("group", name="Zeitraum", exact=True)
-        zeitraum.wait_for()
-        zeitraum.get_by_role("button", name="Nächster Monat").click()
-        zeitraum.locator("[data-datum='2026-12-07']").click()
-        zeitraum.locator("[data-datum='2026-12-09']").click()
-        seite.locator("#z-aktion-abbestellen").check()
-        gehalten = []
-        seite.route("**/api/essen/vorschau", lambda r: gehalten.append(r))
-        seite.get_by_role("button", name="Vorschau berechnen").click()
-        self.warte_bis(seite, lambda: bool(gehalten), "Vorschauanfrage unterwegs")
-        seite.context.set_offline(True)
-        seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
-        antwort = gehalten[0].fetch().json()
-        antwort["anzahl"] = 0
-        for kind in antwort["kinder"]:
-            kind["abbestellen"] = 0
-            for tag in kind["tage"]:
-                tag["art"] = "ausgelassen"
-        gehalten[0].fulfill(status=200, json=antwort)
-        box = seite.locator(".zeitraum-ergebnis .vorschau-box")
-        box.wait_for()
-        self.warte_bis(seite, lambda: box.locator(".vorschau-ungeprueft").count() == 1, "Vorschau ohne Aktion gekennzeichnet")
-        for zeile in box.locator(".vorschau-liste > li > .small, .vorschau-liste details li").all():
-            self.assertIn("Stand unbekannt", zeile.text_content())
-        seite.context.set_offline(False)
-
-    def test_unlesbare_wochenantwort_ersetzt_den_stand_nicht(self):
+    def test_unlesbare_antwort_ersetzt_den_stand_nicht(self):
         # Letztes Review PR #10 (P1): Eine HTML-Seite mit 200 im Hintergrundabruf ist ein Serverfehler, kein neuer Stand.
         seite, anfrage, senden = self.essen_vorschau_mit_gehaltenem_abruf()
         vorher = seite.evaluate("() => zustand.abrufeBeendet")
         anfrage.fulfill(status=200, content_type="text/html", body="<html><body>Wartung</body></html>")
         seite.wait_for_function("n => zustand.abrufeBeendet > n", arg=vorher)
         self.warte_bis(seite, lambda: senden.is_disabled(), "Bestätigung gesperrt")
-        self.assertIn("Stand unbekannt", seite.locator(".vorschau-box").inner_text())
+        self.assertIn("Stand unbekannt", seite.locator("#tag-dialog").inner_text())
         self.assertIn("fehlgeschlagen", seite.locator("#banner").inner_text())
-        self.assertTrue(seite.evaluate("Array.isArray(zustand.letzteDaten.daten.tage)"))  # der letzte brauchbare Stand bleibt
-        seite.unroute("**/api/woche*")
+        self.assertTrue(seite.evaluate("zustand.letzteDaten.daten.tag.datum === '2026-12-03'"))  # der letzte brauchbare Stand bleibt
+        seite.unroute("**/api/tag*")
 
     def tagesdialog_mit_vorschau(self):
         self.planen_einrichten()
@@ -1705,14 +1321,12 @@ class OberflaecheA6(unittest.TestCase):
         seite, anfrage, senden = self.essen_vorschau_mit_gehaltenem_abruf()
 
         def kalender_unbekannt(daten):
-            for tag in daten["tage"]:
-                for kalender in tag["kalender"]:
-                    kalender["stand"] = "unbekannt"
+            for kalender in daten["tag"]["kalender"]:
+                kalender["stand"] = "unbekannt"
         self.antwort_zustellen(seite, anfrage, kalender_unbekannt)
-        self.assertEqual(seite.locator(".vorschau-box").count(), 1)
         self.assertTrue(senden.is_enabled())
         self.assertIn("Stand unbekannt", seite.locator("#stand-liste").text_content())
-        seite.unroute("**/api/woche*")
+        seite.unroute("**/api/tag*")
 
     def test_leere_pc_wochenkarte_sagt_offline_nicht_keine_termine(self):
         # Skill-Review PR #10 Runde 2 (P2): Ein Sonntag ohne Kita und ohne Termine bei aktuellem Kalender.
@@ -1913,16 +1527,7 @@ class OberflaecheA6(unittest.TestCase):
                 folgen = seite.get_by_role("group", name="Nächste Schritte")
                 folgen.wait_for()
                 self.assertIn("Es passiert nichts", folgen.inner_text())
-                # Weg 1: Essen abbestellen – öffnet nur das Zeitraumformular, vorgewählt und ohne Buchung.
-                folgen.get_by_role("button", name="Essen abbestellen: Mila").click()
-                seite.locator("#z-aktion-abbestellen").wait_for()
-                self.assertTrue(seite.locator("#z-aktion-abbestellen").is_checked())
-                self.assertTrue(seite.locator("#z-kind-mila").is_checked())
-                self.assertFalse(seite.locator("#z-kind-jonas").is_checked())
-                if breite > 400:
-                    self.assertEqual((seite.locator("#z-von").input_value(), seite.locator("#z-bis").input_value()), ("2026-12-09", "2026-12-10"))
-                self.assertEqual(seite.locator(".zeitraum-ergebnis").inner_text().strip(), "")
-                # Weder Vorschau noch Bestellen/Abbestellen wurde ausgelöst (Review PR #45): Der Vorschlag öffnet nur das Formular.
+                # Weder Vorschau noch Bestellen/Abbestellen wurde ausgelöst (Review PR #45).
                 self.assertEqual([(m, u) for m, u in abrufe if m == "POST"], [])
 
     def test_ausnahme_fuer_beide_kinder_auf_einmal_eintragen(self):
@@ -1956,13 +1561,7 @@ class OberflaecheA6(unittest.TestCase):
                 liste = seite.locator("section[aria-labelledby='ausnahmen-titel']").inner_text().replace("\n", " ")
                 self.assertIn("Mila · Krank", liste)
                 self.assertIn("Jonas · Krank", liste)
-                folgen = seite.get_by_role("group", name="Nächste Schritte")
-                folgen.wait_for()
-                self.assertEqual(folgen.get_by_role("link", name="Dieselbe Ausnahme für", exact=False).count(), 0)
-                folgen.get_by_role("button", name="Essen abbestellen: Mila & Jonas").click()
-                seite.locator("#z-aktion-abbestellen").wait_for()
-                self.assertTrue(seite.locator("#z-kind-mila").is_checked())
-                self.assertTrue(seite.locator("#z-kind-jonas").is_checked())
+                self.assertEqual(seite.get_by_role("link", name="Dieselbe Ausnahme für", exact=False).count(), 0)
 
     def test_ausnahme_ohne_angekreuztes_kind_wird_nicht_vorgeschaut(self):
         seite = self.persoenliche_handyseite(breite=320, hoehe=640)
@@ -1975,26 +1574,6 @@ class OberflaecheA6(unittest.TestCase):
         # Zurücksetzen wählt wieder das erste Kind vor.
         seite.get_by_role("button", name="Zurücksetzen").click()
         self.warte_bis(seite, lambda: ausnahme_kinder(seite) == "mila", "erstes Kind vorgewählt")
-
-    def test_essen_abbestellen_waehlt_auch_wochenendtage_der_ausnahme_vor(self):
-        seite = self.persoenliche_handyseite(breite=1200, hoehe=900)
-        self._krank_speichern(seite, von="2026-12-12", bis="2026-12-13")  # Samstag und Sonntag
-        seite.get_by_role("group", name="Nächste Schritte").get_by_role("button", name="Essen abbestellen: Mila").click()
-        seite.locator("#z-aktion-abbestellen").wait_for()
-        self.assertEqual([t for t in ("mo", "di", "mi", "do", "fr", "sa", "so") if seite.locator(f"#z-tag-{t}").is_checked()], ["sa", "so"])
-
-    def test_essen_abbestellen_setzt_den_fokus_auch_bei_langsamem_wochenabruf(self):
-        # Review PR #45: Das Formular erscheint erst nach dem Wochenabruf; Scrollen und Fokus hängen am Zeichnen, nicht an einer Wartezeit.
-        seite = self.persoenliche_handyseite(breite=1200, hoehe=900)
-        self._krank_speichern(seite)
-        def verzoegert(route):
-            seite.wait_for_timeout(2500)
-            route.continue_()
-        seite.route("**/api/woche*", verzoegert)
-        seite.get_by_role("group", name="Nächste Schritte").get_by_role("button", name="Essen abbestellen: Mila").click()
-        seite.locator("#z-aktion-abbestellen").wait_for(timeout=15000)
-        self.warte_bis(seite, lambda: seite.evaluate("document.activeElement.id") == "z-aktion-abbestellen", "Fokus auf der Aktion")
-        self.assertTrue(seite.locator("#z-aktion-abbestellen").is_checked())
 
     def test_neu_offene_abholung_bietet_wer_uebernimmt_nach_dem_speichern_an(self):
         self.planen_einrichten()
@@ -2063,6 +1642,7 @@ class OberflaecheA6(unittest.TestCase):
                 seite.evaluate("location.hash = '#/organisieren/ausnahmen'")
                 liste = seite.locator("section[aria-labelledby='ausnahmen-titel'] ul.ausnahmen > li")
                 liste.first.wait_for()
+                seite.evaluate("() => { zustand.buchen = true; }")  # den Vorschlag gibt es nur, wenn homebase bestellen darf
                 seite.once("dialog", lambda d: d.accept())
                 liste.filter(has_text="Mila · Krank").get_by_role("button", name="Löschen", exact=False).focus()
                 seite.keyboard.press("Enter")
@@ -2073,22 +1653,6 @@ class OberflaecheA6(unittest.TestCase):
                 self.assertTrue(0 <= kasten["y"] and kasten["y"] + kasten["height"] <= hoehe, "Vorschlag im sichtbaren Bereich")
                 seite.keyboard.press("Tab")  # direkt weiter zur Folge-Aktion statt zum Seitenanfang
                 self.assertEqual(seite.evaluate("document.activeElement.textContent"), "Essen wieder bestellen: Mila")
-
-    def test_nach_dem_loeschen_von_krank_kann_das_essen_wieder_bestellt_werden(self):
-        seite = self.persoenliche_handyseite(breite=1200, hoehe=900)
-        seite.evaluate("location.hash = '#/organisieren/ausnahmen'")
-        liste = seite.locator("section[aria-labelledby='ausnahmen-titel'] ul.ausnahmen > li")
-        liste.first.wait_for()
-        zeile = liste.filter(has_text="Mila · Krank")
-        seite.once("dialog", lambda d: d.accept())
-        zeile.get_by_role("button", name="Löschen", exact=False).click()
-        seite.get_by_text("Ausnahme gelöscht.").wait_for()
-        seite.get_by_role("group", name="Nächste Schritte").get_by_role("button", name="Essen wieder bestellen: Mila").click()
-        seite.locator("#z-aktion-bestellen").wait_for()
-        self.assertTrue(seite.locator("#z-aktion-bestellen").is_checked())
-        self.assertTrue(seite.locator("#z-kind-mila").is_checked())
-        self.assertFalse(seite.locator("#z-kind-jonas").is_checked())
-        self.assertEqual(seite.locator("#z-von").input_value(), "2026-11-30")
 
     def test_ausnahme_am_handy_vorausgefuellt_speichern_zeigt_liste(self):
         seite = self.persoenliche_handyseite()
@@ -2149,33 +1713,6 @@ class OberflaecheA6(unittest.TestCase):
                 speichern.click()
                 seite.get_by_text("Gespeichert.", exact=False).wait_for()
                 self.assertTrue(seite.locator("section[aria-labelledby='ausnahmen-titel'] ul.ausnahmen").is_visible())
-
-    def test_essen_am_handy_guthabenstand_und_tastatur(self):
-        seite = self.persoenliche_handyseite()
-
-        def zweiter_stand_aelter(route):
-            antwort = route.fetch()
-            daten_json = antwort.json()
-            if len(daten_json.get("guthaben", [])) > 1:
-                daten_json["guthaben"][1]["abgerufen"] = "2026-11-20T07:00:00+01:00"
-            route.fulfill(response=antwort, json=daten_json)
-
-        seite.route("**/api/woche*", zweiter_stand_aelter)
-        seite.locator("#handy-nav").get_by_role("link", name="Essen").tap()
-        zeile = seite.locator(".handy-zeile").filter(has_text="Guthaben")
-        zeile.wait_for()
-        # Unterschiedliche Abrufzeiten: jedes Guthaben nennt seinen eigenen Stand (Codex-Review PR #6).
-        self.assertEqual(zeile.inner_text().count("Stand"), 2)
-        self.assertIn("20.11.", zeile.inner_text())
-        # Tastatur: Nach der Wahl des Anfangs bleibt der Fokus auf dem gewählten Tag.
-        seite.get_by_role("link", name="Für einen Zeitraum bestellen oder abbestellen", exact=False).click()
-        zeitraum = seite.get_by_role("group", name="Zeitraum", exact=True)
-        zeitraum.get_by_role("button", name="Nächster Monat").click()
-        zeitraum.locator("[data-datum='2026-12-07']").focus()
-        seite.keyboard.press("Enter")
-        self.assertEqual(seite.evaluate("document.activeElement.dataset.datum"), "2026-12-07")
-        seite.keyboard.press("Tab")
-        self.assertEqual(seite.evaluate("document.activeElement.dataset.datum"), "2026-12-08")
 
     def pruefe_persoenliche_handyansicht(self, seite, ist_mama):
         self.assertEqual(seite.locator("#morgen-titel").count(), 0)
@@ -2320,8 +1857,7 @@ class OberflaecheA6(unittest.TestCase):
     def test_am_handy_zu_heute_springen(self):
         seite = self.persoenliche_handyseite()
         for vorher, heute in (("#/tag/2026-12-02", "#/heute"),
-                              ("#/woche/2026-12-09", "#/woche/2026-11-30"),
-                              ("#/organisieren/essen/2026-12-09", "#/organisieren/essen/2026-11-30")):
+                              ("#/woche/2026-12-09", "#/woche/2026-11-30")):
             with self.subTest(pfad=vorher):
                 ansicht_oeffnen(seite, vorher)
                 knopf = seite.locator(".handy-datumkopf").get_by_role("button", name="Heute", exact=True)
@@ -2334,8 +1870,8 @@ class OberflaecheA6(unittest.TestCase):
     def test_kopfzeile_und_fussleiste_am_handy_sind_ueberall_gleich(self):
         # Entscheidung des Nutzers vom 24.12.2026: vier Bereiche unten, überall dieselbe flache Kopfzeile ohne Reiter darüber.
         bereiche = (("#/heute", "Übersicht", "Mo., 30. Nov.", 0), ("#/tag/2026-12-02", "Übersicht", "Mi., 2. Dez.", 0),
-                    ("#/woche/2026-11-30", "Übersicht", "30.11. – 6.12.", 0), ("#/organisieren/essen", "Essen", "30.11. – 6.12.", 0),
-                    ("#/organisieren/essen/zeitraum", "Essen", "Zeitraum", 0), ("#/organisieren/ausnahmen", "Ausnahmen", "Ausnahmen", 0),
+                    ("#/woche/2026-11-30", "Übersicht", "30.11. – 6.12.", 0), ("#/organisieren/essen", "Essen", "Essen", 0),
+                    ("#/organisieren/ausnahmen", "Ausnahmen", "Ausnahmen", 0),
                     ("#/profil", "Profil", "Profil", 1), ("#/profil/familie", "Profil", "Profil · Familie", 1),
                     ("#/profil/quellen", "Profil", "Profil · Quellen", 1), ("#/profil/einstellungen", "Profil", "Profil · Einstellungen", 1),
                     ("#/profil/einstellungen/wochenrhythmus", "Profil", "Wochenrhythmus", 0))
@@ -2368,7 +1904,7 @@ class OberflaecheA6(unittest.TestCase):
         seite.locator("#a-datum").wait_for(state="attached")
         self.assertEqual(seite.locator("#a-datum").input_value(), "2026-12-09")
         leiste.get_by_role("link", name="Essen").tap()
-        self.warte_bis(seite, lambda: "7.12." in seite.locator(".handy-datumwahl").inner_text(), "Essen der Woche vom 7.12.")
+        seite.locator("main[data-route='#/organisieren/essen/2026-12-09']").wait_for()
         leiste.get_by_role("link", name="Übersicht").tap()
         seite.locator("main[data-route='#/tag/2026-12-09']").wait_for()
 
@@ -2580,8 +2116,8 @@ class OberflaecheA6(unittest.TestCase):
                     self.tastatur_oeffnet_essen(seite, f"Woche {geraet} {schema}")
                     self.foto(seite, f"woche-{geraet}-{schema}.png")
                     seite.get_by_role("link", name="Organisieren").click()
-                    seite.get_by_role("heading", name="Mittagessen der Woche").wait_for()
-                    self.pruefe_ansicht(seite, f"Essen {geraet} {schema}")
+                    seite.get_by_role("heading", name="Mehrere Tage bestellen").wait_for()
+                    self.pruefe_ohne_ueberlauf(seite, f"Essen {geraet} {schema}")
 
     def test_tag_mit_offener_abholung_aus_der_woche_finden(self):
         seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
@@ -2642,10 +2178,11 @@ class OberflaecheA6(unittest.TestCase):
 
     def test_kuechentablet_bestellt_essen_aber_ohne_einstellungen(self):
         seite = self.seite(FAMILIE, *GROESSEN["pc"], "light")
-        seite.get_by_role("link", name="Organisieren").click()
-        seite.get_by_role("heading", name="Guthaben").wait_for()  # Essen wie bei den Eltern (Entscheidung vom 07.12.2026)
-        self.assertIn("Vorschau: 1 Essen · 3,80", seite.locator("main").inner_text())
-        self.assertFalse(seite.get_by_role("button", name="Bestellen", exact=True).is_disabled())
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")  # Essen wie bei den Eltern (Entscheidung vom 07.12.2026)
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.locator("#tag-dialog")
+        self.assertTrue(dialog.get_by_role("button", name="Bestellen", exact=True).is_enabled())
+        dialog.get_by_role("button", name="Schließen").click()
         seite.get_by_role("link", name="Profil").click()
         seite.get_by_role("heading", name="Darstellung").wait_for()
         self.assertEqual(seite.get_by_role("heading", name="Einstellungen").count(), 0)
@@ -2654,26 +2191,6 @@ class OberflaecheA6(unittest.TestCase):
             seite.goto(f"{self.basis}/#/profil/{pfad}")
             seite.get_by_role("heading", name="Darstellung").wait_for()
             self.assertEqual(seite.get_by_role("heading", name="Einstellungen").count(), 0)
-
-    def test_essen_zeigt_eltern_guthaben_und_vorschau_ohne_bestellung(self):
-        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
-        seite.get_by_role("link", name="Organisieren").click()
-        seite.get_by_role("heading", name="Guthaben").wait_for()
-        text = seite.locator("main").inner_text()
-        self.assertIn("Mila: Noch kein Gericht angezeigt", text)
-        self.assertIn("Vorschau: 1 Essen · 3,80", text)
-        self.assertFalse(seite.get_by_role("button", name="Bestellen", exact=True).is_disabled())
-        seite.get_by_label("Jonas · Donnerstag, 3. Dezember", exact=False).uncheck()
-        self.assertTrue(seite.get_by_role("button", name="Bestellen", exact=True).is_disabled())
-        self.assertIn("Nichts ausgewählt.", seite.locator("main").inner_text())
-        self.assertNotIn("null", seite.locator("main").inner_text())
-        # Nachladen (wie durch den Zeitgeber) behält die Auswahl bei.
-        seite.evaluate("route()")
-        seite.get_by_role("heading", name="Guthaben").wait_for()
-        self.assertFalse(seite.get_by_label("Jonas · Donnerstag, 3. Dezember", exact=False).is_checked())
-        self.assertTrue(seite.get_by_role("button", name="Bestellen", exact=True).is_disabled())
-        self.pruefe_ansicht(seite, "Essen Eltern Handy")
-        self.foto(seite, "essen-eltern-handy.png")
 
     def test_unsicherer_stand_nur_als_symbol_ohne_entwarnung(self):
         seite = self.seite(FAMILIE, *GROESSEN["pc"], "light")
@@ -3293,46 +2810,6 @@ class OberflaecheA6(unittest.TestCase):
                 self.assertEqual(seite.get_by_role("link", name="Organisieren").bounding_box(), heute)
                 self.assertEqual(seite.get_by_role("link", name="Profil").bounding_box(), profil)
 
-    def test_essen_fuer_zeitraum_vorschau(self):
-        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
-        seite.get_by_role("link", name="Organisieren").click()
-        seite.get_by_role("heading", name="Für einen Zeitraum bestellen").wait_for()
-        seite.get_by_label("Mila", exact=True).uncheck()
-        seite.locator("#z-bis").fill("2026-12-06")
-        seite.get_by_role("button", name="Vorschau berechnen").click()
-        box = seite.locator(".zeitraum-ergebnis")
-        box.get_by_text("Jonas: 1 zu bestellen", exact=False).wait_for()
-        self.assertNotIn("Mila", box.inner_text())
-        self.assertIn("Simulation mit Beispieldaten", box.inner_text())
-        self.pruefe_ohne_ueberlauf(seite, "Essen Zeitraum")
-        self.foto(seite, "essen-zeitraum-handy.png")
-
-    def test_bestellen_zeigt_rueckmeldung_je_tag(self):
-        self.planen_einrichten()
-        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
-        ansicht_oeffnen(seite, "#/essen/2026-12-07")
-        seite.get_by_role("heading", name="Für einen Zeitraum bestellen").wait_for()
-        seite.locator("#z-von").fill("2026-12-07")
-        seite.locator("#z-bis").fill("2026-12-11")
-        seite.get_by_role("button", name="Vorschau berechnen").click()
-        seite.get_by_role("button", name="9 Essen bestellen").click()
-        karte = seite.locator(".ergebnis")
-        karte.get_by_text("7 gebucht · 1 nicht gebucht · 1 unklar").wait_for()
-        text = karte.inner_text()
-        self.assertIn("Simulation – nur Beispieldaten", text)
-        self.assertIn("Dienstag, 8. Dezember · Mila: MensaMax hat die Bestellung abgelehnt.", text)
-        self.assertIn("Freitag, 11. Dezember · Jonas: Keine Bestätigung erhalten", text)
-        self.assertIn("Übersprungen: 1 schon bestellt", text)
-        self.pruefe_ohne_ueberlauf(seite, "Bestellergebnis Handy")
-        self.foto(seite, "essen-bestellergebnis-handy.png")
-        # Die Woche zeigt die bestätigten Buchungen; abgelehnte und unklare Tage bleiben offen.
-        # Die Liste wird nach der Ergebniskarte neu gezeichnet (bis dahin "wird geklärt"): auf den Server-Stand warten.
-        seite.locator(".essen-liste").get_by_text("Mila: Bestellt").first.wait_for()
-        liste = seite.locator(".essen-liste").inner_text()
-        self.assertIn("Mila: Bestellt", liste)
-        self.assertIn("Mila: Nicht bestellt", liste)  # abgelehnt: bestätigt nicht bestellt
-        self.assertIn("Jonas: Stand unbekannt", liste)  # unklar: nie "nicht bestellt"
-
     def test_tag_bearbeiten_und_termin_umplanen(self):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
@@ -3413,7 +2890,7 @@ class OberflaecheA6(unittest.TestCase):
                 seite.get_by_role("heading", name="Woche").wait_for()
                 woche = lage()
                 seite.get_by_role("link", name="Organisieren").click()
-                seite.get_by_role("heading", name="Mittagessen der Woche").wait_for()
+                seite.get_by_role("heading", name="Mehrere Tage bestellen").wait_for()
                 organisieren = lage()
                 self.assertEqual((tag["x"], tag["y"]), (woche["x"], woche["y"]))
                 self.assertEqual((tag["x"], tag["y"]), (organisieren["x"], organisieren["y"]))
@@ -3439,23 +2916,6 @@ class OberflaecheA6(unittest.TestCase):
                 seite.get_by_role("link", name="Nächste Woche", exact=True).click()
                 seite.locator(".datum-anzeige", has_text="7.12. – 13.12.").wait_for()
                 self.assertEqual((lage("Vorwoche"), lage("Nächste Woche")), woche)
-                seite.get_by_role("link", name="Organisieren").click()
-                seite.get_by_role("heading", name="Mittagessen der Woche").wait_for()
-                self.assertEqual((lage("Vorwoche"), lage("Nächste Woche")), woche)
-
-    def test_verspaetete_vorschau_wird_verworfen(self):
-        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
-        seite.get_by_role("link", name="Organisieren").click()
-        seite.get_by_role("heading", name="Für einen Zeitraum bestellen oder abbestellen").wait_for()
-        angehalten = []
-        seite.route("**/api/essen/vorschau", lambda route: angehalten.append(route))
-        seite.get_by_role("button", name="Vorschau berechnen").click()
-        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
-        seite.get_by_label("Mila", exact=True).uncheck()  # Auswahl ändert sich, während die Antwort unterwegs ist
-        angehalten[0].continue_()
-        seite.wait_for_load_state("networkidle")
-        self.assertEqual(seite.locator(".zeitraum-ergebnis .vorschau-box").count(), 0)
-        self.assertEqual(seite.get_by_role("button", name="Essen bestellen").count(), 0)
 
     def test_tag_bearbeiten_bestellen_mit_vorschau(self):
         self.planen_einrichten()
@@ -3509,7 +2969,7 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.evaluate("document.activeElement.id"), "r-mila-kita")
         self.assertFalse(seite.locator("#r-mila-kita").is_checked())
 
-    def test_tagesdialog_ohne_offene_punkte_und_ergebnis_nur_fuer_eltern(self):
+    def test_tagesdialog_ohne_offene_punkte(self):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
         ansicht_oeffnen(seite, "#/tag/2026-12-06")
@@ -3517,11 +2977,6 @@ class OberflaecheA6(unittest.TestCase):
         dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Sonntag, 6. Dezember")
         dialog.wait_for()
         self.assertNotIn("null", dialog.inner_text())
-        # Ein Bestellergebnis gehört zur Elternsitzung und verschwindet beim Abmelden.
-        dialog.get_by_role("button", name="Schließen").click()
-        seite.evaluate("zustand.bestellErgebnis = {aktion: 'bestellen', gebucht: [], nicht_gebucht: [], unklar: [], summe_cent: 0}")
-        seite.evaluate("sitzungAusblenden()")
-        self.assertIsNone(seite.evaluate("zustand.bestellErgebnis"))
 
     def test_tagesdialog_meldet_unbekannten_kalenderstand(self):
         self.planen_einrichten()
@@ -3612,9 +3067,9 @@ class OberflaecheA6(unittest.TestCase):
     def test_auswahlfelder_ganze_zeile_anklickbar(self):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
-        ansicht_oeffnen(seite, "#/organisieren/essen")
-        feld = seite.locator("#z-tag-mo")
-        zeile = seite.locator(".haken", has=feld)
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen/neu")
+        feld = seite.get_by_role("group", name="Wer?").get_by_label("Jonas")
+        zeile = feld.locator("xpath=..")
         zeile.scroll_into_view_if_needed()
         box = zeile.bounding_box()
         self.assertGreaterEqual(box["height"], 44)
@@ -3896,19 +3351,6 @@ class OberflaecheA6(unittest.TestCase):
         offen = seite.evaluate("[...document.querySelectorAll('.menue-knopf')].filter(b => b.getAttribute('aria-expanded') === 'true').length")
         self.assertEqual(offen, 1)
 
-    def test_zeitraumvorschau_direkt_abbrechen(self):
-        self.planen_einrichten()
-        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
-        ansicht_oeffnen(seite, "#/organisieren/essen")
-        seite.locator("#z-tag-fr").uncheck()
-        seite.get_by_role("button", name="Vorschau berechnen").click()
-        box = seite.locator(".zeitraum .vorschau-box")
-        box.wait_for()
-        box.get_by_role("button", name="Abbrechen").click()
-        self.assertEqual(seite.locator(".zeitraum .vorschau-box").count(), 0)
-        self.assertEqual(seite.evaluate("document.activeElement.textContent"), "Vorschau berechnen")
-        self.assertFalse(seite.locator("#z-tag-fr").is_checked())  # Auswahl bleibt
-
     def test_wochenrhythmus_fragt_vor_dem_verwerfen(self):
         self.planen_einrichten()
         z = self.zustand
@@ -3939,10 +3381,10 @@ class OberflaecheA6(unittest.TestCase):
                     ansicht_oeffnen(seite, ziel)
                     if "ausnahmen" in ziel:
                         seite.get_by_role("button", name="Vorschau anzeigen").wait_for()
+                    elif "essen" in ziel:
+                        seite.get_by_role("heading", name="Mehrere Tage bestellen").wait_for()
                     else:
                         seite.locator(".datum-nav").wait_for()
-                    if "essen" in ziel:
-                        seite.locator("#z-bis").wait_for()
                     # Doppelte Standardschrift wie in der Browsereinstellung (CSSOM, mit der Sicherheitsrichtlinie vereinbar)
                     seite.evaluate("document.documentElement.style.setProperty('font-size', '200%', 'important')")
                     self.assertEqual(seite.evaluate("getComputedStyle(document.documentElement).fontSize"), "32px")
@@ -4016,55 +3458,6 @@ class OberflaecheA6(unittest.TestCase):
         dialog.locator(".schnell > li", has_text="Jonas: Nicht bestellt").wait_for()
         self.assertIn("✕ Der Stand hat sich seit der Vorschau geändert", dialog.inner_text())
 
-    def test_zeitraum_unlesbare_antwort_zeigt_unklar_und_erneut_senden(self):
-        self.planen_einrichten()
-        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
-        ansicht_oeffnen(seite, "#/organisieren/essen")
-        seite.locator("#z-von").fill("2026-12-07")
-        seite.locator("#z-bis").fill("2026-12-08")
-        seite.get_by_role("button", name="Vorschau berechnen").click()
-        box = seite.locator(".zeitraum .vorschau-box")
-        box.wait_for()
-        angehalten = []
-        seite.route("**/api/essen/auftrag*", lambda route: route.abort())  # Klärung beim Server noch nicht möglich
-        seite.route("**/api/essen/bestellen", lambda route: angehalten.append(route))
-        box.get_by_role("button", name="Essen bestellen").click()
-        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
-        # Während des Sendens: Versand sichtbar, Abbrechen gesperrt
-        self.assertTrue(box.get_by_role("button", name="Wird gesendet …").is_disabled())
-        self.assertTrue(box.get_by_role("button", name="Abbrechen").is_disabled())
-        antwort = angehalten[0].fetch()
-        angehalten[0].fulfill(response=antwort, body='{"gebucht": [')
-        karte = seite.locator(".ergebnis")
-        karte.get_by_text("Keine lesbare Rückmeldung").first.wait_for()
-        self.assertIn("unklar", karte.inner_text())
-        seite.unroute("**/api/essen/bestellen")
-        karte.get_by_role("button", name="Erneut senden").click()
-        seite.locator(".ergebnis").get_by_text("Dieser Auftrag war schon gesendet").wait_for()
-
-    def test_verlorene_antwort_zeigt_das_beim_server_nachgelesene_ergebnis(self):
-        """Review PR #5: Nach einer verlorenen Antwort ersetzt das nachgelesene Ergebnis die Karte "unklar"."""
-        self.planen_einrichten()
-        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
-        ansicht_oeffnen(seite, "#/organisieren/essen")
-        seite.locator("#z-von").fill("2026-12-07")
-        seite.locator("#z-bis").fill("2026-12-07")
-        seite.get_by_role("button", name="Vorschau berechnen").click()
-        box = seite.locator(".zeitraum .vorschau-box")
-        box.wait_for()
-
-        def verlieren(route):
-            antwort = route.fetch()  # der Server bucht …
-            route.fulfill(response=antwort, body='{"gebucht": [')  # … die Antwort kommt unlesbar an
-
-        seite.route("**/api/essen/bestellen", verlieren)
-        box.get_by_role("button", name="Essen bestellen").click()
-        karte = seite.locator(".ergebnis")
-        karte.get_by_text("beim Server nachgelesen").wait_for()
-        text = karte.inner_text()
-        self.assertIn("2 gebucht · 0 nicht gebucht · 0 unklar", text)
-        self.assertEqual(karte.get_by_role("button", name="Erneut senden").count(), 0)
-
     def test_neue_bestellung_nach_abbestellung_auf_zweitem_geraet(self):
         seite, dialog = self.tagesdialog_11()
         z = self.zustand
@@ -4095,153 +3488,60 @@ class OberflaecheA6(unittest.TestCase):
         with closing(sqlite3.connect(z.speicher.pfad)) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM sim_bestellungen WHERE kind = 'mila' AND datum = '2026-12-11'").fetchone()[0], 1)
 
-    def test_essensansicht_gesperrt_solange_ein_auftrag_laeuft(self):
-        self.planen_einrichten()
-        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
-        ansicht_oeffnen(seite, "#/organisieren/essen")
-        seite.locator("#z-von").fill("2026-12-07")
-        seite.locator("#z-bis").fill("2026-12-07")
-        seite.get_by_role("button", name="Vorschau berechnen").click()
-        box = seite.locator(".zeitraum .vorschau-box")
-        box.wait_for()
+    def essen_angehalten_bestellen(self, seite, datum, kind):
+        """Bestellt im Tagesfenster, hält die Anfrage an und schließt das Fenster. Gibt die angehaltene Anfrage zurück."""
+        ansicht_oeffnen(seite, f"#/tag/{datum}")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.locator("#tag-dialog")
         angehalten = []
         seite.route("**/api/essen/bestellen", lambda route: angehalten.append(route))
-        box.get_by_role("button", name="Essen bestellen").click()
-        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
-        for feld in ("#z-von", "#z-bis", "#z-kind-mila"):
-            self.assertTrue(seite.locator(feld).is_disabled(), feld)
-        self.assertTrue(box.get_by_role("button", name="Wird gesendet …").is_visible())
-        angehalten[0].continue_()
-        seite.locator(".ergebnis").wait_for()
-        self.assertTrue(seite.locator("#z-von").is_enabled())
-
-    def zeitraum_vorschau(self, seite, von, bis, kinder=("jonas", "mila")):
-        seite.locator("#z-von").fill(von)
-        seite.locator("#z-bis").fill(bis)
-        for kind in ("jonas", "mila"):
-            feld = seite.locator(f"#z-kind-{kind}")
-            feld.check() if kind in kinder else feld.uncheck()
-        seite.get_by_role("button", name="Vorschau berechnen").click()
-        box = seite.locator(".zeitraum .vorschau-box")
-        box.wait_for()
-        return box
-
-    def test_nicht_angekommener_zeitraumauftrag_wird_abgeschlossen(self):
-        """Review PR #5: "unbekannt" schließt auch die Ergebniskarte ab; kein wirkungsloses "Erneut senden"."""
-        self.planen_einrichten()
-        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
-        ansicht_oeffnen(seite, "#/organisieren/essen/2026-12-07")
-        box = self.zeitraum_vorschau(seite, "2026-12-07", "2026-12-08")
-        seite.route("**/api/essen/bestellen", lambda route: route.abort())  # erreicht den Server nicht
-        box.get_by_role("button", name="Essen bestellen").click()
-        karte = seite.locator(".ergebnis")
-        karte.get_by_text("Der Auftrag kam beim Server nicht an", exact=False).wait_for()
-        text = karte.inner_text()
-        self.assertIn("0 gebucht · 4 nicht gebucht · 0 unklar", text)
-        self.assertIn("Nicht angekommen – es wurde nichts gesendet", text)
-        self.assertIn("Vorschau neu berechnen", text)
-        self.assertEqual(karte.get_by_role("button", name="Erneut senden").count(), 0)
-        # Mit neuer Vorschau (neue Kennung) wird normal gebucht.
-        seite.unroute("**/api/essen/bestellen")
-        box = self.zeitraum_vorschau(seite, "2026-12-07", "2026-12-08")
-        box.get_by_role("button", name="Essen bestellen").click()
-        # Simulator: Milas Essen am 8.12. wird in den Beispieldaten abgelehnt.
-        seite.locator(".ergebnis").get_by_text("3 gebucht · 1 nicht gebucht · 0 unklar").wait_for()
-
-    def test_nachladen_waehrend_der_zeitraumvorschau_behaelt_sie(self):
-        """Review PR #5: Das automatische Nachladen wartet, solange eine Vorschau lädt."""
-        self.planen_einrichten()
-        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
-        ansicht_oeffnen(seite, "#/organisieren/essen/2026-12-07")
-        seite.get_by_role("heading", name="Mittagessen der Woche").wait_for()
-        angehalten, abrufe = [], []
-        seite.route("**/api/essen/vorschau", lambda route: angehalten.append(route))
-        seite.on("request", lambda anfrage: abrufe.append(anfrage.url) if "/api/woche" in anfrage.url else None)
-        seite.locator("#z-von").fill("2026-12-07")
-        seite.locator("#z-bis").fill("2026-12-08")
-        seite.get_by_role("button", name="Vorschau berechnen").click()
-        self.warte_bis(seite, lambda: bool(angehalten), "Vorschau angehalten")
-        self.assertIn("Vorschau wird berechnet", seite.locator(".zeitraum").inner_text())
-        seite.evaluate("() => { aktualisieren(); return new Promise((fertig) => setTimeout(fertig, 300)); }")
-        self.assertEqual(abrufe, [], "Nachladen trotz ladender Vorschau")
-        angehalten[0].continue_()
-        seite.locator(".zeitraum .vorschau-box").get_by_role("button", name="Essen bestellen").wait_for()
-        self.assertNotIn("Vorschau wird berechnet", seite.locator(".zeitraum").inner_text())
-
-    def test_frueher_gestarteter_abruf_ersetzt_die_zeitraumvorschau_nicht(self):
-        """Review PR #5: Kommt ein schon laufendes Nachladen erst nach "Vorschau berechnen" zurück, bleibt die Vorschau."""
-        self.planen_einrichten()
-        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
-        ansicht_oeffnen(seite, "#/organisieren/essen/2026-12-07")
-        seite.get_by_role("heading", name="Mittagessen der Woche").wait_for()
-        woche, vorschau = [], []
-        seite.route("**/api/woche*", lambda route: woche.append(route))
-        seite.route("**/api/essen/vorschau", lambda route: vorschau.append(route))
-        seite.evaluate("() => { route({ hintergrund: true }); }")  # wie das regelmäßige Nachladen
-        self.warte_bis(seite, lambda: bool(woche), "Wochenabruf angehalten")
-        seite.locator("#z-von").fill("2026-12-07")
-        seite.locator("#z-bis").fill("2026-12-08")
-        seite.get_by_role("button", name="Vorschau berechnen").click()
-        self.warte_bis(seite, lambda: bool(vorschau), "Vorschau angehalten")
-        with seite.expect_response("**/api/woche*"):
-            woche[0].continue_()  # der ältere Abruf kommt zuerst zurück …
-        seite.evaluate("() => new Promise((fertig) => setTimeout(fertig, 200))")  # Antwort im Browser verarbeitet
-        self.assertIn("Vorschau wird berechnet", seite.locator(".zeitraum").inner_text())
-        vorschau[0].continue_()  # … danach die Vorschau
-        seite.locator(".zeitraum .vorschau-box").get_by_role("button", name="Essen bestellen").wait_for()
+        zeile = dialog.locator(".schnell > li", has_text=f"{kind}: Nicht bestellt")
+        zeile.get_by_role("button", name="Bestellen", exact=True).click()
+        zeile.get_by_role("button", name="Jetzt bestellen").click()
+        self.warte_bis(seite, lambda: bool(angehalten), "Auftrag angehalten")
+        dialog.get_by_role("button", name="Schließen").click()
+        dialog.wait_for(state="hidden")
+        return angehalten[0]
 
     def test_unklare_bestellung_bleibt_in_allen_ansichten_unbekannt(self):
         self.planen_einrichten()
-        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
-        ansicht_oeffnen(seite, "#/organisieren/essen/2026-12-07")
-        seite.get_by_role("heading", name="Mittagessen der Woche").wait_for()
-        jonas = seite.get_by_role("button", name="Jonas, Freitag, 11. Dezember", exact=False)
-        self.assertIn("Nicht bestellt", jonas.get_attribute("aria-label"))
-        box = self.zeitraum_vorschau(seite, "2026-12-11", "2026-12-11", kinder=("jonas",))
-
-        def verlieren(route):
-            route.fetch()  # verarbeitet (Simulator: unklar), Antwort geht verloren
-            route.abort()
-
-        seite.route("**/api/essen/bestellen", verlieren)
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        auftrag = self.essen_angehalten_bestellen(seite, "2026-12-11", "Jonas")
+        ansicht_oeffnen(seite, "#/woche/2026-12-07")
+        jonas = lambda: seite.get_by_role("button", name="Jonas, Freitag, 11. Dezember", exact=False)  # noqa: E731
         seite.route("**/api/woche*", lambda route: route.abort())  # auch das Nachladen schlägt fehl
-        # Klärung beim Server noch nicht möglich; sonst ersetzt das nachgelesene Ergebnis je nach Tempo die Karte.
-        seite.route("**/api/essen/auftrag*", lambda route: route.abort())
-        box.get_by_role("button", name="Essen bestellen").click()
-        seite.locator(".ergebnis").get_by_text("Keine lesbare Rückmeldung").first.wait_for()
-        jonas = seite.get_by_role("button", name="Jonas, Freitag, 11. Dezember", exact=False)
-        self.assertIn("Stand unbekannt", jonas.get_attribute("aria-label"))
+        seite.route("**/api/essen/auftrag*", lambda route: route.abort())  # Klärung beim Server noch nicht möglich
+        auftrag.fetch()  # verarbeitet (Simulator: unklar), Antwort geht verloren
+        auftrag.abort()
+        self.warte_bis(seite, lambda: not seite.evaluate("zustand.essenAuftragLaeuft"), "Auftrag beendet")
+        self.assertIn("Stand unbekannt", jonas().get_attribute("aria-label"))
         # Erst ein erfolgreicher Abruf ersetzt die Markierung durch den Stand des Servers.
         seite.unroute("**/api/essen/auftrag*")
         seite.unroute("**/api/woche*")
-        seite.unroute("**/api/essen/bestellen")
+        ansicht_oeffnen(seite, "#/tag/2026-12-11")
+        self.assertIn("Stand unbekannt", jonas().first.get_attribute("aria-label"))
         ansicht_oeffnen(seite, "#/woche/2026-12-07")
-        seite.get_by_role("heading", name="Woche", exact=True).wait_for()
-        ansicht_oeffnen(seite, "#/organisieren/essen/2026-12-07")
-        jonas = seite.get_by_role("button", name="Jonas, Freitag, 11. Dezember", exact=False)
-        jonas.wait_for()
-        self.assertIn("Stand unbekannt", jonas.get_attribute("aria-label"))  # Server: unklar
+        self.assertIn("Stand unbekannt", jonas().get_attribute("aria-label"))  # Server: unklar
 
     def test_auftragssperre_bleibt_nach_ansichtswechsel(self):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
-        ansicht_oeffnen(seite, "#/organisieren/essen")
-        box = self.zeitraum_vorschau(seite, "2026-12-07", "2026-12-07", kinder=("mila",))
-        angehalten = []
-        seite.route("**/api/essen/bestellen", lambda route: angehalten.append(route))
-        box.get_by_role("button", name="Essen bestellen").click()
-        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
-        seite.get_by_role("link", name="Übersicht").click()
-        seite.get_by_role("link", name="Organisieren").click()
-        seite.locator("#z-von").wait_for()
-        seite.get_by_text("Ein Essensauftrag wird gesendet").wait_for()
-        for feld in ("#z-von", "#z-bis", "#z-kind-mila"):
-            self.assertTrue(seite.locator(feld).is_disabled(), feld)
-        self.assertTrue(seite.get_by_role("button", name="Vorschau berechnen").is_disabled())
-        angehalten[0].continue_()
-        seite.locator(".ergebnis").get_by_text("Ergebnis der Bestellung").wait_for()
-        self.assertTrue(seite.locator("#z-von").is_enabled())
-        self.assertEqual(seite.get_by_text("Ein Essensauftrag wird gesendet").count(), 0)
+        auftrag = self.essen_angehalten_bestellen(seite, "2026-12-07", "Mila")
+        ansicht_oeffnen(seite, "#/woche/2026-12-07")
+        ansicht_oeffnen(seite, "#/tag/2026-12-08")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.locator("#tag-dialog")
+        dialog.get_by_text("Ein Essensauftrag wird gesendet").wait_for()
+        knoepfe = dialog.locator(".essen-aktion")
+        self.assertGreater(knoepfe.count(), 0)
+        for knopf in knoepfe.all():
+            self.assertTrue(knopf.is_disabled())
+        # Auch ein programmatischer Versuch sendet nichts, solange der erste Auftrag läuft.
+        self.assertFalse(seite.evaluate("essenAuftragBeginnen()"))
+        auftrag.continue_()
+        self.warte_bis(seite, lambda: not seite.evaluate("zustand.essenAuftragLaeuft"), "Auftrag beendet")
+        self.warte_bis(seite, lambda: dialog.get_by_text("Ein Essensauftrag wird gesendet").count() == 0, "Hinweis verschwindet")
+        self.assertTrue(dialog.locator(".essen-aktion").first.is_enabled())
 
     def test_ausnahme_mit_geaenderten_folgen_verlangt_neue_bestaetigung(self):
         self.planen_einrichten()
@@ -4266,52 +3566,19 @@ class OberflaecheA6(unittest.TestCase):
     def test_offene_woche_zeigt_unklare_bestellung_sofort(self):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
-        ansicht_oeffnen(seite, "#/organisieren/essen/2026-12-07")
-        box = self.zeitraum_vorschau(seite, "2026-12-11", "2026-12-11", kinder=("jonas",))
-        angehalten = []
-        seite.route("**/api/essen/bestellen", lambda route: angehalten.append(route))
-        box.get_by_role("button", name="Essen bestellen").click()
-        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        auftrag = self.essen_angehalten_bestellen(seite, "2026-12-11", "Jonas")
         ansicht_oeffnen(seite, "#/woche/2026-12-07")
         freitag = seite.locator(".woche > li").filter(has=seite.get_by_role("link", name="Freitag, 11. Dezember öffnen"))
         freitag.get_by_text("Jonas · Mittagessen prüfen").wait_for()  # Auftrag läuft: schon jetzt kein "Essen fehlt"
         self.assertEqual(freitag.get_by_text("Jonas · Essen fehlt").count(), 0)
         seite.route("**/api/woche*", lambda route: route.abort())  # Nachladen schlägt fehl
-        antwort = angehalten[0].fetch()  # verarbeitet (Simulator: unklar), Antwort geht verloren
-        angehalten[0].abort()
-        del antwort
+        auftrag.fetch()  # verarbeitet (Simulator: unklar), Antwort geht verloren
+        auftrag.abort()
+        self.warte_bis(seite, lambda: not seite.evaluate("zustand.essenAuftragLaeuft"), "Auftrag beendet")
         freitag.get_by_text("Jonas · Mittagessen prüfen").wait_for()
         self.assertEqual(freitag.get_by_text("Jonas · Essen fehlt").count(), 0)
         kuerzel = freitag.get_by_role("button", name="Jonas, Freitag, 11. Dezember", exact=False)
         self.assertIn("Stand unbekannt", kuerzel.get_attribute("aria-label"))
-
-    def test_erneut_senden_gesperrt_waehrend_ein_auftrag_laeuft(self):
-        self.planen_einrichten()
-        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
-        ansicht_oeffnen(seite, "#/organisieren/essen/2026-12-07")
-        box = self.zeitraum_vorschau(seite, "2026-12-11", "2026-12-11", kinder=("jonas",))
-
-        def verlieren(route):
-            route.fetch()
-            route.abort()
-
-        seite.route("**/api/essen/auftrag*", lambda route: route.abort())  # Klärung beim Server noch nicht möglich
-        seite.route("**/api/essen/bestellen", verlieren)
-        box.get_by_role("button", name="Essen bestellen").click()
-        erneut = seite.locator(".ergebnis").get_by_role("button", name="Erneut senden")
-        erneut.wait_for()
-        seite.unroute("**/api/essen/bestellen")
-        angehalten = []
-        seite.route("**/api/essen/bestellen", lambda route: angehalten.append(route))
-        box = self.zeitraum_vorschau(seite, "2026-12-08", "2026-12-08", kinder=("mila",))
-        box.get_by_role("button", name="Essen bestellen").click()
-        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
-        self.assertTrue(seite.locator(".ergebnis").get_by_role("button", name="Erneut senden").is_disabled())
-        self.assertTrue(seite.locator(".ergebnis").get_by_role("button", name="Schließen").is_enabled())
-        angehalten[0].continue_()
-        # Die neue Rückmeldung ersetzt die alte Karte (ohne "Erneut senden").
-        seite.locator(".ergebnis").get_by_role("button", name="Erneut senden").wait_for(state="detached")
-        self.assertIn("Dienstag, 8. Dezember · Mila", seite.locator(".ergebnis").inner_text())  # Rückmeldung zum neuen Auftrag
 
     def test_spaete_konfliktantwort_ersetzt_neuen_ausnahme_entwurf_nicht(self):
         self.planen_einrichten()
@@ -4334,61 +3601,6 @@ class OberflaecheA6(unittest.TestCase):
         seite.wait_for_timeout(300)
         self.assertNotIn("Mila: Mittagessen ist bestellt", seite.locator("form .vorschau-box").inner_text())
         self.assertEqual(ausnahme_kinder(seite), "jonas")
-
-    def test_offener_tagesdialog_zeigt_unklare_bestellung_aus_der_essensansicht(self):
-        self.planen_einrichten()
-        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
-        ansicht_oeffnen(seite, "#/organisieren/essen/2026-12-07")
-        box = self.zeitraum_vorschau(seite, "2026-12-11", "2026-12-11", kinder=("jonas",))
-        angehalten = []
-        seite.route("**/api/essen/bestellen", lambda route: angehalten.append(route))
-        box.get_by_role("button", name="Essen bestellen").click()
-        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
-        ansicht_oeffnen(seite, "#/tag/2026-12-11")
-        seite.get_by_role("button", name="Tag bearbeiten").click()
-        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 11. Dezember")
-        # Der laufende Auftrag betrifft Jonas: Stand unbekannt, keine Bestellaktion; Mila ist gesperrt (gemeinsame Sperre).
-        jonas = dialog.locator(".schnell > li", has_text="Jonas:")
-        self.assertIn("Stand unbekannt", jonas.inner_text())
-        self.assertEqual(jonas.get_by_role("button", name="Bestellen", exact=True).count(), 0)
-        mila = dialog.locator(".schnell > li", has_text="Mila:")
-        self.assertTrue(mila.get_by_role("button", name="Bestellen", exact=True).is_disabled())
-        self.assertIn("Ein Essensauftrag wird gesendet", dialog.inner_text())
-        angehalten[0].fetch()  # verarbeitet (Simulator: unklar), Antwort geht verloren
-        angehalten[0].abort()
-        dialog.locator(".schnell > li", has_text="Jonas: Stand unbekannt").wait_for()
-        self.pruefe_jonas_unbekannt(dialog)
-        self.assertTrue(dialog.is_visible())
-
-    def test_ein_essensauftrag_ueber_beide_einstiege(self):
-        self.planen_einrichten()
-        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
-        ansicht_oeffnen(seite, "#/organisieren/essen/2026-12-07")
-        box = self.zeitraum_vorschau(seite, "2026-12-07", "2026-12-07", kinder=("mila",))
-        gesendet = []
-        seite.route("**/api/essen/bestellen", lambda route: gesendet.append(route))
-        box.get_by_role("button", name="Essen bestellen").click()
-        self.warte_bis(seite, lambda: not (not gesendet), 'not gesendet')
-        ansicht_oeffnen(seite, "#/tag/2026-12-07")
-        seite.get_by_role("button", name="Tag bearbeiten").click()
-        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Montag, 7. Dezember")
-        for knopf in dialog.locator(".essen-aktion").all():
-            self.assertTrue(knopf.is_disabled())
-        # Auch ein programmatischer Versuch sendet nichts, solange der erste Auftrag läuft.
-        self.assertTrue(seite.evaluate("zustand.essenAuftragLaeuft"))
-        self.assertFalse(seite.evaluate("essenAuftragBeginnen()"))
-        seite.wait_for_timeout(200)
-        self.assertEqual(len(gesendet), 1)
-        gesendet[0].continue_()
-        for _ in range(40):
-            if not seite.evaluate("zustand.essenAuftragLaeuft"):
-                break
-            seite.wait_for_timeout(50)
-        self.assertFalse(seite.evaluate("zustand.essenAuftragLaeuft"))
-        # Der offene Dialog liest danach den Stand des Servers: bestellt, Abbestellen angeboten.
-        mila = dialog.locator(".schnell > li", has_text="Mila: Bestellt")
-        mila.wait_for()
-        self.assertTrue(mila.get_by_role("button", name="Abbestellen", exact=True).is_enabled())
 
     def test_sperre_gehoert_zum_auftrag_und_zur_sitzung(self):
         self.planen_einrichten()
@@ -4431,37 +3643,27 @@ class OberflaecheA6(unittest.TestCase):
     def test_dialog_uebernimmt_stand_der_hauptansicht_wenn_eigener_abruf_scheitert(self):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
-        ansicht_oeffnen(seite, "#/organisieren/essen/2026-12-07")
-        box = self.zeitraum_vorschau(seite, "2026-12-07", "2026-12-07", kinder=("mila",))
-        angehalten = []
-        seite.route("**/api/essen/bestellen", lambda route: angehalten.append(route))
-        box.get_by_role("button", name="Essen bestellen").click()
-        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        auftrag = self.essen_angehalten_bestellen(seite, "2026-12-07", "Mila")
         ansicht_oeffnen(seite, "#/woche/2026-12-07")
         seite.get_by_role("button", name="Montag, 7. Dezember bearbeiten").click()
         dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Montag, 7. Dezember")
         dialog.wait_for()
         seite.route("**/api/tag*", lambda route: route.abort())  # Einzelabrufe des Dialogs scheitern
-        angehalten[0].continue_()  # Simulator bestätigt (201); die Woche lädt erfolgreich neu
+        auftrag.continue_()  # Simulator bestätigt (201); die Woche lädt erfolgreich neu
         dialog.locator(".schnell > li", has_text="Mila: Bestellt").wait_for()
         self.assertTrue(dialog.locator(".schnell > li", has_text="Mila: Bestellt").get_by_role("button", name="Abbestellen").is_enabled())
 
     def test_offene_essensdetails_zeigen_unklaren_stand(self):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
-        ansicht_oeffnen(seite, "#/organisieren/essen/2026-12-07")
-        box = self.zeitraum_vorschau(seite, "2026-12-11", "2026-12-11", kinder=("jonas",))
-        angehalten = []
-        seite.route("**/api/essen/bestellen", lambda route: angehalten.append(route))
-        box.get_by_role("button", name="Essen bestellen").click()
-        self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        auftrag = self.essen_angehalten_bestellen(seite, "2026-12-11", "Jonas")
         ansicht_oeffnen(seite, "#/woche/2026-12-07")
         seite.get_by_role("button", name="Jonas, Freitag, 11. Dezember", exact=False).click()
         details = seite.locator("#essen-dialog")
         details.wait_for()
         self.assertIn("Stand unbekannt", details.inner_text())  # Auftrag läuft
-        angehalten[0].fetch()  # verarbeitet (Simulator: unklar), Antwort geht verloren
-        angehalten[0].abort()
+        auftrag.fetch()  # verarbeitet (Simulator: unklar), Antwort geht verloren
+        auftrag.abort()
         seite.wait_for_timeout(500)
         text = details.inner_text()
         self.assertIn("Stand unbekannt", text)
@@ -4609,11 +3811,11 @@ class OberflaecheA6(unittest.TestCase):
     def test_alte_antwort_401_beendet_neue_anmeldung_nicht(self):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
-        ansicht_oeffnen(seite, "#/organisieren/essen")
-        seite.locator("#z-von").wait_for()
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
         angehalten = []
         seite.route("**/api/essen/vorschau", lambda route: angehalten.append(route))
-        seite.get_by_role("button", name="Vorschau berechnen").click()
+        seite.locator("#tag-dialog").get_by_role("button", name="Bestellen", exact=True).click()
         self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
         seite.evaluate("sitzungAusblenden(); angemeldet('familie')")  # andere Anmeldung (Familienbildschirm)
         seite.get_by_role("link", name="Übersicht").wait_for()
@@ -4881,15 +4083,6 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.locator("#r-mama-bis").input_value(), "14:00")
         self.assertIn("Vorlage: die Woche, die ab", seite.locator(".rhythmus").inner_text())
 
-    def test_abbestellen_direkt_aus_der_essenskarte(self):
-        self.planen_einrichten()
-        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
-        ansicht_oeffnen(seite, "#/organisieren/essen")
-        seite.get_by_role("button", name="Abbestellen …").click()
-        self.assertTrue(seite.locator("#z-aktion-abbestellen").is_checked())
-        self.assertEqual(seite.evaluate("document.activeElement.id"), "z-aktion-abbestellen")
-        self.assertTrue(seite.locator("#zeitraum-titel").is_visible())
-
     def test_gespeicherte_ausnahme_wird_sichtbar_bestaetigt(self):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
@@ -4902,20 +4095,6 @@ class OberflaecheA6(unittest.TestCase):
         self.assertTrue(status.is_visible())
         box = status.bounding_box()
         self.assertTrue(0 <= box["y"] <= GROESSEN["handy"][1])
-
-    def test_abbestellen_fuer_zeitraum_im_browser(self):
-        self.planen_einrichten()
-        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
-        seite.get_by_role("link", name="Organisieren").click()
-        seite.get_by_label("Abbestellen", exact=True).check()
-        seite.locator("#z-von").fill("2026-11-30")
-        seite.locator("#z-bis").fill("2026-12-04")
-        seite.get_by_role("button", name="Vorschau berechnen").click()
-        seite.get_by_role("button", name="3 Essen abbestellen").click()
-        karte = seite.locator(".ergebnis")
-        karte.get_by_text("3 abbestellt · 2 nicht abbestellt · 0 unklar").wait_for()
-        self.assertIn("Ergebnis der Abbestellung", karte.inner_text())
-        self.pruefe_ohne_ueberlauf(seite, "Abbestellen Handy")
 
     def test_kuechentablet_traegt_ausnahme_ein_aber_keinen_wochenrhythmus(self):
         # Entscheidung vom 07.12.2026: Am Küchentablet geht im Alltag alles, was Eltern können; nur die Ansicht ist anders.

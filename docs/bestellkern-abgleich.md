@@ -360,6 +360,7 @@ Entscheidung des Nutzers vom 24.12.2026: Die Aktionsleiste nahm am Handy zu viel
 |---|---|---|
 | Aktionsleiste | ohne Zeitraum und ohne „noch nicht bestellbar“, Knöpfe in `--knopf`; in beiden Apps | Beides steht schon an anderer Stelle. |
 | Zeitraum in der Wochenliste | flache Zeile, bleibt beim Scrollen oben stehen; nur ohne Detailtafel, also in homebase | In LunchLoop scrollt die Tafel im selben Rahmen, dort bleibt der Kopf wie bisher. |
+| Zahl der Wochen (Kern 1.10.1) | steht klein hinter dem Datum in der flachen Zeile | Wunsch des Nutzers vom 24.12.2026; sonst zeigt sie erst das Filterfeld. |
 | Größen | homebase setzt am Handy kleinere Werte für `--touch`, `--knopf`, Schrift und Abstände; LunchLoop behält seine | Der Wunsch betrifft homebase; die gemeinsame Oberfläche folgt den Werten der App. |
 
 ## 6. Offene Punkte für den Nutzer

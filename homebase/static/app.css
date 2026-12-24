@@ -193,14 +193,6 @@ a { color: var(--plum); }
 .info-knopf:hover, .info-knopf[aria-expanded="true"] { background: var(--lilac); }
 .info-text { margin: var(--space-2) 0 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--edge); border-radius: var(--radius-s); background: var(--paper); color: var(--ink); }
 .info-text[hidden] { display: none; }
-.kurzhilfe summary {
-  position: absolute; inset: var(--space-2) var(--space-2) auto auto;
-  display: grid; place-items: center; width: var(--touch); height: var(--touch);
-  border-radius: var(--radius-s); color: var(--plum); cursor: pointer; list-style: none;
-}
-.kurzhilfe summary::-webkit-details-marker { display: none; }
-.kurzhilfe summary:hover, .kurzhilfe[open] summary { background: var(--lilac); }
-.kurzhilfe p { margin-block: var(--space-2); padding: var(--space-2); background: var(--paper); border-radius: var(--radius-s); }
 .abruf-einzel { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-1); }
 .icon-knopf { display: inline-flex; align-items: center; justify-content: center; min-width: var(--touch); min-height: var(--touch); padding: 0; }
 .icon-knopf .icon { width: 1.25em; height: 1.25em; }
@@ -368,7 +360,7 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   @supports (-webkit-touch-callout: none) { .persoenlicher-zugang :is(input, select, textarea) { font-size: 1rem; } }
   .handy-nav a[aria-current="page"], .handy-nav a:hover { background: var(--lilac); color: var(--plum); }
   /* Kopfzeile: in jedem Bereich dieselbe flache Zeile, links Titel oder Datum, rechts die Knöpfe (Entscheidung des Nutzers vom 24.12.2026).
-     Die der neuen Essen-Ansicht steht in essen-neu.css. */
+     Die der Essen-Ansicht steht in essen-neu.css. */
   .handy-kopf {
     position: relative; display: flex; align-items: center; gap: var(--space-1); min-height: var(--handy-kopf-hoehe);
     margin-bottom: var(--space-2); border-bottom: 1px solid var(--edge);
@@ -687,26 +679,9 @@ a.tag-link:hover { background: var(--lilac); color: var(--plum); }
 }
 
 /* Essen */
-.essen-liste { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: grid; }
-.essen-tag { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: var(--space-2); padding: var(--space-2) 0; border-top: 1px solid var(--edge); }
-.essen-tag:first-child { border-top: 0; }
 .essen-kinder { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
 @media (min-width: 560px) { .essen-kinder { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .essen-kinder > li { display: grid; grid-template-columns: var(--touch) minmax(0, 1fr); align-items: center; gap: var(--space-1); }
-.e-text { display: grid; min-width: 0; font-size: var(--text-s); }
-.e-status { font-weight: 600; }
-.e-meta { color: var(--muted-ink); }
-.e-hinweis { color: var(--alert); font-weight: 700; }
-.guthaben { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
-.guthaben li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-3); }
-.guthaben .g-name { font-weight: 600; }
-.guthaben .g-betrag { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
-.guthaben .small { grid-column: 1 / -1; }
-.auswahl { list-style: none; margin: var(--space-3) 0; padding: 0; display: grid; gap: var(--space-1); }
-.auswahl li { display: flex; align-items: flex-start; gap: var(--space-2); }
-.auswahl input { width: 22px; height: 22px; margin: 11px 0; flex: none; accent-color: var(--plum); }
-.auswahl label { font-weight: 400; padding: 10px 0; }
-.vorschau { font-weight: 700; margin-bottom: var(--space-3); }
 .panel .actions + p { margin-top: var(--space-3); }
 
 /* Profil */
@@ -779,7 +754,6 @@ dialog dd { margin: 0; font-weight: 600; }
 .einstellungen .form-meldung, .einstellungen .ok-text { min-height: 0; }
 .automatik-warnungen .hinweis-liste { list-style: none; padding: 0; margin: 0; }
 .automatik-warnungen .hinweis-zeile { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin-block: var(--space-1); }
-.essen-tag .tag-link { align-self: start; }
 
 /* Woche: dieselben Karten wie in "Heute", aber ohne Linie und Punkte (spart Breite) */
 .kompakt-achse { font-size: var(--text-s); }
@@ -891,30 +865,14 @@ input[type="text"] {
   background: var(--apricot); color: var(--alert); font-weight: 600;
 }
 
-/* Bestellen für einen Zeitraum */
-.zeitraum { margin-top: var(--space-4); }
+/* Auswahl als Kästchen, Vorschau */
 .haken-gruppe { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0 var(--space-4); }
 .haken-gruppe legend { font-weight: 600; padding: 0; margin-bottom: var(--space-1); }
 .vorschau-box details { margin-top: var(--space-1); }
 .vorschau-box summary { cursor: pointer; min-height: var(--touch); display: flex; align-items: center; color: var(--plum); font-weight: 600; }
 
-/* Ergebnis einer Bestellung: Zustand als Zeichen und Text, nicht nur als Farbe */
-.ergebnis { margin-bottom: var(--space-4); display: grid; gap: var(--space-2); }
-.ergebnis h2:focus { outline: none; }
+/* Vorschau ohne Speichern */
 .pill.sim { background: var(--lilac); color: var(--plum); justify-self: start; }
-.ergebnis-summe { font-weight: 700; }
-.ergebnis-gruppe { border-radius: var(--radius-m); padding: var(--space-2) var(--space-3); }
-.ergebnis-gruppe h3 { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-m); }
-.ergebnis-gruppe ul { margin: var(--space-1) 0 0; padding-left: var(--space-5); font-size: var(--text-s); }
-.ergebnis-zeichen { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font-weight: 700; }
-.ergebnis-gruppe.ok { background: var(--mint); color: var(--pine); }
-.ergebnis-gruppe.ok .ergebnis-zeichen { border: 2px solid var(--pine); }
-.ergebnis-gruppe.nein { background: var(--rose); color: var(--berry); }
-.ergebnis-gruppe.nein .ergebnis-zeichen { border: 2px solid var(--berry); }
-.ergebnis-gruppe.unklar { background: var(--apricot); color: var(--alert); }
-.ergebnis-gruppe.unklar .ergebnis-zeichen { border: 2px dashed var(--alert); }
-.ergebnis-gruppe.ueber { background: var(--stone); color: var(--stone-ink); }
-.ergebnis-gruppe.ueber .ergebnis-zeichen { border: 2px solid var(--stone-ink); }
 
 /* Umschalter Tag | Woche und Reiter in Organisieren */
 .unter-reiter {
@@ -1135,26 +1093,9 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
   .persoenlicher-zugang main > .handy-kopf:has(+ .unter-reiter) { margin-bottom: 0; }
   .handy-seitentitel { flex: 1; margin: 0; font-size: var(--handy-titel); letter-spacing: normal; }
   .profil-kopf .handy-seitentitel { min-width: 0; overflow-wrap: anywhere; }  /* getrennt wird nur, wenn das Wort neben dem Pfeil nicht passt */
-  .handy-essen-aufruf {
-    display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
-    margin: 0 0 var(--space-2); padding: var(--space-2) var(--space-3);
-  }
-  .handy-essen-aufruf > div { display: grid; flex: 1; font-size: 0.875rem; }
   .handy-woche .handy-wochentag > span:last-child { display: grid; }
-  .handy-gericht { font-weight: 600; }
   .handy-woche .handy-wochentag > span:last-child small { color: var(--muted-ink); font-size: 0.75rem; }
   .handy-woche .handy-wochentag > span:last-child small.handy-wochen-aenderung { color: var(--alert); }
-  .handy-zeile {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-2); align-items: center;
-    margin: var(--space-2) 0 0; padding: var(--space-2) var(--space-3); font-size: 0.875rem;
-    background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-s);
-  }
-  .handy-zeile > span { grid-column: 1; color: var(--muted-ink); }
-  .handy-zeilenlink { min-height: var(--touch); color: var(--ink); text-decoration: none; }
-  .handy-zeilenlink strong { color: var(--plum); }
-  .handy-zeilenlink .icon { grid-column: 2; grid-row: 1; color: var(--muted-ink); }
-  .handy-zeilenlink:hover { background: var(--lilac); }
-  .handy-essen-bestellen { margin-top: var(--space-3); }
   /* Auf 320 px bleiben die Tage mit 308 px Raster mindestens 44 px breit (Seitenrand 12 px, Raster darf 6 px hinein). */
   .zeitraum-monat { margin: 0 -6px; padding: 0; border: 0; }
   /* Nur das Raster darf in den Rand: Beschriftung, Anzeige und Hinweis stehen bündig mit den anderen Feldern (14.12.2026). */
@@ -1164,7 +1105,6 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
   .zeitraum-anzeige { margin: 0 0 var(--space-1); font-weight: 600; }
   .zeitraum-monat .handy-monatstage { touch-action: pan-y pinch-zoom; user-select: none; }
   .zeitraum-monat .handy-datum[data-im-zeitraum] { background: var(--lilac); color: var(--plum); border-radius: 0; }
-  .persoenlicher-zugang main > .panel.zeitraum { padding: 0; border: 0; background: transparent; }
   .persoenlicher-zugang main > .panel { padding: 0; border: 0; background: transparent; box-shadow: none; }
   .persoenlicher-zugang .ausnahmen { gap: 0; }
   .persoenlicher-zugang .ausnahmen > li { padding: var(--space-2) 0; border: 0; border-top: 1px solid var(--edge); border-radius: 0; background: transparent; }

@@ -212,7 +212,8 @@ export function wochenKarte(kinder, montag) {
     el("div", {klasse: "woche-kopf", onkeydown: (e) => { if (e.key === "Escape" && zustand.filterOffen) { e.preventDefault(); e.stopPropagation(); filterSetzen(false, true); } }},
       el("div", {klasse: "wochenwahl", role: "group", "aria-label": "Angezeigter Zeitraum"},
         el("button", {type: "button", "aria-label": mehrere ? `${wochenText} zurück` : "Eine Woche zurück", title: mehrere ? `${wochenText} zurück` : "Eine Woche zurück", onclick: () => wocheSetzen(isoPlus(montag, -schritt))}, symbol("zurueck")),
-        el("div", {klasse: "wochenwahl-mitte"}, el("strong", {}, name), el("span", {}, zustand.eigen ? `${datumKnapp(zustand.eigen.von)} bis ${datumKnapp(zustand.eigen.bis)}` : mehrere ? `${datumKnapp(montag)} bis ${datumKnapp(bis)}` : [el("span", {klasse: "kw"}, `KW ${kalenderwoche(montag)} · `), `${datumKnapp(montag)} bis ${datumKnapp(bis)}`])),
+        el("div", {klasse: "wochenwahl-mitte"}, el("strong", {}, name), el("span", {}, zustand.eigen ? `${datumKnapp(zustand.eigen.von)} bis ${datumKnapp(zustand.eigen.bis)}` : mehrere ? `${datumKnapp(montag)} bis ${datumKnapp(bis)}` : [el("span", {klasse: "kw"}, `KW ${kalenderwoche(montag)} · `), `${datumKnapp(montag)} bis ${datumKnapp(bis)}`],
+            mehrere ? el("span", {klasse: "wochenzahl"}, ` · ${wochenText}`) : null)),  // nur wo das Filterfeld die Wahl verdeckt (bestellung.css)
         el("button", {type: "button", "aria-label": mehrere ? `${wochenText} weiter` : "Eine Woche weiter", title: mehrere ? `${wochenText} weiter` : "Eine Woche weiter", onclick: () => wocheSetzen(isoPlus(montag, schritt))}, symbol("weiter"))),
       app.detailtafel ? el("button", {klasse: "knopf leise heute-knopf", type: "button", title: "Zur aktuellen Woche", onclick: aktuellerZeitraum}, "Heute") : null,  // in der Wochenliste schwebt er (heute.js)
       filterKnopf(kinder, tage),

@@ -286,5 +286,5 @@ geändert:
 - **Stand unbekannt statt alter Stand:** Ein nicht gesendeter Tag, dessen Stand MensaMax nicht lesen ließ (Seite unbekannt, Browser
   ausgefallen), steht im Ergebnis unter „unklar“ mit „Stand unbekannt“. Ein gesendeter Tag mit „nicht gebucht“ gilt nur dann als
   „nicht bestellt“, wenn ein Abruf nach dem Senden ihn belegt (normalerweise das Nachlesen nach dem Klick), sonst als „Stand unbekannt“.
-- Die neuen Wege gibt es nur mit echtem MensaMax (`HOMEBASE_BUCHEN=ein`); die Oberfläche nutzt sie nur in der neuen Essen-Ansicht
-  (`HOMEBASE_ESSEN_NEU=ein`, Paket 5, standardmäßig aus). Im Beispielbetrieb antworten sie mit 409.
+- Die neuen Wege gibt es nur mit echtem MensaMax (`HOMEBASE_BUCHEN=ein`); die Oberfläche nutzt sie unter
+  Organisieren → Essen. Im Beispielbetrieb antworten sie mit 409.
