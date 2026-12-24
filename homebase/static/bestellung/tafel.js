@@ -113,7 +113,8 @@ function filterKnopf(kinder, tage) {
   const teile = [eigen ? `${datumKnapp(eigen.von)}–${datumKnapp(eigen.bis)}` : zustand.spanne === 1 ? "1 Woche" : `${zustand.spanne} Wochen`,
     kinder.length < 2 ? null : aktiv.length === kinder.length && kinder.length > 2 ? "alle Kinder" : aktiv.map((k) => k.name).join(", "),
     !an.length ? "kein Wochentag" : an.length > 2 && !luecke ? `${an[0]}–${an[an.length - 1]}` : an.join(", ")].filter(Boolean);
-  return el("button", {klasse: "filterknopf", type: "button", id: "filter-umschalten", "aria-expanded": String(zustand.filterOffen), "aria-label": `Zeitraum, Kinder und Wochentage wählen: ${teile.join(" · ")}`,
+  const gefiltert = kinder.some((k) => !kindAktiv(k.id)) || an.length < tage.length;  // in der Wochenliste am Handy steht nur das Symbol: ein Punkt zeigt, dass etwas ausgeblendet ist
+  return el("button", {klasse: "filterknopf" + (gefiltert ? " gefiltert" : ""), type: "button", id: "filter-umschalten", "aria-expanded": String(zustand.filterOffen), "aria-label": `Zeitraum, Kinder und Wochentage wählen: ${teile.join(" · ")}`,
 "aria-controls": "filterfeld", onclick: () => filterSetzen(!zustand.filterOffen)}, symbol("regler"), el("span", {klasse: "filtertext"}, teile.join(" · ")), symbol("runter"));
 }
 

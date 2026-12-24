@@ -26,7 +26,7 @@ from homebase import access, daten, geheim, server, speicher, zugang
 from homebase.ansicht import ELTERN, FAMILIE
 from homebase.quellen import google_kalender
 from tests import test_familie, test_quellen
-from tests.hilfen import beruehrhoehe
+from tests.hilfen import HANDY_TIPP, beruehrhoehe
 from tests.test_api import CODES
 from tests.test_quellen import JETZT, familie_roh
 
@@ -1188,8 +1188,8 @@ class FernzugangEinrichtenBrowser(unittest.TestCase):
         zeile.wait_for()
         stil = zeile.evaluate("""e => { const c = getComputedStyle(e);
             return { rand: c.borderTopWidth, ecke: c.borderTopLeftRadius, hoehe: c.height, fett: c.fontWeight }; }""")
-        self.assertEqual(stil, {"rand": "1px", "ecke": "8px", "hoehe": "40px", "fett": "600"})
-        self.assertGreaterEqual(beruehrhoehe(s, zeile), 44)
+        self.assertEqual(stil, {"rand": "1px", "ecke": "8px", "hoehe": "32px", "fett": "600"})
+        self.assertGreaterEqual(beruehrhoehe(s, zeile), HANDY_TIPP)
         zeile.click()  # klappt auf
         s.get_by_label("oder Inhalt einfügen").wait_for()
 

@@ -185,3 +185,13 @@ Kopfzeile am Handy (Entscheidung des Nutzers vom 24.12.2026). Nur Oberfläche; d
   ganzen Abrufstand unter der Kopfzeile. Fehler, Ablehnung, Abbruch und ein nur teilweise gelesener Zeitraum stehen dort immer ausgeschrieben.
 - Die Kurzform braucht `abruf.beendet` und `abruf.wochen` im Stand der App und erscheint nur, wenn der Abruf für alle Kinder (`abruf.kind` leer) alle
   angezeigten abrufbaren Wochen gelesen hat; sonst steht der ganze Text da.
+
+## 1.10.0
+
+Flachere Bedienung am Handy (bis 560 px, Entscheidung des Nutzers vom 24.12.2026). Nur Oberfläche; die Python-Module sind unverändert.
+
+- Die Aktionsleiste nennt ohne Haken nur noch die Zahlen je Kind. Der Zeitraum steht schon oben (der Vorleser hört ihn weiter), „noch nicht bestellbar“
+  zeigen die Tage selbst. Knöpfe und „Heute“ sind so hoch wie die übrigen Knöpfe der App (`--knopf`).
+- In der Wochenliste ist die Wahl des Zeitraums eine flache Zeile und bleibt beim Scrollen oben stehen. Ein Symbol öffnet das Filterfeld, ein Punkt daran
+  zeigt, dass Kinder oder Wochentage ausgeblendet sind. Nach einem Wechsel des Zeitraums beginnt die Liste wieder mit seiner ersten Woche.
+- Neue CSS-Variable der App: `--leiste-oben`, die Höhe einer festen Kopfzeile (ohne Angabe `0px`).

@@ -118,7 +118,7 @@ export function auswahlAnpassen() {
   if (matchMedia("(max-width: 560px)").matches) {
     // Am Handy schwebt die Leiste in einer Zeile. Passt der Text nicht vollständig neben die Knöpfe, bekommt er eine eigene Zeile: Zahlen werden nie abgeschnitten.
     const zahl = $("#auswahlzahl"), summe = $("#auswahlsumme"), hinweis = $("#auswahlliste");
-    const abgeschnitten = zahl.scrollWidth > zahl.clientWidth || summe.scrollHeight > summe.clientHeight + 4
+    const abgeschnitten = (!zahl.classList.contains("zeitraum") && zahl.scrollWidth > zahl.clientWidth) || summe.scrollHeight > summe.clientHeight + 4
       || [...summe.querySelectorAll(".je-kind"), ...(hinweis ? [hinweis] : [])].some((k) => k.getBoundingClientRect().right > text.getBoundingClientRect().right + 1);
     leiste.classList.toggle("zweizeilig", abgeschnitten);
     return;
@@ -141,6 +141,7 @@ export function auswahlAnpassen() {
 export function auswahlAktualisieren({bewegt = false} = {}) {
   const z = $("#auswahlzahl");
   if (!z) return;
+  z.classList.toggle("zeitraum", !zustand.unbekannt && !zustand.auswahl.size);  // am Handy nur für den Vorleser: Der Zeitraum steht schon oben
   if (zustand.unbekannt) {  // kein gültiger Stand: keine Zahlen, keine Summe, nichts zu bestellen oder abzubestellen
     z.textContent = "Stand unbekannt";
     $("#auswahlsumme").textContent = "Bitte MensaMax neu abrufen.";
@@ -194,7 +195,7 @@ export function auswahlAktualisieren({bewegt = false} = {}) {
     const unbekannt = tage.filter((st) => st === "unbekannt").length, gesperrt = tage.filter((st) => st === "nicht_bestellbar").length, frist = tage.filter((st) => st === "frist").length;  // frist: das Essen wird angeboten, ist aber nicht mehr änderbar
     z.textContent = zustand.von ? (zustand.spanne === 1 ? wochenName(zustand.von) : `${zustand.spanne} Wochen, KW ${kalenderwoche(zustand.von)}–${kalenderwoche(isoPlus(zustand.von, 7 * zustand.spanne - 7))}`) : "";
     // Die zweite Zeile ist nie leer, sonst springt die Höhe der Leiste in Wochen ohne Kita-Tage (Ferien, Schließzeit).
-    if (ids.length) $("#auswahlsumme").replaceChildren(...kindZahlen(), unbekannt ? ` · ${unbekannt} unbekannt` : "", gesperrt ? ` · ${gesperrt} noch nicht bestellbar` : "");
+    if (ids.length) $("#auswahlsumme").replaceChildren(...kindZahlen(), unbekannt ? ` · ${unbekannt} unbekannt` : "", gesperrt ? el("span", {klasse: "gesperrt-zahl"}, ` · ${gesperrt} noch nicht bestellbar`) : "");
     else $("#auswahlsumme").textContent = unbekannt ? `${unbekannt} unbekannt` : gesperrt ? "Noch nicht bestellbar" : frist ? "Frist vorbei" : (tage.length ? "Kein Angebot" : `Kein ${app.tag}`);
   }
   // Der Knopf mit Pfeil: die gewählte Aktion, sonst Bestellen. Eine Wahl, die keine Tage mehr hat, gilt nicht mehr; mit Auswahl nur bestellter Tage steht

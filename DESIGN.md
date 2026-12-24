@@ -12,7 +12,7 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
 
 - Bis 759 px stehen **Übersicht**, **Essen**, **Ausnahmen** und **Profil** als Symbole mit Kurzlabel
   unten (Entscheidung des Nutzers vom 24.12.2026; „Organisieren“ gibt es nur noch am PC und Küchentablet).
-- **Kopfzeile am Handy:** in jedem Bereich dieselbe flache Zeile, 52 px hoch, mit Linie darunter: links der Titel (`--handy-titel`, 700),
+- **Kopfzeile am Handy:** in jedem Bereich dieselbe flache Zeile, 40 px hoch, mit Linie darunter: links der Titel (`--handy-titel`, 700),
   in der Übersicht das Datum, rechts die Knöpfe. Darüber stehen nie Reiter. Unterseiten haben links davor einen Pfeil zurück.
 - In der Übersicht stehen rechts **Heute** und der Umschalter **Tag / Woche** (so verschiebt ein längeres oder kürzeres Datum
   „Heute“ nicht). **Heute** erscheint nur, wenn ein anderer Tag bzw. eine andere Woche zu sehen ist. Das
@@ -41,7 +41,7 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
   gleiche Angaben mehrerer Kinder stehen in einer Zeile. Darunter stehen leise die Termine des Tages
   mit Uhrzeit, ein Termin aus veraltetem Kalender mit „(Stand veraltet)“. Ohne Ausnahme steht „Kita wie geplant“ bzw. „Keine Kita“. Ein Tipp auf die
   Zeile oder das Datum öffnet den Tag. Das Essen je Kind steht als kleine Kürzel (mit ✓, ✕, – oder ?)
-  unter dem Datum; zusammen sind sie ein Knopf (44 px Berührungsfläche), der das Essen des Tages mit
+  unter dem Datum; zusammen sind sie ein Knopf (Berührungsfläche `touch`), der das Essen des Tages mit
   ausgeschriebenem Status je Kind öffnet und von dort die Details eines Kindes. Das Essensfenster
   schließt ein kleines Kreuz oben rechts oder ein Tipp neben das Fenster. Waagerechtes Wischen über die Liste wechselt die
   Woche; passt der Wochentitel daneben ganz in die Zeile, stehen dafür zusätzlich Pfeile mit
@@ -71,7 +71,7 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
   beim Formular. Die Liste lässt sich nach **Von/Bis** (Ausnahmen, die an diesen Tagen gelten), **Grund** und **Person**
   filtern; liegt das Ende vor dem Beginn, nennen die Felder den Grund und der Zeitraum wird nicht angewendet; „n von m Ausnahmen“ und „Filter zurücksetzen“ erscheinen nur bei aktivem Filter, der Filter bleibt beim
   Neuzeichnen (Löschen, Speichern) erhalten, ohne Treffer steht „Keine Ausnahme passt zu diesem Filter.“. Am Handy steht
-  das Formular ohne Rahmen im Seitenrand, damit die Kalendertage bei 320 px mindestens 44 px breit sind. Hinweise mit
+  das Formular ohne Rahmen im Seitenrand, damit die Kalendertage bei 320 px mindestens 40 px breit sind. Hinweise mit
   **Nächste Schritte** (Folge-Aktionen) erscheinen nach dem Speichern unter dem Formular, als Kasten mit dem Hinweis, dass nichts
   von selbst passiert: bei „Krank“ und „Isst nicht mit“ „Essen abbestellen: <Kind>“ (öffnet „Für einen Zeitraum bestellen oder
   abbestellen“ mit Aktion, Kind und Tagen vorgewählt; gebucht wird erst nach dessen Vorschau und Bestätigung; fehlt, wo das
@@ -116,10 +116,11 @@ Zeitraum, Filtern, Aktionsleiste, Vorschau und Ergebnis. Die Detailtafel hat nur
 vom 23.12.2026). Gestaltet wird sie in LunchLoop. Für homebase gilt zusätzlich:
 
 - Am Handy (persönlicher Zugang) steht oben die Kopfzeile wie überall: „Essen“, der kurze Abrufstand („Stand 06:56“, Antippen zeigt den ganzen Text,
-  Fehler stehen immer ausgeschrieben da) und der Abrufknopf. Der Zeitraum steht nur in der Leiste darunter.
+  Fehler stehen immer ausgeschrieben da) und der Abrufknopf. Der Zeitraum steht nur in der flachen Zeile
+  darunter und bleibt beim Scrollen oben stehen; ihr Symbol öffnet die Filter, ein Punkt daran zeigt, dass Kinder oder Wochentage ausgeblendet sind.
 - Je Woche steht ein Quadrat je Kind und Tag, darüber Wochentag und Datum; das heutige Datum ist hervorgehoben. Ein Tipp auf das Quadrat wählt den Tag,
   ein Tipp auf den Kopf der Woche klappt Gericht, Preis und Hinweise auf.
-- Die Aktionsleiste schwebt am unteren Rand, am Handy über der Navigation. Der Hinweis auf einen fertigen Auftrag bleibt beim Scrollen oben sichtbar.
+- Die Aktionsleiste schwebt am unteren Rand, am Handy über der Navigation, dort nur mit den Zahlen je Kind und den Knöpfen. Der Hinweis auf einen fertigen Auftrag bleibt beim Scrollen oben sichtbar.
 - Die Liste zeigt zuerst vier Wochen ab der laufenden. Kalender, Pfeile und „1 bis 12 Wochen“ ändern den Zeitraum, er bleibt bis zum nächsten Laden der
   Seite. Ohne Haken gelten alle offenen Tage der gezeigten Wochen, Kinder und Wochentage (Rückmeldung des Nutzers vom 23.12.2026). „Heute“ schwebt über
   der Aktionsleiste, sobald die laufende Woche nicht zu sehen ist, auch bei ausgeschaltetem Buchen.
@@ -191,9 +192,14 @@ angegeben. Alle Textpaare erreichen mindestens 5:1 Kontrast (Prüfung 30.11.2026
 | `text-xl` | 24 px | Titel jeder Ansicht (überall gleich) |
 | `space-1` … `space-5` | 4 / 8 / 12 / 16 / 24 px | Abstände |
 | `radius-s` / `radius-m` | 8 / 14 px | Bedienelemente / Karten |
-| `touch` | 44 px | Mindestgröße jeder Berührungsfläche, auch der Essenskürzel |
+| `touch` | 44 px (Handy: 36 px) | Mindestgröße jeder Berührungsfläche, auch der Essenskürzel |
 | `knopf` / `knopf-klein` | 40 / 36 px | sichtbare Höhe eines Textknopfs / eines kleinen Knopfs; die Berührungsfläche reicht unsichtbar bis `touch` |
 | Fokus | 3 px Rahmen in `plum`, 2 px Abstand | sichtbarer Tastaturfokus |
+
+**Kleinere Größen am Handy („Stufe 2“, Entscheidung des Nutzers vom 24.12.2026):** Bis 759 px mit persönlichem Zugang sind alle Bedienelemente,
+Schriften und Abstände eine Nummer kleiner, damit mehr auf den Bildschirm passt: `touch` 36 px, `knopf` 32 px, `knopf-klein` 28 px, `text-s` / `text-m` /
+`text-l` / `text-xl` 12 / 14 / 15 / 18 px, `space-2` … `space-5` 7 / 9 / 12 / 16 px, Kopfzeile 40 px, Fußleiste 46 px. PC und Küchentablet behalten die Werte
+der Tabelle. Unter iOS bleibt die Schrift in Eingabefeldern 16 px, weil Safari sonst beim Antippen die Seite vergrößert. Die Pixelangaben unten gelten für PC und Tablet.
 
 **Knöpfe, Abstände und Fenster (UI/UX-Review 08.12.2026):**
 
@@ -219,7 +225,7 @@ angegeben. Alle Textpaare erreichen mindestens 5:1 Kontrast (Prüfung 30.11.2026
   zugänglichen Namen. Ein neues Zeitfeld nimmt immer `zeitEingabe`, nie `input type="time"`; Datumsfelder bleiben `type="date"`.
 - **Zugang** (Profil): „Angemeldet“ und „Code ändern“ stehen links untereinander, „Darstellung“ rechts; keine Lücken im Raster.
 - **Hinweise hinter „i“ (Wunsch des Nutzers vom 08.12.2026):** Erklärungen stehen nicht als Dauertext in der Oberfläche, sondern hinter
-  einem „i“ (Knopf mit Symbol, 44 px Berührungsfläche, `aria-expanded`) neben der Überschrift; der Text klappt darunter auf. **Sichtbar bleiben:**
+  einem „i“ (Knopf mit Symbol, Berührungsfläche `touch`, `aria-expanded`) neben der Überschrift; der Text klappt darunter auf. **Sichtbar bleiben:**
   Zustände und Fehler („Stand unbekannt“, „veraltet“, Abruffehler), der Grund, warum eine Aktion gesperrt ist, Texte, die vor einer
   folgenreichen Aktion oder Einstellung gelesen werden müssen (Vorschau, Frist, wer eine Notiz sieht, „Gilt ab“, abgemeldete Geräte beim
   Code-Ändern, gespeicherte Termine beim Kalenderzeitraum, automatische Bestellung, gelöschter Stand beim Abmelden) und Schrittfolgen genau dort, wo man sie

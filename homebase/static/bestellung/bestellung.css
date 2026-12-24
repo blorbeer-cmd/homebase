@@ -401,6 +401,19 @@
     #zeitraum-wahl .chips-titel::after { content: " in Wochen"; }
     #zeitraum-wahl .kal-knopf { flex-basis: 100%; }
 
+    /* Wochenliste: Der Kopf ist eine flache Zeile (blättern, Zeitraum, Filter) und bleibt beim Scrollen oben stehen, unter einer festen Kopfzeile der App
+       (--leiste-oben). Was gefiltert ist, nennen das Filterfeld und der Vorleser; ein Punkt am Symbol zeigt, dass etwas ausgeblendet ist. */
+    .wochenansicht > .woche.karte { position: sticky; z-index: 6; top: calc(var(--leiste-oben, 0px) + var(--space-1)); padding: 0; background: var(--sheet); border-color: var(--field-edge); box-shadow: 0 4px 18px var(--schatten); }
+    .wochenansicht .woche-kopf { flex-wrap: nowrap; gap: 0; }
+    .wochenansicht .woche-kopf .wochenwahl { flex: 1; min-width: 0; min-height: var(--touch); border: 0; border-radius: var(--radius-m) 0 0 var(--radius-m); }
+    .wochenansicht .woche-kopf .wochenwahl-mitte { display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; justify-content: center; gap: 0 var(--space-2); line-height: 1.1; }
+    .wochenansicht .filterknopf { position: relative; flex: none; justify-content: center; width: var(--touch); padding: 0; border: 0; border-radius: 0 var(--radius-m) var(--radius-m) 0; background: none; }
+    .wochenansicht .filterknopf > :not(:first-child) { display: none; }
+    .wochenansicht .filterknopf[aria-expanded="true"] { background: var(--lilac); }
+    .wochenansicht .filterknopf.gefiltert::after { content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--plum); }
+    .wochenansicht .filterfeld { max-height: calc(100dvh - var(--leiste-oben, 0px) - var(--leiste-unten) - var(--touch) - var(--space-5)); overflow-y: auto; overscroll-behavior: contain; }
+    .wochenliste :is(button, input, a) { scroll-margin-top: calc(var(--leiste-oben, 0px) + var(--touch) + var(--space-3)); }
+
     .aktionen { display: contents; }  /* die Leiste schwebt, hier bleibt keine Lücke */
 
     /* Tafel: je Tag eine Zeile, links Datum und Gericht, rechts je Kind ein Feld zum Antippen. Das Kästchen liegt unsichtbar über dem ganzen Feld. */
@@ -484,14 +497,16 @@
     .ueberblick .karte { padding: var(--space-2); }
 
     /* Aktionsleiste: schwebt immer sichtbar über der Leiste der App (--leiste-unten). Der Platz darunter bleibt am Ende der Ansicht frei. */
-    .auswahlleiste { position: fixed; z-index: 5; inset: auto var(--space-2) calc(var(--leiste-unten) + var(--space-2)); flex-wrap: nowrap; gap: var(--space-2); min-height: 0; padding: var(--space-2); background: var(--sheet); border-color: var(--field-edge); border-radius: var(--radius-m); box-shadow: 0 4px 18px var(--schatten); }
+    .auswahlleiste { position: fixed; z-index: 5; inset: auto var(--space-2) calc(var(--leiste-unten) + var(--space-2)); flex-wrap: nowrap; gap: var(--space-2); min-height: 0; padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); background: var(--sheet); border-color: var(--field-edge); border-radius: var(--radius-m); box-shadow: 0 4px 18px var(--schatten); }
     .ueberblick { margin-bottom: calc(var(--touch) + 3 * var(--space-3)); }
     :is(button, input, a) { scroll-margin-bottom: calc(var(--leiste-unten) + var(--touch) + 4 * var(--space-3)); }
     /* Mit eigener Textzeile ist die Leiste höher: Es bleibt entsprechend mehr Platz frei. */
     &:has(.auswahlleiste.zweizeilig) .ueberblick { margin-bottom: calc(3 * var(--touch) + 2 * var(--space-3)); }
     &:has(.auswahlleiste.zweizeilig) :is(button, input, a) { scroll-margin-bottom: calc(var(--leiste-unten) + 3 * var(--touch) + 3 * var(--space-3)); }
     .auswahl-text { flex: 1 1 0; min-height: 0; gap: 0 var(--space-2); line-height: 1.2; }
-    .auswahl-text strong { font-size: var(--text-m); }
+    .auswahl-text strong { font-size: var(--text-s); }
+    #auswahlzahl.zeitraum { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }  /* steht schon in der Zeile oben */
+    .gesperrt-zahl { display: none; }  /* die Tage zeigen es selbst */
     #auswahlzahl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .auswahlleiste:not(.aktiv) #auswahlzahl { white-space: normal; }  /* „Nächste Woche“ darf umbrechen, damit die Leiste ohne Auswahl auch mit breiter Schrift niedrig bleibt */
     /* Auch mit breiter Schrift bleibt die Leiste niedrig: höchstens zwei Zeilen Zahlen, der Hinweis „außerhalb“ bricht nie um. Was nicht passt, steht in einer eigenen Zeile (.zweizeilig, leiste.js). */
@@ -514,7 +529,8 @@
     .zweizeilig .auswahl-text .chip-knopf { min-height: 32px; }
     .zweizeilig .auswahl-text .chip-knopf::before { inset: -7px -4px; }
     .zweizeilig .auswahl-knoepfe, .zweizeilig .teilknopf, .zweizeilig .teilknopf > .knopf:first-child { flex: 1 1 auto; }
-    .auswahl-knoepfe .knopf { min-height: var(--touch); }
+    .auswahl-knoepfe .knopf { min-height: var(--knopf); font-size: var(--text-s); }
+    .heute-sprung { min-height: var(--knopf); padding: 0 var(--space-3); font-size: var(--text-s); }
     .auswahl-knoepfe .teilknopf > .knopf:first-child { padding: 0 var(--space-3); }
     .auswahl-knoepfe .teilknopf > .pfeil { width: var(--touch); flex: none; }
     .auswahl-knoepfe .lang { display: none; }
