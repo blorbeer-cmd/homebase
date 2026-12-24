@@ -210,7 +210,7 @@ Kompakte Bestellvorschau (Entscheidung des Nutzers vom 24.12.2026). Nur Oberflä
 - Die Vorschau zeigt statt einer Zeile je Essen die Wochenliste, nur mit den Tagen der Aktion: ein Quadrat je Kind und Tag, je Woche Zahl und Kosten.
   Ein Tipp auf das Quadrat wählt den Tag ab, einer auf das Zeichen des Kindes dessen ganze Woche, das Kästchen am Kopf die Woche aller Kinder.
 - Standardmenü und üblicher Preis stehen einmal je Abschnitt. Anderes Menü, anderer Preis, „Bestellfrist vorbei“, „Nichts tun“ und „außerhalb“ stehen
-  immer unter der Woche. Der Kopf klappt Gericht und Preis je Tag auf.
+  immer unter der Woche, ebenso ein geprüfter Tag ohne erkennbaren Preis. Darüber steht, welches Zeichen zu welchem Kind gehört. Der Kopf klappt Gericht und Preis je Tag auf.
 - Das Guthaben je Kind ist ein flacher Block mit Zahl der Essen, Kosten und geschätztem Rest. Der Hinweis auf zu wenig Guthaben ist kürzer.
 - Neues Modul `static/bestellung/vorschauwochen.js`; eine App mit eigener Dateiliste (Service Worker) nimmt es auf. Die Tabellen `.vorschau-tabelle` und
   `#lesen-tabelle` entfallen.
