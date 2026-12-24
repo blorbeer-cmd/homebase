@@ -507,6 +507,22 @@ class OberflaecheEssenNeu(EssenNeu):
             seite.evaluate("() => { aktualisierenMitVersion(); }")
             seite.wait_for_function("() => !window.altesProgramm")
 
+    def test_neue_version_laedt_in_essen_auch_nach_einer_frueheren_stoerung_neu(self):
+        # Review PR #83: Nach einer kurzen Störung in der Übersicht blieb ihr Merker stehen und sperrte das Neuladen in Essen.
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, f"#/tag/{DONNERSTAG}")
+        seite.context.set_offline(True)
+        seite.evaluate("async () => { await aktualisieren(); }")
+        seite.wait_for_function("() => zustand.standUngeprueft")
+        seite.context.set_offline(False)
+        ansicht_oeffnen(seite, f"#/organisieren/essen/{DONNERSTAG}")
+        self.zelle(seite, "anna", DONNERSTAG).wait_for()
+        self.assertTrue(seite.evaluate("() => zustand.standUngeprueft"))
+        seite.evaluate("() => { window.altesProgramm = true; }")
+        with patch.object(server, "oberflaeche_version", return_value="neu-1"):
+            seite.evaluate("() => { aktualisierenMitVersion(); }")
+            seite.wait_for_function("() => !window.altesProgramm")
+
     def test_neue_version_laedt_je_version_nur_einmal_neu(self):
         # Kommt die Startseite weiter aus einem alten Stand, bleibt es beim Hinweis statt einer Schleife.
         seite = self.seite(HANDY)

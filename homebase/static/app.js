@@ -391,7 +391,9 @@ function versionVergleichen(version, eigene) {
 // Abgleich versucht es wieder. Je Version höchstens einmal, damit eine Seite aus dem Zwischenspeicher nie in einer Schleife lädt.
 const NEU_GELADEN = "homebase-neu-geladen";
 function neuLadenErlaubt() {
-  if (!neueVersion || document.hidden || !zustand.rolle || zustand.standUngeprueft || inhalt.inert) return false;
+  if (!neueVersion || document.hidden || !zustand.rolle || inhalt.inert) return false;
+  // Die Essen-Ansicht setzt den Merker nach einer früheren Störung nicht zurück; dort genügt die Frage an den Server vor dem Neuladen.
+  if (zustand.standUngeprueft && !essenNeuSichtbar()) return false;
   if (!DATENANSICHTEN.has(aktuelleRoute().ansicht) && !essenNeuSichtbar()) return false;
   if (zustand.essenAuftragLaeuft || [...zustand.offeneAuftraege.values()].some((a) => a.geklaertUm === null)) return false;
   if (essenVorhaben || (essenNeuModul && !essenNeuModul.neuLadenMoeglich())) return false;
