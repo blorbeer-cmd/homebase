@@ -398,7 +398,8 @@ function neuLadenErlaubt() {
   if (zustand.essenAuftragLaeuft || [...zustand.offeneAuftraege.values()].some((a) => a.geklaertUm === null)) return false;
   if (essenVorhaben || (essenNeuModul && !essenNeuModul.neuLadenMoeglich())) return false;
   if (document.querySelector(`dialog[open], ${ESSEN_VORSCHAUEN}, .handy-monat:not([hidden]):not(.fest)`)) return false;
-  if (document.activeElement?.matches("input, select, textarea")) return false;
+  // Nur Felder zum Ausfüllen: Der Umschalter „Tag/Woche“ (Radio-Knöpfe) behält nach dem Antippen den Fokus.
+  if (document.activeElement?.matches("input:not([type=radio]):not([type=checkbox]), select, textarea")) return false;
   if (familieEntwurfsliste().size) return false;  // ungespeicherte Eingaben unter Profil → Familie liegen nur in dieser Seite
   try { return sessionStorage.getItem(NEU_GELADEN) !== neueVersion; } catch { return false; }  // ohne Merker kein Schutz vor einer Schleife
 }
@@ -903,7 +904,10 @@ function aktualisieren() {
 }
 // Beim Zurückkehren in die App und im Takt: erst abgleichen (dabei meldet der Server seine Version), dann bei Bedarf neu laden.
 async function aktualisierenMitVersion() {
-  await aktualisieren();
+  const abgleich = aktualisieren();
+  // Lässt der Abgleich das Neuzeichnen aus (Fokus, aufgeklappter Kalender), erfährt die App die neue Version sonst nie.
+  if (abgleich) await abgleich;
+  else if (!document.hidden && DATENANSICHTEN.has(aktuelleRoute().ansicht)) await sitzungNachpruefen();
   await neuLadenOhneVerlust();
 }
 

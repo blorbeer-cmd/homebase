@@ -722,6 +722,16 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(fenster.locator(".essen-aktion").count(), 0)
         self.assertEqual(seite.evaluate("document.activeElement?.dataset.fokus"), "essen-kind-jonas")
 
+    def test_neue_version_laedt_auch_nach_tipp_auf_tag_oder_woche_neu(self):
+        # Review PR #83: Der angetippte Umschalter behielt den Fokus, die neue Version wurde nicht einmal erkannt.
+        seite = self.persoenliche_handyseite()
+        seite.locator(".handy-umschalter").get_by_text("Woche").tap()
+        seite.wait_for_function("() => location.hash.startsWith('#/woche') && document.activeElement.matches('.handy-umschalter input')")
+        seite.evaluate("() => { window.altesProgramm = true; }")
+        with mock.patch.object(server, "oberflaeche_version", return_value="neu-1"):
+            seite.evaluate("() => { aktualisierenMitVersion(); }")
+            seite.wait_for_function("() => !window.altesProgramm")
+
     def test_wochenpfeile_bleiben_bei_320_px_fuer_tastatur_erreichbar(self):
         seite = self.persoenliche_handyseite()
         seite.locator(".handy-umschalter").get_by_text("Woche").tap()
