@@ -265,7 +265,7 @@ class OberflaecheEssenNeu(EssenNeu):
         cls.browser.close()
         cls.pw.stop()
 
-    def seite(self, groesse=PC, rolle=test_api.ELTERN, person=None):
+    def seite(self, groesse=PC, rolle=test_api.ELTERN, person=None, fernzugang=False):
         kontext = self.browser.new_context(viewport={"width": groesse[0], "height": groesse[1]}, locale="de-DE", reduced_motion="reduce")
         self.addCleanup(kontext.close)
         seite = kontext.new_page()
@@ -280,6 +280,14 @@ class OberflaecheEssenNeu(EssenNeu):
             kontext.route("**/api/sitzung", antworten)
         seite.goto(f"http://127.0.0.1:{self.port}/")
         self.browser_anmelden(seite, rolle)
+        if fernzugang:  # nur das Kennzeichen der Seite; die Voreinstellung dort ist „nicht mein Gerät“
+            def kennzeichnen(route):
+                antwort = route.fetch()
+                route.fulfill(response=antwort, body=antwort.text().replace('name="homebase-zugang" content="code"', 'name="homebase-zugang" content="access"'))
+            kontext.route(f"http://127.0.0.1:{self.port}/", kennzeichnen)
+            seite.reload()
+            seite.get_by_role("heading", name="Heute").wait_for()
+            self.assertTrue(seite.evaluate("() => FERNZUGANG && !offlineErlaubt()"))
         return seite
 
     def browser_anmelden(self, seite, rolle=test_api.ELTERN):
@@ -927,6 +935,95 @@ class OberflaecheEssenNeu(EssenNeu):
         seite.evaluate("() => route({ hintergrund: true })")
         self.zelle(seite, "anna", MONTAG + timedelta(weeks=1)).wait_for()
         self.assertEqual(seite.locator("#fenster[open]").count(), 0)
+
+    def einmal_gestoert(self, seite, pfad="status"):
+        """Genau die nächste Antwort ist ein Serverfehler."""
+        seite.route(f"**/api/essen/{pfad}*", lambda r: r.fulfill(status=503, content_type="application/json", body='{"fehler": "Gestört"}'), times=1)
+
+    def test_ein_einzelner_fehler_beim_oeffnen_zeigt_keine_falsche_liste(self):
+        # Review PR #77: Gelang das Nachladen sofort, stand die Liste ohne das Ziel da, mit allen Kindern und den laufenden Wochen.
+        fern = MONTAG + timedelta(weeks=6)
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        self.einmal_gestoert(seite)
+        seite.evaluate(f"() => essenZeitraumOeffnen('bestellen', ['anna'], '{MONTAG}', '{MONTAG}')")
+        seite.locator("#essen-neu-hinweis").get_by_text("1 Tag ist zum Bestellen angehakt", exact=False).wait_for()
+        self.assertEqual(self.gewaehlt(seite), {f"anna|{MONTAG}"})
+        self.assertNotIn("Ben", seite.locator("#filter-umschalten").inner_text())
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        self.einmal_gestoert(seite)
+        seite.evaluate(f"() => {{ location.hash = '#/organisieren/essen/{fern}?zurueck=tag&kind=anna'; }}")
+        self.zelle(seite, "anna", fern).wait_for()
+        seite.locator("#essen-neu .ziel-tag").first.wait_for()
+
+    def test_stoerung_am_fernzugang_behaelt_zeitraum_und_pruefung(self):
+        # Review PR #77: Dort blendet jede Störung die Ansicht ganz aus. Danach standen wieder die laufenden Wochen mit allen Kindern da.
+        for art in ("server", "offline"):
+            with self.subTest(art=art):
+                seite = self.seite(HANDY, fernzugang=True)
+                seite.clock.set_fixed_time(self.zustand.jetzt())
+
+                def stoeren():
+                    if art == "offline":
+                        seite.context.set_offline(True)
+                    else:
+                        self.einmal_gestoert(seite)
+                        seite.evaluate("() => route({ hintergrund: true })")
+                    seite.locator("#essen-neu").wait_for(state="detached")
+
+                def zurueck():
+                    if art == "offline":
+                        seite.context.set_offline(False)
+                    else:
+                        seite.evaluate("() => route({ hintergrund: true })")
+
+                ansicht_oeffnen(seite, "#/organisieren/essen")
+                self.zelle(seite, "anna", MONTAG).wait_for()
+                seite.get_by_role("button", name="4 Wochen weiter").click()
+                spaeter = MONTAG + timedelta(weeks=3)
+                self.zelle(seite, "anna", spaeter).wait_for()
+                stoeren()
+                zurueck()
+                self.zelle(seite, "anna", spaeter).wait_for()
+                self.assertEqual(self.zelle(seite, "anna", MONTAG).count(), 0)
+                self.assertTrue(seite.locator('.unter-reiter a[href^="#/organisieren/ausnahmen"]').get_attribute("href").endswith(str(spaeter)))
+                ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+                seite.evaluate(f"() => essenZeitraumOeffnen('bestellen', ['anna'], '{MONTAG}', '{MONTAG}')")
+                angehakt = seite.locator("#essen-neu-hinweis").get_by_text("1 Tag ist zum Bestellen angehakt", exact=False)
+                angehakt.wait_for()
+                stoeren()
+                zurueck()
+                angehakt.wait_for()
+                self.assertNotIn("Ben", seite.locator("#filter-umschalten").inner_text())
+                self.assertEqual(seite.locator("#fenster[open]").count(), 0)
+                # Eine andere Adresse beginnt von vorn: Zeitraum und Filter wie vor der Prüfung
+                stoeren()
+                seite.evaluate("() => { location.hash = '#/organisieren/ausnahmen'; }")
+                zurueck()
+                seite.locator("#essen-neu").wait_for(state="detached")
+                ansicht_oeffnen(seite, "#/organisieren/essen")
+                self.zelle(seite, "ben", MONTAG).wait_for()
+                seite.context.close()
+
+    def test_scheitert_eine_pruefung_am_fernzugang_schon_beim_oeffnen_laeuft_sie_danach(self):
+        seite = self.seite(HANDY, fernzugang=True)
+        for stelle in ("status", "fenster"):
+            with self.subTest(stelle=stelle):
+                ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+                if stelle == "status":
+                    self.einmal_gestoert(seite)
+                seite.evaluate(f"() => essenZeitraumOeffnen('bestellen', ['anna'], '{MONTAG}', '{MONTAG}')")
+                if stelle == "fenster":  # die Tage aus dem ersten Durchgang sind noch angehakt: Die Rückfrage steht offen, als die Störung kommt
+                    seite.locator("#vorhaben-neu").wait_for()
+                    self.einmal_gestoert(seite)
+                    seite.evaluate("() => route({ hintergrund: true })")
+                seite.locator("#inhalt").get_by_text("Laden fehlgeschlagen", exact=False).wait_for()
+                seite.evaluate("() => route({ hintergrund: true })")
+                if stelle == "fenster":
+                    seite.locator("#vorhaben-neu").click()
+                seite.locator("#essen-neu-hinweis").get_by_text("1 Tag ist zum Bestellen angehakt", exact=False).wait_for()
+                self.assertEqual(self.gewaehlt(seite), {f"anna|{MONTAG}"})
 
     def test_ohne_buchen_bleibt_heute_erreichbar(self):
         self.zustand.buchen = False

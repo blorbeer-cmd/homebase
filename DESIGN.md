@@ -132,6 +132,7 @@ vom 23.12.2026). Gestaltet wird sie in LunchLoop. Für homebase gilt zusätzlich
   gewöhnlichen Öffnen gelten Zeitraum und Filter wie davor. Eine Zeile über der Ansicht nennt Zeitraum, Anzahl und Tage mit unbekanntem Stand.
 - Ohne Verbindung steht überall „Stand unbekannt“, die Aktionen sind gesperrt, und das Banner nennt den Grund.
   Kommt sie zurück, erscheint die Liste von selbst wieder, und zwar bei dem Tag, dem Rücksprung oder der Prüfung nach einer Ausnahme, mit denen sie geöffnet wurde.
+  Blendet eine Störung am Fernzugang die ganze Ansicht aus, bleiben Zeitraum, Filter und eine laufende Prüfung dabei erhalten.
 - Ist Buchen ausgeschaltet, sind die Quadrate reine Anzeige und die Aktionen fehlen; ein Satz erklärt es.
 
 ## Visuelle Regeln

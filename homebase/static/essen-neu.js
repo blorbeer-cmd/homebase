@@ -20,6 +20,9 @@ let umbauen = false;       // Buchen wurde auf dem Server ein- oder ausgeschalte
 let pruefung = null;       // laufende Prüfung nach einer Ausnahme: {v, von, bis, gezeigt}; ihr Hinweis folgt Stand und Auswahl (pruefungZeigen)
 let unfertig = null;       // Aufruf von zeigen(), dessen Ziel an der Verbindung scheiterte, mit dem damals gewählten Zeitraum; er läuft mit der Verbindung noch einmal
 let gemeldet = null;       // zuletzt gemeldeter Zeitraum für das gemeinsame Datum
+let geblaettert = false;   // seit dem Öffnen selbst einen anderen Zeitraum gewählt
+let offen = false;         // geöffnet und die Adresse seitdem nicht gewechselt: Fehlt die Ansicht trotzdem, hat eine Störung sie ausgeblendet (Fernzugang)
+let nachholen = null;      // Ausnahme, deren Prüfung noch kein Ergebnis hat, falls die Ansicht mittendrin ausgeblendet wird
 let vorherigeWahl = null;  // Zeitraum und Filter vor einer Prüfung nach einer Ausnahme (wahlMerken)
 
 /* Einmal je Seitenaufruf. */
@@ -32,7 +35,7 @@ export function starten(anbindung) {
     spaeter: "homebase später erneut öffnen: Der Tag bleibt „Stand unbekannt“, bis MensaMax ihn bestätigt",
     api, statusLaden, neuLaden: vonDerListe, sichtbar: homebase.sichtbar,
   });
-  $("#fenster").addEventListener("close", () => { if (aufgebaut()) abgleichen(); });
+  $("#fenster").addEventListener("close", () => { if (!aufgebaut()) return; nachholen = null; abgleichen(); });
   setInterval(() => { if (!document.hidden && aufgebaut()) abgleichen(); }, ABGLEICH_MS);
   ergebnisHoeheFolgen();
 }
@@ -193,7 +196,7 @@ function vonDerListe() {
 
 /* --- Aufbau -------------------------------------------------------------------------------------------------------- */
 /* Eine Anzeige nach der anderen. Das Versprechen endet erst, wenn die Ansicht steht (Vertrag in bestellung/README.md). */
-function neuLaden(oeffnen = false) {
+function neuLaden(oeffnen = false, wieder = false) {
   const lauf = kette.then(async () => {
     const ziel = $("#essen-neu");
     if (!ziel || !homebase.sichtbar()) return;
@@ -201,8 +204,10 @@ function neuLaden(oeffnen = false) {
     await ansicht(ziel);
     aktionenSperren(document.body.classList.contains("ohneverbindung"));
     if (!zustand.von || unfertig) return;  // ein unterbrochener Aufruf hat sein Ziel noch nicht gezeigt: Das Datum bleibt
-    const jetzt = zeitraum();
-    if (oeffnen || jetzt.join() !== gemeldet) homebase.datumMerken(...jetzt, oeffnen);  // nur ein gewechselter Zeitraum ersetzt ein vergangenes Datum
+    const jetzt = zeitraum(), gewechselt = jetzt.join() !== gemeldet;
+    if (oeffnen) geblaettert = false;
+    else if (gewechselt && gemeldet) geblaettert = true;
+    if (oeffnen || gewechselt || wieder) homebase.datumMerken(...jetzt, !geblaettert);  // nur ein selbst gewechselter Zeitraum ersetzt ein vergangenes Datum
     gemeldet = jetzt.join();
   });
   kette = lauf.catch(() => {});
@@ -210,10 +215,15 @@ function neuLaden(oeffnen = false) {
 }
 
 /* Zeigt die Ansicht im Hauptbereich. datum: Tag aus der Adresse (ohne Angabe heute); kind und zurueck: Herkunft eines Rücksprungs;
-   vorhaben: Vorauswahl nach einer Ausnahme {aktion, kinder, von, bis}. */
+   vorhaben: Vorauswahl nach einer Ausnahme {aktion, kinder, von, bis}. Kommt die Ansicht nur nach einer Störung zurück, geht es dort weiter, wo sie
+   ausgeblendet wurde. */
 export async function zeigen(inhalt, { datum, kind, zurueck, vorhaben }) {
   const nr = ++zeigenNr;
   const aktuell = () => nr === zeigenNr && homebase.sichtbar() && Boolean($("#essen-neu"));
+  const wieder = offen && !vorhaben && !$("#essen-neu");
+  offen = true;
+  if (wieder) vorhaben = unfertig ? unfertig.ziel.vorhaben : nachholen;
+  const weiter = wieder && !vorhaben && !unfertig;  // Zeitraum, Filter und laufende Prüfung bleiben
   if (!$("#essen-neu")) {
     inhalt.replaceChildren(homebase.reiter(), el("div", { klasse: "essen-neu-kopf" }),
       el("p", { klasse: "small muted", id: "essen-neu-lesen", hidden: true }, "homebase liest MensaMax hier nur. Bestellen und Abbestellen sind auf dem Server ausgeschaltet."),
@@ -223,21 +233,30 @@ export async function zeigen(inhalt, { datum, kind, zurueck, vorhaben }) {
   }
   $("#essen-neu").inert = false;  // eine überholte Vorauswahl (vorhabenAnwenden) sperrt nichts mehr
   const vorige = vorhaben && pruefung?.v === vorhaben && ansichtAufgebaut() ? pruefung : null;
-  pruefung = null;
-  if (!vorhaben) wahlZurueck();
-  offenLassen({ datum, kind, zurueck, vorhaben });
+  if (weiter) { if (pruefung) pruefung.gezeigt = null; } else {
+    pruefung = null;
+    nachholen = null;
+    if (!vorhaben) wahlZurueck();
+    offenLassen({ datum, kind, zurueck, vorhaben });
+  }
   const herkunft = datum && Object.hasOwn(RUECKSPRUNG, zurueck || "") ? zurueck : null;
   $(".essen-neu-kopf").replaceChildren(...[
     herkunft && el("a", { klasse: "nav-btn ghost", id: "essen-zurueck", href: homebase.ruecksprung(herkunft, datum) }, RUECKSPRUNG[herkunft]),
     el("div", { id: "essen-neu-hinweis", role: "status", hidden: true })].filter(Boolean));
   if (!await statusLaden()) {
     if (vorige && aktuell()) { unfertig = null; pruefung = { ...vorige, gezeigt: null }; pruefungZeigen(); return; }  // die Liste steht noch: Der Hinweis folgt ihrem Stand
-    if (aktuell() && !ansichtAufgebaut()) await neuLaden();  // zeigt „nicht geladen“ mit „Erneut laden“
+    if (aktuell() && !ansichtAufgebaut()) {
+      await neuLaden();  // zeigt „nicht geladen“ mit „Erneut laden“
+      // Die Bestelloberfläche fragt den Stand dabei selbst noch einmal ab. Gelingt das, steht eine Liste ohne das gewünschte Ziel da: gleich dorthin.
+      if (aktuell() && ansichtAufgebaut() && !document.body.classList.contains("ohneverbindung")) return zeigen(inhalt, { datum, kind, zurueck, vorhaben });
+    }
     if (aktuell() && vorhaben) melden(unbekanntText(vorhaben), erneutPruefen(vorhaben));
     return;
   }
   if (!aktuell()) return;
+  if (weiter) return neuLaden(false, true);
   unfertig = null;
+  nachholen = vorhaben || null;
   if (!vorhaben) springen(datum || zustand.status.jetzt.slice(0, 10));
   if (herkunft && !vorhaben) { zustand.offeneWochen.add(homebase.montagVon(datum)); einblenden(kind, datum); }
   await neuLaden(true);
@@ -415,7 +434,7 @@ async function vorhabenAnwenden(v, aktuell) {
 async function vorhabenLaden(v, aktuell) {
   const heute = zustand.status.jetzt.slice(0, 10);
   const von = v.von < heute ? heute : v.von;
-  if (v.bis < heute) { wahlZurueck(); springen(heute); await neuLaden(); melden("Die Ausnahme liegt in der Vergangenheit. Es gibt nichts mehr zu ändern."); return false; }
+  if (v.bis < heute) { nachholen = null; wahlZurueck(); springen(heute); await neuLaden(); melden("Die Ausnahme liegt in der Vergangenheit. Es gibt nichts mehr zu ändern."); return false; }
   const montag = homebase.montagVon(von), letzter = homebase.plusTage(montag, 7 * WOCHEN - 1);
   const bis = v.bis > letzter ? letzter : v.bis;
   const spanne = Math.round((Date.parse(homebase.montagVon(bis)) - Date.parse(montag)) / (7 * 86400000)) + 1;
@@ -437,6 +456,7 @@ async function vorhabenLaden(v, aktuell) {
   if (quadrate.length) zustand.aktionModus = v.aktion;  // ohne angehakten Tag bleibt die Leiste beim Üblichen und bietet nie von selbst das Abbestellen an
   for (const quadrat of quadrate) quadrat.click();  // derselbe Weg wie ein Tipp auf den Tag
   pruefung = { v, von, bis, gezeigt: null };
+  nachholen = null;
   pruefungZeigen();
   if (quadrate.length) auswahlZeigen(quadrate[0].closest(".wochenblock"));
   return quadrate.length > 0;
@@ -451,6 +471,9 @@ function auswahlZeigen(block) {
   const platz = getComputedStyle(kopf).position === "sticky" ? woche.top - hinweis.height - ergebnisHoehe() - 8 : hinweis.top - ergebnisHoehe() - 8;
   if (fehlt > 0 || platz < 0) window.scrollBy(0, Math.min(Math.max(fehlt, 0), platz));
 }
+
+/* Wer eine andere Adresse öffnet, setzt nichts Unterbrochenes fort (zeigen). */
+export function adresseGewechselt() { offen = false; }
 
 /* --- Wechsel der Anmeldung ------------------------------------------------------------------------------------------ */
 /* Nichts aus der alten Anmeldung bleibt: weder Auswahl und Stand noch Fenster und Hinweise. Laufende Nummern steigen weiter, damit verspätete Antworten
@@ -467,6 +490,9 @@ export function zuruecksetzen() {
   pruefung = null;
   unfertig = null;
   gemeldet = null;
+  geblaettert = false;
+  offen = false;
+  nachholen = null;
   vorherigeWahl = null;
   document.body.classList.remove("ohneverbindung");
   $("#ergebnis-hinweis")?.remove();

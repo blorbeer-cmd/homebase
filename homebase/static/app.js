@@ -1072,6 +1072,7 @@ window.addEventListener("hashchange", () => {
   if (wischEinflug && wischEinflug.ziel !== location.hash) wischEinflug = null;  // anderes Ziel als das gewischte
   const fokusAmHandyUmschalter = document.activeElement?.matches(".handy-umschalter input");
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+  essenNeuModul?.adresseGewechselt();
   route();
   if (!fokusAmHandyUmschalter) inhalt.focus({ preventScroll: true });
 });
