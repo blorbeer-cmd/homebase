@@ -328,6 +328,7 @@ async function apiAbruf(pfad, optionen) {
   const verwerfen = () => !SITZUNGSUNABHAENGIG.has(pfad) && sitzung !== zustand.sitzung;
   let antwort;
   const stoerungBeiStart = zustand.ansichtStoerung;
+  const versionsAnfrage = ++versionsAnfragen;
   const kopf = optionen.body ? { "Content-Type": "application/json" } : {};
   // Am Fernzugang antwortet Cloudflare bei abgelaufener Anmeldung mit 401 statt mit einer Umleitung, wenn diese Kopfzeile gesetzt
   // ist. Eine trotzdem gesendete Umleitung wird nicht verfolgt (sie sähe sonst wie „offline“ aus).
@@ -349,7 +350,7 @@ async function apiAbruf(pfad, optionen) {
     ablehnungMelden();  // Cloudflare leitet zur Anmeldung um: Anmeldung abgelehnt, nicht offline
     throw new NichtAngemeldet();
   }
-  versionPruefen(antwort.headers.get("X-Homebase-Version"));
+  versionPruefen(antwort.headers.get("X-Homebase-Version"), versionsAnfrage);
   let daten = null;
   try { daten = await antwort.json(); } catch { daten = null; }
   if (verwerfen()) return new Promise(() => {});
@@ -378,8 +379,13 @@ let neueVersion = null;  // Version auf dem Server, sobald sie von der geladenen
 // Version der tatsächlich geladenen Oberfläche: Die Startseite trägt sie selbst (Meta-Angabe, vom Server beim Ausliefern gesetzt, auch
 // im Zwischenspeicher unverändert). Fehlt sie, gilt die erste API-Version.
 const eigeneVersion = () => document.querySelector('meta[name="homebase-version"]')?.getAttribute("content") || null;
-function versionPruefen(version) {
-  if (!version) return;
+// Eine Antwort auf eine früher begonnene Anfrage kann noch vom alten Stand des Servers stammen und später eintreffen als die mit der neuen
+// Version. Sie nimmt die neue Version nicht zurück, sonst fiele das Neuladen bis zum nächsten Takt aus.
+let versionsAnfragen = 0;
+let versionAusAnfrage = 0;
+function versionPruefen(version, anfrage) {
+  if (!version || anfrage < versionAusAnfrage) return;
+  versionAusAnfrage = anfrage;
   versionVergleichen(version, eigeneVersion());
 }
 function versionVergleichen(version, eigene) {
