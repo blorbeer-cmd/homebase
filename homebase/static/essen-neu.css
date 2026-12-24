@@ -72,9 +72,11 @@
   .persoenlicher-zugang #essen-neu > * { flex: none; min-width: 0; margin-bottom: var(--space-2); }
   .persoenlicher-zugang #essen-neu .seitenkopf { order: -1; border-bottom: 1px solid var(--edge); }
   /* Die erste Zeile ist immer gleich hoch, auch wenn der ganze Abrufstand darunter steht. */
-  .persoenlicher-zugang #essen-neu .seitenkopf h1 { display: flex; align-items: center; min-height: calc(var(--handy-kopf-hoehe) - 1px); font-size: var(--handy-titel); letter-spacing: normal; }
+  .persoenlicher-zugang #essen-neu .seitenkopf h1 { display: flex; align-items: center; min-height: calc(var(--handy-kopf-hoehe) - 1px); font-size: var(--handy-titel); letter-spacing: normal; white-space: nowrap; }
   .persoenlicher-zugang #essen-neu .seitenkopf #abrufen { border-color: transparent; background: none; }
   .persoenlicher-zugang #essen-neu .seitenkopf #abrufstand { padding: 0 0 var(--space-2); }
+  .persoenlicher-zugang #essen-neu .seitenkopf #abrufstand.in-kopfzeile { flex: 0 1 auto; order: 0; padding: 0; }  /* wie „Stand 06:56“ */
+  .persoenlicher-zugang #essen-neu .seitenkopf .stand-kurz { max-width: min(11rem, 46vw); line-height: 1.2; text-align: end; text-wrap: balance; }  /* mit Datum oder auf schmalen Handys zweizeilig */
   /* Rücksprung: Pfeil links neben dem Titel wie in den anderen Unterseiten. Ohne Kopfzeile (lädt, nicht geladen) steht er als Zeile mit Text da. */
   .persoenlicher-zugang main:has(> #essen-neu > .seitenkopf) > .essen-neu-kopf:not(:has(> #essen-neu-hinweis:not([hidden]))) { display: contents; }
   .persoenlicher-zugang main:has(> #essen-neu > .seitenkopf) #essen-zurueck {
