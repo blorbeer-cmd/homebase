@@ -390,17 +390,22 @@ function versionVergleichen(version, eigene) {
 // offenes Fenster, Vorschau, Auswahl, Eingabe oder laufenden Auftrag. Sonst bleibt der Hinweis mit „Neu laden“, und der nächste
 // Abgleich versucht es wieder. Je Version höchstens einmal, damit eine Seite aus dem Zwischenspeicher nie in einer Schleife lädt.
 const NEU_GELADEN = "homebase-neu-geladen";
-function neuLadenOhneVerlust() {
-  if (!neueVersion || document.hidden || !zustand.rolle || zustand.standUngeprueft || inhalt.inert) return;
-  if (!DATENANSICHTEN.has(aktuelleRoute().ansicht) && !essenNeuSichtbar()) return;
-  if (zustand.essenAuftragLaeuft || [...zustand.offeneAuftraege.values()].some((a) => a.geklaertUm === null)) return;
-  if (essenVorhaben || (essenNeuModul && !essenNeuModul.neuLadenMoeglich())) return;
-  if (document.querySelector(`dialog[open], ${ESSEN_VORSCHAUEN}, .handy-monat:not([hidden]):not(.fest)`)) return;
-  if (document.activeElement?.matches("input, select, textarea")) return;
-  try {
-    if (sessionStorage.getItem(NEU_GELADEN) === neueVersion) return;
-    sessionStorage.setItem(NEU_GELADEN, neueVersion);
-  } catch { return; }  // ohne Merker kein Schutz vor einer Schleife: Es bleibt beim Hinweis
+function neuLadenErlaubt() {
+  if (!neueVersion || document.hidden || !zustand.rolle || zustand.standUngeprueft || inhalt.inert) return false;
+  if (!DATENANSICHTEN.has(aktuelleRoute().ansicht) && !essenNeuSichtbar()) return false;
+  if (zustand.essenAuftragLaeuft || [...zustand.offeneAuftraege.values()].some((a) => a.geklaertUm === null)) return false;
+  if (essenVorhaben || (essenNeuModul && !essenNeuModul.neuLadenMoeglich())) return false;
+  if (document.querySelector(`dialog[open], ${ESSEN_VORSCHAUEN}, .handy-monat:not([hidden]):not(.fest)`)) return false;
+  if (document.activeElement?.matches("input, select, textarea")) return false;
+  try { return sessionStorage.getItem(NEU_GELADEN) !== neueVersion; } catch { return false; }  // ohne Merker kein Schutz vor einer Schleife
+}
+// Vor dem Neuladen fragt die App den Server: Ohne Verbindung stünde danach die Fehlerseite des Browsers da. Die Essen-Ansicht merkt
+// sich eine Störung nicht in `standUngeprueft`. Während der Frage kann sich alles geändert haben, deshalb wird danach neu geprüft.
+async function neuLadenOhneVerlust() {
+  if (!neuLadenErlaubt()) return;
+  try { await api("/api/sitzung"); } catch { return; }
+  if (!neuLadenErlaubt()) return;
+  try { sessionStorage.setItem(NEU_GELADEN, neueVersion); } catch { return; }
   location.reload();
 }
 
@@ -896,7 +901,7 @@ function aktualisieren() {
 // Beim Zurückkehren in die App und im Takt: erst abgleichen (dabei meldet der Server seine Version), dann bei Bedarf neu laden.
 async function aktualisierenMitVersion() {
   await aktualisieren();
-  neuLadenOhneVerlust();
+  await neuLadenOhneVerlust();
 }
 
 function bannerSetzen(text) {
