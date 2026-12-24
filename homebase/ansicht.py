@@ -580,8 +580,7 @@ def vorschau(vorher: dict, nachher: dict, tage: list[date], jetzt: datetime, ein
             kita_entfaellt = ka["kita"] and not kb["kita"]
             if (ea["status"], ea["hinweis_art"]) != (eb["status"], eb["hinweis_art"]) or (kita_entfaellt and eb["status"] == regeln.BESTELLT):
                 if eb["status"] == regeln.BESTELLT and not kb["kita"]:
-                    zeilen.append(f"{name}: Mittagessen ist bestellt. Bitte abbestellen (unter Essen; "
-                                  f"in Etappe B nur als Simulation, sonst direkt in MensaMax). "
+                    zeilen.append(f"{name}: Mittagessen ist bestellt. Bitte abbestellen, das geschieht nicht von selbst. "
                                   f"{_frist_text(tag_, 'abbestellen', jetzt, einst)}")
                 else:
                     zeile = f"{name}: Mittagessen – {eb['text']}{(' · ' + eb['hinweis']) if eb['hinweis'] else ''}"
@@ -675,7 +674,7 @@ def plan_haken(daten: dict):
 
 
 def planhinweis(daten: dict, kind: str, tag_: date) -> str | None:
-    """Kurzer Hinweis aus dem Familienplan für die neue Essen-Ansicht (Feld „planhinweis“): Schließtag, krank, isst nicht mit, Betreuung
+    """Kurzer Hinweis aus dem Familienplan für die Essen-Ansicht (Feld „planhinweis“): Schließtag, krank, isst nicht mit, Betreuung
     entfällt, Betreuungszeit prüfen, Bringen oder Abholung klären. Nur, wo der Tag vom Wochenrhythmus abweicht oder etwas zu klären ist.
     Der Text ist für jede Rolle gleich und nennt nie einen Grund: Notizen zu Krankheit, Termine und Gründe der Erwachsenen gehören nicht in
     die gemeinsame Bestellansicht (docs/gemeinsamer-bestellprozess.md), auch nicht für Eltern."""

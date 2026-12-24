@@ -98,10 +98,9 @@ Aufgabenplanung ──► python -m homebase.abruf google|mensamax ──► hom
     („Kalender abgerufen um 07:05 Uhr“ oder „… mit Problemen“), danach lädt die Ansicht neu. Läuft schon ein
     Abruf (Webansicht, geplante Aufgabe oder Kommandozeile), erscheint sofort eine Meldung statt einer
     Wartezeit; höchstens ein Abruf je Minute.
-  - **„MensaMax abrufen“** mit Auswahl **Zeitraum** (1, 2, 4 oder 9 Wochen = alles Abrufbare) ab der
-    laufenden Woche; unter Organisieren → Essen ab der angezeigten Woche (die Auswahl bietet dort nur
-    Zeiträume an, die noch ins Abrufbare passen). Der Abruf dauert (Browser, Sekunden bis eine Minute
-    je Woche) und läuft deshalb **im Hintergrund**: Der Server antwortet sofort („läuft“), die
+  - **„MensaMax abrufen“** mit Auswahl **Zeitraum** (1, 2, 4 oder 13 Wochen = alles Abrufbare) ab der
+    laufenden Woche; unter Organisieren → Essen liest das Aktualisieren-Symbol oben den dort angezeigten
+    Zeitraum. Der Abruf dauert (Browser, Sekunden bis eine Minute je Woche) und läuft deshalb **im Hintergrund**: Der Server antwortet sofort („läuft“), die
     Webansicht fragt den Stand alle 1,5 Sekunden ab und zeigt den Fortschritt als Text („Kind 1 von 2,
     Woche 3 von 4 …“). **Abbrechen** beendet den Lauf nach der gerade gelesenen Woche; nicht gelesene
     Wochen bleiben auf ihrem bisherigen Stand (sie werden weder „unbekannt“ noch „nicht bestellt“).
@@ -420,8 +419,8 @@ gleichzeitig verhindert homebase. Ein Abruf mit Fehler endet mit einem Rückgabe
    Familienbildschirm anmelden (Serie als „privat“): „Privater Termin entfällt“, kein Titel. Erscheint
    nichts oder steht „Entfällt: Termin“, hat Google Felder anders geliefert: Ergebnis melden,
    keine Daten oder Titel aus dem echten Kalender weitergeben.
-7. In „Organisieren → Essen“ eine spätere Woche wählen und „MensaMax abrufen“ drücken: Der Knopf zeigt
-   „Wird abgerufen …“, danach das Ergebnis als Text. Zeigt MensaMax für die Woche (noch) keinen
+7. In „Organisieren → Essen“ eine spätere Woche wählen und oben auf das Aktualisieren-Symbol tippen: Dort steht
+   „Wird gelesen …“ (am PC „MensaMax wird gelesen …“), danach das Ergebnis. Zeigt MensaMax für die Woche (noch) keinen
    Speiseplan, steht „Stand unbekannt“, nicht „nicht bestellt“. Danach in MensaMax einen Tag buchen und
    erneut abrufen: Der Tag zeigt „bestellt“.
    Dann über das **Datenstand-Symbol** „MensaMax abrufen“ mit Zeitraum „2 Wochen“ starten: Der Fortschritt
@@ -436,8 +435,8 @@ gleichzeitig verhindert homebase. Ein Abruf mit Fehler endet mit einem Rückgabe
    Die Vorschau zeigt Kind, Tag, Preis und Frist; „Jetzt bestellen“ bestätigen. Erwartet: „✓ Gebucht
    (von MensaMax bestätigt)“, und in MensaMax selbst ist der Tag bestellt (Guthaben um den Preis
    gesunken). Dann denselben Tag wieder abbestellen („Abbestellen“, Erstattung in der Vorschau):
-   „✓ Abbestellt“, in MensaMax ist der Tag nicht mehr bestellt. Ein zweites Senden desselben Auftrags
-   („Erneut senden“) darf nichts doppelt buchen. Zum Prüfen des Fehlerwegs: Tag nach Ablauf der
+   „✓ Abbestellt“, in MensaMax ist der Tag nicht mehr bestellt. Ein schneller zweiter Tipp auf
+   „Jetzt bestellen“ darf nichts doppelt buchen. Zum Prüfen des Fehlerwegs: Tag nach Ablauf der
    Abbestellfrist wählen (steht in der Vorschau als „Frist abgelaufen“, wird nicht gesendet).
    Auffälligkeiten (Dialogtexte, Zielseiten, Meldungen von MensaMax) ohne Namen und Beträge melden.
 10. Eine Woche Familienbetrieb (Etappe C), Auffälligkeiten mit `python -m homebase.abruf protokoll`

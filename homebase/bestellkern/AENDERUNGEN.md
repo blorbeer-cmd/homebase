@@ -195,3 +195,10 @@ Flachere Bedienung am Handy (bis 560 px, Entscheidung des Nutzers vom 24.12.2026
 - In der Wochenliste ist die Wahl des Zeitraums eine flache Zeile und bleibt beim Scrollen oben stehen. Ein Symbol öffnet das Filterfeld, ein Punkt daran
   zeigt, dass Kinder oder Wochentage ausgeblendet sind. Nach einem Wechsel des Zeitraums beginnt die Liste wieder mit seiner ersten Woche.
 - Neue CSS-Variable der App: `--leiste-oben`, die Höhe einer festen Kopfzeile (ohne Angabe `0px`).
+
+## 1.10.1
+
+Wunsch des Nutzers vom 24.12.2026. Nur Oberfläche; die Python-Module sind unverändert.
+
+- Die flache Zeile der Wochenliste am Handy nennt hinter dem Datum, wie viele Wochen sie zeigt („30.11. bis 25.12. · 4 Wochen“). Bisher stand das nur im
+  Filterfeld.

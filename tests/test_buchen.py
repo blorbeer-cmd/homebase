@@ -2306,162 +2306,7 @@ class OberflaecheBuchen(BuchenBasis):
                                     "document.documentElement.clientWidth + 1).length")
         self.assertEqual(ueberstand, 0, f"{name}: Inhalt ragt über den Rand")
 
-    def test_fortschritt_grosser_auftrag(self):
-        weiter = threading.Event()
-        self.anbieter.beim_klick = lambda kind, tag: weiter.wait(25) if len(self.anbieter.gesendet) == 40 else None
-        self.stand_lesen(JETZT - timedelta(minutes=30), wochen=[MONTAG + timedelta(weeks=i) for i in range(12)])
-        seite = self.seite(HANDY)
-        ansicht_oeffnen(seite, "#/essen/2026-12-07")
-        seite.locator("#z-von").fill("2026-12-07")
-        seite.locator("#z-bis").fill("2027-02-26")
-        seite.get_by_role("button", name="Vorschau berechnen").click()
-        seite.get_by_role("button", name="120 Essen bestellen").click()
-        try:
-            seite.get_by_role("button", name="41 von 120 bearbeitet").wait_for(timeout=20000)
-        finally:
-            weiter.set()
-        seite.locator(".ergebnis").get_by_text("120 gebucht · 0 nicht gebucht · 0 unklar").wait_for()
-        self.assertEqual(len(self.anbieter.aufrufe), 3)
-        self.assertEqual(len(set(self.anbieter.gesendet)), 120)
-
-    def test_organisieren_essen_zeitraum_bestellen_und_abbestellen_am_handy(self):
-        seite = self.seite(HANDY)
-        ansicht_oeffnen(seite, "#/essen/2026-12-07")
-        seite.get_by_role("heading", name="Für einen Zeitraum bestellen oder abbestellen").wait_for()
-        seite.get_by_role("button", name="Hinweis anzeigen").first.click()
-        self.assertIn("Echtes MensaMax", seite.locator("main").inner_text())
-        seite.locator("#z-von").fill("2026-12-07")
-        seite.locator("#z-bis").fill("2026-12-09")
-        seite.get_by_role("button", name="Vorschau berechnen").click()
-        box = seite.locator(".zeitraum-ergebnis")
-        box.get_by_text("Anna: 3 zu bestellen", exact=False).wait_for()
-        self.assertIn("Ben: 3 zu bestellen", box.inner_text())
-        self.assertNotIn("Simulation", box.inner_text())
-        self.assertNotIn("frist ist nicht hinterlegt", box.inner_text())  # Wunsch des Nutzers vom 14.12.2026: ohne Frist kein Satz
-        self.ohne_ueberlauf(seite, "Zeitraum Vorschau (Handy)")
-        seite.get_by_role("button", name="6 Essen bestellen").click()
-        karte = seite.locator(".ergebnis")
-        karte.get_by_text("6 gebucht · 0 nicht gebucht · 0 unklar").wait_for()
-        self.assertIn("Echtes MensaMax", karte.inner_text())
-        self.assertNotIn("Simulation", karte.inner_text())
-        self.ohne_ueberlauf(seite, "Bestellergebnis (Handy)")
-        self.assertEqual(len(self.anbieter.bestellt), 6)
-        # Abbestellen: nur Anna, nur Montag
-        seite.locator("#z-aktion-abbestellen").check()
-        seite.get_by_label("Ben", exact=True).uncheck()
-        seite.locator("#z-von").fill("2026-12-07")
-        seite.locator("#z-bis").fill("2026-12-07")
-        seite.get_by_role("button", name="Vorschau berechnen").click()
-        seite.locator(".zeitraum-ergebnis").get_by_text("Anna: 1 abzubestellen", exact=False).wait_for()
-        self.assertNotIn("Simulation", seite.locator(".zeitraum-ergebnis").inner_text())
-        seite.get_by_role("button", name="1 Essen abbestellen").click()
-        seite.locator(".ergebnis").get_by_text("1 abbestellt · 0 nicht abbestellt · 0 unklar").wait_for()
-        self.assertEqual(self.anbieter.bestellt, {(k, MONTAG + timedelta(days=d)) for k in ("anna", "ben") for d in range(3)} - {("anna", MONTAG)})
-        liste = seite.locator(".essen-liste")
-        liste.get_by_text("Anna: Nicht bestellt").first.wait_for()
-
-    def test_zeitraum_abbestellen_warnt_bei_abgelaufener_bestellfrist(self):
-        if not self.BUCHEN:
-            self.skipTest("nur mit eingeschaltetem Buchen")
-        # Review-Finding Codex: jeder Abbestellweg nennt die Warnung und sendet erst danach trotz_frist.
-        status, _ = self.api("PUT", "/api/einstellungen", {
-            "bestellen_tage_vorher": 1, "bestellen_bis": "06:00", "abbestellen_tage_vorher": 0, "abbestellen_bis": "08:00"})
-        self.assertEqual(status, 200)
-        self.anbieter.bestellt = {("anna", FREITAG)}
-        self.anbieter.frist_meldung = {("anna", FREITAG)}
-        self.stand_lesen(JETZT - timedelta(hours=1))
-        seite = self.seite(HANDY)
-        ansicht_oeffnen(seite, "#/essen/2026-11-30")
-        seite.get_by_role("heading", name="Für einen Zeitraum bestellen oder abbestellen").wait_for()
-        seite.locator("#z-aktion-abbestellen").check()
-        seite.get_by_label("Ben", exact=True).uncheck()
-        seite.locator("#z-von").fill("2026-12-04")
-        seite.locator("#z-bis").fill("2026-12-04")
-        seite.get_by_role("button", name="Vorschau berechnen").click()
-        box = seite.locator(".zeitraum-ergebnis")
-        box.get_by_text(re.compile("Bestellfrist vorbei für .*kein erneutes Bestellen")).wait_for()
-        self.assertEqual(self.anbieter.trotz, [])
-        seite.get_by_role("button", name="1 Essen trotzdem abbestellen").click()
-        seite.locator(".ergebnis").get_by_text("1 abbestellt · 0 nicht abbestellt · 0 unklar").wait_for()
-        self.assertEqual((self.anbieter.trotz, self.anbieter.bestellt), ([[FREITAG]], set()))
-
-    def test_zeitraum_warnt_nur_fuer_die_tage_mit_abgelaufener_bestellfrist(self):
-        if not self.BUCHEN:
-            self.skipTest("nur mit eingeschaltetem Buchen")
-        # Review des Nutzers (Codex, P2): Freitag ist vorbei, Montag nicht. Die Warnung nennt nur Freitag, und nur dafür gilt „Ja“.
-        status, _ = self.api("PUT", "/api/einstellungen", {
-            "bestellen_tage_vorher": 1, "bestellen_bis": "06:00", "abbestellen_tage_vorher": 0, "abbestellen_bis": "08:00"})
-        self.assertEqual(status, 200)
-        self.anbieter.bestellt = {("anna", FREITAG), ("anna", MONTAG)}
-        self.anbieter.frist_meldung = {("anna", FREITAG), ("anna", MONTAG)}  # Montag fragt MensaMax unerwartet ebenfalls
-        self.stand_lesen(JETZT - timedelta(hours=1))
-        seite = self.seite(HANDY)
-        ansicht_oeffnen(seite, "#/essen/2026-11-30")
-        seite.get_by_role("heading", name="Für einen Zeitraum bestellen oder abbestellen").wait_for()
-        seite.locator("#z-aktion-abbestellen").check()
-        seite.get_by_label("Ben", exact=True).uncheck()
-        seite.locator("#z-von").fill("2026-12-04")
-        seite.locator("#z-bis").fill("2026-12-07")
-        seite.get_by_role("button", name="Vorschau berechnen").click()
-        warnung = seite.locator(".zeitraum-ergebnis .warnung-frist")
-        warnung.wait_for()
-        self.assertIn("Freitag, 4. Dezember", warnung.inner_text())
-        self.assertNotIn("Montag", warnung.inner_text())
-        self.assertIn("für diesen Tag", warnung.inner_text())
-        seite.get_by_role("button", name="2 Essen trotzdem abbestellen").click()
-        seite.locator(".ergebnis").get_by_text("1 abbestellt · 1 nicht abbestellt · 0 unklar").wait_for()
-        self.assertEqual(self.anbieter.trotz, [[FREITAG]])
-        self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG)})
-
-    def test_ergebniskarte_zeigt_nach_dem_nachlesen_den_endgueltigen_ausgang(self):
-        seite = self.seite(HANDY)
-        ansicht_oeffnen(seite, "#/essen/2026-12-07")
-        seite.get_by_role("heading", name="Für einen Zeitraum bestellen oder abbestellen").wait_for()
-        self.anbieter.nach_senden_defekt = {("anna", MONTAG)}
-        seite.get_by_label("Ben", exact=True).uncheck()
-        seite.locator("#z-von").fill("2026-12-07")
-        seite.locator("#z-bis").fill("2026-12-07")
-        seite.get_by_role("button", name="Vorschau berechnen").click()
-        seite.get_by_role("button", name="1 Essen bestellen").click()
-        karte = seite.locator(".ergebnis")
-        karte.get_by_text("0 gebucht · 0 nicht gebucht · 1 unklar").wait_for()
-        # MensaMax ist wieder lesbar; das Nachlesen des Servers klärt den Auftrag (bestellt war er).
-        self.anbieter.nach_senden_defekt = set()
-        self.hintergrund_beenden()
-        self.spaeter()
-        self.zustand._nachlesen_zeit = None
-        self.zustand._letzter_mensamax = None
-        self.zustand.auffrischen()  # startet das Nachlesen
-        self.hintergrund_beenden()
-        self.zustand.auffrischen()  # klärt den Eintrag
-        self.assertEqual(self.zustaende(), {("anna", "2026-12-07"): "bestaetigt"})
-        seite.evaluate("offeneAuftraegeKlaeren()")  # sonst nach höchstens 20 Sekunden von selbst
-        karte.get_by_text("1 gebucht · 0 nicht gebucht · 0 unklar").wait_for()
-
-    def test_inzwischen_in_mensamax_bestellter_tag_steht_im_ergebnis(self):
-        if not self.BUCHEN:
-            self.skipTest("nur mit eingeschaltetem Buchen")
-        # Review des Nutzers (Codex, P2): Seit der Vorschau direkt in MensaMax bestellt. Der Kern führt den Tag als „übersprungen“;
-        # die Ergebniskarte nennt ihn, statt nur „0 gebucht · 0 nicht gebucht · 0 unklar“ zu zeigen.
-        seite = self.seite(HANDY)
-        ansicht_oeffnen(seite, "#/essen/2026-12-07")
-        seite.get_by_role("heading", name="Für einen Zeitraum bestellen oder abbestellen").wait_for()
-        seite.get_by_label("Ben", exact=True).uncheck()
-        seite.locator("#z-von").fill("2026-12-07")
-        seite.locator("#z-bis").fill("2026-12-07")
-        seite.get_by_role("button", name="Vorschau berechnen").click()
-        knopf = seite.get_by_role("button", name="1 Essen bestellen")
-        knopf.wait_for()
-        self.anbieter.bestellt.add(("anna", MONTAG))
-        knopf.click()
-        karte = seite.locator(".ergebnis")
-        karte.get_by_text("0 gebucht · 0 nicht gebucht · 0 unklar · 1 übersprungen").wait_for()
-        gruppe = karte.locator(".ergebnis-gruppe.ueber")
-        self.assertIn("Übersprungen: 1", gruppe.inner_text())
-        self.assertIn("Anna: schon bestellt", gruppe.inner_text())
-        self.assertEqual(self.anbieter.gesendet, [])
-
-    def test_schliesstag_ohne_bestellknopf_und_vorschau_folgt_dem_server(self):
+    def test_schliesstag_ohne_bestellknopf(self):
         # Review PR #32: Schließtag laut MensaMax („Keine Ausgabe“) zeigt den Grund, aber keinen Bestellknopf.
         a = mensamax.woche_auswerten(woche_geschlossen(MO), MO)
         self.zustand.speicher.essen_speichern("anna", a["tage"], None, JETZT - timedelta(minutes=5), self.konten["anna"])
@@ -2477,16 +2322,6 @@ class OberflaecheBuchen(BuchenBasis):
         self.assertEqual(dialog.locator(".schnell > li", has_text="Ben:").get_by_role("button", name="Bestellen", exact=True).count(), 1)
         dialog.get_by_role("button", name="Schließen").click()
         seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember: Keine Ausgabe \(Weihnachts-Betriebsferien\)")).wait_for()
-        # Review PR #32: Der Hinweis der Vorschau folgt dem Server, auch wenn die Seite einen veralteten Modus kennt.
-        ansicht_oeffnen(seite, "#/essen/2026-12-07")
-        seite.get_by_role("heading", name="Für einen Zeitraum bestellen oder abbestellen").wait_for()
-        seite.evaluate("() => { zustand.buchen = false; }")
-        seite.locator("#z-von").fill("2026-12-07")
-        seite.locator("#z-bis").fill("2026-12-08")
-        seite.get_by_role("button", name="Vorschau berechnen").click()
-        box = seite.locator(".zeitraum-ergebnis")
-        box.get_by_text("Anna: 2 zu bestellen", exact=False).wait_for()
-        self.assertNotIn("Simulation", box.inner_text())  # der Server bucht echt; die Seite hält sich noch für Simulation
 
     def test_tag_bearbeiten_bestellen_am_handy_und_unklarer_ausgang(self):
         # Geprüft wird die Anzeige des unklaren Ausgangs. Mit stehender Uhr klärt das Nachlesen im Hintergrund ihn nicht gleich
@@ -2889,24 +2724,10 @@ class OberflaecheBuchen(BuchenBasis):
 
 @unittest.skipIf(sync_playwright is None and not PFLICHT, "Playwright nicht installiert")
 class OberflaecheOhneBuchen(OberflaecheBuchen):
-    test_fortschritt_grosser_auftrag = None
     BUCHEN = False
 
     def test_ohne_schalter_keine_bestellknoepfe_wie_bisher(self):
         seite = self.seite(HANDY)
-        ansicht_oeffnen(seite, "#/essen/2026-12-07")
-        seite.get_by_text("homebase liest MensaMax nur").wait_for()
-        hilfe = seite.get_by_text("Bestellungen ändern Sie in MensaMax oder Familienmensa.", exact=False)
-        info = seite.get_by_label("Hilfe zu MensaMax")
-        self.assertFalse(hilfe.is_visible())
-        info.focus()
-        seite.keyboard.press("Enter")
-        hilfe.wait_for()
-        seite.evaluate("() => route({hintergrund: true})")
-        self.assertTrue(hilfe.is_visible())
-        self.assertTrue(info.evaluate("e => e === document.activeElement"))
-        self.assertEqual(seite.get_by_role("button", name="Bestellen", exact=True).count(), 0)
-        self.assertEqual(seite.get_by_text("Für einen Zeitraum bestellen").count(), 0)
         ansicht_oeffnen(seite, "#/tag/2026-12-04")
         seite.get_by_role("button", name="Tag bearbeiten").click()
         dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 4. Dezember")
@@ -2923,29 +2744,28 @@ class OberflaecheOhneBuchen(OberflaecheBuchen):
         fenster.get_by_role("button", name="Details zu Anna").wait_for()
         self.assertEqual(fenster.locator(".essen-aktion").count(), 0)
 
-    def test_buchen_nach_neustart_eingeschaltet_zeigt_echte_vorschau(self):
-        # Bens Meldung 12/2026: Angemeldet vor dem Einschalten, danach stand in der Vorschau „Simulation“, gebucht wurde aber echt.
+    def test_buchen_nach_neustart_eingeschaltet_laesst_bestellen(self):
+        # Bens Meldung 12/2026: Die Seite war schon angemeldet, als auf dem Server das Buchen eingeschaltet wurde.
         seite = self.seite(HANDY)
-        ansicht_oeffnen(seite, "#/essen/2026-12-07")
-        seite.get_by_text("homebase liest MensaMax nur").wait_for()
+        ansicht_oeffnen(seite, "#/tag/2026-12-04")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.locator("#tag-dialog")
+        self.assertEqual(dialog.get_by_role("button", name="Bestellen", exact=True).count(), 0)
+        dialog.get_by_role("button", name="Schließen").click()
         self.zustand.buchen = True  # Server mit HOMEBASE_BUCHEN=ein neu gestartet, die Seite bleibt angemeldet
         seite.evaluate("() => route({hintergrund: true})")
-        seite.get_by_role("heading", name="Für einen Zeitraum bestellen oder abbestellen").wait_for()
-        seite.locator("#z-von").fill("2026-12-07")
-        seite.locator("#z-bis").fill("2026-12-08")
-        seite.get_by_role("button", name="Vorschau berechnen").click()
-        box = seite.locator(".zeitraum-ergebnis")
-        box.get_by_text("Anna: 2 zu bestellen", exact=False).wait_for()
-        self.assertNotIn("Simulation", box.inner_text())  # der Server bucht echt; die Seite hält sich noch für Simulation
+        seite.wait_for_function("() => zustand.buchen")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog.get_by_role("button", name="Bestellen", exact=True).first.click()
+        dialog.get_by_role("button", name="Jetzt bestellen").wait_for()
+        self.assertNotIn("Simulation", dialog.inner_text())  # der Server bucht echt
 
     # Die geerbten Tests laufen nur mit eingeschaltetem Buchen.
-    test_organisieren_essen_zeitraum_bestellen_und_abbestellen_am_handy = None
     test_tag_bearbeiten_bestellen_am_handy_und_unklarer_ausgang = None
     test_tipp_auf_das_essens_symbol_bestellt_und_bestellt_ab_am_pc = None
     test_tipp_auf_das_essen_der_handy_woche_bestellt_direkt_und_bestellt_ab = None
     test_ohne_moegliche_aktion_nennt_der_tag_den_grund = None
-    test_ergebniskarte_zeigt_nach_dem_nachlesen_den_endgueltigen_ausgang = None
-    test_schliesstag_ohne_bestellknopf_und_vorschau_folgt_dem_server = None
+    test_schliesstag_ohne_bestellknopf = None
     test_tagesdialog_vorschau_folgt_dem_server = None
 
 

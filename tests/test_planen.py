@@ -101,7 +101,7 @@ class Vorschau(unittest.TestCase):
         v = ansicht.vorschau(vorher, nachher, [MO, date(2026, 12, 8)], JETZT, Einstellungen())
         montag, dienstag = (t["aenderungen"] for t in v["tage"])
         self.assertIn("Anna: Krank · bleibt zu Hause", montag)
-        self.assertTrue(any("Mittagessen ist bestellt. Bitte abbestellen (unter Essen" in z for z in montag))
+        self.assertTrue(any("Mittagessen ist bestellt. Bitte abbestellen, das geschieht nicht von selbst." in z for z in montag))
         self.assertTrue(any(z.startswith("Neu zu klären: Anna · Essen noch bestellt") for z in montag))
         self.assertIn("Erledigt: Anna · Essen fehlt", dienstag)
         self.assertFalse(any("Ben" in z for z in montag + dienstag), "anderes Kind betroffen")

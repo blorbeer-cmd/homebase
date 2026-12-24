@@ -1,4 +1,4 @@
-/* Neue Essen-Ansicht (HOMEBASE_ESSEN_NEU, Paket 5): verbindet die gemeinsame Bestelloberfläche in bestellung/ mit homebase. Hier stehen nur die
+/* Essen für mehrere Tage und Wochen: verbindet die gemeinsame Bestelloberfläche in bestellung/ mit homebase. Hier stehen nur die
    Übersetzung der API-Pfade, der Stand für die Kopfzeile, Rücksprünge und die Vorauswahl nach einer Ausnahme. Wochenliste, Auswahl, Vorschau und Ergebnis
    gehören der gemeinsamen Oberfläche und werden in LunchLoop geändert (docs/bestellkern-abgleich.md). Entschieden wird immer auf dem Server. */
 import { $, ansicht, ansichtAbgleichen, ansichtAufgebaut, datumKurz, einrichten, el, fensterOeffnen, statusUebernehmen, zustand } from "./bestellung/index.js";
@@ -115,7 +115,7 @@ async function statusAnwenden(nr) {
     else statusUebernehmen(null);
     return false;
   }
-  if (!homebase.standGilt(r.daten)) return new Promise(() => {});  // anderer Zugang (Seite lädt neu) oder Schalter aus (bisherige Ansicht)
+  if (!homebase.standGilt(r.daten)) return new Promise(() => {});  // anderer Zugang (Seite lädt neu)
   statusUebernehmen(r.daten);
   aktionenSperren(false);
   if (homebase.sichtbar()) bannerZeigen(r.daten);

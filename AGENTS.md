@@ -39,7 +39,7 @@ nachts und auf Knopfdruck (`DEVELOPMENT_GUIDELINES.md`, Abschnitt 4).
   `bestandsvergleich.py`, `quellen/mensamax.py` und `quellen/seitencheck.py` sind Weiterleitungen auf den Kern; die Steuerung der
   Aufträge erbt `server.Zustand` von `bestellkern.steuerung.Bestellsteuerung`
 - `homebase/static/bestellung/`: gemeinsame Bestelloberfläche, Teil derselben byte-gleichen Kopie (nie hier ändern).
-  `homebase/static/essen-neu.js`, `essen-neu.css`: Anbindung der neuen Essen-Ansicht (Schalter `HOMEBASE_ESSEN_NEU`, standardmäßig aus); dazu Farbe und Foto je Kind (Profil → Familie, `kinderzeichen` in `speicher.py`)
+  `homebase/static/essen-neu.js`, `essen-neu.css`: Anbindung der Essen-Ansicht (nur mit echten Daten; im Beispielbetrieb steht dort ein Hinweis); dazu Farbe und Foto je Kind (Profil → Familie, `kinderzeichen` in `speicher.py`)
 - `homebase/buchen.py`, `docs/mensamax-buchen.md`: Bestellen und Abbestellen bei echtem MensaMax (Schalter
   `HOMEBASE_BUCHEN`, standardmäßig aus)
 - `homebase/automatik.py`: automatisch bestellen einmal je Woche (Profil → Einstellungen, standardmäßig aus, wirkt nur mit

@@ -989,7 +989,7 @@ class MensaMaxImBrowser(MensaMaxBasis):
         cls.browser.close()
         cls.pw.stop()
 
-    def seite(self, rolle, groesse, adresse="#/organisieren/essen"):
+    def seite(self, rolle, groesse, adresse="#/woche/2026-11-30"):
         kontext = self.browser.new_context(viewport=dict(zip(("width", "height"), GROESSEN[groesse])), locale="de-DE")
         self.addCleanup(kontext.close)
         seite = kontext.new_page()
@@ -1002,10 +1002,10 @@ class MensaMaxImBrowser(MensaMaxBasis):
 
     def ohne_seitliches_scrollen(self, seite, breite):
         self.assertLessEqual(seite.evaluate("document.documentElement.scrollWidth"), breite)
-        kasten = seite.locator("#mensa-abrufen").bounding_box()
+        kasten = seite.locator("#stand-mensa-abrufen").bounding_box()
         self.assertLessEqual(kasten["x"] + kasten["width"], breite)
         self.assertGreaterEqual(kasten["x"], 0)
-        self.assertGreaterEqual(beruehrhoehe(seite, seite.locator("#mensa-abrufen")), 44)  # Berührungsfläche
+        self.assertGreaterEqual(beruehrhoehe(seite, seite.locator("#stand-mensa-abrufen")), 44)  # Berührungsfläche
 
     def test_knopf_ladezustand_ergebnis_und_neue_daten_per_tastatur(self):
         for groesse in ("handy", "pc"):
@@ -1013,8 +1013,8 @@ class MensaMaxImBrowser(MensaMaxBasis):
                 self.freigeben_nach_start()
                 self.lesen.aufrufe.clear()
                 seite = self.seite(test_api.ELTERN, groesse)
-                knopf = seite.locator("#mensa-abrufen")
-                knopf.wait_for()
+                self.datenstand_oeffnen(seite)
+                knopf = seite.locator("#stand-mensa-abrufen")
                 self.assertEqual(knopf.inner_text(), "MensaMax abrufen")
                 self.assertEqual(knopf.get_attribute("aria-disabled"), None)
                 self.ohne_seitliches_scrollen(seite, GROESSEN[groesse][0])
@@ -1025,39 +1025,41 @@ class MensaMaxImBrowser(MensaMaxBasis):
                 seite.get_by_role("button", name="Wird abgerufen …").wait_for()
                 self.assertEqual(knopf.get_attribute("aria-busy"), "true")
                 self.assertEqual(knopf.get_attribute("aria-disabled"), "true")
-                self.assertIn("wird gelesen", seite.locator("#mensa-abruf-status").inner_text())  # Ladezustand als Text
-                self.assertEqual(seite.evaluate("document.activeElement.id"), "mensa-abrufen")  # Fokus bleibt
+                self.assertIn("wird gelesen", seite.locator("#stand-mensa-abruf-status").inner_text())  # Ladezustand als Text
+                self.assertEqual(seite.evaluate("document.activeElement.id"), "stand-mensa-abrufen")  # Fokus bleibt
                 knopf.click(force=True)  # zweiter Klick während des Abrufs wirkt nicht (Playwright würde sonst auf "aktiv" warten)
                 self.ohne_seitliches_scrollen(seite, GROESSEN[groesse][0])
                 weiter.set()
-                status = seite.locator("#mensa-abruf-status")
-                seite.locator("#mensa-abruf-status").get_by_text("abgerufen für die Woche ab 30.11.2026").wait_for()
+                status = seite.locator("#stand-mensa-abruf-status")
+                seite.locator("#stand-mensa-abruf-status").get_by_text("abgerufen für die Woche ab 30.11.2026").wait_for()
                 self.assertRegex(status.inner_text(), r"^MensaMax um \d\d:\d\d Uhr abgerufen")
                 self.assertEqual(knopf.inner_text(), "MensaMax abrufen")
                 self.assertEqual(self.lesen.aufrufe, [[ERSTE_WOCHE]])  # genau ein Abruf
-                self.assertEqual(seite.evaluate("document.activeElement.id"), "mensa-abrufen")
+                self.assertEqual(seite.evaluate("document.activeElement.id"), "stand-mensa-abrufen")
                 # Die Daten sind neu geladen: Montag zeigt jetzt "bestellt" statt "Stand unbekannt".
-                seite.locator(".essen-liste").get_by_text("Anna: bestellt").first.wait_for()
+                seite.get_by_role("button", name=re.compile("^Anna, Montag, 30. November.*estellt")).first.wait_for()
                 self.ohne_seitliches_scrollen(seite, GROESSEN[groesse][0])
                 self.assertEqual(self.fehler, [])
 
     def test_fehler_ist_als_text_erkennbar_und_andere_woche_wird_gelesen(self):
         self.lesen.fehler[("anna", NAECHSTE)] = "Keine Menüzellen im Speiseplan gefunden – Seitenaufbau unbekannt."
-        seite = self.seite(test_api.ELTERN, "handy", adresse="#/organisieren/essen/2026-12-09")
-        seite.locator("#mensa-abrufen").click()
-        seite.locator("#mensa-abruf-status").get_by_text("mit Problemen").wait_for()
-        text = seite.locator("#mensa-abruf-status").inner_text()
+        seite = self.seite(test_api.ELTERN, "handy", adresse="#/woche/2026-12-09")
+        self.datenstand_oeffnen(seite)
+        seite.locator("#stand-mensa-abrufen").click()
+        seite.locator("#stand-mensa-abruf-status").get_by_text("mit Problemen").wait_for()
+        text = seite.locator("#stand-mensa-abruf-status").inner_text()
         self.assertIn("Stand unbekannt", text)  # nicht nur Farbe
         self.assertIn("Seitenaufbau unbekannt", text)
         self.assertEqual(self.lesen.aufrufe, [[NAECHSTE]])  # die angezeigte, nicht die laufende Woche
-        self.assertEqual(seite.locator(".essen-liste").get_by_text("Anna: bestellt").count(), 0)
+        self.assertEqual(seite.get_by_role("button", name=re.compile("^Anna, .*: Bestellt")).count(), 0)
         self.ohne_seitliches_scrollen(seite, GROESSEN["handy"][0])
 
     def test_zu_weit_entfernte_woche_zeigt_die_meldung_des_servers(self):
-        seite = self.seite(test_api.ELTERN, "pc", adresse="#/organisieren/essen/2027-06-02")
-        seite.locator("#inhalt").get_by_text("Diese Woche kann nicht abgerufen werden").wait_for()  # als Text, nicht nur ein inaktiver Knopf
-        self.assertEqual(seite.locator("#mensa-abrufen").get_attribute("aria-disabled"), "true")
-        seite.locator("#mensa-abrufen").click(force=True)
+        seite = self.seite(test_api.ELTERN, "pc", adresse="#/woche/2027-06-02")
+        self.datenstand_oeffnen(seite)
+        seite.locator("#stand-mensa-abruf").get_by_text("Diese Woche kann nicht abgerufen werden").wait_for()  # als Text, nicht nur ein inaktiver Knopf
+        self.assertEqual(seite.locator("#stand-mensa-abrufen").get_attribute("aria-disabled"), "true")
+        seite.locator("#stand-mensa-abrufen").click(force=True)
         self.assertEqual(self.lesen.aufrufe, [])  # nichts wird gelesen; der Server lehnt solche Wochen ebenfalls ab
 
     def test_laufender_abruf_ist_nach_neuem_laden_der_seite_sichtbar(self):
@@ -1065,14 +1067,10 @@ class MensaMaxImBrowser(MensaMaxBasis):
         self.starten("2026-12-04")
         self.assertTrue(laeuft.wait(10))
         seite = self.seite(test_api.ELTERN, "handy")
+        self.datenstand_oeffnen(seite)
         seite.get_by_role("button", name="Wird abgerufen …").wait_for()
         weiter.set()
-        seite.locator("#mensa-abruf-status").get_by_text("abgerufen für die Woche ab 30.11.2026").wait_for()
-
-    def test_kuechentablet_hat_den_knopf_wie_eltern(self):
-        seite = self.seite(test_api.FAMILIE, "pc")  # Alltag wie Eltern (Entscheidung vom 07.12.2026)
-        seite.locator(".essen-liste").wait_for()
-        self.assertEqual(seite.locator("#mensa-abrufen").count(), 1)
+        seite.locator("#stand-mensa-abruf-status").get_by_text("abgerufen für die Woche ab 30.11.2026").wait_for()
 
     # ---- beide Abrufe beim Datenstand, Zeitraum, Fortschritt, Abbruch
     def datenstand_oeffnen(self, seite):
@@ -1145,22 +1143,13 @@ class MensaMaxImBrowser(MensaMaxBasis):
         self.assertLessEqual(seite.evaluate("document.documentElement.scrollWidth"), GROESSEN["handy"][0])
         self.assertEqual(self.fehler, [])
 
-    def test_beide_stellen_zeigen_denselben_zustand(self):
-        seite = self.seite(test_api.ELTERN, "pc")  # Organisieren → Essen
-        seite.locator("#mensa-zeitraum").select_option("2")
-        self.assertEqual(seite.locator("#stand-mensa-zeitraum").input_value(), "2")  # Auswahl gilt an beiden Stellen
-        seite.locator("#mensa-abrufen").click()
-        seite.locator("#mensa-abruf-status").get_by_text("abgerufen für 2 Wochen ab 30.11.2026").wait_for()  # Endergebnis, nicht der Ladetext
-        self.assertEqual(self.lesen.aufrufe, [[ERSTE_WOCHE, NAECHSTE]])
-        self.assertIn("abgerufen für 2 Wochen ab 30.11.2026", seite.locator("#stand-mensa-abruf-status").inner_text())
-
     def test_zeitraum_nur_im_abrufbaren_bereich(self):
-        seite = self.seite(test_api.ELTERN, "pc", adresse="#/organisieren/essen/2027-02-24")  # Woche "laufende + 12"
-        seite.locator("#mensa-zeitraum").wait_for()
-        self.assertEqual(seite.locator("#mensa-zeitraum option").all_inner_texts(), ["1 Woche"])
-        seite = self.seite(test_api.ELTERN, "pc", adresse="#/organisieren/essen/2026-12-09")  # eine Woche später
-        seite.locator("#mensa-zeitraum").wait_for()
-        self.assertEqual(seite.locator("#mensa-zeitraum option").all_inner_texts(), ["1 Woche", "2 Wochen", "4 Wochen"])
+        seite = self.seite(test_api.ELTERN, "pc", adresse="#/woche/2027-02-24")  # Woche "laufende + 12"
+        self.datenstand_oeffnen(seite)
+        self.assertEqual(seite.locator("#stand-mensa-zeitraum option").all_inner_texts(), ["1 Woche"])
+        seite = self.seite(test_api.ELTERN, "pc", adresse="#/woche/2026-12-09")  # eine Woche später
+        self.datenstand_oeffnen(seite)
+        self.assertEqual(seite.locator("#stand-mensa-zeitraum option").all_inner_texts(), ["1 Woche", "2 Wochen", "4 Wochen"])
 
     # ---- einzelnen Wert neu abrufen
     def test_mittagessen_pruefen_ruft_diese_woche_neu_ab(self):
@@ -1213,17 +1202,17 @@ class MensaMaxImBrowser(MensaMaxBasis):
         self.assertEqual(self.lesen.konten, [["anna"], ["ben"]])
 
     def test_abruf_sendet_den_angezeigten_zeitraum_auch_nach_13_wochen_beim_datenstand(self):
-        # Codex-Review PR #14 (Runde 1): "13 Wochen" beim Datenstand gewählt, dann die letzte abrufbare Woche unter Essen öffnen.
+        # Codex-Review PR #14 (Runde 1): "13 Wochen" beim Datenstand gewählt, dann die letzte abrufbare Woche öffnen.
         letzte = ERSTE_WOCHE + timedelta(weeks=abruf.MENSAMAX_MAX_WOCHEN_VORAUS)
         seite = self.seite(test_api.ELTERN, "pc", adresse="#/heute")
         self.datenstand_oeffnen(seite)
         seite.locator("#stand-mensa-zeitraum").select_option("13")
-        seite.locator("#stand-knopf").click()  # Fenster schließen, es würde den Abrufknopf der Wochenansicht überdecken
-        ansicht_oeffnen(seite, f"#/organisieren/essen/{letzte}")
-        seite.locator("#mensa-zeitraum").wait_for()
-        self.assertEqual(seite.locator("#mensa-zeitraum option").all_inner_texts(), ["1 Woche"])
-        seite.locator("#mensa-abrufen").click()
-        seite.locator("#mensa-abruf-status").get_by_text(f"abgerufen für die Woche ab {letzte:%d.%m.%Y}").wait_for()
+        seite.locator("#stand-knopf").click()
+        ansicht_oeffnen(seite, f"#/woche/{letzte}")
+        self.datenstand_oeffnen(seite)
+        self.assertEqual(seite.locator("#stand-mensa-zeitraum option").all_inner_texts(), ["1 Woche"])
+        seite.locator("#stand-mensa-abrufen").click()
+        seite.locator("#stand-mensa-abruf-status").get_by_text(f"abgerufen für die Woche ab {letzte:%d.%m.%Y}").wait_for()
         self.assertEqual(self.lesen.aufrufe, [[letzte]])  # sichtbar gewählt war 1 Woche, nicht der alte Wert 13
 
     def test_offenes_detailfenster_zeigt_nach_dem_einzelabruf_den_neuen_stand(self):

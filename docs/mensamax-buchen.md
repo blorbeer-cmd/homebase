@@ -45,7 +45,7 @@ Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, sti
    wird als normaler Abruf gespeichert, damit Heute, Tag und Woche ihn zeigen. Endgültige Zustände, Ergebnis und
    gelesener Stand werden **in einer Transaktion** gespeichert; scheitert das, bleibt der gesendete Eintrag
    offen (`unklar`) und der Tag „Stand unbekannt“. Die Oberfläche hält die Kennung eines Auftrags mit
-   unklaren Tagen offen und aktualisiert die Ergebniskarte, sobald der Server den Ausgang kennt.
+   unklaren Tagen offen und aktualisiert die Anzeige, sobald der Server den Ausgang kennt.
 
 ## 3. Prüfungen unmittelbar vor dem Klick (je Tag, sonst nichts gesendet)
 
@@ -286,5 +286,5 @@ geändert:
 - **Stand unbekannt statt alter Stand:** Ein nicht gesendeter Tag, dessen Stand MensaMax nicht lesen ließ (Seite unbekannt, Browser
   ausgefallen), steht im Ergebnis unter „unklar“ mit „Stand unbekannt“. Ein gesendeter Tag mit „nicht gebucht“ gilt nur dann als
   „nicht bestellt“, wenn ein Abruf nach dem Senden ihn belegt (normalerweise das Nachlesen nach dem Klick), sonst als „Stand unbekannt“.
-- Die neuen Wege gibt es nur mit echtem MensaMax (`HOMEBASE_BUCHEN=ein`); die Oberfläche nutzt sie nur in der neuen Essen-Ansicht
-  (`HOMEBASE_ESSEN_NEU=ein`, Paket 5, standardmäßig aus). Im Beispielbetrieb antworten sie mit 409.
+- Die neuen Wege gibt es nur mit echtem MensaMax (`HOMEBASE_BUCHEN=ein`); die Oberfläche nutzt sie unter
+  Organisieren → Essen. Im Beispielbetrieb antworten sie mit 409.

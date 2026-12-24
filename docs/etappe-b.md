@@ -70,35 +70,23 @@ Datenbank `homebase.sqlite3`. Danach ist die Datenbank maßgeblich.
   gespeichert, speichert homebase nichts, lässt die Eingaben im Formular stehen und bietet
   „Neu laden“ an.
 
-## Essen für einen Zeitraum
+## Essen bestellen und abbestellen
 
-Unter „Essen“ wählen Eltern bei „Für einen Zeitraum bestellen oder abbestellen“ ein oder mehrere Kinder, den
-Zeitraum (höchstens 92 Tage) und die Wochentage. Die Vorschau zeigt je Kind, wie viele Essen zu
-bestellen wären und was sie kosten. Ausgelassen werden Tage ohne Kita, Krankheit, Schließtage,
-„isst nicht mit“ und schon bestellte Essen. Tage ohne gültigen Stand oder nach Ablauf der
-Bestellfrist erscheinen als „zu prüfen“ und werden nie blind mitgezählt.
-
-### Abbestellen für einen Zeitraum
-
-Im selben Formular lässt sich „Abbestellen“ wählen, z. B. für Urlaub. Abbestellt werden alle
-bestellten Essen im Zeitraum, unabhängig vom Kita-Plan. Tage ohne Bestellung werden ausgelassen,
-Tage ohne belastbaren Stand des Anbieters (fehlt, Abruffehler, zu alt) oder nach Ablauf der
-Abbestellfrist zum Prüfen gemeldet – unabhängig davon, ob laut Plan Kita ist. Die Vorschau
-nennt die Erstattung; die Rückmeldung zeigt abbestellt, nicht abbestellt und unklar. Einzelne Tage
-lassen sich auch unter „Tag bearbeiten“ abbestellen; auch dort zeigt homebase vorher Kind, Tag
-und Erstattung und sendet erst nach „Jetzt abbestellen“.
+Mehrere Tage und Wochen auf einmal gibt es unter Organisieren → Essen nur mit echten Daten ([`mensamax-buchen.md`](mensamax-buchen.md),
+Aussehen in [`DESIGN.md`](../DESIGN.md), Abschnitt „Essen-Ansicht“). Mit Beispieldaten steht dort ein Hinweis. Einzelne Essen lassen sich über
+das Essenskürzel und „Tag bearbeiten“ probeweise bestellen und abbestellen. homebase zeigt vorher Kind, Tag und Preis oder Erstattung und
+sendet erst nach „Jetzt bestellen“ oder „Jetzt abbestellen“.
 
 Gesendet werden immer genau die Tage und die Summe der bestätigten Vorschau. Hat sich der Stand
 inzwischen geändert (z. B. auf einem zweiten Gerät bestellt), sendet homebase nichts und verlangt
-eine neue Vorschau. Die Auswahl der Tage bleibt beim automatischen Nachladen erhalten; eine offene
-Vorschau wird dabei nicht ersetzt. Jede Vorschau nennt die hinterlegte Kita-Frist (z. B. „1 Tag
+eine neue Vorschau. Eine offene Vorschau wird beim automatischen Nachladen nicht ersetzt. Jede Vorschau nennt die hinterlegte Kita-Frist (z. B. „1 Tag
 vorher bis 08:00 Uhr“), beim einzelnen Essen unter „Tag bearbeiten“ auch den Stichtag. Danach zeigt
 „Tag bearbeiten“ sofort den neuen Status (unklar = „Stand unbekannt“) und anschließend den neu
 gelesenen Stand. Während gesendet wird, sind die übrigen Essensaktionen im Dialog gesperrt; am Hinweis
 „Essen fehlt“ startet ein Knopf direkt die Vorschau für dieses Kind. Kommt keine lesbare Rückmeldung an,
 zeigt der Dialog „Stand unbekannt“ und liest den Tag neu; ein neuer Auftrag beruht auf diesem Stand.
 Doppelbuchungen verhindert der Server, weil er nur ausführt, was zur bestätigten Vorschau und zum aktuellen
-Stand passt. Solange ein Auftrag unter „Essen“ gesendet wird, sind Auswahl und weitere Aufträge gesperrt, auch nach einem
+Stand passt. Solange ein Auftrag gesendet wird, sind weitere Aufträge gesperrt, auch nach einem
 Wechsel der Ansicht.
 
 Vergangene Tage lassen sich weder bestellen noch abbestellen (auch ohne hinterlegte Frist). Fristen werden auf
@@ -113,16 +101,14 @@ Tage bei jedem Abruf als „Auftrag läuft – Stand unbekannt“, bis das Ergeb
 lesbare Rückmeldung an, fragt homebase beim Server anhand der Auftragsnummer nach (läuft, fertig oder nie
 angekommen). Bis der Auftrag so geklärt ist und danach frische Daten für genau diese Tage geladen sind, zeigen alle
 Anzeigen – Tag, Woche, Essen, „Tag bearbeiten“ und die Essensdetails – „Stand unbekannt“. „Tag bearbeiten“ übernimmt
-dabei den Stand der Hauptansicht oder lädt seinen Tag selbst; gelingt das nicht, bleiben Essensaktionen gesperrt. Jede Vorschau für
-mehrere Tage lässt sich mit „Abbrechen“ verwerfen, die Auswahl bleibt. „Abbestellen …“ in der Karte „Bestellen und abbestellen“
-führt direkt zum Zeitraumformular.
+dabei den Stand der Hauptansicht oder lädt seinen Tag selbst; gelingt das nicht, bleiben Essensaktionen gesperrt.
 
 ### Bestellen mit Rückmeldung (MensaMax-Simulator)
 
 „Bestellen“ sendet an einen **Simulator**, der nur mit den Beispieldaten arbeitet; bei MensaMax wird
 nichts bestellt. Danach liest homebase jeden Tag erneut. Die Rückmeldung zeigt je Kind und Tag:
 
-- **Gebucht** – nur Tage, die der Anbieter als bestellt bestätigt, mit Summe.
+- **Gebucht** – nur Tage, die der Anbieter als bestellt bestätigt.
 - **Nicht gebucht** – mit Grund (abgelehnt, Stand unbekannt, Frist abgelaufen).
 - **Unklar** – keine Bestätigung. Der Tag steht danach auf „Stand unbekannt“, nie auf „nicht
   bestellt“ – das gilt auch für eine unbestätigte Abbestellung eines bisher bestellten Essens.
@@ -171,8 +157,8 @@ Ausnahme-Formular weist oben darauf hin, Uhrzeit und Person mit dem Termin abzug
 - Wird eine Person per Ausnahme ausdrücklich eingetragen, gilt das als abgesprochen. Die Vorschau
   nennt dann die betroffene Arbeitszeit („Abwesenheit mit der Arbeit klären“).
 - Ist an einem Tag, an dem das Kind nicht in der Kita ist, Essen bestellt, nennt die Vorschau
-  das mit der Abbestellfrist. Abbestellen geht unter Organisieren → Essen; in Etappe B nur als
-  Simulation, echte Bestellungen bitte direkt in MensaMax abbestellen.
+  das mit der Abbestellfrist. Von selbst wird nichts abbestellt. Abbestellen geht über das Essenskürzel und
+  „Tag bearbeiten“, mit echten Daten auch unter Organisieren → Essen; mit Beispieldaten nur als Simulation.
 
 ## Datensteckbrief: Planungsdaten
 

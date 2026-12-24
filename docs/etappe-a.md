@@ -92,9 +92,8 @@ Termin-Menü beschreibt [`etappe-b.md`](etappe-b.md) (Abschnitt „Bedienung“)
   „Stand unklar“ steht dann im Fenster und im Namen des Knopfs.
 - **Profil:** Farbschema (gilt für dieses Gerät), Abmelden und für Eltern „Eltern-Code ändern“
   und die Einstellungen.
-- **Organisieren → Essen:** Eltern sehen Guthaben und Preise. Nach der Vorschau (Anzahl und Preis)
-  senden „Bestellen“ und „Abbestellen“ an einen **MensaMax-Simulator** mit Beispieldaten; bei
-  MensaMax wird nichts bestellt. Ablauf und Rückmeldung: [`etappe-b.md`](etappe-b.md), Abschnitt
+- **Organisieren → Essen:** mehrere Tage und Wochen, nur mit echten Daten. Einzelne Essen gehen über das Essenskürzel und „Tag bearbeiten“: Nach der
+  Vorschau senden „Bestellen“ und „Abbestellen“ mit Beispieldaten an einen **MensaMax-Simulator**; bei MensaMax wird nichts bestellt. Ablauf und Rückmeldung: [`etappe-b.md`](etappe-b.md), Abschnitt
   „Bestellen mit Rückmeldung“.
 
 ## Familientest (Abnahmekriterium A7)
@@ -111,8 +110,8 @@ die App nur auf dem PC erreichbar ist, geht das am PC-Browser in schmaler Fenste
 4. Ein Essenskürzel antippen. Frage: „Was bedeutet das Zeichen?“ Erwartet: Status und Gericht
    werden erklärt.
 5. Abmelden, als **Eltern** anmelden, Donnerstag öffnen. Frage: „Warum ist die Abholung offen?“
-   Erwartet: Grund des Termins ist sichtbar. Unter „Organisieren → Essen“ stehen Guthaben und die
-   Vorschau für das fehlende Essen (Bestellen geht nur an den Simulator).
+   Erwartet: Grund des Termins ist sichtbar. Unter „Tag bearbeiten“ zeigt „Bestellen“ für das
+   fehlende Essen zuerst eine Vorschau mit Preis (gesendet wird nur an den Simulator).
 
 Notiert im PR je Elternteil: gefunden ja/nein, benötigte Zeit, wo gezögert wurde.
 

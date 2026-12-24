@@ -143,7 +143,7 @@ class Api(EssenNeu):
 
 @unittest.skipIf(sync_playwright is None and not PFLICHT, "Playwright nicht installiert")
 class Oberflaeche(EssenNeu):
-    # Browser und Anmeldung wie bei der neuen Essen-Ansicht (über das Modul, sonst liefen deren Tests hier ein zweites Mal).
+    # Browser und Anmeldung wie bei der Essen-Ansicht (über das Modul, sonst liefen deren Tests hier ein zweites Mal).
     setUpClass = test_essen_neu.OberflaecheEssenNeu.__dict__["setUpClass"]
     tearDownClass = test_essen_neu.OberflaecheEssenNeu.__dict__["tearDownClass"]
     seite = test_essen_neu.OberflaecheEssenNeu.seite
