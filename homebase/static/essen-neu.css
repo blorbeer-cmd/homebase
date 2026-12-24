@@ -5,6 +5,7 @@
 .bestellung .kuerzel { cursor: inherit; }
 .bestellung .kuerzel.klein { min-height: 0; padding: 0; }
 .bestellung .mit-zeichen.haken { min-height: 0; }
+.bestellung .zeitraum { margin-top: 0; }
 /* Handy: Die Aktionsleiste der Bestelloberfläche schwebt über der Navigation von homebase. Das Küchentablet hat unten keine. */
 .bestellung { --leiste-unten: 0px; --leiste-oben: var(--ergebnis-hoehe, 0px); }  /* oben haftet der Hinweis auf einen fertigen Auftrag */
 @media (max-width: 759px) { .persoenlicher-zugang .bestellung { --leiste-unten: var(--handy-nav-hoehe); } }

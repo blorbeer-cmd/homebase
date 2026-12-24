@@ -562,6 +562,22 @@ class OberflaecheEssenNeu(EssenNeu):
                 self.assertEqual((round(knopf.bounding_box()["width"]), round(seite.locator("#aktion").bounding_box()["height"])), soll)
                 self.assertLessEqual(seite.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
 
+    def test_text_der_leiste_sitzt_am_pc_und_kuechentablet_ohne_und_mit_auswahl_gleich(self):
+        # Review PR #79: Die Regel .zeitraum aus app.css schob den Text ohne Auswahl nach unten, beim ersten Haken sprang die Leiste.
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        for groesse, rolle, person in ((PC, test_api.ELTERN, "mama"), ((1024, 768), test_api.FAMILIE, None)):
+            with self.subTest(groesse=groesse):
+                seite = self.seite(groesse, rolle, person)
+                ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+                text = seite.locator("#auswahlzahl.zeitraum")
+                text.wait_for()
+                masse = "() => { const r = (e) => document.querySelector(e).getBoundingClientRect(); return [r('.auswahlleiste').height, r('#auswahlzahl').top - r('.auswahlleiste').top]; }"
+                ohne = seite.evaluate(masse)
+                self.zelle(seite, "anna", MONTAG).click()
+                seite.locator("#auswahlzahl:not(.zeitraum)").wait_for()
+                for vorher, nachher in zip(ohne, seite.evaluate(masse)):
+                    self.assertAlmostEqual(vorher, nachher, delta=1)
+
     def test_ergebnis_der_pruefung_folgt_dem_familienplan(self):
         # Review PR #67: Wird der ungelesene Samstag erst danach zum Betreuungstag, ändert sich sein Bestellstand nicht („unbekannt“), wohl aber die Aussage.
         samstag = date(2026, 12, 26)
