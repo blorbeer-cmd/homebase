@@ -415,6 +415,55 @@ class OberflaecheEssenNeu(EssenNeu):
                 self.auf_stand_warten(seite, "anna", tag, "Bestellt")
         self.assertEqual(len(self.anbieter.gesendet), 6)  # je Kind und Tag genau einmal
 
+    def test_offene_app_laedt_sich_nach_einem_update_selbst_neu(self):
+        # Rückmeldung des Nutzers vom 24.12.2026: Das alte Programm lief am Handy nach dem Update weiter.
+        zurueckkehren = "() => document.dispatchEvent(new Event('visibilitychange'))"
+        for ziel, fertig in ((f"#/tag/{DONNERSTAG}", "#inhalt .kuerzel"), (f"#/organisieren/essen/{DONNERSTAG}", "#essen-neu .sq")):
+            with self.subTest(ziel=ziel):
+                seite = self.seite(HANDY)
+                ansicht_oeffnen(seite, ziel)
+                seite.locator(fertig).first.wait_for()
+                seite.evaluate("() => { window.altesProgramm = true; }")
+                with patch.object(server, "oberflaeche_version", return_value=f"neu-{ziel}"):
+                    seite.evaluate(zurueckkehren)
+                    seite.wait_for_function("() => !window.altesProgramm")
+                    seite.locator(fertig).first.wait_for()  # dieselbe Ansicht, weiter angemeldet
+                    self.assertEqual(seite.evaluate("() => location.hash"), ziel)
+                    self.assertEqual(seite.locator("#neue-version").count(), 0)
+
+    def test_neue_version_laedt_nicht_neu_solange_etwas_verloren_ginge(self):
+        pruefen = "async () => { await aktualisierenMitVersion(); }"
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, f"#/organisieren/essen/{DONNERSTAG}")
+        for kind in ("anna", "ben"):
+            self.zelle(seite, kind, DONNERSTAG + timedelta(days=4)).click()
+        seite.evaluate("() => { window.altesProgramm = true; }")
+        with patch.object(server, "oberflaeche_version", return_value="neu-1"):
+            seite.evaluate(pruefen)
+            seite.locator("#neue-version").wait_for()  # Hinweis statt Neuladen
+            self.assertEqual(len(self.gewaehlt(seite)), 2)
+            ansicht_oeffnen(seite, f"#/tag/{DONNERSTAG}")  # die Auswahl bleibt auch in einer anderen Ansicht gemerkt
+            seite.evaluate(pruefen)
+            ansicht_oeffnen(seite, f"#/organisieren/essen/{DONNERSTAG}")
+            self.zelle(seite, "anna", DONNERSTAG).wait_for()
+            self.assertEqual(len(self.gewaehlt(seite)), 2)
+            seite.locator("#aktion").click()  # offene Vorschau
+            seite.locator("#fenster[open]").wait_for()
+            seite.evaluate(pruefen)
+            self.assertTrue(seite.evaluate("() => window.altesProgramm"))
+            self.assertTrue(seite.locator("#fenster[open]").is_visible())
+
+    def test_neue_version_laedt_je_version_nur_einmal_neu(self):
+        # Kommt die Startseite weiter aus einem alten Stand, bleibt es beim Hinweis statt einer Schleife.
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, f"#/tag/{DONNERSTAG}")
+        seite.evaluate("() => { window.altesProgramm = true; }")
+        with patch.object(server, "oberflaeche_version", return_value="neu-1"):
+            seite.evaluate("() => sessionStorage.setItem('homebase-neu-geladen', 'neu-1')")
+            seite.evaluate("async () => { await aktualisierenMitVersion(); }")
+            seite.locator("#neue-version").wait_for()
+            self.assertTrue(seite.evaluate("() => window.altesProgramm"))
+
     def test_ruecksprung_an_die_urspruengliche_stelle(self):
         # Das Essensfenster der Tagesansicht kann auch den Folgetag zeigen: Zurück geht es trotzdem zum angezeigten Tag.
         freitag = DONNERSTAG + timedelta(days=1)

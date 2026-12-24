@@ -501,6 +501,13 @@ function auswahlZeigen(block) {
 /* Wer eine andere Adresse öffnet, setzt nichts Unterbrochenes fort (zeigen). */
 export function adresseGewechselt() { offen = null; }
 
+/* Ob die App die Seite nach einem Update neu laden darf: Auswahl, Prüfung nach einer Ausnahme, offene Fenster, ein noch nicht gelesenes Ergebnis und
+   Unterbrochenes stehen nur im Speicher dieser Seite. */
+export function neuLadenMoeglich() {
+  return !zustand.auswahl.size && !pruefung && !unfertig && !nachholen && !umbauen
+    && !$("#fenster").open && !$("#kalender").open && !$("#ergebnis-hinweis");
+}
+
 /* --- Wechsel der Anmeldung ------------------------------------------------------------------------------------------ */
 /* Nichts aus der alten Anmeldung bleibt: weder Auswahl und Stand noch Fenster und Hinweise. Laufende Nummern steigen weiter, damit verspätete Antworten
    verfallen. Schon gesendete Aufträge laufen auf dem Server weiter; er nennt ihren Ausgang nach der nächsten Anmeldung. */

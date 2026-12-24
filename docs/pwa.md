@@ -49,7 +49,11 @@ er trägt keine Versionsnummer, die man pflegen müsste. Ändert sich die Liste 
 (`HUELLE` in `sw.js`), ändert sich der Service Worker, und der Browser installiert ihn neu; alte
 Zwischenspeicher mit anderem Namen werden dabei gelöscht.
 
-Die vorhandene Meldung „Neue Version von homebase verfügbar“ bleibt unverändert.
+Eine schon offene App läuft nach einem Update zunächst mit dem alten Programm weiter, am Handy auch tagelang im Hintergrund. Beim
+Zurückkehren in die App und alle fünf Minuten vergleicht sie deshalb ihre Version mit dem Server und lädt sich in Übersicht und Essen
+selbst neu. Das geschieht nur, wenn nichts verloren geht: kein offenes Fenster, keine Vorschau, keine angehakten Tage, keine Eingabe und
+kein laufender Auftrag. Sonst und in den übrigen Bereichen bleibt die Meldung „Neue Version von homebase verfügbar“ mit „Neu laden“
+oben auf der Seite. Je Version lädt sich die App höchstens einmal selbst neu.
 
 ## Symbole
 
