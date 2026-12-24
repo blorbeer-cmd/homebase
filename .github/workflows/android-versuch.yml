@@ -1,0 +1,55 @@
+name: Android-Versuch
+
+# Baut und testet die Testversion der Android-App für den Versuch der Anmeldung (Home-Lab-Repo, ADR 0009, Schritt 1).
+# Die Datei zum Installieren liegt danach 14 Tage beim Lauf unter „Artifacts“. Sie ist nur mit einem Wegwerf-Schlüssel
+# signiert (je Lauf neu): Vor einer neueren Testversion die alte deinstallieren. Keine Secrets, keine Veröffentlichung.
+# Entfällt mit dem Ende des Versuchs.
+on:
+  pull_request:
+    paths:
+      - "android/versuch/**"
+      - ".github/workflows/android-versuch.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-versuch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: Android-Testversion
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GRADLE_VERSION: "9.4.1"
+      # Prüfsumme von https://services.gradle.org/versions/all (Stand 12/2026)
+      GRADLE_SHA256: "2ab2958f2a1e51120c326cad6f385153bb11ee93b3c216c5fccebfdfbb7ec6cb"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install Gradle (fixed version and checksum)
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/gradle.zip" "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip"
+          echo "${GRADLE_SHA256}  $RUNNER_TEMP/gradle.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+      - name: Test, lint and build
+        working-directory: android/versuch
+        run: |
+          "$RUNNER_TEMP/gradle-${GRADLE_VERSION}/bin/gradle" --no-daemon --console=plain testDebugUnitTest lintDebug assembleDebug
+      - name: Prüfsumme
+        working-directory: android/versuch/app/build/outputs/apk/debug
+        run: sha256sum app-debug.apk | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: homebase-versuch
+          path: android/versuch/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14

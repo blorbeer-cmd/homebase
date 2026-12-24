@@ -52,6 +52,8 @@ nachts und auf Knopfdruck (`DEVELOPMENT_GUIDELINES.md`, Abschnitt 4).
 - `*.py`, `familienmensa.pyw`, `test_mensa.py`: Windows-Prototyp „Familienmensa“ und Offline-Tests
 - `homebase/access.py`, `docs/fernzugang.md`: Fernzugang über Cloudflare Access (externer Eingang, Schalter `HOMEBASE_ACCESS`,
   standardmäßig aus)
+- `android/versuch/`: Testversion der Android-App für den befristeten Versuch der Anmeldung (Home-Lab-Repo, ADR 0009, Schritt 1), CI-Ablauf
+  „Android-Versuch“; Server-Seite nur mit Beispieldaten (`HOMEBASE_ACCESS_APP_AUD`, `docs/fernzugang.md`)
 - `homebase/static/sw.js`, `manifest.webmanifest`, `docs/pwa.md`: Installation als App und Start ohne Netz (Oberfläche
   im Service Worker, letzter Stand im Browserspeicher)
 - `docs/windows-prototyp.md`: Bedienung des Prototyps (nur für Betriebsaufträge)

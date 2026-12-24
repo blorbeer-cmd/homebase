@@ -1,9 +1,10 @@
-# Aktueller Auftrag: Doppeltes nach dem gemeinsamen Kern entfernen (Arbeitspaket 6, Teil 2)
+# Aktueller Auftrag: Versuch der Anmeldung für die Android-App
 
-**24.12.2026** · Abschluss der sechs Arbeitspakete aus dem [gemeinsamen Bestellprozess](docs/gemeinsamer-bestellprozess.md), nachdem die alte Essen-Ansicht
-entfernt ist. Die Weiterleitungen auf den alten Pfaden (`homebase/buchen.py`, `automatik.py`, `quellen/mensamax.py` …) entfallen; App und Tests nutzen den
-Kern direkt. Dazu fallen zwei ungenutzte CSS-Regeln und ein veralteter Satz in `DESIGN.md` weg. Kern (1.10.1) und Verhalten bleiben unverändert. Kein Merge
-durch Claude.
+**24.12.2026** · Der Nutzer hat ADR 0009 im Home-Lab-Repo (kleine Android-App für die Widgets) angenommen und die Vorbereitung des Versuchs
+beauftragt (Schritt 1). Dazu gehören eine Testversion der App (`android/versuch/`), die nur Anmelden, Abrufen und Erneuern über Cloudflare
+prüft, und die Gegenstelle `/api/app/versuch` am externen Eingang hinter `HOMEBASE_ACCESS_APP_AUD`, standardmäßig aus und nur mit
+Beispieldaten. Aufbau und Abbau beschreibt die Anleitung im Home-Lab-Repo. Änderungen bei Cloudflare gibt der Nutzer gesondert frei. Widgets,
+Kopplung der Geräte und Bestellen gehören nicht dazu. Kein Merge durch Claude.
 
 ## Frühere Aufträge
 
