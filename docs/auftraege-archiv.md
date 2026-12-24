@@ -2,6 +2,12 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Kompakte Bestellvorschau (Bestellkern 1.11.0)
+
+**24.12.2026** · Rückmeldung des Nutzers am Handy: Die Vorschau zum Bestellen soll kompakter und übersichtlicher sein. Er hat Entwurf B gewählt: dieselbe Wochenliste
+wie in der Essen-Ansicht, nur mit den gewählten Tagen, dazu Kosten, Guthaben und Abweichungen. Umgesetzt ist das in der gemeinsamen Bestelloberfläche (LunchLoop
+PR #58, `kern-v1.11.0`), homebase übernimmt sie als byte-gleiche Kopie. Kein Eingriff in den Bestellweg. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+
 ## Doppeltes nach dem gemeinsamen Kern entfernen (Arbeitspaket 6, Teil 2), erledigt (PR #82)
 
 **24.12.2026** · Abschluss der sechs Arbeitspakete aus dem [gemeinsamen Bestellprozess](gemeinsamer-bestellprozess.md), nachdem die alte Essen-Ansicht

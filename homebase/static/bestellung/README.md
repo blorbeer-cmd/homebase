@@ -80,6 +80,10 @@ Zeitraum-Markierung und am Handy Fenster als Blatt von unten, das sich am Kopf w
   hat; unklare Tage tragen ein Fragezeichen.
 - „Bewegung reduzieren“ lässt nur kurzes Überblenden übrig. Kein Vibrieren, keine Bibliothek.
 
+Mit dem Finger lässt sich der Zeitraum blättern (`wischen.js`): nach links wischen weiter, nach rechts zurück, in derselben Schrittweite wie die Pfeile. Der
+Inhalt folgt dem Finger und gleitet hinaus (0,14 s), danach lädt die Oberfläche den neuen Zeitraum wie bei den Pfeilen. Die App schneidet am Rand ab, was
+hinausgleitet: Ihr Hauptbereich braucht `overflow-x: clip` (kein Scrollcontainer, sonst haftet die Zeile mit dem Zeitraum nicht mehr).
+
 ## Pfade der API
 
 `GET uebersicht`, `POST vorschau`, `POST bestellen`, `POST bestellen/beides`, `POST bestellen/abbrechen`, `GET auftrag/<Kennung>`,

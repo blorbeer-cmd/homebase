@@ -13,17 +13,22 @@ export function eintraegeAus(v, trotz) {
   return v.kinder.flatMap((k) => k.tage.map((t) => {
     const tag = k.kind + "|" + t.datum, stand = tagZu(tag), tut = t.art === v.aktion;
     return {tag, kind: k.kind, name: k.name, datum: t.datum, tut, preis: tut ? t.preis_cent : null, menue: t.menue || menueDe(k.kind) || "",
-      gericht: t.gericht || (!t.menue && stand ? tagAnzeige(k.kind, stand).gericht : "") || "",
+      gericht: t.gericht || (stand && (!t.menue || t.menue === stand.bestellt_menue) ? tagAnzeige(k.kind, stand).gericht : "") || "",
       hinweis: !tut ? "Nichts tun: " + t.text : trotz.includes(t.datum) ? "Bestellfrist vorbei, danach kein erneutes Bestellen"
         : ["wird bestellt", "wird abbestellt"].includes(t.text) ? "" : t.text};
   }));
 }
 
-/* Tage ohne gelesenen Stand oder ohne Prüfung (Auswahl über der Grenze): nur Kind, Tag und gewähltes Menü. */
+/* Tage ohne Prüfung des Dienstes: noch nicht gelesen, oder die Auswahl ist zu groß. Was die Übersicht zu einem gelesenen Tag weiß (bestelltes Menü, Gericht), steht dabei. */
 export function eintraegeOffen(tage, kinder) {
   const namen = new Map((kinder || []).map((k) => [k.id, k.name]));
-  return tage.map((t) => ({tag: t.kind + "|" + t.datum, kind: t.kind, name: namen.get(t.kind) || t.kind, datum: t.datum, tut: true, preis: null,
-    menue: t.menue || menueDe(t.kind) || "", gericht: "", hinweis: ""}));
+  return tage.map((t) => {
+    const tag = t.kind + "|" + t.datum, stand = tagZu(tag), gelesen = stand && stand.status !== "unbekannt" ? stand : null;
+    const anzeige = gelesen && tagAnzeige(t.kind, gelesen);
+    return {tag, kind: t.kind, name: namen.get(t.kind) || t.kind, datum: t.datum, tut: true, preis: null, hinweis: "",
+      menue: (gelesen?.status === "bestellt" && gelesen.bestellt_menue) || t.menue || menueDe(t.kind) || "",
+      gericht: anzeige && (t.menue || null) === anzeige.menue ? anzeige.gericht : ""};
+  });
 }
 
 function anderesMenue(e) { const standard = menueDe(e.kind); return e.menue && standard && e.menue !== standard ? e.menue : ""; }
@@ -39,22 +44,25 @@ function ueblichePreise(eintraege) {
   return new Map([...zahlen].map(([kind, je]) => [kind, [...je].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0]]));
 }
 
-/* Was sonst an jedem Tag stünde, einmal je Abschnitt: Standardmenü und üblicher Preis. Gilt es nicht für alle Kinder gleich, steht der Name dabei. */
+/* Was sonst an jedem Tag stünde, einmal je Abschnitt: Standardmenü und üblicher Preis. Gilt es nicht für alle Kinder gleich, steht der Name dabei.
+   Das Standardmenü nennt sie nur für Kinder, für die in diesem Abschnitt auch ein Tag damit gesendet wird. */
 function grundzeile(eintraege, ueblich, preisText) {
-  const je = [...new Map(eintraege.map((e) => [e.kind, e])).values()].map((e) =>
-    [e.name, [menueDe(e.kind), preisText || (ueblich.has(e.kind) ? "je " + euro(ueblich.get(e.kind)) : "")].filter(Boolean).join(" · ")]).filter(([, text]) => text);
+  const standard = new Set(eintraege.filter((e) => e.tut && !anderesMenue(e)).map((e) => e.kind));
+  const jeKind = [...new Map(eintraege.map((e) => [e.kind, e])).values()], je = jeKind.map((e) =>
+    [e.name, [standard.has(e.kind) ? menueDe(e.kind) : "", preisText || (ueblich.has(e.kind) ? "je " + euro(ueblich.get(e.kind)) : "")].filter(Boolean).join(" · ")]).filter(([, text]) => text);
   if (!je.length) return null;
-  return el("p", {klasse: "v-grund muted small"}, new Set(je.map(([, text]) => text)).size === 1 ? je[0][1] : je.map(([name, text]) => `${name}: ${text}`).join("; "));
+  return el("p", {klasse: "v-grund muted small"}, je.length === jeKind.length && new Set(je.map(([, text]) => text)).size === 1 ? je[0][1] : je.map(([name, text]) => `${name}: ${text}`).join("; "));
 }
 
 /* Gleiche Hinweise einer Woche in einer Zeile: „Anna Mo 7., Di 8.; Ben Mo 7.: …“. */
-function hinweisListe(eintraege, ueblich, aussen) {
+function hinweisListe(eintraege, ueblich, aussen, preisText) {
   const zeilen = new Map();
   const merken = (text, e) => { if (!zeilen.has(text)) zeilen.set(text, []); zeilen.get(text).push(e); };
   for (const e of eintraege) {
     if (e.hinweis) merken(e.hinweis, e);
-    const menue = anderesMenue(e), sonst = ueblich.get(e.kind);
-    if (menue) merken([menue, e.gericht, e.preis == null ? "" : euro(e.preis)].filter(Boolean).join(" · "), e);
+    const menue = anderesMenue(e), sonst = ueblich.get(e.kind), ohnePreis = e.tut && e.preis == null && !preisText;  // geprüft, aber kein Preis lesbar
+    if (menue) merken([menue, e.gericht, ohnePreis ? "Preis nicht erkennbar" : e.preis == null ? "" : euro(e.preis)].filter(Boolean).join(" · "), e);
+    else if (ohnePreis) merken("Preis nicht erkennbar", e);
     else if (e.preis != null && e.preis !== sonst) merken(`${euro(e.preis)} statt sonst ${euro(sonst)}`, e);
   }
   const fern = eintraege.filter((e) => aussen.has(e.tag));
@@ -93,6 +101,11 @@ export function vorschauWochen(eintraege, {aktion, id, abwahl, aussen, kasten, g
   }
   const reihenfolge = [...new Map(eintraege.map((e) => [e.kind, e.name]))];
 
+  function zeichenVon(kind, name) {
+    const i = kinder.findIndex((k) => k.id === kind);
+    return i < 0 ? kinderzeichen([{id: kind, name}], 0, "klein") : kinderzeichen(kinder, i, "klein");
+  }
+
   function quadrat(e) {
     const art = e.tut ? status : "nicht_bestellbar", menue = anderesMenue(e);
     const inhalt = !e.tut ? symbol("schloss") : lesen ? symbol("frage") : menue ? el("span", {klasse: "menue-kuerzel"}, menueKuerzel(menue)) : aktion === "abbestellen" ? symbol("haken") : null;
@@ -127,18 +140,19 @@ export function vorschauWochen(eintraege, {aktion, id, abwahl, aussen, kasten, g
     }
     auffrischer.push(zeigen);
     const zeilen = reihenfolge.map(([kind, name]) => {
-      const eigene = liste.filter((e) => e.kind === kind), i = kinder.findIndex((k) => k.id === kind);
+      const eigene = liste.filter((e) => e.kind === kind);
       if (!eigene.length) return null;
-      const zeichen = i < 0 ? kinderzeichen([{id: kind, name}], 0, "klein") : kinderzeichen(kinder, i, "klein");
-      return tagesReihe(kasten(eigene.map((e) => e.tag), `${name}: ganze ${kw}, ${aktion}`, {klasse: "v-kindwoche", title: `${name}: ganze Woche`}, zeichen),
+      return tagesReihe(kasten(eigene.map((e) => e.tag), `${name}: ganze ${kw}, ${aktion}`, {klasse: "v-kindwoche", title: `${name}: ganze Woche`}, zeichenVon(kind, name)),
         tage.map((datum) => { const e = eigene.find((x) => x.datum === datum); return e ? quadrat(e) : el("span", {klasse: "sq kein", "aria-hidden": "true"}, symbol("strich")); }));
     });
     return el("div", {klasse: "wochenblock", role: "group", "aria-label": `${kw} · ${aktion}`},
       el("div", {klasse: "v-kopf"}, kasten(liste.map((e) => e.tag), `${kw} · ${aktion}`, {klasse: "v-woche", title: "Ganze Woche"}), kopf),
-      el("div", {klasse: "block-zeilen"}, tagesKopf(tage), zeilen), hinweisListe(liste, ueblich, aussen), details);
+      el("div", {klasse: "block-zeilen"}, tagesKopf(tage), zeilen), hinweisListe(liste, ueblich, aussen, preisText), details);
   }
 
-  const knoten = el("div", {klasse: "v-wochen wochenliste", id}, grundzeile(eintraege, ueblich, preisText),
+  // In den Zeilen steht nur das Zeichen des Kindes. Wer gemeint ist, muss vor einer Bestellung auch bei gleichem Buchstaben lesbar sein.
+  const legende = el("p", {klasse: "v-legende small"}, reihenfolge.map(([kind, name]) => el("span", {}, zeichenVon(kind, name), name)));
+  const knoten = el("div", {klasse: "v-wochen wochenliste", id}, legende, grundzeile(eintraege, ueblich, preisText),
     el("div", {klasse: "wochenbloecke"}, [...wochen].map(([m, liste]) => block(m, liste))));
   const auffrischen = () => { for (const f of auffrischer) f(); };
   auffrischen();

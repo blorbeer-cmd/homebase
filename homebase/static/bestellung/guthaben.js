@@ -76,8 +76,8 @@ export function guthabenHinweise(v, kinder, ab = null) {
       rest -= tag.preis_cent;
       letzter = tag.datum;
     }
-    const reichweite = letzter ? `bis einschließlich ${datumKurz(letzter)}` : "für kein ausgewähltes Essen";
+    const reichweite = letzter ? `nur bis einschließlich ${datumKurz(letzter)}` : "für kein ausgewähltes Essen";
     return [el("p", {klasse: "meldung schlecht", "data-guthaben-warnung": k.kind},
-      `${k.name}: ${euro(konto.guthaben_cent)} Guthaben (Stand ${zeit(konto.guthaben_abgerufen)}) ${frei ? `und ${euro(frei)} aus Abbestellungen reichen` : "reichen"} nicht für ${euro(summe)}, voraussichtlich nur ${reichweite.replace(/\.$/, "")}. MensaMax entscheidet bei jeder Bestellung.`)];
+      `${k.name}: ${euro(konto.guthaben_cent)} Guthaben (Stand ${zeit(konto.guthaben_abgerufen)}) ${frei ? `und ${euro(frei)} aus Abbestellungen reichen` : "reichen"} nicht für ${euro(summe)}, voraussichtlich ${reichweite.replace(/\.$/, "")}. MensaMax entscheidet bei jeder Bestellung.`)];
   });
 }

@@ -1,8 +1,8 @@
-# Aktueller Auftrag: Kompakte Bestellvorschau (Bestellkern 1.11.0)
+# Aktueller Auftrag: Zeitraum durch Wischen blättern (Bestellkern 1.12.0)
 
-**24.12.2026** · Rückmeldung des Nutzers am Handy: Die Vorschau zum Bestellen soll kompakter und übersichtlicher sein. Er hat Entwurf B gewählt: dieselbe Wochenliste
-wie in der Essen-Ansicht, nur mit den gewählten Tagen, dazu Kosten, Guthaben und Abweichungen. Umgesetzt ist das in der gemeinsamen Bestelloberfläche (LunchLoop
-PR #58, `kern-v1.11.0`), homebase übernimmt sie als byte-gleiche Kopie. Kein Eingriff in den Bestellweg. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+**24.12.2026** · Wunsch des Nutzers: In der Essen-Übersicht soll Wischen nach links und rechts den Zeitraum weiter- oder zurückblättern, mit Animation. Umgesetzt
+ist das in der gemeinsamen Bestelloberfläche (LunchLoop PR #59, `kern-v1.12.0`), homebase übernimmt sie als byte-gleiche Kopie. Kein Eingriff in den
+Bestellweg. Nur Simulator und erfundene Daten, kein Merge durch Claude.
 
 ## Frühere Aufträge
 

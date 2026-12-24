@@ -91,6 +91,8 @@
   .foto-meldung.fehler { color: var(--berry); }
 
   .woche { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  /* Waagerecht blättert der Finger den Zeitraum (wischen.js). Die Tafel scrollt selbst und braucht die Angabe deshalb auch. */
+  .wochenansicht, #wochenkarte, .tafel-rahmen { touch-action: pan-y pinch-zoom; }
   .woche-kopf { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
   .filterfeld > .filter { margin-left: auto; }
   .filterknopf, .gericht-je-kind, .name-kurz { display: none; }  /* nur am Handy, siehe „Handy“ unten */
@@ -627,6 +629,8 @@
   .v-konten > [data-konto] { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--space-3); }
   .v-meldungen { display: grid; gap: var(--space-2); }
   .v-wochen { margin-block: var(--space-2) var(--space-3); }
+  .v-legende { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); margin: 0 0 var(--space-1); }
+  .v-legende > span { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; }
   .v-grund { margin: 0 0 var(--space-1); }
   .v-kopf { display: flex; align-items: center; gap: var(--space-2); }
   .wochenliste .v-kopf .block-kopf { flex: 1; min-width: 0; flex-wrap: wrap; gap: 0 var(--space-2); }
