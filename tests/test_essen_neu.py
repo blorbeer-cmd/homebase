@@ -158,6 +158,18 @@ class Abrufstand(EssenNeu):
             self.assertIsNone(self.zustand.speicher.letzter_mensamax_abruf())
         self.assertIsNotNone(self.zustand.speicher.letzter_mensamax_abruf())
 
+    def test_abruf_aus_der_app_vor_einem_kontowechsel_zaehlt_nicht(self):
+        speicher = self.zustand.speicher
+        for kind, wechsel, stand in ((None, "ben", "leer"), ("anna", "ben", "fertig"), ("anna", "anna", "leer")):
+            with self.subTest(kind=kind, wechsel=wechsel):
+                self.zustand._letzter_mensamax = None  # ohne die Pause zwischen zwei Abrufen
+                angaben = {"woche": MO.isoformat(), "anzahl": 2, **({"kind": kind} if kind else {})}
+                self.assertEqual(self.api("POST", "/api/quellen/mensamax/abrufen", angaben)[0], 202)
+                self.abwarten()
+                self.assertEqual(self.abrufstand()["zustand"], "fertig")
+                with patch.object(speicher, "mensamax_kennzeichen", lambda: {**self.konten, wechsel: "anderes-konto"}):
+                    self.assertEqual(self.abrufstand()["zustand"], stand)
+
 
 class Schalter(EssenNeu):
     def test_standardmaessig_aus_und_nur_mit_echten_daten(self):

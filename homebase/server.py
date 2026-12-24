@@ -168,6 +168,7 @@ class Zustand(steuerung.Bestellsteuerung):
         self.mensamax_sperre = threading.Lock()
         self._mensamax_abruf: dict = {"zustand": "leer"}  # laufender oder letzter Abruf
         self._abruf_vor_nachlesen: dict = {"zustand": "leer"}  # der letzte Abruf, der kein Nachlesen offener Buchungen war
+        self._abruf_konten: dict[int, dict] = {}  # Kontozuordnung beim Start dieser Abrufe (Nummer -> Kennzeichen je Kind), nie in Antworten
         self._mensamax_nr = 0
         self._mensamax_abbruch = threading.Event()
         self._letzter_mensamax: float | None = None  # zeit.monotonic() des letzten Starts
@@ -293,6 +294,8 @@ class Zustand(steuerung.Bestellsteuerung):
             if not self._mensamax_abruf.get("nachlesen"):
                 self._abruf_vor_nachlesen = self._mensamax_abruf
             self._mensamax_abruf = status
+            self._abruf_konten = {nr: k for nr, k in self._abruf_konten.items() if nr == self._abruf_vor_nachlesen.get("nr")}
+            self._abruf_konten[self._mensamax_nr] = self.speicher.mensamax_kennzeichen()
             self._mensamax_abbruch = threading.Event()
             try:
                 threading.Thread(target=self._mensamax_lauf, args=(status, stapel, quellen, geheim, jetzt, wochen, kind, self._mensamax_abbruch),
@@ -1053,12 +1056,17 @@ class Zustand(steuerung.Bestellsteuerung):
         """Abrufstand für die neue Essen-Ansicht: der letzte Abruf aus der App oder, wenn er jünger ist, der letzte gespeicherte.
         Den schreibt auch der Zeitplan-Dienst, und er bleibt nach einem Neustart (Entscheidung des Nutzers vom 24.12.2026).
         Das Nachlesen offener Buchungen ist nur zu sehen, solange es läuft; danach gilt wieder der Stand davor.
+        Ein Abruf vor einem Kontowechsel zählt nicht: Die Tage des Kindes stehen danach auf "Stand unbekannt".
         kurz: Kurzform mit den gelesenen Wochen, falls die Ansicht mehr Wochen zeigt."""
         with self.mensamax_sperre:
             stand = self._mensamax_abruf
             if stand.get("nachlesen") and stand["zustand"] != "laeuft":
                 stand = self._abruf_vor_nachlesen
-            stand = dict(stand)
+            stand, konten = dict(stand), self._abruf_konten.get(stand.get("nr"), {})
+        if stand["zustand"] not in ("leer", "laeuft"):
+            aktuell = self.speicher.mensamax_kennzeichen()
+            if any(konten.get(kind) != aktuell.get(kind) for kind in ([stand["kind"]] if stand["kind"] else aktuell)):
+                stand = {"zustand": "leer"}
         gespeichert = None if stand.get("zustand") == "laeuft" else self.speicher.letzter_mensamax_abruf()
         if gespeichert and ("gestartet" not in stand or datetime.fromisoformat(gespeichert["zeit"]) > datetime.fromisoformat(stand["gestartet"])):
             stand = _gespeicherter_abrufstand(gespeichert, jetzt)
