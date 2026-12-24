@@ -780,6 +780,22 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.evaluate("() => document.activeElement?.getAttribute('aria-label')"), "Nächster Monat")
         seite.context.set_offline(False)
 
+    def test_neue_version_laedt_auch_nach_geschlossenem_tagesfenster_neu(self):
+        # Review PR #83: Die leeren Vorschau-Hüllen im geschlossenen Fenster sperrten das Neuladen bis zum Abmelden.
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        seite.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Donnerstag, 3. Dezember")
+        dialog.wait_for()
+        seite.keyboard.press("Escape")
+        dialog.wait_for(state="hidden")
+        self.assertTrue(seite.locator(".einzel-bestaetigung").count())  # die Hüllen bleiben
+        seite.evaluate("() => { window.altesProgramm = true; }")
+        with mock.patch.object(server, "oberflaeche_version", return_value="neu-1"):
+            seite.evaluate("() => { aktualisierenMitVersion(); }")
+            seite.wait_for_function("() => !window.altesProgramm")
+
     def test_tagesdialog_mit_ladender_einzelvorschau_offline_stand_unbekannt(self):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["handy"], "light")

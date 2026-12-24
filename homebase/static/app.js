@@ -406,7 +406,8 @@ function neuLadenErlaubt() {
   // Jede gesendete Änderung, auch aus einer inzwischen verlassenen Ansicht; „Speichern“ unter Familie sendet mehrere nacheinander.
   if ([...schreibend].some((l) => l.sitzung === zustand.sitzung) || familieSperren().size) return false;
   if (essenVorhaben || (essenNeuModul && !essenNeuModul.neuLadenMoeglich())) return false;
-  if (document.querySelector(`dialog[open], ${ESSEN_VORSCHAUEN}, .handy-monat:not([hidden]):not(.fest)`)) return false;
+  // Essensvorschauen stehen nur in Fenstern. Nach dem Schließen bleiben ihre (auch leeren) Hüllen im Dokument und zählen deshalb nicht.
+  if (document.querySelector("dialog[open], .handy-monat:not([hidden]):not(.fest)")) return false;
   // Nur Felder, in die man schreibt: Umschalter, Auswahllisten und Datumsfelder behalten nach der Wahl den Fokus, ohne dass etwas verloren ginge.
   if (document.activeElement?.matches("textarea, input:not([type=radio]):not([type=checkbox]):not([type=date])")) return false;
   if (familieEntwurfsliste().size) return false;  // ungespeicherte Eingaben unter Profil → Familie liegen nur in dieser Seite
