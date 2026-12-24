@@ -116,8 +116,9 @@ Zeitraum, Filtern, Aktionsleiste, Vorschau und Ergebnis. Die Detailtafel hat nur
 vom 23.12.2026). Gestaltet wird sie in LunchLoop. Für homebase gilt zusätzlich:
 
 - Am Handy (persönlicher Zugang) steht oben die Kopfzeile wie überall: „Essen“, der kurze Abrufstand („Stand 06:56“, Antippen zeigt den ganzen Text,
-  Fehler stehen immer ausgeschrieben da) und der Abrufknopf. Der Zeitraum steht nur in der flachen Zeile
-  darunter und bleibt beim Scrollen oben stehen; ihr Symbol öffnet die Filter, ein Punkt daran zeigt, dass Kinder oder Wochentage ausgeblendet sind.
+  Fehler stehen immer ausgeschrieben da) und der Abrufknopf. Ein ausgeschriebener Text steht unter dieser Zeile, sie selbst bleibt gleich hoch. Auch
+  Hinweise folgen erst danach. Der Zeitraum steht nur in der flachen Zeile darunter und bleibt beim Scrollen oben stehen; ihr Symbol öffnet die Filter,
+  ein Punkt daran zeigt, dass Kinder oder Wochentage ausgeblendet sind.
 - Je Woche steht ein Quadrat je Kind und Tag, darüber Wochentag und Datum; das heutige Datum ist hervorgehoben. Ein Tipp auf das Quadrat wählt den Tag,
   ein Tipp auf den Kopf der Woche klappt Gericht, Preis und Hinweise auf.
 - Die Aktionsleiste schwebt am unteren Rand, am Handy über der Navigation, dort nur mit den Zahlen je Kind und den Knöpfen. Der Hinweis auf einen fertigen Auftrag bleibt beim Scrollen oben sichtbar.
@@ -132,7 +133,8 @@ vom 23.12.2026). Gestaltet wird sie in LunchLoop. Für homebase gilt zusätzlich
   gilt eine Farbe nach der Reihenfolge der Kinder. Das Foto wird im Browser zugeschnitten. Auch das Küchentablet zeigt es, ändern kann es dort niemand
   (Entscheidung des Nutzers vom 23.12.2026). Der Name steht immer daneben oder am Knopf.
 - Keine Menüwahl. Planhinweise stehen als kurzer Text in den aufgeklappten Einzelheiten der Woche, ohne Grund und für alle Rollen gleich.
-- Kommt man aus dem Essensfenster, steht oben „‹ Zurück zu Heute“, „zum Tag“ oder „zur Woche“. Die Woche ist
+- Kommt man aus dem Essensfenster, steht oben „‹ Zurück zu Heute“, „zum Tag“ oder „zur Woche“, am Handy als Pfeil links
+  neben „Essen“. Die Woche ist
   aufgeklappt, der Tag in Sicht und kurz farbig hervorgehoben, ohne Bewegung. Zurück geht es an dieselbe Stelle der Seite.
 - Die Adresse nennt den Beginn des selbst gewählten Zeitraums, oder kein Datum, wenn er heute enthält. Er bleibt deshalb beim Wechsel zwischen den Bereichen, beim Abgleich und mit
   „Zurück“ im Browser erhalten.
