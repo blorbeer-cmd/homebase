@@ -18,8 +18,9 @@ from contextlib import closing
 from pathlib import Path
 from unittest import mock
 
-from homebase import daten, mensamax_sim, server, speicher, zugang
+from homebase import daten, server, speicher, zugang
 from homebase.ansicht import ELTERN, FAMILIE
+from homebase.bestellkern import sim as mensamax_sim
 
 from .hilfen import ansicht_oeffnen, ausnahme_kinder, ausnahme_kinder_waehlen, ausnahme_tage_waehlen, beruehrhoehe, HANDY_TIPP
 

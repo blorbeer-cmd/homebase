@@ -363,6 +363,18 @@ Entscheidung des Nutzers vom 24.12.2026: Die Aktionsleiste nahm am Handy zu viel
 | Zahl der Wochen (Kern 1.10.1) | steht klein hinter dem Datum in der flachen Zeile | Wunsch des Nutzers vom 24.12.2026; sonst zeigt sie erst das Filterfeld. |
 | Größen | homebase setzt am Handy kleinere Werte für `--touch`, `--knopf`, Schrift und Abstände; LunchLoop behält seine | Der Wunsch betrifft homebase; die gemeinsame Oberfläche folgt den Werten der App. |
 
+### 5.16 Stand nach Paket 6 (Freigeben, Doppeltes entfernen)
+
+Der Nutzer hat die neue Ansicht in homebase erprobt und am 24.12.2026 das Entfernen der alten freigegeben. Frühere Abschnitte beschreiben den Stand davor.
+
+| Thema | Umsetzung |
+|---|---|
+| Alte Essen-Ansicht und Schalter `HOMEBASE_ESSEN_NEU` | entfallen (homebase PR #81). Mit Beispieldaten zeigt Organisieren → Essen nur einen Hinweis; einzelne Essen gehen weiter über „Tag bearbeiten“. |
+| Weiterleitungen auf den alten Pfaden | entfallen in beiden Apps. App und Tests importieren aus `bestellkern/`. |
+| Vergleich mit homebase `main` (LunchLoop) | Skript, Tests und GitHub-Ablauf entfallen. LunchLoop ist die Quelle; homebase prüft die Gleichheit mit `scripts/kern_abgleich.py`. |
+| Vermerke „Herkunft“ und „Gegenstück“ | bleiben als Hinweis auf den Ursprung stehen. Sie zu löschen hieße eine neue Kernversion ohne Wirkung; das geht mit einer späteren Änderung der Datei. |
+| Rückweg | Revert des jeweiligen PR. Das Datenformat hat sich nicht geändert. |
+
 ## 6. Offene Punkte für den Nutzer
 
 - Name des Kernordners (`bestellkern`) und Form der Freigabe (Tag `kern-vX.Y.Z`) bestätigen.

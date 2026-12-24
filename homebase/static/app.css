@@ -181,8 +181,6 @@ a { color: var(--plum); }
 .abruf-zeitraum { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .abruf-zeitraum select { min-height: var(--touch); max-width: 100%; }
 .abruf-gruppe .actions { margin: 0; }
-.panel[data-nur-lesen] { position: relative; }
-.panel[data-nur-lesen] > h2 { padding-inline-end: var(--touch); }
 /* „i“ neben einer Überschrift: sichtbar 24 px, 44 px Berührungsfläche, ohne die Zeile höher zu machen */
 .titel-zeile { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
 .titel-zeile > :is(h1, h2, h3, legend, label) { min-width: 0; }

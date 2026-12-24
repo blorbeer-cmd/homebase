@@ -29,10 +29,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import ansicht, daten as daten_modul, mensamax_sim, regeln, speicher as speicher_modul, zugang
-from . import abruf as abruf_modul, automatik as automatik_modul, buchen as buchen_modul, einrichten, familie as familie_modul, geheim as geheim_modul
-from .bestellkern import ablauf as kern_ablauf, kinderzeichen, steuerung
-from .quellen import google_kalender, konfiguration, mensamax
+from . import ansicht, daten as daten_modul, regeln, speicher as speicher_modul, zugang
+from . import abruf as abruf_modul, einrichten, familie as familie_modul, geheim as geheim_modul
+from .bestellkern import ablauf as kern_ablauf, automatik as automatik_modul, buchungen as buchen_modul, kinderzeichen, mensamax, sim as mensamax_sim, steuerung
+from .quellen import google_kalender, konfiguration
 from .ansicht import ELTERN, FAMILIE
 from .regeln import Einstellungen
 
@@ -67,7 +67,7 @@ verbindungs_kennung = speicher_modul.verbindungs_kennung
 
 
 # Anfang des Grundes, wenn homebase die Rückfrage von MensaMax zur abgelaufenen Bestellfrist mit „Nein“ beantwortet hat
-# (quellen.mensamax.FRIST_NEIN; dort nicht importiert, weil der Lesedienst Playwright nur bei Bedarf lädt).
+# (bestellkern.mensamax.FRIST_NEIN; dort nicht importiert, weil der Lesedienst Playwright nur bei Bedarf lädt).
 FRIST_NEIN_ANFANG = "Bestellfrist in MensaMax abgelaufen"
 
 

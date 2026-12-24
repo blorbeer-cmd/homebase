@@ -5,7 +5,7 @@ Anders als die übrigen Browsertests startet hier der Lesedienst selbst den Brow
 dort installierte Chromium als Nutzer ohne Root-Rechte, mit schreibgeschütztem Dateisystem und nur ``/tmp`` als
 beschreibbarem Ordner lesen, bestellen und abbestellen kann (``.github/workflows/qa.yml``, Job „Docker“).
 
-Das Portal ist frei erfunden und bildet nur die Merkmale nach, auf die sich ``homebase/quellen/mensamax.py`` stützt.
+Das Portal ist frei erfunden und bildet nur die Merkmale nach, auf die sich ``homebase/bestellkern/mensamax.py`` stützt.
 Keine echten Konten, keine Netzwerkzugriffe nach außen.
 """
 from __future__ import annotations
@@ -23,8 +23,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
-from homebase import abruf, automatik, regeln
-from homebase.quellen import mensamax, seitencheck
+from homebase import abruf, regeln
+from homebase.bestellkern import automatik, mensamax, seitencheck
 from homebase.quellen.konfiguration import MensaMaxKonto
 
 try:

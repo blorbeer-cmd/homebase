@@ -6,8 +6,8 @@ import unittest
 from unittest.mock import patch
 from datetime import date, datetime, timedelta
 
-from homebase import abruf, automatik, buchen, regeln, server
-from homebase.quellen import mensamax
+from homebase import abruf, regeln, server
+from homebase.bestellkern import automatik, buchungen as buchen, mensamax
 
 from . import test_api
 from .hilfen import ansicht_oeffnen

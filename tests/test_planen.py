@@ -15,8 +15,9 @@ from unittest import mock
 from pathlib import Path
 from time import monotonic, sleep
 
-from homebase import ansicht, daten, mensamax_sim, regeln, server, speicher
+from homebase import ansicht, daten, regeln, server, speicher
 from homebase.ansicht import ELTERN, FAMILIE
+from homebase.bestellkern import sim as mensamax_sim
 from homebase.regeln import Einstellungen
 from tests.test_api import CODES, ServerTest
 

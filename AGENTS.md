@@ -35,14 +35,13 @@ nachts und auf Knopfdruck (`DEVELOPMENT_GUIDELINES.md`, Abschnitt 4).
 - `homebase/zeitplan.py`, `docs/server-betrieb.md`: echte Daten auf dem Home-Lab-Server (Schalter `HOMEBASE_SERVER`, Startregel,
   geplante Abrufe, Einrichtung per SSH)
 - `homebase/bestellkern/`, `tests/kern/`, `scripts/kern_abgleich.py`: gemeinsamer Bestellkern, byte-gleiche Kopie aus LunchLoop
-  (Paket 3; nie hier ändern, Stand in `scripts/kern_stand.json`; Ablauf `kern-neuere.yml` meldet wöchentlich neuere Tags). `homebase/buchen.py`, `automatik.py`, `mensamax_sim.py`,
-  `bestandsvergleich.py`, `quellen/mensamax.py` und `quellen/seitencheck.py` sind Weiterleitungen auf den Kern; die Steuerung der
-  Aufträge erbt `server.Zustand` von `bestellkern.steuerung.Bestellsteuerung`
+  (Paket 3; nie hier ändern, Stand in `scripts/kern_stand.json`; Ablauf `kern-neuere.yml` meldet wöchentlich neuere Tags). App und Tests importieren
+  direkt daraus; die Steuerung der Aufträge erbt `server.Zustand` von `bestellkern.steuerung.Bestellsteuerung`
 - `homebase/static/bestellung/`: gemeinsame Bestelloberfläche, Teil derselben byte-gleichen Kopie (nie hier ändern).
   `homebase/static/essen-neu.js`, `essen-neu.css`: Anbindung der Essen-Ansicht (nur mit echten Daten; im Beispielbetrieb steht dort ein Hinweis); dazu Farbe und Foto je Kind (Profil → Familie, `kinderzeichen` in `speicher.py`)
-- `homebase/buchen.py`, `docs/mensamax-buchen.md`: Bestellen und Abbestellen bei echtem MensaMax (Schalter
+- `homebase/bestellkern/buchungen.py`, `docs/mensamax-buchen.md`: Bestellen und Abbestellen bei echtem MensaMax (Schalter
   `HOMEBASE_BUCHEN`, standardmäßig aus)
-- `homebase/automatik.py`: automatisch bestellen einmal je Woche (Profil → Einstellungen, standardmäßig aus, wirkt nur mit
+- `homebase/bestellkern/automatik.py`: automatisch bestellen einmal je Woche (Profil → Einstellungen, standardmäßig aus, wirkt nur mit
   `HOMEBASE_BUCHEN`; `docs/mensamax-buchen.md` Abschnitt 7)
 - `homebase/`: Web-App (Etappen A und B) mit Regeln, API, Speicher (`speicher.py`, SQLite),
   Oberfläche (`static/`) und Beispieldaten

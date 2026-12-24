@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from datetime import date, datetime, timedelta
 
-from homebase import abruf, bestandsvergleich, regeln, speicher as speicher_modul
-from homebase.quellen import seitencheck
+from homebase import abruf, regeln, speicher as speicher_modul
+from homebase.bestellkern import bestandsvergleich, seitencheck
 
 from .test_quellen import familie_roh
 

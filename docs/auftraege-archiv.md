@@ -2,6 +2,13 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Alte Essen-Ansicht entfernen (Arbeitspaket 6, Teil 1), erledigt (PR #81)
+
+**24.12.2026** · Freigabe des Nutzers nach dem Ausprobieren der neuen Ansicht. Die alte Essen-Ansicht und der Schalter `HOMEBASE_ESSEN_NEU` entfallen. Mit
+echten Daten gibt es unter Organisieren → Essen nur noch die gemeinsame Bestelloberfläche, mit Beispieldaten einen Hinweis. Einzelne Essen gehen weiter
+über „Tag bearbeiten“ und das Essenskürzel. Dazu steht am Handy klein die Zahl der Wochen beim Zeitraum (LunchLoop PR #56, `kern-v1.10.1`). Danach folgen
+der Schalter im Home-Lab-Repo und die Weiterleitungsmodule in eigenen PRs. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+
 ## Kleinere Bedienung am Handy (Bestellkern 1.10.0), erledigt (PR #79)
 
 **24.12.2026** · Rückmeldung des Nutzers: Die Leiste zum Bestellen und überhaupt alle Knöpfe am Handy sind zu groß. Er hat aus einem Entwurf mit Bildern
