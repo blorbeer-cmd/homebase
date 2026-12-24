@@ -5863,14 +5863,19 @@ function essenNeuStandGilt(status) {
   return true;
 }
 
-// Blättern in der Ansicht ändert die Adresse nicht. Das gemeinsame Datum folgt trotzdem, damit „Ausnahmen“ und „Übersicht“ dort weitermachen.
+// Das gemeinsame Datum folgt dem Blättern in der Ansicht, damit „Ausnahmen“ und „Übersicht“ dort weitermachen. Die Adresse geht mit (ohne neuen Eintrag im
+// Verlauf): Jeder Abgleich liest das Datum aus ihr (wahlDatumMerken), und „Zurück“ im Browser führt wieder zum gewählten Zeitraum.
 // Beim Öffnen beginnt die Liste nie vor der laufenden Woche; ein früheres Datum bleibt dabei gewählt, sonst ginge es allein durch das Öffnen verloren.
 function essenNeuDatumMerken(von, bis, oeffnen) {
+  if (!essenNeuSichtbar()) return;  // inzwischen eine andere Ansicht: deren Adresse und Datum gelten
   const jetzt = zustand.wahlDatum || heuteBerlin();
   if ((jetzt >= von && jetzt <= bis) || (oeffnen && jetzt < montagVon(heuteBerlin()))) return;
   zustand.wahlDatum = von;
-  for (const link of document.querySelectorAll("[data-nav=uebersicht]")) link.setAttribute("href", uebersichtPfad());
-  for (const link of inhalt.querySelectorAll('.unter-reiter a[href^="#/organisieren/ausnahmen"]')) link.setAttribute("href", ausnahmenBereichPfad());
+  history.replaceState(null, "", essenBereichPfad());
+  for (const [auswahl, pfad] of [["[data-nav=uebersicht]", uebersichtPfad()], ["[data-nav=organisieren]", essenBereichPfad()],
+    ['.unter-reiter a[href^="#/organisieren/essen"]', essenBereichPfad()], ['.unter-reiter a[href^="#/organisieren/ausnahmen"]', ausnahmenBereichPfad()]]) {
+    for (const link of document.querySelectorAll(auswahl)) link.setAttribute("href", pfad);
+  }
 }
 
 async function essenNeuZeichnen(r, hintergrund) {

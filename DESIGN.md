@@ -128,6 +128,8 @@ vom 23.12.2026). Gestaltet wird sie in LunchLoop. Für homebase gilt zusätzlich
 - Keine Menüwahl. Planhinweise stehen als kurzer Text in den aufgeklappten Einzelheiten der Woche, ohne Grund und für alle Rollen gleich.
 - Kommt man aus dem Essensfenster, steht oben „‹ Zurück zu Heute“, „zum Tag“ oder „zur Woche“. Die Woche ist
   aufgeklappt, der Tag in Sicht und kurz farbig hervorgehoben, ohne Bewegung. Zurück geht es an dieselbe Stelle der Seite.
+- Die Adresse nennt immer den Beginn des selbst gewählten Zeitraums. Er bleibt deshalb beim Wechsel zwischen den Bereichen, beim Abgleich und mit
+  „Zurück“ im Browser erhalten.
 - „Abbestellung prüfen“ nach einer Ausnahme wählt Tage nur aus. Die Ansicht zeigt so lange nur die Tage und Kinder der Ausnahme, beim nächsten
   gewöhnlichen Öffnen gelten Zeitraum und Filter wie davor. Eine Zeile über der Ansicht nennt Zeitraum, Anzahl und Tage mit unbekanntem Stand.
 - Ohne Verbindung steht überall „Stand unbekannt“, die Aktionen sind gesperrt, und das Banner nennt den Grund.

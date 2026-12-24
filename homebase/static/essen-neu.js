@@ -21,7 +21,7 @@ let pruefung = null;       // laufende Prüfung nach einer Ausnahme: {v, von, bi
 let unfertig = null;       // Aufruf von zeigen(), dessen Ziel an der Verbindung scheiterte, mit dem damals gewählten Zeitraum; er läuft mit der Verbindung noch einmal
 let gemeldet = null;       // zuletzt gemeldeter Zeitraum für das gemeinsame Datum
 let geblaettert = false;   // seit dem Öffnen selbst einen anderen Zeitraum gewählt
-let offen = false;         // geöffnet und die Adresse seitdem nicht gewechselt: Fehlt die Ansicht trotzdem, hat eine Störung sie ausgeblendet (Fernzugang)
+let offen = null;          // Tag und Herkunft, mit denen geöffnet wurde, solange niemand eine andere Adresse öffnet: Fehlt die Ansicht trotzdem, hat eine Störung sie ausgeblendet (Fernzugang)
 let nachholen = null;      // Ausnahme, deren Prüfung noch kein Ergebnis hat, falls die Ansicht mittendrin ausgeblendet wird
 let vorherigeWahl = null;  // Zeitraum und Filter vor einer Prüfung nach einer Ausnahme (wahlMerken)
 
@@ -220,8 +220,9 @@ function neuLaden(oeffnen = false, wieder = false) {
 export async function zeigen(inhalt, { datum, kind, zurueck, vorhaben }) {
   const nr = ++zeigenNr;
   const aktuell = () => nr === zeigenNr && homebase.sichtbar() && Boolean($("#essen-neu"));
-  const wieder = offen && !vorhaben && !$("#essen-neu");
-  offen = true;
+  const wieder = Boolean(offen) && !vorhaben && !$("#essen-neu");
+  if (wieder) ({ datum, kind, zurueck } = offen);  // die Adresse folgt inzwischen vielleicht dem Blättern
+  offen = { datum, kind, zurueck };
   if (wieder) vorhaben = unfertig ? unfertig.ziel.vorhaben : nachholen;
   const weiter = wieder && !vorhaben && !unfertig;  // Zeitraum, Filter und laufende Prüfung bleiben
   if (!$("#essen-neu")) {
@@ -346,6 +347,7 @@ async function vorhabenPruefen(v, aktuell) {
   fensterOeffnen("Es sind schon Tage ausgewählt",
     el("p", {}, `${n} ${n === 1 ? "Tag ist" : "Tage sind"} schon angehakt. Für die ${wort} nach der Ausnahme braucht es eine eigene Auswahl. Gesendet wird dabei nichts.`),
     el("div", { klasse: "zeile" }, el("button", { klasse: "knopf haupt", type: "button", id: "vorhaben-neu", onclick: async () => {
+      $("#fenster").addEventListener("close", () => { nachholen = v; }, { once: true });  // bestätigt, also bis zum Ergebnis offen
       $("#fenster").close();
       zustand.auswahl.clear();
       zustand.aktionModus = null;
@@ -473,7 +475,7 @@ function auswahlZeigen(block) {
 }
 
 /* Wer eine andere Adresse öffnet, setzt nichts Unterbrochenes fort (zeigen). */
-export function adresseGewechselt() { offen = false; }
+export function adresseGewechselt() { offen = null; }
 
 /* --- Wechsel der Anmeldung ------------------------------------------------------------------------------------------ */
 /* Nichts aus der alten Anmeldung bleibt: weder Auswahl und Stand noch Fenster und Hinweise. Laufende Nummern steigen weiter, damit verspätete Antworten
@@ -491,7 +493,7 @@ export function zuruecksetzen() {
   unfertig = null;
   gemeldet = null;
   geblaettert = false;
-  offen = false;
+  offen = null;
   nachholen = null;
   vorherigeWahl = null;
   document.body.classList.remove("ohneverbindung");

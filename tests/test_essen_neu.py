@@ -936,6 +936,38 @@ class OberflaecheEssenNeu(EssenNeu):
         self.zelle(seite, "anna", MONTAG + timedelta(weeks=1)).wait_for()
         self.assertEqual(seite.locator("#fenster[open]").count(), 0)
 
+    def test_gewaehlter_zeitraum_bleibt_nach_abgleich_und_browser_zurueck(self):
+        # Review PR #77: Nach jedem Abgleich (etwa beim Entsperren des Handys) galt wieder das Datum der Adresse, und der Bereichswechsel verwarf den Zeitraum.
+        seite = self.seite(HANDY)
+        seite.clock.set_fixed_time(self.zustand.jetzt())
+        spaeter = MONTAG + timedelta(weeks=3)
+        reiter = lambda name: seite.locator(".unter-reiter").get_by_role("link", name=name)
+        for weg in ("übersicht", "browser", "reiter"):
+            with self.subTest(weg=weg):
+                ansicht_oeffnen(seite, "#/heute")
+                ansicht_oeffnen(seite, "#/organisieren")
+                self.zelle(seite, "anna", MONTAG).wait_for()
+                verlauf = seite.evaluate("history.length")
+                seite.get_by_role("button", name="4 Wochen weiter").click()
+                self.zelle(seite, "anna", spaeter).wait_for()
+                seite.wait_for_function(f"() => location.hash.endsWith('{spaeter}')")
+                self.assertEqual(seite.evaluate("history.length"), verlauf)  # Blättern füllt den Verlauf nicht
+                seite.evaluate("() => route({ hintergrund: true })")
+                if weg == "übersicht":
+                    seite.locator("[data-nav=uebersicht]:visible").first.click()
+                    seite.locator("#essen-neu").wait_for(state="detached")
+                    seite.locator("[data-nav=organisieren]:visible").first.click()
+                elif weg == "browser":
+                    reiter("Ausnahmen").click()
+                    seite.locator("#essen-neu").wait_for(state="detached")
+                    seite.go_back()
+                else:
+                    reiter("Essen").click()
+                    seite.locator("[data-nav=organisieren]:visible").first.click()
+                    seite.evaluate("() => route({ hintergrund: true })")
+                self.zelle(seite, "anna", spaeter).wait_for()
+                self.assertEqual(self.zelle(seite, "anna", MONTAG).count(), 0)
+
     def einmal_gestoert(self, seite, pfad="status"):
         """Genau die nächste Antwort ist ein Serverfehler."""
         seite.route(f"**/api/essen/{pfad}*", lambda r: r.fulfill(status=503, content_type="application/json", body='{"fehler": "Gestört"}'), times=1)
