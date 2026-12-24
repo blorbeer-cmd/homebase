@@ -42,6 +42,7 @@
   /* --- Essen -------------------------------------------------------------------------------------------------------- */
   .seitenkopf { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
   .seitenkopf h1 { margin-right: var(--space-2); }
+  .stand-kurz { display: none; }  /* nur am Handy */
   .seitenkopf-rechts { margin-left: auto; display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; justify-content: flex-end; }
   .wochenwahl { display: inline-flex; align-items: stretch; min-height: var(--touch); border: 1px solid var(--field-edge); border-radius: var(--radius-s); background: var(--sheet); overflow: hidden; }
   .wochenwahl button { border: 0; background: none; width: var(--touch); display: grid; place-items: center; cursor: pointer; color: var(--ink); }
@@ -359,6 +360,18 @@
     .aufgabe-text { flex: 1 1 10rem; min-width: 0; }
     .aufgabe-knoepfe { flex-basis: 100%; margin-left: calc(36px + var(--space-3)); }
   }
+  /* Kopfzeile am Handy: eine flache Zeile aus Titel, kurzem Stand und Abrufknopf. Der ganze Abrufstand steht darunter, wenn es keine Kurzform gibt
+     (Fehler, Ablehnung …) oder sie angetippt ist. */
+  @media (max-width: 759px) {
+    .seitenkopf { gap: 0 var(--space-1); }
+    .seitenkopf h1 { flex: 1 1 0; min-width: min-content; }
+    .seitenkopf-rechts { display: contents; }
+    .stand-kurz:not([hidden]) { display: inline-flex; align-items: center; min-width: 0; min-height: var(--touch); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-s); background: none; color: var(--muted-ink); font: inherit; font-size: var(--text-s); cursor: pointer; }
+    .stand-kurz[aria-expanded="true"] { background: var(--lilac); color: var(--ink); }
+    #abrufstand { flex: 1 0 100%; order: 3; padding-top: var(--space-1); }
+    .stand-kurz:not([hidden], [aria-expanded="true"]) + #abrufstand { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    #abrufen { width: var(--touch); }
+  }
   /* --- Handy (bis 560 px) -------------------------------------------------------------------------------------------- */
   @media (max-width: 560px) {
     .woche.karte { padding: var(--space-3); }
@@ -388,11 +401,6 @@
     #zeitraum-wahl .chips-titel::after { content: " in Wochen"; }
     #zeitraum-wahl .kal-knopf { flex-basis: 100%; }
 
-    .seitenkopf { flex-wrap: nowrap; }
-    .seitenkopf h1 { flex: none; }
-    .seitenkopf-rechts { flex: 1 1 0; min-width: 0; flex-wrap: nowrap; }
-    #abrufstand { flex: 1 1 0; min-width: 0; order: 0; text-align: right; }
-    #abrufen { width: var(--touch); }
     .aktionen { display: contents; }  /* die Leiste schwebt, hier bleibt keine Lücke */
 
     /* Tafel: je Tag eine Zeile, links Datum und Gericht, rechts je Kind ein Feld zum Antippen. Das Kästchen liegt unsichtbar über dem ganzen Feld. */

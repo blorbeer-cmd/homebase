@@ -215,7 +215,7 @@ const ICONS = {
   abholen: ["M19 12H5", "M11 6l-6 6 6 6"],
   bringen: ["M5 12h14", "M13 6l6 6-6 6"],
   termin: ["M4 6h16v14H4Z", "M4 10h16", "M8 3v4", "M16 3v4"],
-  organisieren: ["M4 6l2 2 3-4", "M4 13l2 2 3-4", "M12 7h8", "M12 14h8", "M12 20h8"],
+  ausnahmen: ["M4 8h15", "M15 4l4 4-4 4", "M20 16H5", "M9 12l-4 4 4 4"],
   zuhause: ["M3 11 12 4l9 7", "M5 10v10h14V10", "M10 20v-5h4v5"],
   essen: ["M7 3v18", "M4 3v5a3 3 0 0 0 6 0V3", "M17 21V3c-2 1.5-3 4-3 7s1 4 3 4"],
   schliessen: ["M6 6l12 12", "M18 6 6 18"],
@@ -684,14 +684,20 @@ const uebersichtPfad = () => zustand.uebersichtModus === "woche" ? `#/woche${wah
 const essenBereichPfad = () => `#/organisieren/essen${wahlDatumTeil()}`;
 const ausnahmenBereichPfad = () => `#/organisieren/ausnahmen${wahlDatumTeil()}`;
 
+// Am PC und Küchentablet gehören Essen und Ausnahmen zu „Organisieren“, in der Fußleiste am Handy hat jeder Bereich seinen eigenen Eintrag.
+function navZieleSetzen() {
+  const ziele = { uebersicht: uebersichtPfad(), organisieren: wahlDatumTeil() ? essenBereichPfad() : "#/organisieren", essen: essenBereichPfad(), ausnahmen: ausnahmenBereichPfad() };
+  for (const [nav, pfad] of Object.entries(ziele)) for (const link of document.querySelectorAll(`[data-nav=${nav}]`)) link.setAttribute("href", pfad);
+}
+
 function navMarkieren(r) {
   wahlDatumMerken(r);
-  for (const link of document.querySelectorAll("[data-nav=uebersicht]")) link.setAttribute("href", uebersichtPfad());
-  for (const link of document.querySelectorAll("[data-nav=organisieren]")) link.setAttribute("href", wahlDatumTeil() ? essenBereichPfad() : "#/organisieren");
+  navZieleSetzen();
+  const einzeln = r.ansicht === "essen" ? "essen" : r.ansicht === "planen" && r.bereich !== "rhythmus" ? "ausnahmen" : null;
   const aktiv = r.ansicht === "planen" && r.bereich === "rhythmus" ? "profil"
     : { heute: "uebersicht", tag: "uebersicht", woche: "uebersicht", essen: "organisieren", planen: "organisieren" }[r.ansicht] || r.ansicht;
   for (const link of document.querySelectorAll("[data-nav]")) {
-    if (link.dataset.nav === aktiv) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
+    if ([aktiv, einzeln].includes(link.dataset.nav)) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
   }
   if (hatFlaeche(handyNav)) reiterGleiten(handyNav);
 }
@@ -2035,6 +2041,9 @@ function unterReiter(beschriftung, eintraege, aktiv) {
       "aria-current": aktiv === wert ? "page" : null }, text))));
 }
 
+// Rücksprung in der flachen Kopfzeile am Handy: nur der Pfeil, das Ziel nennt sein zugänglicher Name.
+const zurueckPfeil = (href, ziel) => el("a", { class: "handy-pfeil handy-zurueck", href, "aria-label": `Zurück zu ${ziel}`, title: `Zurück zu ${ziel}` }, icon("links"));
+
 function ansichtUmschalter(aktiv, datum, heute) {
   return unterReiter("Tag oder Woche", [
     ["tag", "Tag", datum === heute ? "#/heute" : `#/tag/${begrenzterTag(datum)}`],
@@ -2246,6 +2255,7 @@ function monatErlaubt(anfang) {
   d.setUTCMonth(d.getUTCMonth() + 1);
   return erlaubtesDatum(anfang) || erlaubtesDatum(plusTage(d.toISOString().slice(0, 10), -1));
 }
+let heuteGetippt = false;  // „Heute“ im Kopf gerade benutzt
 function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mitUmschalter = true, fest = false } = {}) {
   const springen = pfad || ((d) => woche ? `#/woche/${d}` : tagPfad(d, heute));
   const wochenstart = montagVon(datum);
@@ -2278,10 +2288,16 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
   const kopf = el("header", { class: "handy-kopf handy-datumkopf" },
     el("h1", { class: "visually-hidden" }, woche ? "Woche" : "Mein Tag"),
     woche ? wochenPfeil(-1, "Vorige Woche") : null, oeffnen, woche ? wochenPfeil(1, "Nächste Woche") : null,
-    el("button", { class: "ghost handy-heute", type: "button", "data-fokus": "heute-link",
-      "aria-current": datum === heute ? "date" : null, onclick: () => waehlen(heute) }, "Heute"),
+    // „Heute“ gibt es nur, wenn etwas anderes zu sehen ist (Entscheidung des Nutzers vom 24.12.2026); Tag/Woche bleibt dabei an seinem Platz.
+    el("span", { class: "handy-luecke" }),
+    (woche ? wochenstart === montagVon(heute) : datum === heute) ? null : el("button", { class: "ghost handy-heute", type: "button", "data-fokus": "heute-link",
+      onclick: () => { heuteGetippt = true; waehlen(heute); } }, "Heute"),
     mitUmschalter ? reiterSpaeter(umschalter) : null,
     el("span", { id: "handy-datum-hilfe", hidden: true }, "Monatskalender"));
+  if (heuteGetippt && !fest) {  // der eben benutzte Knopf ist weg: Der Tastaturfokus geht auf das Datum daneben
+    heuteGetippt = false;
+    queueMicrotask(() => { if ([null, document.body, inhalt].includes(document.activeElement)) oeffnen.focus({ preventScroll: true }); });
+  }
   if (!fest) standPlatzieren(kopf);
   if (!fest) wischHinweis(oeffnen, wischEinflugHolen());  // nach einem Wischen leuchtet das neue Datum kurz auf
   if (woche && !fest) {
@@ -2942,11 +2958,11 @@ const ECHT_BUCHEN_HINWEIS = "Echtes MensaMax: Gesendet wird nur, was die Vorscha
 // Essen auf dem Handy (persönliche Zugänge): gleicher Kopf wie die Übersicht, eine Zeile je Tag, Wischen wechselt die Woche.
 // Bestellen, Guthaben und MensaMax-Abruf bleiben dieselben Bausteine wie am Rechner; der Zeitraum steht auf eigener Seite.
 function essenHandy(daten, offline, { guthaben, bestellen, zeitraum }) {
-  const zurueck = el("a", { class: "handy-zurueck", href: `#/organisieren/essen/${begrenzterTag(zustand.ansicht?.herkunft || daten.start)}` }, icon("links"), "Essen");
+  const zurueck = zurueckPfeil(`#/organisieren/essen/${begrenzterTag(zustand.ansicht?.herkunft || daten.start)}`, "Essen");
   if (zustand.ansicht?.zeitraum) {
     const kopf = el("header", { class: "handy-kopf" }, zurueck, el("h1", { class: "handy-seitentitel" }, "Zeitraum"));
     standPlatzieren(kopf);
-    inhalt.replaceChildren(...[organisierenTabs("essen"), kopf,
+    inhalt.replaceChildren(...[kopf,
       zustand.bestellErgebnis ? ergebnisKarte(zustand.bestellErgebnis) : null, zeitraum ? zeitraumBestellen(daten)
         : el("p", { class: "muted" }, "Bestellen für einen Zeitraum ist hier nicht möglich.")].filter(Boolean));
     return;
@@ -2985,7 +3001,7 @@ function essenHandy(daten, offline, { guthaben, bestellen, zeitraum }) {
       : guthaben.map((g) => `${g.name} ${euro(g.betrag_cent)} (Stand ${standText(g.abgerufen)})`).join(" · "))) : null;
   const zeitraumZeile = zeitraum ? el("a", { class: "handy-zeile handy-zeilenlink", href: zeitraumPfad(begrenzterTag(auswahl)) },
     el("strong", {}, "Für einen Zeitraum bestellen oder abbestellen"), icon("rechts")) : null;
-  inhalt.replaceChildren(...[organisierenTabs("essen"), datum.kopf, datum.monat,
+  inhalt.replaceChildren(...[datum.kopf, datum.monat,
     zustand.bestellErgebnis ? ergebnisKarte(zustand.bestellErgebnis) : null, aufruf,
     offline ? el("p", { class: "handy-wochenstatus" }, `? ${zustand.offlineGrund === "server" ? "Abruf fehlgeschlagen" : "Offline"}: Stand unbekannt`) : null,
     datumWischflaeche(liste, auswahl, essenPfad, true),
@@ -4000,11 +4016,13 @@ const PROFIL_REITER = [["zugang", "Zugang", "#/profil"], ["familie", "Familie", 
   ["quellen", "Quellen", "#/profil/quellen"], ["einstellungen", "Einstellungen", "#/profil/einstellungen"]];
 
 function profilKopf(bereich, titel, untertitel, id) {
-  // Persönliches Handy: kompakter Kopf wie in der Übersicht (nur der Titel, keine Unterzeile, flache Abschnitte statt Karten)
-  const kopf = persoenlichesHandy()
-    ? el("header", { class: "handy-kopf profil-kopf" }, el("h1", { class: "handy-seitentitel", id }, titel))
+  // Persönliches Handy: dieselbe flache Kopfzeile wie überall, darunter die Reiter. Den Reiter nennt der Titel nur der Sprachausgabe.
+  const handy = persoenlichesHandy();
+  const kopf = handy
+    ? el("header", { class: "handy-kopf profil-kopf" }, el("h1", { class: "handy-seitentitel", id }, "Profil", titel === "Profil" ? null : el("span", { class: "visually-hidden" }, ` · ${titel}`)))
     : el("div", { class: "view-head" }, el("div", {}, untertitel ? mitInfo(el("h1", { id }, titel), untertitel) : el("h1", { id }, titel)));
-  return [zustand.rolle === "eltern" ? unterReiter("Profil", PROFIL_REITER, bereich) : null, kopf].filter(Boolean);
+  const reiter = zustand.rolle === "eltern" ? unterReiter("Profil", PROFIL_REITER, bereich) : null;
+  return (handy ? [kopf, reiter] : [reiter, kopf]).filter(Boolean);
 }
 
 function zeichneProfil(r) {
@@ -5873,8 +5891,8 @@ function essenNeuDatumMerken(von, bis, oeffnen) {
   const heute = heuteBerlin();
   zustand.wahlDatum = von <= heute && heute <= bis ? null : von;  // sonst begänne eine neue Ausnahme am Montag statt heute
   history.replaceState(null, "", essenBereichPfad());
-  for (const [auswahl, pfad] of [["[data-nav=uebersicht]", uebersichtPfad()], ["[data-nav=organisieren]", essenBereichPfad()],
-    ['.unter-reiter a[href^="#/organisieren/essen"]', essenBereichPfad()], ['.unter-reiter a[href^="#/organisieren/ausnahmen"]', ausnahmenBereichPfad()]]) {
+  navZieleSetzen();
+  for (const [auswahl, pfad] of [['.unter-reiter a[href^="#/organisieren/essen"]', essenBereichPfad()], ['.unter-reiter a[href^="#/organisieren/ausnahmen"]', ausnahmenBereichPfad()]]) {
     for (const link of document.querySelectorAll(auswahl)) link.setAttribute("href", pfad);
   }
 }
@@ -6224,11 +6242,10 @@ async function zeichnePlanen(vorgabe = null, bereich = "ausnahmen") {
   const handy = persoenlichesHandy() && bereich === "ausnahmen";
   const zurueck = el("a", { class: "handy-zurueck", href: "#/profil/einstellungen" }, icon("links"), "Einstellungen");
   const kopf = bereich === "rhythmus"
-    ? [unterReiter("Profil", PROFIL_REITER, "einstellungen"), persoenlichesHandy()
-      ? el("header", { class: "handy-kopf profil-kopf" }, zurueck, el("h1", { class: "handy-seitentitel" }, "Wochenrhythmus"))
-      : el("div", { class: "view-head" }, el("div", {}, ...mitInfo(el("h1", {}, "Wochenrhythmus"),
+    ? persoenlichesHandy() ? [el("header", { class: "handy-kopf profil-kopf" }, zurueckPfeil("#/profil/einstellungen", "Einstellungen"), el("h1", { class: "handy-seitentitel" }, "Wochenrhythmus"))]
+      : [unterReiter("Profil", PROFIL_REITER, "einstellungen"), el("div", { class: "view-head" }, el("div", {}, ...mitInfo(el("h1", {}, "Wochenrhythmus"),
         "Die übliche Woche: Betreuung, Bringen, Abholen, Essen und Arbeitszeiten")), zurueck)]
-    : handy ? [organisierenTabs(bereich), el("header", { class: "handy-kopf" }, el("h1", { class: "handy-seitentitel" }, "Ausnahmen"))]
+    : handy ? [el("header", { class: "handy-kopf" }, el("h1", { class: "handy-seitentitel" }, "Ausnahmen"))]
     : [organisierenTabs(bereich), el("div", { class: "view-head" }, el("h1", {}, "Ausnahmen"))];
   if (!planung.aenderbar) {
     inhalt.replaceChildren(...kopf, el("section", { class: "panel" },

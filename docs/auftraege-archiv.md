@@ -2,6 +2,13 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Zeitraum in der Wochenliste wählen (Bestellkern 1.8.0), erledigt (PR #77)
+
+**23.12.2026** · Rückmeldung des Nutzers nach dem Ausprobieren: In der Wochenliste ließen sich mehrere Wochen nur Tag für Tag wählen, und „Heute“ fehlte.
+Entscheidung: Bedienung wie vorher mit Kalender, Wochenzahl, Pfeilen, „Heute“ und Filtern, nur ohne Detailtafel. Umgesetzt ist das in der gemeinsamen
+Bestelloberfläche (LunchLoop PR #53); homebase übernimmt `kern-v1.8.0` als byte-gleiche Kopie und passt Einstiege und Prüfung nach einer Ausnahme an.
+Sichtbar ist es nur mit `HOMEBASE_ESSEN_NEU`. Kein Eingriff in den Bestellweg. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+
 ## Kein Fehlalarm der Seitenprüfung in der Weihnachtswoche (Bestellkern 1.7.1), erledigt (PR #76)
 
 **23.12.2026** · homebase meldete „MensaMax hat seine Seite geändert“ und sperrte Bestellen, Abbestellen und Automatik für alle Wochen, vermutlich nur weil

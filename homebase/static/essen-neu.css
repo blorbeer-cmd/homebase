@@ -60,6 +60,29 @@
   body:not(.geraetezugang) .bestellung dialog[open]:not(.gezogen) { transition: translate 0.34s cubic-bezier(0.2, 0.8, 0.2, 1); }
   @starting-style { body:not(.geraetezugang) .bestellung dialog[open] { opacity: 1; translate: 0 100%; } }
 }
+/* Kopfzeile am Handy wie in jedem anderen Bereich (.handy-kopf in app.css): „Essen“, der kurze Abrufstand und der Abrufknopf. Essen und Ausnahmen stehen in
+   der Fußleiste, die Reiter entfallen dort. Die Zeile steht immer ganz oben, auch über Rücksprung, Hinweis und Lesehinweis, die im Dokument vor der
+   Bestelloberfläche stehen; dafür liegen deren Teile (display: contents) mit ihnen in einer Spalte. */
+@media (max-width: 759px) {
+  .persoenlicher-zugang main:has(> #essen-neu) { position: relative; display: flex; flex-direction: column; padding-top: 0; padding-inline: var(--space-3); }
+  .persoenlicher-zugang main:has(> #essen-neu) > .kopfzeile { display: none; }
+  .persoenlicher-zugang #essen-neu { display: contents; }
+  .persoenlicher-zugang #essen-neu > * { flex: none; min-width: 0; margin-bottom: var(--space-2); }
+  .persoenlicher-zugang #essen-neu .seitenkopf { order: -1; border-bottom: 1px solid var(--edge); }
+  /* Die erste Zeile ist immer gleich hoch, auch wenn der ganze Abrufstand darunter steht. */
+  .persoenlicher-zugang #essen-neu .seitenkopf h1 { display: flex; align-items: center; min-height: calc(var(--handy-kopf-hoehe) - 1px); font-size: var(--handy-titel); letter-spacing: normal; }
+  .persoenlicher-zugang #essen-neu .seitenkopf #abrufen { border-color: transparent; background: none; }
+  .persoenlicher-zugang #essen-neu .seitenkopf #abrufstand { padding: 0 0 var(--space-2); }
+  /* Rücksprung: Pfeil links neben dem Titel wie in den anderen Unterseiten. Ohne Kopfzeile (lädt, nicht geladen) steht er als Zeile mit Text da. */
+  .persoenlicher-zugang main:has(> #essen-neu > .seitenkopf) > .essen-neu-kopf:not(:has(> #essen-neu-hinweis:not([hidden]))) { display: contents; }
+  .persoenlicher-zugang main:has(> #essen-neu > .seitenkopf) #essen-zurueck {
+    position: absolute; top: calc((var(--handy-kopf-hoehe) - 1px - var(--touch)) / 2); left: 0; display: grid; place-items: center;
+    width: var(--touch); min-height: var(--touch); margin: 0; padding: 0; border: 0; background: none; color: var(--plum);
+  }
+  .persoenlicher-zugang main:has(> #essen-neu > .seitenkopf) #essen-zurueck > .pfeil { font-size: 1.5rem; line-height: 1; }
+  .persoenlicher-zugang main:has(> #essen-neu > .seitenkopf) #essen-zurueck > .ziel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .persoenlicher-zugang main:has(#essen-zurueck) .seitenkopf { padding-inline-start: calc(var(--touch) - var(--space-3)); }
+}
 /* Am Küchentablet bleiben sie auch bei schmaler Anzeige in der Mitte und reagieren nicht auf das Ziehen (der Kopf nimmt keinen Finger an, nur sein Kreuz). */
 @media (max-width: 40rem) {
   .geraetezugang .bestellung dialog { width: min(36rem, calc(100vw - 2 * var(--space-4))); max-height: calc(100dvh - 2 * var(--space-4)); margin: auto; border-width: 1px; border-radius: var(--radius-m); padding-bottom: var(--space-4); translate: none; }

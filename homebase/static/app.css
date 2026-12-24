@@ -332,6 +332,8 @@ input.datum-wahl { width: auto; background: var(--sheet); }
 .handy-nav { display: none; }
 @media (max-width: 759px) {
   .persoenlicher-zugang {
+    --handy-kopf-hoehe: 52px;
+    --handy-titel: 1.125rem;
     --handy-nav-hoehe: calc(56px + env(safe-area-inset-bottom, 0px));
     --handy-leisten-hoehe: calc(52px + var(--handy-markier-platz, 0px));
   }
@@ -349,7 +351,7 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   }
   .handy-nav {
     position: fixed; z-index: 15; inset: auto 0 0;
-    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-1);
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-1);
     min-height: var(--handy-nav-hoehe); padding: var(--space-1) var(--space-2) calc(var(--space-1) + env(safe-area-inset-bottom, 0px));
     background: var(--sheet); border-top: 1px solid var(--edge);
   }
@@ -358,20 +360,22 @@ input.datum-wahl { width: auto; background: var(--sheet); }
     border-radius: var(--radius-s); color: var(--ink); text-align: center; text-decoration: none; font-size: 0.75rem;
   }
   .handy-nav a[aria-current="page"], .handy-nav a:hover { background: var(--lilac); color: var(--plum); }
+  /* Kopfzeile: in jedem Bereich dieselbe flache Zeile, links Titel oder Datum, rechts die Knöpfe (Entscheidung des Nutzers vom 24.12.2026).
+     Die der neuen Essen-Ansicht steht in essen-neu.css. */
   .handy-kopf {
-    position: relative; display: flex; align-items: center; justify-content: space-between;
-    gap: var(--space-1); min-height: 52px;
+    position: relative; display: flex; align-items: center; gap: var(--space-1); min-height: var(--handy-kopf-hoehe);
+    margin-bottom: var(--space-2); border-bottom: 1px solid var(--edge);
   }
-  .handy-datumkopf { margin-bottom: var(--space-2); border-bottom: 1px solid var(--edge); touch-action: manipulation; }
+  .handy-datumkopf { touch-action: manipulation; }
+  .handy-luecke { margin-inline-start: auto; }
   /* „Heute“ steht rechts neben Tag/Woche (bzw. neben dem Datenstand): Ein längeres oder kürzeres Datum verschiebt es nicht */
   .handy-heute {
-    flex: none; min-width: var(--touch); padding-inline: var(--space-1); margin-inline-start: auto;
+    flex: none; min-width: var(--touch); padding-inline: var(--space-1);
     color: var(--plum); font-size: var(--text-s); font-weight: 650;
   }
-  .handy-heute[aria-current="date"] { border-color: var(--plum); background: var(--lilac); }
   .handy-datumwahl {
     display: flex; align-items: center; gap: var(--space-1); min-width: 0; text-align: left;
-    font-weight: 650; font-size: 0.9375rem;
+    font-weight: 700; font-size: var(--handy-titel);
   }
   .handy-datumwahl > span { overflow-wrap: normal; }
   .handy-wochenpfeil + .handy-datumwahl > span { white-space: nowrap; }
@@ -1121,11 +1125,9 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
     border-radius: 0; background: transparent;
   }
   .persoenlicher-zugang main > .unter-reiter .umschalter-option { flex: 1 1 auto; padding-inline: var(--space-2); }
-  .persoenlicher-zugang main:has(> .unter-reiter + .handy-kopf) { padding-top: var(--space-1); }
-  .handy-seitentitel { flex: 1; margin: 0; font-size: var(--text-xl); }
-  /* Neben „Zurück“ bricht der Titel nicht mitten im Wort: passt er nicht daneben, steht er in einer eigenen Zeile */
-  .handy-kopf.profil-kopf { flex-wrap: wrap; }
-  .profil-kopf .handy-seitentitel { flex: 1 1 auto; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }  /* getrennt wird nur, wenn das Wort auch allein in der Zeile nicht passt */
+  .persoenlicher-zugang main > .handy-kopf:has(+ .unter-reiter) { margin-bottom: 0; }
+  .handy-seitentitel { flex: 1; margin: 0; font-size: var(--handy-titel); letter-spacing: normal; }
+  .profil-kopf .handy-seitentitel { min-width: 0; overflow-wrap: anywhere; }  /* getrennt wird nur, wenn das Wort neben dem Pfeil nicht passt */
   .handy-essen-aufruf {
     display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
     margin: 0 0 var(--space-2); padding: var(--space-2) var(--space-3);
@@ -1161,12 +1163,14 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
   .persoenlicher-zugang .ausnahmen > li { padding: var(--space-2) 0; border: 0; border-top: 1px solid var(--edge); border-radius: 0; background: transparent; }
   .persoenlicher-zugang .panel > h2#ausnahmen-titel { font-size: 0.9375rem; margin: var(--space-2) 0 0; }
   .persoenlicher-zugang .panel > .form-meldung:empty, .persoenlicher-zugang .panel > .ok-text:empty { display: none; }
-  .handy-kopf:has(.handy-zurueck) { gap: var(--space-2); }
+  .handy-kopf > .handy-zurueck { flex: none; justify-content: center; margin-inline-start: calc(var(--space-3) * -1); }
   /* Die Überschrift der Seite steht im Kopf; im Formular bleibt sie nur für Sprachausgabe */
   /* Profil: flache Abschnitte statt Karten, Kopf nur mit Titel */
   .persoenlicher-zugang main:has(> .profil-kopf) .panel {
     padding: var(--space-3) 0 0; border: 0; border-top: 1px solid var(--edge); border-radius: 0; background: transparent;
   }
+  .persoenlicher-zugang main:has(> .profil-kopf) .unter-reiter + .panel, .persoenlicher-zugang main:has(> .profil-kopf) .unter-reiter + * > .panel:first-child,
+  .persoenlicher-zugang main > .profil-kopf + .panel, .persoenlicher-zugang main > .profil-kopf + * > .panel:first-child { border-top: 0; }
   .persoenlicher-zugang main:has(> .profil-kopf) .panel > h2 { font-size: 0.9375rem; margin-bottom: var(--space-2); }
   .persoenlicher-zugang main:has(> .profil-kopf) .profil-raster { gap: 0; }
   .persoenlicher-zugang main:has(> .profil-kopf) .zeilen-link { border: 0; border-top: 1px solid var(--edge); border-radius: 0; background: transparent; margin-bottom: 0; padding-inline: 0; }

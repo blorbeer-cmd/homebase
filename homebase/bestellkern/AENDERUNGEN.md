@@ -176,3 +176,12 @@ Oberfläche; die Python-Module sind unverändert, an der Ansicht mit Tafel ände
 - Am Handy legt sich das aufgeklappte Filterfeld über den Inhalt, statt ihn zu verschieben. Ein Tipp daneben, Escape oder Tab über sein Ende schließt es,
   ebenso das Übernehmen im Kalender. Das gilt auch in der Ansicht mit Tafel.
 - Die App springt mit `zustand.von` und `zustand.spanne` zu einer Woche, nicht mehr mit `zustand.fensterVon`.
+
+## 1.9.0
+
+Kopfzeile am Handy (Entscheidung des Nutzers vom 24.12.2026). Nur Oberfläche; die Python-Module sind unverändert.
+
+- Bis 759 px Breite steht neben „Essen“ nur noch „Stand 06:56“ (bei einem Abruf von einem anderen Tag mit Datum) oder „Wird gelesen …“. Antippen zeigt den
+  ganzen Abrufstand unter der Kopfzeile. Fehler, Ablehnung, Abbruch und ein nur teilweise gelesener Zeitraum stehen dort immer ausgeschrieben.
+- Die Kurzform braucht `abruf.beendet` und `abruf.wochen` im Stand der App und erscheint nur, wenn der Abruf für alle Kinder (`abruf.kind` leer) alle
+  angezeigten abrufbaren Wochen gelesen hat; sonst steht der ganze Text da.

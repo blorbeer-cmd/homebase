@@ -8,7 +8,7 @@ import { grundspanne } from "./bestellung/zeitraum.js";
 
 const ABGLEICH_MS = 30 * 1000;
 const WOCHEN = 12;  // so viele Wochen kann die Liste zeigen
-const RUECKSPRUNG = { heute: "‹ Zurück zu Heute", tag: "‹ Zurück zum Tag", woche: "‹ Zurück zur Woche" };
+const RUECKSPRUNG = { heute: "Zurück zu Heute", tag: "Zurück zum Tag", woche: "Zurück zur Woche" };
 
 let homebase = null;       // Anbindung an app.js: api, Datumshilfen und Meldungen (starten)
 let anfang = null;         // Zustand der Oberfläche vor der ersten Anzeige, für einen Wechsel der Anmeldung
@@ -247,7 +247,8 @@ export async function zeigen(inhalt, { datum, kind, zurueck, vorhaben }) {
   }
   const herkunft = datum && Object.hasOwn(RUECKSPRUNG, zurueck || "") ? zurueck : null;
   $(".essen-neu-kopf").replaceChildren(...[
-    herkunft && el("a", { klasse: "nav-btn ghost", id: "essen-zurueck", href: homebase.ruecksprung(herkunft, datum) }, RUECKSPRUNG[herkunft]),
+    herkunft && el("a", { klasse: "nav-btn ghost", id: "essen-zurueck", title: RUECKSPRUNG[herkunft], href: homebase.ruecksprung(herkunft, datum) },
+      el("span", { klasse: "pfeil" }, "‹"), " ", el("span", { klasse: "ziel" }, RUECKSPRUNG[herkunft])),
     el("div", { id: "essen-neu-hinweis", role: "status", hidden: true })].filter(Boolean));
   if (!await statusLaden()) {
     if (vorige && aktuell()) { unfertig = null; pruefung = { ...vorige, gezeigt: null }; pruefungZeigen(); return; }  // die Liste steht noch: Der Hinweis folgt ihrem Stand

@@ -1,9 +1,9 @@
-# Aktueller Auftrag: Zeitraum in der Wochenliste wählen (Bestellkern 1.8.0)
+# Aktueller Auftrag: Gleiche Kopfzeile und neue Fußleiste am Handy (Bestellkern 1.9.0)
 
-**23.12.2026** · Rückmeldung des Nutzers nach dem Ausprobieren: In der Wochenliste ließen sich mehrere Wochen nur Tag für Tag wählen, und „Heute“ fehlte.
-Entscheidung: Bedienung wie vorher mit Kalender, Wochenzahl, Pfeilen, „Heute“ und Filtern, nur ohne Detailtafel. Umgesetzt ist das in der gemeinsamen
-Bestelloberfläche (LunchLoop PR #53); homebase übernimmt `kern-v1.8.0` als byte-gleiche Kopie und passt Einstiege und Prüfung nach einer Ausnahme an.
-Sichtbar ist es nur mit `HOMEBASE_ESSEN_NEU`. Kein Eingriff in den Bestellweg. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+**24.12.2026** · Rückmeldung des Nutzers: Am Handy sieht die Kopfzeile in jedem Bereich anders aus, die von „Organisieren“ ist groß. Er hat einen Entwurf
+mit Bildern freigegeben: unten Übersicht, Essen, Ausnahmen und Profil statt „Organisieren“, überall dieselbe flache Kopfzeile, „Heute“ nur, wenn etwas
+anderes zu sehen ist. Der kurze Abrufstand („Stand 06:56“) kommt aus der gemeinsamen Bestelloberfläche (LunchLoop PR #54, `kern-v1.9.0`). PC und
+Küchentablet bleiben unverändert. Kein Eingriff in den Bestellweg. Nur Simulator und erfundene Daten, kein Merge durch Claude.
 
 ## Frühere Aufträge
 

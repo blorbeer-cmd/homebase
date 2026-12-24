@@ -1,15 +1,12 @@
 /* MensaMax abrufen: Stand anzeigen, Knöpfe sperren, Abruf starten. */
 import {statusZeilenAktualisieren, vonSelbstNeuLaden, zeilenUnbekannt} from "./ansicht.js";
-import {$, isoPlus, kalendertage, montagVon} from "./grund.js";
+import {$, el, isoPlus, kalendertage, montagVon, zeit} from "./grund.js";
 import {bereichBis, fensterVon} from "./zeitraum.js";
 import {app, heuteIso, zustand} from "./zustand.js";
 
 /* Der sichtbare Abrufstand folgt dem Dienst, auch wenn ein anderes Fenster den Abruf gestartet hat (das startende Fenster schreibt ihn selbst). */
 export function abrufstandZeigen(abruf) {
-  if (!zustand.abrufLokal) {
-    const e = $("#abrufstand");
-    if (e) e.textContent = abrufstandText(abruf);
-  }
+  if (!zustand.abrufLokal) standSchreiben(abrufstandText(abruf), abrufstandKurz(abruf));
   abrufSperreAnwenden();
 }
 
@@ -18,6 +15,37 @@ export function abrufstandZeigen(abruf) {
 export function abrufstandText(abruf) {
   if (abruf && abruf.zustand === "laeuft") { zustand.abrufAbgelehnt = null; return abrufText(abruf); }
   return zustand.abrufAbgelehnt || abrufText(abruf) + (zustand.abrufTeil || "");
+}
+
+/* Kurzform für die Kopfzeile am Handy. null: Der ganze Text gehört auf den Bildschirm (Fehler, Ablehnung, Abbruch, nur ein Teil des
+   angezeigten Zeitraums oder nur ein Kind gelesen, noch nie abgerufen).
+   Ein Abruf von einem anderen Tag nennt das Datum, sonst wirkte er wie von heute. */
+export function abrufstandKurz(a) {
+  if (a && a.zustand === "laeuft") return "Wird gelesen …";
+  if (!a || a.zustand !== "fertig" || !a.beendet || zustand.abrufAbgelehnt || zustand.abrufTeil || !zeitraumGelesen(a)) return null;
+  const [datum, uhr] = zeit(a.beendet).split(", ");
+  return "Stand " + (tagIso(a.beendet) === heuteIso() ? uhr : `${datum.slice(0, 6)}, ${uhr}`);
+}
+/* Hat dieser Abruf alle angezeigten Wochen gelesen, die sich abrufen lassen? Sonst wirkte seine Uhrzeit wie der Stand für alles, was zu sehen ist (Review PR #54). */
+function zeitraumGelesen(a) {
+  if (a.kind || !Array.isArray(a.wochen) || !zustand.spanne) return false;
+  const heute = montagVon(heuteIso()), von = zustand.von || fensterVon(), grenze = zustand.status.abrufbar_bis;
+  const abrufbar = Array.from({length: zustand.spanne}, (_, w) => isoPlus(von, 7 * w)).filter((m) => m >= heute && (!grenze || m <= grenze));
+  return abrufbar.length > 0 && abrufbar.every((m) => a.wochen.includes(m));
+}
+const tagIso = (iso) => new Date(iso).toLocaleDateString("sv-SE", {timeZone: "Europe/Berlin"});
+
+/* Der ganze Text bleibt immer im Dokument (Sprachausgabe); am Handy steht er unter der Kopfzeile, wenn es keine Kurzform gibt oder sie angetippt ist. */
+function standSchreiben(text, kurz = null) {
+  const e = $("#abrufstand"), k = $("#stand-kurz");  // die Ansicht kann inzwischen gewechselt haben
+  if (e) e.textContent = text;
+  if (k) { k.textContent = kurz || ""; k.hidden = !kurz; }
+}
+
+export function standKurzKnopf(abruf) {
+  const kurz = abrufstandKurz(abruf);
+  return el("button", {klasse: "stand-kurz", type: "button", id: "stand-kurz", hidden: !kurz, "aria-expanded": "false", "aria-controls": "abrufstand",
+    title: "Abrufstand im Einzelnen", onclick: (e) => e.currentTarget.setAttribute("aria-expanded", String(e.currentTarget.getAttribute("aria-expanded") !== "true"))}, kurz || "");
 }
 
 /* Läuft ein Abruf (in diesem oder einem anderen Fenster, auch vom gekoppelten Handy), sind alle Wege zum Abruf gesperrt: der Knopf oben, „12 Wochen abrufen“
@@ -60,25 +88,24 @@ export async function abrufen(alle = false) {
   }
   // Der kurze Abruf liest nur den sichtbaren Zeitraum und braucht dort eine abrufbare Woche; der Übersichtsknopf liest das ganze Fenster und hängt nicht an der Tabellenwoche.
   const leer = wochen < 1 || (!alle && (sichtbarBis < heute || (grenze && sichtbarVon > isoPlus(grenze, 6))));
-  if (leer) { zustand.abrufLokal = false; sperren(false); zustand.abrufAbgelehnt = "Dieser Zeitraum liegt außerhalb der abrufbaren Wochen."; $("#abrufstand").textContent = zustand.abrufAbgelehnt; return; }  // nie eine Anfrage für null oder negative Wochen, nie für unsichtbare Wochen allein
+  if (leer) { zustand.abrufLokal = false; sperren(false); zustand.abrufAbgelehnt = "Dieser Zeitraum liegt außerhalb der abrufbaren Wochen."; standSchreiben(zustand.abrufAbgelehnt); return; }  // nie eine Anfrage für null oder negative Wochen, nie für unsichtbare Wochen allein
   const teil = alle && wochen < zustand.wochen;
   zustand.abrufTeil = teil ? ` (nur ${wochen} von ${zustand.wochen} angezeigten Wochen)` : "";  // bleibt nach dem Neuaufbau der Ansicht sichtbar
   const r = await app.api("POST", "abruf", {datum, wochen});
-  const zeigen = (text) => { const e = $("#abrufstand"); if (e) e.textContent = text; };  // die Ansicht kann inzwischen gewechselt haben
   if (!r.ok) {
     zustand.abrufLokal = false;  // abgelehnter Start: die Sperre richtet sich wieder nach dem Stand des Dienstes
     zustand.abrufAbgelehnt = r.daten.fehler;  // bleibt bis zum nächsten Start sichtbar, auch nach Statusabfragen
-    zeigen(r.daten.fehler); sperren(false);
+    standSchreiben(r.daten.fehler); sperren(false);
     // Ein abgelehnter Start kann den Abrufstand entwertet haben: Zeilen sofort neu lesen.
     if (!await app.statusLaden()) { zeilenUnbekannt(); return; }  // ohne gültigen Status keine alten Zeilen stehen lassen
     if ($(".ueberblick")) await statusZeilenAktualisieren();
     return;
   }
-  if (teil) zeigen(`Es werden nur ${wochen} von ${zustand.wochen} angezeigten Wochen gelesen (vergangene Wochen und Wochen weiter voraus sind bei MensaMax nicht abrufbar).`);
+  if (teil) standSchreiben(`Es werden nur ${wochen} von ${zustand.wochen} angezeigten Wochen gelesen (vergangene Wochen und Wochen weiter voraus sind bei MensaMax nicht abrufbar).`);
   zustand.abrufLokal = true;  // dieses Fenster schreibt den Abrufstand selbst, bis der Abruf endet
   const warten = async () => {
     const s = await app.api("GET", "abruf");
-    if (!(teil && s.daten.zustand === "laeuft")) zeigen(abrufText(s.daten) + (teil ? ` (nur ${wochen} von ${zustand.wochen} angezeigten Wochen)` : ""));
+    if (!(teil && s.daten.zustand === "laeuft")) standSchreiben(abrufText(s.daten) + (teil ? ` (nur ${wochen} von ${zustand.wochen} angezeigten Wochen)` : ""), abrufstandKurz(s.daten));
     if (s.daten.zustand === "laeuft") { setTimeout(warten, 1500); return; }
     zustand.abrufLokal = false;
     sperren(false);

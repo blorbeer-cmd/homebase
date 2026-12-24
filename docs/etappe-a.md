@@ -83,7 +83,7 @@ Dieser Stand enthält auch Etappe B. Planen, Bestellen mit dem Simulator, „Tag
 Termin-Menü beschreibt [`etappe-b.md`](etappe-b.md) (Abschnitt „Bedienung“).
 
 - **Navigation:** „Übersicht“ (Unter-Reiter **Tag** | **Woche**) und „Organisieren“ (**Essen**,
-  für Eltern zusätzlich Ausnahmen und Wochenrhythmus), **Profil** oben rechts.
+  für Eltern zusätzlich Ausnahmen), **Profil** oben rechts. Am Handy mit persönlichem Zugang stehen Übersicht, Essen, Ausnahmen und Profil unten.
 - Im Kopf jeder Ansicht wechseln Pfeile zum vorherigen oder nächsten Tag bzw. zur Woche; die
   Datumsauswahl springt direkt zu einem Tag oder zur Woche, die diesen Tag enthält.
 - **Datenstand:** Das kleine Uhr-Symbol oben rechts zeigt beim Überfahren, Antippen oder per

@@ -1289,7 +1289,7 @@ class FernzugangEinrichtenBrowser(unittest.TestCase):
             s.wait_for_timeout(50)
         self.assertTrue(angehalten, "Abschluss unterwegs")
         s.goto(self.cf.adresse + "#/profil/familie")
-        s.get_by_role("heading", name="Familie", exact=True).first.wait_for()
+        s.get_by_role("heading", name="Profil · Familie", exact=True).wait_for()
         s.goto(self.cf.adresse + "#/profil/quellen")
         s.get_by_label("Adresse der Seite „nicht erreichbar“").fill(
             "http://127.0.0.1:8799/?" + urllib.parse.urlencode({"code": "guter-code", "state": state}))

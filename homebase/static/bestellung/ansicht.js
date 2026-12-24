@@ -1,5 +1,5 @@
 /* Die Bestellansicht aufbauen und mit dem Stand des Dienstes abgleichen. */
-import {abrufen, abrufstandText, abrufstandZeigen} from "./abruf.js";
+import {abrufen, abrufstandText, abrufstandZeigen, standKurzKnopf} from "./abruf.js";
 import {auswahlPruefen} from "./auswahl.js";
 import {abschluesseZeigen} from "./ergebnis.js";
 import {fokusMerken, fokusZurueck} from "./fenster.js";
@@ -47,6 +47,7 @@ export async function ansicht(ziel) {
   const kopf = el("div", {klasse: "seitenkopf"},
     el("h1", {}, "Essen"),
     el("div", {klasse: "seitenkopf-rechts"},
+      standKurzKnopf(zustand.status && zustand.status.abruf),
       el("span", {id: "abrufstand", klasse: "muted small", role: "status"}, abrufstandText(zustand.status && zustand.status.abruf)),
       el("button", {klasse: "knopf symbolknopf", type: "button", id: "abrufen", "aria-label": "MensaMax für den angezeigten Zeitraum abrufen", title: "Jetzt bei MensaMax nachsehen (angezeigter Zeitraum)", onclick: () => abrufen()}, symbol("abrufen"))));
   if (!u.kinder.length) {
