@@ -354,6 +354,26 @@ class OberflaecheEssenNeu(EssenNeu):
                 seite.wait_for_function("(ziel) => document.getElementById('inhalt').dataset.route === ziel", arg=ziel)
                 seite.wait_for_function("(oben) => Math.abs(window.scrollY - oben) <= 2", arg=oben)
 
+    def test_noch_nicht_abgerufen_steht_am_handy_in_der_kopfzeile(self):
+        # Rückmeldung des Nutzers vom 24.12.2026: Der kurze Text stand als eigene Zeile unter „Essen“. Lange Texte (Fehler) bleiben darunter.
+        lage = """() => { const r = (e) => document.querySelector(e).getBoundingClientRect(), [k, h, s, a] = [".seitenkopf", ".seitenkopf h1", "#abrufstand", "#abrufen"].map((e) => r(`#essen-neu ${e}`));
+          const titel = document.createRange(); titel.selectNodeContents(document.querySelector("#essen-neu .seitenkopf h1"));
+          return { einzeilig: k.height <= h.height + 1.5 && titel.getClientRects().length === 1, daneben: s.left >= h.left && s.right <= a.left && s.top >= h.top && s.bottom <= h.bottom, darunter: s.top >= h.bottom,
+            passt: document.documentElement.scrollWidth <= innerWidth }; }"""
+        melden = """async (abruf) => { const { abrufstandZeigen } = await import("/bestellung/abruf.js"); abrufstandZeigen(abruf); }"""
+        for breite in (320, 390):
+            for ziel in ("#/organisieren/essen", f"#/organisieren/essen/{DONNERSTAG}?zurueck=tag&kind=anna"):
+                with self.subTest(breite=breite, ziel=ziel):
+                    seite = self.seite((breite, 800), person="mama")
+                    ansicht_oeffnen(seite, ziel)
+                    seite.locator("#abrufstand").get_by_text("Noch nicht abgerufen.").wait_for()
+                    in_der_zeile = {"einzeilig": True, "daneben": True, "darunter": False, "passt": True}
+                    self.assertEqual(seite.evaluate(lage), in_der_zeile)
+                    seite.evaluate(melden, {"zustand": "fehler", "text": "MensaMax ist gerade nicht erreichbar. Bitte später noch einmal versuchen."})
+                    self.assertEqual(seite.evaluate(lage), {"einzeilig": False, "daneben": False, "darunter": True, "passt": True})
+                    seite.evaluate(melden, None)
+                    self.assertEqual(seite.evaluate(lage), in_der_zeile)
+
     def test_nach_krank_wird_die_abbestellung_nur_vorbereitet(self):
         self.anbieter.bestellt = {("anna", MONTAG), ("anna", DIENSTAG), ("ben", MONTAG)}
         self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
