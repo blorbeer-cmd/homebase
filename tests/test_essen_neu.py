@@ -1085,7 +1085,7 @@ class OberflaecheEssenNeu(EssenNeu):
                 seite.wait_for_function("""() => { const [a, b] = ['#ergebnis-hinweis', '#essen-neu-hinweis'].map((w) => document.querySelector(w).getBoundingClientRect());
                     return a.top >= 0 && b.top >= a.bottom - 1; }""")
                 if groesse[1] >= 600:
-                    seite.evaluate("() => window.scrollBy(0, 200)")
+                    seite.evaluate("() => window.scrollBy(0, 400)")
                     seite.wait_for_function("""() => { const [a, b] = ['#ergebnis-hinweis', '#essen-neu-hinweis'].map((w) => document.querySelector(w).getBoundingClientRect());
                         return Math.round(a.top) === 0 && Math.abs(b.top - a.bottom) <= 1; }""")
                     seite.locator("#ergebnis-hinweis").get_by_role("button", name="Ansehen").click()
