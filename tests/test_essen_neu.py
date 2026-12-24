@@ -1346,6 +1346,30 @@ class OberflaecheEssenNeu(EssenNeu):
                 seite.set_viewport_size({"width": 900, "height": 800})
                 seite.get_by_role("navigation", name="Organisieren").wait_for()
 
+    def test_kopfzeile_am_handy_steht_ohne_abruf_und_mit_ruecksprung_gleich(self):
+        # Review PR #78: Ohne Abruf in der App war die Zeile höher und der Titel sprang, der Rücksprung und Hinweise schoben sie nach unten.
+        titel = """() => { const mitte = (e) => { const r = document.querySelector(e).getBoundingClientRect(); return Math.round(r.top + r.height / 2); };
+          return [Math.round(document.querySelector("#essen-neu .seitenkopf").getBoundingClientRect().top), mitte("#essen-neu .seitenkopf h1"), mitte("#abrufen")]; }"""
+        for breite in (320, 390):
+            for ziel in ("#/organisieren/essen", f"#/organisieren/essen/{DONNERSTAG}?zurueck=tag&kind=anna"):
+                with self.subTest(breite=breite, ziel=ziel):
+                    seite = self.seite((breite, 800), person="mama")
+                    ansicht_oeffnen(seite, ziel)
+                    seite.locator("#abrufstand").get_by_text("Noch nicht abgerufen.").wait_for()
+                    seite.evaluate("window.scrollTo(0, 0)")
+                    self.assertEqual(seite.evaluate(titel), [0, 26, 26])
+                    seite.evaluate("""() => { const h = document.querySelector("#essen-neu-hinweis"); h.textContent = "Hinweis"; h.hidden = false; }""")
+                    self.assertEqual(seite.evaluate(titel), [0, 26, 26])
+                    self.assertGreaterEqual(seite.locator("#essen-neu-hinweis").bounding_box()["y"], 52)
+                    self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                    if "zurueck" in ziel:
+                        pfeil = seite.get_by_role("link", name="‹ Zurück zum Tag")
+                        lage, h1 = pfeil.bounding_box(), seite.locator("#essen-neu h1").bounding_box()
+                        self.assertGreaterEqual(min(lage["width"], lage["height"]), 44)
+                        self.assertLessEqual(lage["x"] + lage["width"], h1["x"])
+                        pfeil.click()
+                        seite.wait_for_function("(ziel) => document.getElementById('inhalt').dataset.route === ziel", arg=f"#/tag/{DONNERSTAG}")
+
     def test_gemeinsames_datum_fuehrt_zur_gewaehlten_woche(self):
         # Review PR #74: Tag öffnen, dann „Essen“ in der Fußleiste: Die Liste begann oben, die Woche des Datums lag weit darunter.
         # Seit Kern 1.8.0 zeigt die Liste vier Wochen; eine spätere Woche steht dann oben.
