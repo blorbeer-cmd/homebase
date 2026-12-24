@@ -11,7 +11,7 @@ android {
     defaultConfig {
         // Eigener Paketname nur für den Versuch: Der spätere Name darf vor der Registrierung bei Google nie auf ein Gerät.
         applicationId = "versuch.homebase.anmeldung"
-        minSdk = 28
+        minSdk = 29
         targetSdk = 36
         versionCode = 1
         versionName = "versuch-1"
