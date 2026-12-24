@@ -63,6 +63,9 @@ def ansicht_oeffnen(seite, ziel: str) -> None:
     seite.locator(f'#inhalt[data-route="{ziel}"]').wait_for(state="attached")
 
 
+HANDY_TIPP = 36  # Berührungsfläche am Handy mit persönlichem Zugang, sonst 44 (DESIGN.md, „Stufe 2“)
+
+
 def beruehrhoehe(seite, ort):
     """Höhe der Fläche, die ein Tipp auf das Element trifft (sichtbare Höhe plus unsichtbare Verlängerung).
 

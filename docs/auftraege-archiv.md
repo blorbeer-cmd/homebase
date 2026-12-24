@@ -2,6 +2,13 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Gleiche Kopfzeile und neue Fußleiste am Handy (Bestellkern 1.9.0), erledigt (PR #78)
+
+**24.12.2026** · Rückmeldung des Nutzers: Am Handy sieht die Kopfzeile in jedem Bereich anders aus, die von „Organisieren“ ist groß. Er hat einen Entwurf
+mit Bildern freigegeben: unten Übersicht, Essen, Ausnahmen und Profil statt „Organisieren“, überall dieselbe flache Kopfzeile, „Heute“ nur, wenn etwas
+anderes zu sehen ist. Der kurze Abrufstand („Stand 06:56“) kommt aus der gemeinsamen Bestelloberfläche (LunchLoop PR #54, `kern-v1.9.0`). PC und
+Küchentablet bleiben unverändert. Kein Eingriff in den Bestellweg. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+
 ## Zeitraum in der Wochenliste wählen (Bestellkern 1.8.0), erledigt (PR #77)
 
 **23.12.2026** · Rückmeldung des Nutzers nach dem Ausprobieren: In der Wochenliste ließen sich mehrere Wochen nur Tag für Tag wählen, und „Heute“ fehlte.

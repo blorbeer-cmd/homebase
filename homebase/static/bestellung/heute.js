@@ -10,16 +10,18 @@ export function heuteKnopf() {
   return el("button", {klasse: "knopf heute-sprung", type: "button", id: "heute-sprung", title: "Zur aktuellen Woche", hidden: true, onclick: zuHeute}, symbol("runter"), "Heute");
 }
 
-/* Zu sehen ist die Woche, wenn über der Aktionsleiste mindestens eine Fingerbreite von ihr frei liegt. Der Pfeil zeigt, wo sie sonst liegt: nach oben
+/* Zu sehen ist die Woche, wenn zwischen der oben stehenden Zeitraumzeile (Handy) und der Aktionsleiste mindestens eine Fingerbreite von ihr frei liegt. Der Pfeil zeigt, wo sie sonst liegt: nach oben
    (früher) oder nach unten (später). */
 const FREI = 44;
 export function heutePruefen() {
   const knopf = $("#heute-sprung");
   if (!knopf || !dargestellt(knopf.closest(".auswahlleiste"))) return;
   const block = heuteBlock()?.getBoundingClientRect();  // ohne Block: geblättert oder gesprungen, die Woche steht nicht in der Liste
+  const zeile = document.querySelector(".wochenansicht > .woche.karte");
+  const oben = zeile && getComputedStyle(zeile).position === "sticky" ? Math.max(0, parseFloat(getComputedStyle(zeile).top)) + zeile.offsetHeight : 0;
   const unten = Math.min(innerHeight, knopf.closest(".auswahlleiste").getBoundingClientRect().top);
-  knopf.hidden = !!block && block.bottom >= FREI && block.top <= unten - FREI;
-  knopf.classList.toggle("nach-oben", block ? block.bottom < FREI : zustand.von > heuteIso());
+  knopf.hidden = !!block && block.bottom >= oben + FREI && block.top <= unten - FREI;
+  knopf.classList.toggle("nach-oben", block ? block.bottom < oben + FREI : zustand.von > heuteIso());
 }
 
 /* Nach jedem Aufbau der Liste: Auch aufgeklappte Wochen und eine höhere Leiste verschieben, was zu sehen ist. Gescrollt und in der Größe geändert: index.js. */

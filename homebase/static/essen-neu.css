@@ -5,8 +5,9 @@
 .bestellung .kuerzel { cursor: inherit; }
 .bestellung .kuerzel.klein { min-height: 0; padding: 0; }
 .bestellung .mit-zeichen.haken { min-height: 0; }
+.bestellung .zeitraum { margin-top: 0; }
 /* Handy: Die Aktionsleiste der Bestelloberfläche schwebt über der Navigation von homebase. Das Küchentablet hat unten keine. */
-.bestellung { --leiste-unten: 0px; }
+.bestellung { --leiste-unten: 0px; --leiste-oben: var(--ergebnis-hoehe, 0px); }  /* oben haftet der Hinweis auf einen fertigen Auftrag */
 @media (max-width: 759px) { .persoenlicher-zugang .bestellung { --leiste-unten: var(--handy-nav-hoehe); } }
 
 .essen-neu-kopf { display: grid; justify-items: start; gap: var(--space-3); }
@@ -17,6 +18,7 @@
    kein Platz für die Liste. */
 @media (min-height: 600px) {
   .essen-neu-kopf:has(> .haftet) { position: sticky; top: var(--ergebnis-hoehe, 0px); z-index: 11; }
+  .essen-neu-kopf:has(> .haftet) ~ .bestellung { --leiste-oben: calc(var(--ergebnis-hoehe, 0px) + var(--pruef-hoehe, 0px)); }
   #essen-neu-hinweis.haftet { max-height: 45dvh; overflow-y: auto; }
 }
 #essen-neu-lesen { margin-bottom: var(--space-3); }
