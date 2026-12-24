@@ -157,8 +157,8 @@ Ausnahme-Formular weist oben darauf hin, Uhrzeit und Person mit dem Termin abzug
 - Wird eine Person per Ausnahme ausdrücklich eingetragen, gilt das als abgesprochen. Die Vorschau
   nennt dann die betroffene Arbeitszeit („Abwesenheit mit der Arbeit klären“).
 - Ist an einem Tag, an dem das Kind nicht in der Kita ist, Essen bestellt, nennt die Vorschau
-  das mit der Abbestellfrist. Abbestellen geht unter Organisieren → Essen; in Etappe B nur als
-  Simulation, echte Bestellungen bitte direkt in MensaMax abbestellen.
+  das mit der Abbestellfrist. Von selbst wird nichts abbestellt. Abbestellen geht über das Essenskürzel und
+  „Tag bearbeiten“, mit echten Daten auch unter Organisieren → Essen; mit Beispieldaten nur als Simulation.
 
 ## Datensteckbrief: Planungsdaten
 

@@ -226,6 +226,19 @@ class OberflaecheA6(unittest.TestCase):
                     seite.get_by_role("link", name="Zur Übersicht").click()
                     seite.locator("main[data-route='#/tag/2026-12-02']").wait_for()
 
+    def test_essen_mit_beispieldaten_wechselt_mit_der_breite_die_navigation(self):
+        seite = self.persoenliche_handyseite(breite=390, hoehe=800)
+        ansicht_oeffnen(seite, "#/organisieren/essen/2026-12-02")
+        reiter = seite.locator("#inhalt a[href^='#/organisieren/ausnahmen']")
+        unten = seite.locator("#handy-nav a[data-nav=ausnahmen]")
+        self.assertEqual((reiter.count(), unten.is_visible()), (0, True))
+        seite.set_viewport_size({"width": 1200, "height": 900})
+        reiter.first.wait_for()
+        self.assertFalse(unten.is_visible())
+        seite.set_viewport_size({"width": 390, "height": 800})
+        self.warte_bis(seite, lambda: reiter.count() == 0, "am Handy ohne Reiter")
+        self.assertTrue(unten.is_visible())
+
     def test_fruehere_adresse_der_zeitraumseite_oeffnet_essen(self):
         seite = self.persoenliche_handyseite()
         ansicht_oeffnen(seite, "#/organisieren/essen/zeitraum/2026-12-16")

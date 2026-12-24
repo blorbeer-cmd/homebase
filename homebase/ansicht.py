@@ -580,8 +580,7 @@ def vorschau(vorher: dict, nachher: dict, tage: list[date], jetzt: datetime, ein
             kita_entfaellt = ka["kita"] and not kb["kita"]
             if (ea["status"], ea["hinweis_art"]) != (eb["status"], eb["hinweis_art"]) or (kita_entfaellt and eb["status"] == regeln.BESTELLT):
                 if eb["status"] == regeln.BESTELLT and not kb["kita"]:
-                    zeilen.append(f"{name}: Mittagessen ist bestellt. Bitte abbestellen (unter Essen; "
-                                  f"in Etappe B nur als Simulation, sonst direkt in MensaMax). "
+                    zeilen.append(f"{name}: Mittagessen ist bestellt. Bitte abbestellen, das geschieht nicht von selbst. "
                                   f"{_frist_text(tag_, 'abbestellen', jetzt, einst)}")
                 else:
                     zeile = f"{name}: Mittagessen – {eb['text']}{(' · ' + eb['hinweis']) if eb['hinweis'] else ''}"

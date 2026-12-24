@@ -110,8 +110,8 @@ die App nur auf dem PC erreichbar ist, geht das am PC-Browser in schmaler Fenste
 4. Ein Essenskürzel antippen. Frage: „Was bedeutet das Zeichen?“ Erwartet: Status und Gericht
    werden erklärt.
 5. Abmelden, als **Eltern** anmelden, Donnerstag öffnen. Frage: „Warum ist die Abholung offen?“
-   Erwartet: Grund des Termins ist sichtbar. Unter „Organisieren → Essen“ stehen Guthaben und die
-   Vorschau für das fehlende Essen (Bestellen geht nur an den Simulator).
+   Erwartet: Grund des Termins ist sichtbar. Unter „Tag bearbeiten“ zeigt „Bestellen“ für das
+   fehlende Essen zuerst eine Vorschau mit Preis (gesendet wird nur an den Simulator).
 
 Notiert im PR je Elternteil: gefunden ja/nein, benötigte Zeit, wo gezögert wurde.
 

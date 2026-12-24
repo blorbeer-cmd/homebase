@@ -99,8 +99,8 @@ Aufgabenplanung ──► python -m homebase.abruf google|mensamax ──► hom
     Abruf (Webansicht, geplante Aufgabe oder Kommandozeile), erscheint sofort eine Meldung statt einer
     Wartezeit; höchstens ein Abruf je Minute.
   - **„MensaMax abrufen“** mit Auswahl **Zeitraum** (1, 2, 4 oder 9 Wochen = alles Abrufbare) ab der
-    laufenden Woche; unter Organisieren → Essen ab der angezeigten Woche (die Auswahl bietet dort nur
-    Zeiträume an, die noch ins Abrufbare passen). Der Abruf dauert (Browser, Sekunden bis eine Minute
+    laufenden Woche; unter Organisieren → Essen liest das Aktualisieren-Symbol oben den dort angezeigten
+    Zeitraum. Der Abruf dauert (Browser, Sekunden bis eine Minute
     je Woche) und läuft deshalb **im Hintergrund**: Der Server antwortet sofort („läuft“), die
     Webansicht fragt den Stand alle 1,5 Sekunden ab und zeigt den Fortschritt als Text („Kind 1 von 2,
     Woche 3 von 4 …“). **Abbrechen** beendet den Lauf nach der gerade gelesenen Woche; nicht gelesene
@@ -420,8 +420,8 @@ gleichzeitig verhindert homebase. Ein Abruf mit Fehler endet mit einem Rückgabe
    Familienbildschirm anmelden (Serie als „privat“): „Privater Termin entfällt“, kein Titel. Erscheint
    nichts oder steht „Entfällt: Termin“, hat Google Felder anders geliefert: Ergebnis melden,
    keine Daten oder Titel aus dem echten Kalender weitergeben.
-7. In „Organisieren → Essen“ eine spätere Woche wählen und „MensaMax abrufen“ drücken: Der Knopf zeigt
-   „Wird abgerufen …“, danach das Ergebnis als Text. Zeigt MensaMax für die Woche (noch) keinen
+7. In „Organisieren → Essen“ eine spätere Woche wählen und oben auf das Aktualisieren-Symbol tippen: Dort steht
+   „Wird gelesen …“ (am PC „MensaMax wird gelesen …“), danach das Ergebnis. Zeigt MensaMax für die Woche (noch) keinen
    Speiseplan, steht „Stand unbekannt“, nicht „nicht bestellt“. Danach in MensaMax einen Tag buchen und
    erneut abrufen: Der Tag zeigt „bestellt“.
    Dann über das **Datenstand-Symbol** „MensaMax abrufen“ mit Zeitraum „2 Wochen“ starten: Der Fortschritt

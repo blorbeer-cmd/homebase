@@ -5187,6 +5187,8 @@ handyBreite.addEventListener("change", () => {
     zeichnen(zuletzt.route, zuletzt.daten, zustand.offlineAnzeige);
   } else if (persoenlicheAnsicht() && route.ansicht === "planen" && route.bereich === "ausnahmen") {
     zeichnePlanen(route.vorgabe, route.bereich);  // Handy: Liste und Formular getrennt, PC: beides zusammen
+  } else if (persoenlicheAnsicht() && route.ansicht === "essen" && !essenNeuAktiv()) {
+    essenBeispielZeichnen();  // Reiter nur auf dem PC, am Handy führt die untere Navigation zu „Ausnahmen“
   }
 });
 
