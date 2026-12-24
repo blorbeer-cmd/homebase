@@ -213,7 +213,7 @@ class OberflaecheA6(unittest.TestCase):
         for schema in ("light", "dark"):
             with self.subTest(schema=schema):
                 seite = self.persoenliche_handyseite(schema=schema)
-                seite.locator("#handy-nav").get_by_role("link", name="Organisieren").tap()
+                seite.locator("#handy-nav").get_by_role("link", name="Essen").tap()
                 liste = seite.get_by_role("list", name="Mittagessen der Woche")
                 liste.wait_for()
                 datumswahl = seite.locator(".handy-datumwahl")
@@ -340,7 +340,7 @@ class OberflaecheA6(unittest.TestCase):
 
     def test_essen_am_handy_zeigt_status_je_kind_und_kehrt_zur_woche_zurueck(self):
         seite = self.persoenliche_handyseite()
-        seite.locator("#handy-nav").get_by_role("link", name="Organisieren").tap()
+        seite.locator("#handy-nav").get_by_role("link", name="Essen").tap()
         liste = seite.get_by_role("list", name="Mittagessen der Woche")
         liste.wait_for()
         # Jede Zeile nennt Status und Hinweis je Kind; ein Hinweis eines Kindes ersetzt nie den Status des anderen.
@@ -365,7 +365,7 @@ class OberflaecheA6(unittest.TestCase):
         seite.reload()
         seite.get_by_role("group", name="Zeitraum", exact=True).wait_for()
         self.assertEqual(seite.locator("#handy-nav a[data-nav=uebersicht]").get_attribute("href"), "#/tag/2026-12-16")
-        self.assertEqual(seite.locator("#handy-nav a[data-nav=organisieren]").get_attribute("href"), "#/organisieren/essen/2026-12-16")
+        self.assertEqual(seite.locator("#handy-nav a[data-nav=essen]").get_attribute("href"), "#/organisieren/essen/2026-12-16")
         seite.get_by_role("link", name="Essen", exact=True).last.click()
         seite.get_by_role("list", name="Mittagessen der Woche").wait_for()
         self.assertIn("14.12.", seite.locator(".handy-datumwahl").inner_text())
@@ -609,7 +609,7 @@ class OberflaecheA6(unittest.TestCase):
     def test_viele_kinder_verdecken_die_tageszeile_nicht(self):
         # Gesamtreview PR #9: Bis zu sechs Kinder bei 320 px; Kürzel und Text dürfen sich nicht überlagern.
         seite = self.persoenliche_handyseite()
-        seite.locator("#handy-nav").get_by_role("link", name="Organisieren").tap()
+        seite.locator("#handy-nav").get_by_role("link", name="Essen").tap()
         liste = seite.get_by_role("list", name="Mittagessen der Woche")
         liste.wait_for()
         seite.evaluate("""() => { for (const reihe of document.querySelectorAll('.handy-woche .kuerzel-reihe')) {
@@ -626,26 +626,32 @@ class OberflaecheA6(unittest.TestCase):
 
     def test_heute_steht_rechts_und_springt_beim_blaettern_nicht(self):
         # Wunsch des Nutzers vom 07.12.2026: Das Datum behält seine natürliche Breite; „Heute“ steht rechts neben Tag/Woche
-        # und bleibt beim Blättern und beim Wechsel Tag/Woche an seinem Platz.
+        # und bleibt beim Blättern und beim Wechsel Tag/Woche an seinem Platz. Seit 24.12.2026 fehlt es, wenn heute schon zu sehen ist.
         for breite in (320, 375, 412):
             with self.subTest(breite=breite):
                 seite = self.persoenliche_handyseite(breite=breite, hoehe=800)
                 datum = seite.locator(".handy-datumwahl")
-                lagen, breiten = set(), set()
+                lagen, breiten, umschalter_lagen = set(), set(), set()
                 for ziel, text in (("#/tag/2026-12-01", "Di., 1. Dez."), ("#/tag/2026-09-30", "Mi., 30. Sept."),
                                    ("#/woche/2026-11-30", "30.11. – 6.12."), ("#/woche/2026-12-28", "28.12. – 3.1.")):
                     seite.evaluate("(z) => { location.hash = z; }", ziel)
                     self.warte_bis(seite, lambda t=text: datum.inner_text().strip() == t, f"{ziel} im Kopf")
                     # Die Wochenpfeile blendet ein ResizeObserver erst im nächsten Frame aus: Lage erst danach messen.
                     seite.evaluate("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
-                    heute = seite.locator(".handy-datumkopf").get_by_role("button", name="Heute", exact=True).bounding_box()
+                    knopf = seite.locator(".handy-datumkopf").get_by_role("button", name="Heute", exact=True)
                     umschalter = seite.locator(".handy-umschalter").bounding_box()
+                    umschalter_lagen.add(round(umschalter["x"]))
+                    if ziel == "#/woche/2026-11-30":  # die laufende Woche; Tag heute: test_am_handy_zu_heute_springen
+                        self.assertEqual(knopf.count(), 0, ziel)
+                        continue
+                    heute = knopf.bounding_box()
                     lagen.add(round(heute["x"]))
                     breiten.add(round(datum.bounding_box()["width"]))
                     self.assertLessEqual(heute["x"] + heute["width"], umschalter["x"] + 1, ziel)  # direkt links neben Tag/Woche
                     self.assertLessEqual(umschalter["x"] - (heute["x"] + heute["width"]), 12, ziel)
                     self.assertTrue(datum.evaluate("b => b.scrollWidth <= b.clientWidth + 1"), ziel)
                 self.assertEqual(len(lagen), 1, lagen)
+                self.assertEqual(len(umschalter_lagen), 1, umschalter_lagen)
                 if breite >= 375:
                     self.assertGreater(len(breiten), 1, "Das Datum behält seine natürliche Breite")
 
@@ -2155,7 +2161,7 @@ class OberflaecheA6(unittest.TestCase):
             route.fulfill(response=antwort, json=daten_json)
 
         seite.route("**/api/woche*", zweiter_stand_aelter)
-        seite.locator("#handy-nav").get_by_role("link", name="Organisieren").tap()
+        seite.locator("#handy-nav").get_by_role("link", name="Essen").tap()
         zeile = seite.locator(".handy-zeile").filter(has_text="Guthaben")
         zeile.wait_for()
         # Unterschiedliche Abrufzeiten: jedes Guthaben nennt seinen eigenen Stand (Codex-Review PR #6).
@@ -2322,7 +2328,57 @@ class OberflaecheA6(unittest.TestCase):
                 self.assertGreaterEqual(beruehrhoehe(seite, knopf), 44)
                 knopf.tap()
                 seite.locator(f"main[data-route='{heute}']").wait_for()
-                self.assertEqual(knopf.get_attribute("aria-current"), "date")
+                self.assertEqual(knopf.count(), 0)  # am Ziel gibt es nichts mehr zu springen
+                seite.wait_for_function("() => document.activeElement?.matches('.handy-datumwahl')")  # der Fokus bleibt im Kopf
+
+    def test_kopfzeile_und_fussleiste_am_handy_sind_ueberall_gleich(self):
+        # Entscheidung des Nutzers vom 24.12.2026: vier Bereiche unten, überall dieselbe flache Kopfzeile ohne Reiter darüber.
+        bereiche = (("#/heute", "Übersicht", "Mo., 30. Nov.", 0), ("#/tag/2026-12-02", "Übersicht", "Mi., 2. Dez.", 0),
+                    ("#/woche/2026-11-30", "Übersicht", "30.11. – 6.12.", 0), ("#/organisieren/essen", "Essen", "30.11. – 6.12.", 0),
+                    ("#/organisieren/essen/zeitraum", "Essen", "Zeitraum", 0), ("#/organisieren/ausnahmen", "Ausnahmen", "Ausnahmen", 0),
+                    ("#/profil", "Profil", "Profil", 1), ("#/profil/familie", "Profil", "Profil · Familie", 1),
+                    ("#/profil/quellen", "Profil", "Profil · Quellen", 1), ("#/profil/einstellungen", "Profil", "Profil · Einstellungen", 1),
+                    ("#/profil/einstellungen/wochenrhythmus", "Profil", "Wochenrhythmus", 0))
+        for breite in (320, 375, 759):
+            seite = self.persoenliche_handyseite(breite=breite, hoehe=800)
+            leiste = seite.locator("#handy-nav")
+            self.assertEqual(leiste.get_by_role("link").all_inner_texts(), ["Übersicht", "Essen", "Ausnahmen", "Profil"])
+            for pfad, eintrag, titel, reiter in bereiche:
+                with self.subTest(breite=breite, pfad=pfad):
+                    ansicht_oeffnen(seite, pfad)
+                    kopf = seite.locator("main > .handy-kopf")
+                    kopf.wait_for()
+                    seite.evaluate("scrollTo(0, 0)")
+                    lage = kopf.bounding_box()
+                    self.assertEqual((round(lage["y"]), round(lage["height"])), (0, 52))
+                    self.assertEqual(" ".join(kopf.locator(".handy-datumwahl, h1:not(.visually-hidden)").first.text_content().split()), titel)
+                    self.assertEqual(leiste.locator("[aria-current=page]").all_inner_texts(), [eintrag])
+                    self.assertEqual(seite.locator("main .unter-reiter").count(), reiter)
+                    if reiter:
+                        self.assertGreaterEqual(seite.locator("main .unter-reiter").bounding_box()["y"], 52)
+                    self.pruefe_ohne_ueberlauf(seite, f"{pfad} bei {breite} px")
+            seite.get_by_role("link", name="Zurück zu Einstellungen").click()
+            seite.get_by_role("heading", name="Profil · Einstellungen", exact=True).wait_for()
+
+    def test_fussleiste_oeffnet_essen_und_ausnahmen_beim_gewaehlten_tag(self):
+        seite = self.persoenliche_handyseite(breite=375, hoehe=800)
+        ansicht_oeffnen(seite, "#/tag/2026-12-09")
+        leiste = seite.locator("#handy-nav")
+        leiste.get_by_role("link", name="Ausnahmen").tap()
+        seite.locator("#a-datum").wait_for(state="attached")
+        self.assertEqual(seite.locator("#a-datum").input_value(), "2026-12-09")
+        leiste.get_by_role("link", name="Essen").tap()
+        self.warte_bis(seite, lambda: "7.12." in seite.locator(".handy-datumwahl").inner_text(), "Essen der Woche vom 7.12.")
+        leiste.get_by_role("link", name="Übersicht").tap()
+        seite.locator("main[data-route='#/tag/2026-12-09']").wait_for()
+
+    def test_breiter_als_das_handy_bleiben_organisieren_und_seine_reiter(self):
+        seite = self.persoenliche_handyseite(breite=760, hoehe=900)
+        self.assertFalse(seite.locator("#handy-nav").is_visible())
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        self.assertEqual(seite.locator("header [data-nav=organisieren]").get_attribute("aria-current"), "page")
+        self.assertEqual(seite.get_by_role("navigation", name="Organisieren").get_by_role("link").all_inner_texts(), ["Essen", "Ausnahmen"])
+        self.assertEqual(seite.locator(".handy-kopf").count(), 0)
 
     def test_am_handy_ohne_persoenlichen_zugang_wischt_man_tag_und_woche(self):
         seite = self.persoenliche_handyseite()
@@ -2695,7 +2751,7 @@ class OberflaecheA6(unittest.TestCase):
         seite.reload()  # das gemeinsame Datum kommt dann nur noch aus der Adresse
         seite.locator("#a-art").wait_for()
         self.assertEqual(seite.locator("#a-datum").input_value(), "2026-12-03")
-        self.assertEqual(seite.locator("header a[data-nav=organisieren], #handy-nav a[data-nav=organisieren]").first.get_attribute("href"),
+        self.assertEqual(seite.locator("header a[data-nav=organisieren], #handy-nav a[data-nav=essen]").first.get_attribute("href"),
                          "#/organisieren/essen/2026-12-03")
 
     def test_vorausgefuellte_ausnahme_setzt_das_gemeinsame_datum(self):

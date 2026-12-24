@@ -1321,14 +1321,39 @@ class OberflaecheEssenNeu(EssenNeu):
                 elif vorher:
                     self.assertLessEqual(seite.evaluate(lage, "#essen-neu-hinweis")[1], groesse[1])
 
+    def test_kopfzeile_am_handy_ist_flach_und_nennt_den_abrufstand_kurz(self):
+        # Entscheidung des Nutzers vom 24.12.2026: am Handy überall dieselbe Kopfzeile; Essen und Ausnahmen stehen in der Fußleiste.
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        for breite in (320, 390):
+            with self.subTest(breite=breite):
+                seite = self.seite((breite, 800), person="mama")
+                ansicht_oeffnen(seite, "#/organisieren/essen")
+                kopf = seite.locator("#essen-neu .seitenkopf")
+                kopf.wait_for()
+                seite.evaluate("""async () => { const { abrufstandZeigen } = await import("/bestellung/abruf.js"), { heuteIso } = await import("/bestellung/zustand.js"), heute = heuteIso();
+                  abrufstandZeigen({ zustand: "fertig", beendet: `${heute}T06:56:00+01:00`, text: "Alles gelesen.",
+                    wochen: [...document.querySelectorAll("[data-montag]")].map((b) => b.dataset.montag) }); }""")
+                stand = seite.locator("#stand-kurz")
+                self.assertRegex(stand.inner_text(), r"^Stand 06:56$")
+                lage = kopf.bounding_box()
+                self.assertEqual((round(lage["y"]), round(lage["height"])), (0, 52))
+                self.assertFalse(seite.get_by_role("navigation", name="Organisieren").is_visible())
+                self.assertEqual(seite.locator("#handy-nav [aria-current=page]").all_inner_texts(), ["Essen"])
+                stand.click()
+                self.assertIn("Alles gelesen.", kopf.inner_text())
+                self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                # Breiter als das Handy sind die Reiter ohne Neuladen wieder da.
+                seite.set_viewport_size({"width": 900, "height": 800})
+                seite.get_by_role("navigation", name="Organisieren").wait_for()
+
     def test_gemeinsames_datum_fuehrt_zur_gewaehlten_woche(self):
-        # Review PR #74: Tag öffnen, dann „Organisieren“: Die Liste begann oben, die Woche des Datums lag weit darunter.
+        # Review PR #74: Tag öffnen, dann „Essen“ in der Fußleiste: Die Liste begann oben, die Woche des Datums lag weit darunter.
         # Seit Kern 1.8.0 zeigt die Liste vier Wochen; eine spätere Woche steht dann oben.
         seite, fern = self.seite(HANDY, person="mama"), MONTAG + timedelta(weeks=6)
         for datum, oben in ((MONTAG + timedelta(weeks=2), False), (fern, True), (DONNERSTAG - timedelta(weeks=1), True)):
             with self.subTest(datum=datum):
                 ansicht_oeffnen(seite, f"#/tag/{datum}")
-                seite.locator("[data-nav=organisieren]:visible").first.click()
+                seite.locator("#handy-nav [data-nav=essen]").click()
                 self.zelle(seite, "anna", datum).wait_for()
                 if oben:
                     self.assertEqual(seite.evaluate("scrollY"), 0)
@@ -1339,7 +1364,7 @@ class OberflaecheEssenNeu(EssenNeu):
         # Runde 3: Ein vergangenes Datum zeigt die Liste nicht, es bleibt aber gewählt.
         frueher = date(2026, 11, 20)
         ansicht_oeffnen(seite, f"#/tag/{frueher}")
-        seite.locator("[data-nav=organisieren]:visible").first.click()
+        seite.locator("#handy-nav [data-nav=essen]").click()
         self.zelle(seite, "anna", MONTAG).wait_for()
         seite.locator("[data-nav=uebersicht]:visible").first.click()
         seite.wait_for_function("(ziel) => location.hash === ziel && document.getElementById('inhalt').dataset.route === ziel", arg=f"#/tag/{frueher}", timeout=5000)

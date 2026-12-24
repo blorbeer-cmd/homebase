@@ -270,7 +270,7 @@ class Bewegung(unittest.TestCase):
                 self.fertig(seite)
                 if breite == 375:
                     seite.evaluate("window.bewegungen.length = 0")
-                    seite.locator("#handy-nav").get_by_role("link", name="Organisieren").click()
+                    seite.locator("#handy-nav").get_by_role("link", name="Essen").click()
                     seite.wait_for_function("() => window.bewegungen.some((b) => b.was === 'gleiter')")
                     self.fertig(seite)
                 self.assertEqual(seite.locator(".gleiter, .ankommend, .tag-rahmen").count(), 0)
@@ -288,8 +288,8 @@ class Bewegung(unittest.TestCase):
         rahmen.wait_for(state="attached")
         seite.evaluate("async () => { await aktualisieren(); }")
         self.assertEqual(rahmen.count(), 1)  # Nachladen derselben Ansicht stört die Bewegung nicht
-        seite.locator("#handy-nav").get_by_role("link", name="Organisieren").click()
-        seite.get_by_role("navigation", name="Organisieren").wait_for()
+        seite.locator("#handy-nav").get_by_role("link", name="Essen").click()
+        seite.locator("main[data-route^='#/organisieren/essen']").wait_for()
         self.assertEqual(rahmen.count(), 0)
 
     def test_markierung_der_handy_navigation_bleibt_beim_nachladen_und_zurueckwechseln_sichtbar(self):
@@ -299,7 +299,7 @@ class Bewegung(unittest.TestCase):
           Element.prototype.animate = function (...a) { const l = alt.apply(this, a); if (this.classList.contains("gleiter")) l.pause(); return l; }; }""")
         stand = """() => [...document.querySelectorAll('#handy-nav > .gleiter')].map((g) => getComputedStyle(g).backgroundColor)"""
         nav = seite.locator("#handy-nav")
-        nav.get_by_role("link", name="Organisieren").click()
+        nav.get_by_role("link", name="Essen").click()
         nav.locator(".gleiter").wait_for(state="attached")
         farbe = seite.evaluate(stand)
         self.assertNotEqual(farbe, ["rgba(0, 0, 0, 0)"])
