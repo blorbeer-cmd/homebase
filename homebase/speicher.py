@@ -655,6 +655,38 @@ class Speicher:
                                 (anzahl,)).fetchall()
         return [{"zeit": z[0], "quelle": z[1], "ziel": z[2], "ok": bool(z[3]), "meldung": z[4]} for z in zeilen]
 
+    def letzter_mensamax_abruf(self) -> dict | None:
+        """Der jüngste gespeicherte Abruf, der wie der geplante mindestens die damals laufende und die nächste Woche aller jetzt
+        zugeordneten Kinder umfasst: {"zeit", "wochen": [Montage], "kinder", "probleme": nicht vollständig gelesene Kind-Wochen}.
+        Das Nachlesen einzelner Tage nach einer Bestellung und die Automatik stehen im selben Protokoll und zählen deshalb nicht.
+        Ein Abruf vor einer Änderung der Zuordnung zählt nicht: Seine Stände zeigt homebase auch nicht mehr an."""
+        with self.eine_transaktion(), self._verbindung() as db:
+            konten = self.mensamax_kennzeichen()
+            if not konten:
+                return None
+
+            def pruefen(zeit: str, eintraege: dict[tuple[str, str], bool]) -> dict | None:
+                start = regeln.lokal(datetime.fromisoformat(zeit)).date()
+                start -= timedelta(days=start.weekday())
+                wochen = sorted({w for _, w in eintraege if all((k, w) in eintraege for k in konten)})
+                if not {start.isoformat(), (start + timedelta(weeks=1)).isoformat()} <= set(wochen):
+                    return None
+                for kind, konto in konten.items():
+                    if not db.execute("SELECT 1 FROM abruf_essen WHERE kind = ? AND abgerufen = ? AND konto = ? LIMIT 1", (kind, zeit, konto)).fetchone():
+                        return None
+                return {"zeit": zeit, "wochen": wochen, "kinder": len(konten), "probleme": sum(not eintraege[(k, w)] for k in konten for w in wochen)}
+
+            # Vom jüngsten Eintrag rückwärts, nur so weit wie nötig. Alle Einträge eines Abrufs tragen denselben Zeitpunkt (seinen Beginn).
+            zeit, eintraege = None, {}
+            for z, ziel, ok in db.execute("SELECT zeit, ziel, ok FROM abruf_protokoll WHERE quelle = 'mensamax' ORDER BY rowid DESC"):
+                if z != zeit:
+                    if zeit is not None and (abruf := pruefen(zeit, eintraege)):
+                        return abruf
+                    zeit, eintraege = z, {}
+                kind, _, woche = ziel.rpartition(" ")
+                eintraege.setdefault((kind, woche), bool(ok))
+            return pruefen(zeit, eintraege) if zeit is not None else None
+
     def aufraeumen(self, jetzt: datetime) -> int:
         """Löscht abgerufene Stände und Protokoll, die älter als ein Jahr sind (E7)."""
         grenze = (jetzt - timedelta(days=AUFBEWAHRUNG_TAGE)).isoformat(timespec="seconds")

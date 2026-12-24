@@ -147,11 +147,17 @@ function nurAnzeigen() {
   for (const knopf of document.querySelectorAll("#essen-neu.nur-lesen .quadrate > button.wochenwahl")) knopf.replaceWith(...knopf.childNodes);
 }
 
-/* „Noch nicht abgerufen.“ ist so kurz wie „Stand 06:56“ und steht am Handy an derselben Stelle in der Kopfzeile (essen-neu.css). Fehler und andere
-   lange Texte behalten ihre eigene Zeile. Auch die Kopfzeile baut die gemeinsame Oberfläche selbst neu auf (MutationObserver in zeigen). */
+/* „Noch nicht abgerufen.“ ist so kurz wie „Stand 06:56“ und steht am Handy an derselben Stelle in der Kopfzeile (essen-neu.css). Zeigt die Ansicht mehr
+   Wochen, als der Abruf gelesen hat (der automatische liest zwei), nennt die Kurzform vom Server diese Wochen; Antippen zeigt den ganzen Text. Fehler
+   behalten ihre eigene Zeile. Auch die Kopfzeile baut die gemeinsame Oberfläche selbst neu auf (MutationObserver in zeigen). */
 function standEinordnen() {
-  const stand = $("#abrufstand");
-  stand?.classList.toggle("in-kopfzeile", stand.textContent === abrufText(null));
+  const stand = $("#abrufstand"), kurz = $("#stand-kurz"), abruf = zustand.status?.abruf;
+  if (!stand || !kurz) return;
+  stand.classList.toggle("in-kopfzeile", stand.textContent === abrufText(null));
+  if (kurz.hidden && abruf?.kurz && stand.textContent === abruf.text) {
+    kurz.textContent = abruf.kurz;
+    kurz.hidden = false;
+  }
 }
 
 function bannerZeigen(status) {

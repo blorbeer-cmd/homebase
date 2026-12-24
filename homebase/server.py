@@ -1038,8 +1038,20 @@ class Zustand(steuerung.Bestellsteuerung):
         jetzt = self.jetzt()
         letzter = ansicht.tag_montag(regeln.lokal(jetzt).date()) + timedelta(weeks=abruf_modul.MENSAMAX_MAX_WOCHEN_VORAUS)
         return {"jetzt": regeln.lokal(jetzt).isoformat(timespec="seconds"), "max_essen": MAX_ESSEN, "abrufbar_bis": letzter.isoformat(),
-                "abruf": self.mensamax_abruf_status()[1], "abschluesse": self.abschluesse(), "buchen": self.buchen,
+                "abruf": self.essen_abrufstand(jetzt), "abschluesse": self.abschluesse(), "buchen": self.buchen,
                 "seitencheck": self.speicher.seitencheck_laden(), "offene_buchungen": len(self.speicher.buchungen(nur_offen=True))}
+
+    def essen_abrufstand(self, jetzt: datetime) -> dict:
+        """Abrufstand für die neue Essen-Ansicht: der letzte Abruf aus der App oder, wenn er jünger ist, der letzte gespeicherte.
+        Den schreibt auch der Zeitplan-Dienst, und er bleibt nach einem Neustart (Entscheidung des Nutzers vom 24.12.2026).
+        kurz: Kurzform mit den gelesenen Wochen, falls die Ansicht mehr Wochen zeigt."""
+        stand = self.mensamax_abruf_status()[1]
+        gespeichert = None if stand.get("zustand") == "laeuft" else self.speicher.letzter_mensamax_abruf()
+        if gespeichert and ("gestartet" not in stand or datetime.fromisoformat(gespeichert["zeit"]) > datetime.fromisoformat(stand["gestartet"])):
+            stand = _gespeicherter_abrufstand(gespeichert, jetzt)
+        if stand.get("zustand") == "fertig" and not stand.get("kind"):
+            stand["kurz"] = f"Stand {_uhrzeit(stand['beendet'], jetzt)} ({_kalenderwochen(stand['wochen'])})"
+        return stand
 
     def bestell_konten(self, eingabe):
         """Die Oberfläche von homebase sendet die Kontozuordnung nicht mit: Dann gilt die jetzige Zuordnung aller Kinder (wie bisher
@@ -1048,6 +1060,35 @@ class Zustand(steuerung.Bestellsteuerung):
             return eingabe
         kennzeichen = self.speicher.mensamax_kennzeichen()
         return {**eingabe, "konten": {k: buchen_modul.konto_stand(kennzeichen, [k]) for k in self.bestell_kinder()}}
+
+
+def _uhrzeit(iso: str, jetzt: datetime) -> str:
+    """„14:02“, an einem anderen Tag „23.12., 14:02“."""
+    zeitpunkt = regeln.lokal(datetime.fromisoformat(iso))
+    return f"{zeitpunkt:%H:%M}" if zeitpunkt.date() == regeln.lokal(jetzt).date() else f"{zeitpunkt:%d.%m., %H:%M}"
+
+
+def _kalenderwochen(wochen: list[str]) -> str:
+    """„KW 52“, „KW 52–53“; mit Lücken nur die Anzahl."""
+    montage = sorted(date.fromisoformat(w) for w in wochen)
+    if montage[-1] - montage[0] != timedelta(weeks=len(montage) - 1):
+        return f"{len(montage)} Wochen"
+    erste, letzte = (m.isocalendar().week for m in (montage[0], montage[-1]))
+    return f"KW {erste}" if len(montage) == 1 else f"KW {erste}–{letzte}"
+
+
+def _gespeicherter_abrufstand(abruf: dict, jetzt: datetime) -> dict:
+    """Ein gespeicherter Abruf (Speicher.letzter_mensamax_abruf) in der Form von mensamax_abruf_status."""
+    uhr = _uhrzeit(abruf["zeit"], jetzt)
+    wann = f"am {uhr}" if "," in uhr else f"um {uhr}"
+    raum = f"{len(abruf['wochen'])} Wochen ab {date.fromisoformat(abruf['wochen'][0]):%d.%m.%Y}"
+    if abruf["probleme"]:
+        text = (f"Abruf {wann} Uhr für {raum} mit Problemen: {abruf['probleme']} von {abruf['kinder'] * len(abruf['wochen'])} "
+                "Kind-Wochen unvollständig (Stand unbekannt).")
+    else:
+        text = f"MensaMax {wann} Uhr abgerufen für {raum} (Kinder: {abruf['kinder']})."
+    return {"zustand": "fehler" if abruf["probleme"] else "fertig", "ok": not abruf["probleme"], "text": text, "kind": None,
+            "wochen": abruf["wochen"], "gestartet": abruf["zeit"], "beendet": abruf["zeit"]}
 
 
 def einstellungen_als_json(einst: Einstellungen) -> dict:
