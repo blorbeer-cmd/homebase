@@ -908,6 +908,25 @@ class Hintergrund(AutomatikBasis):
         self.assertEqual(len(self.anbieter.gesendet), 10)
 
 
+class NebenDerReihe(AutomatikBasis):
+    def test_wartet_auf_eingereihte_tage_der_zielwoche_und_laesst_keinen_aus(self):
+        # Review PR #90, Runde 1: Die Automatik ließ Bens wartenden Tag aus und schloss die Woche ab; nach dem Abbruch bestellte ihn niemand mehr.
+        self.einschalten()
+        with patch.object(self.zustand, "wartende_tage", lambda: {("ben", ZIEL.isoformat()): "angehalten"}):
+            self.assertEqual(self.zustand.automatik_pruefen(), "spaeter")
+            self.assertEqual((self.anbieter.gesendet, self.anbieter.lesen_aufrufe), ([], []))
+            self.assertIn("eingereihte Bestellung", self.zustand._auto["meldung"])
+            self.assertEqual(self.zustand._auto["versuche"], {})  # zählt nicht als Fehlversuch
+        self.spaeter(5)
+        self.assertEqual(self.zustand.automatik_pruefen(), "fertig")
+        self.assertEqual(self.gesendet(), sorted((k, t) for k in ("anna", "ben") for t in WOCHE))
+
+    def test_andere_wochen_halten_sie_nicht_auf(self):
+        self.einschalten()
+        with patch.object(self.zustand, "wartende_tage", lambda: {("ben", (ZIEL - timedelta(days=3)).isoformat()): "wartet"}):
+            self.assertEqual(self.zustand.automatik_pruefen(), "fertig")
+
+
 class OhneBuchen(AutomatikBasis):
     BUCHEN = False
 

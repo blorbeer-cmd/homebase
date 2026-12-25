@@ -611,6 +611,12 @@ class Zustand(steuerung.Bestellsteuerung):
         except (abruf_modul.AbrufFehler, geheim_modul.GeheimFehler) as fehler:
             return aufgeben(str(fehler)) if letzter else spaeter(str(fehler))
         kanal = os.environ.get("HOMEBASE_BROWSER_KANAL", "msedge") or None
+
+        def eingereihte_abwarten() -> str:
+            return spaeter("Eine eingereihte Bestellung enthält Tage dieser Woche. Die Automatik startet, sobald sie fertig oder abgebrochen ist "
+                           "(siehe „Essen“).", automatik_modul.PAUSE_BELEGT, zaehlt=False)
+        if self._automatik_wartet_auf(ziel, jetzt):  # vor dem Lesen: MensaMax nicht alle zwei Minuten umsonst abfragen
+            return eingereihte_abwarten()
         try:
             with abruf_modul.allein(self.datenordner):  # dieselbe Sperre wie jeder Abruf und jede Buchung
                 # Zuerst die Zielwoche lesen: Der geplante Abruf liest nur laufende und nächste Woche.
@@ -637,6 +643,8 @@ class Zustand(steuerung.Bestellsteuerung):
                     if automatik_modul.zielwoche(self.jetzt(), einst.wochen_voraus) != ziel:
                         return "spaeter"  # „Wie weit im Voraus“ geändert: die nächste Runde nimmt die neue Zielwoche
                     jetzt = self.jetzt()
+                    if self._automatik_wartet_auf(ziel, jetzt):  # während des Lesens eingereiht
+                        return eingereihte_abwarten()
                     konten = self.speicher.mensamax_kennzeichen()
                     kinder = [k.kind for k in quellen.mensamax]
                     vorschau = ansicht.bestell_vorschau(self.daten, automatik_modul.paare(self.daten, kinder, ziel), jetzt,
@@ -1015,6 +1023,27 @@ class Zustand(steuerung.Bestellsteuerung):
             return super().laufende_paare()
         with self._laufend_sperre:
             return {paar for versuche in self._laufend.values() for versuch in versuche for paar in versuch}
+
+    def wartende_tage(self) -> dict[tuple[str, str], str]:
+        """(Kind, ISO-Datum) -> „wartet“ oder „angehalten“ (die Reihe startet erst nach „Fortsetzen“) für Tage eingereihter Bestellungen,
+        von denen noch nichts gesendet ist."""
+        eintraege, angehalten = self._reihe.stand()
+        wartend = {k for e in eintraege if e.wartet for k in e.kennungen}
+        if not wartend:
+            return {}
+        with self._laufend_sperre:
+            je_kennung = [(k, paare) for teile in self._beides.values() for k, _, paare in teile]
+            je_kennung += [(k, versuch) for k, versuche in self._laufend.items() for versuch in versuche]
+        wartend -= {k for k in wartend if self.speicher.buchungen(k)}  # erster Teil einer kombinierten Aktion: schon gesendet
+        laufend = {paar for k, paare in je_kennung if k not in wartend for paar in paare}
+        return {paar: "angehalten" if angehalten else "wartet"
+                for k, paare in je_kennung if k in wartend for paar in paare if paar not in laufend}
+
+    def _automatik_wartet_auf(self, ziel: date, jetzt: datetime) -> bool:
+        """Ob eine eingereihte Bestellung Tage der Zielwoche enthält. Die Automatik ließe sie sonst aus und schlösse die Woche ab, auch wenn
+        die Bestellung danach abgebrochen wird. Am Sonntag läuft sie trotzdem: Es ist der letzte Tag, an dem sie fällig ist."""
+        return regeln.lokal(jetzt).weekday() < 6 and any(
+            ziel <= date.fromisoformat(tag) < ziel + timedelta(weeks=1) for _, tag in self.wartende_tage())
 
     def unklare_paare(self) -> set[tuple[str, str]]:
         """Tage, deren Auftrag nicht mehr läuft, aber nicht geklärt ist (gesendet oder unklar im Aktionsprotokoll)."""
@@ -2798,6 +2827,7 @@ class Anfrage(BaseHTTPRequestHandler):
                 # Erst die laufenden Aufträge, dann den Datenstand lesen: Ist ein Auftrag schon fertig, ist auch der
                 # Datenstand schon der neue.
                 in_arbeit = z.laufende_tage()
+                wartend = z.wartende_tage()
                 laufend = z.laufende_paare()
                 unklar = z.unklare_paare()
                 daten = z.daten
@@ -2808,7 +2838,7 @@ class Anfrage(BaseHTTPRequestHandler):
                 antwort["buchen"] = z.buchen
                 # Automatisch bestellen wirkt (Datenstand-Menü nennt es neben den Buchungen von Hand)
                 antwort["automatik"] = bool(z.echt and z.buchen and z.speicher is not None and z.automatik.ein)
-                return self._json(HTTPStatus.OK, ansicht.essen_in_bearbeitung(antwort, laufend, unklar, in_arbeit))
+                return self._json(HTTPStatus.OK, ansicht.essen_in_bearbeitung(antwort, laufend, unklar, in_arbeit, wartend))
         except ValueError as fehler:
             return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler) or "Ungültige Anfrage.")
         return self._fehler(HTTPStatus.NOT_FOUND, "Nicht gefunden.")

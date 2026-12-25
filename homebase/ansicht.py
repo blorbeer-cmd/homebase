@@ -525,15 +525,20 @@ def ausnahme_tage(ausnahme: dict) -> list[date]:
 
 
 IN_ARBEIT = {"bestellen": "bestellt", "abbestellen": "abbestellt"}
+WARTET_TEXT = {"wartet": "Der Auftrag wartet, bis der vorige fertig ist, und startet dann von selbst.",
+               "angehalten": "Die Reihe ist angehalten, weil beim vorigen Auftrag eine Bestätigung von MensaMax fehlt. Bitte unter „Essen“ "
+                             "fortsetzen oder abbrechen."}
 
 
 def essen_in_bearbeitung(antwort: dict, laufend: set[tuple[str, str]], unklar: set[tuple[str, str]] = frozenset(),
-                         in_arbeit: dict[tuple[str, str], str] | None = None) -> dict:
+                         in_arbeit: dict[tuple[str, str], str] | None = None,
+                         wartend: dict[tuple[str, str], str] | None = None) -> dict:
     """Kennzeichnet Essen, für die gerade ein Auftrag läuft, als "Stand unbekannt" (statt des alten Stands)
     und ersetzt deren Essenshinweis. Erst das gespeicherte Ergebnis zeigt wieder einen bestätigten Stand.
     in_arbeit (Bestellsteuerung.laufende_tage) nennt die Aktion: Dann heißt es „Wird bestellt“ bzw. „Wird abbestellt“
-    statt einer Störung (Wunsch des Nutzers vom 25.12.2026); der Status bleibt "unbekannt"."""
-    in_arbeit = in_arbeit or {}
+    statt einer Störung (Wunsch des Nutzers vom 25.12.2026); der Status bleibt "unbekannt".
+    wartend (Zustand.wartende_tage): Dieser Auftrag ist erst eingereiht; bei angehaltener Reihe muss ihn jemand fortsetzen."""
+    in_arbeit, wartend = in_arbeit or {}, wartend or {}
     if not laufend and not unklar:
         return antwort
 
@@ -551,17 +556,20 @@ def essen_in_bearbeitung(antwort: dict, laufend: set[tuple[str, str]], unklar: s
                 offen = (kind["id"], wert["datum"]) in unklar  # nach dem Senden nicht bestätigt (Neustart, Verbindung)
                 aktion = None if offen else in_arbeit.get((kind["id"], wert["datum"]))
                 wort = IN_ARBEIT.get(aktion)
-                hinweis = f"Essen wird {wort}" if wort else "Mittagessen prüfen"
+                warten = wartend.get((kind["id"], wert["datum"])) if wort else None
+                hinweis = f"Essen noch nicht {wort}" if warten else f"Essen wird {wort}" if wort else "Mittagessen prüfen"
                 kind["essen"] = {**kind["essen"], "status": regeln.UNBEKANNT,
-                                 "text": f"Wird {wort} – noch nicht bestätigt" if wort
+                                 "text": f"{'Angehalten' if warten == 'angehalten' else 'Wartet'} – noch nicht {wort}" if warten
+                                 else f"Wird {wort} – noch nicht bestätigt" if wort
                                  else "Auftrag unklar – Stand unbekannt" if offen else "Auftrag läuft – Stand unbekannt",
                                  "hinweis": hinweis, "hinweis_art": regeln.MITTAGESSEN_PRUEFEN,
-                                 "in_bearbeitung": True, **({"auftrag": aktion} if wort else {})}
+                                 "in_bearbeitung": True, **({"auftrag": aktion} if wort else {}), **({"wartet": warten} if warten else {})}
                 if isinstance(wert.get("hinweise"), list):
                     wert["hinweise"] = [h for h in wert["hinweise"]
                                         if not (h.get("kind") == kind["id"] and "essen" in h.get("text", "").lower())]
                     wert["hinweise"].append({"art": regeln.MITTAGESSEN_PRUEFEN, "kind": kind["id"], "text": hinweis,
-                                             "detail": f"Der Auftrag läuft. „{wort.capitalize()}“ steht hier, sobald MensaMax es bestätigt." if wort
+                                             "detail": WARTET_TEXT[warten] if warten
+                                             else f"Der Auftrag läuft. „{wort.capitalize()}“ steht hier, sobald MensaMax es bestätigt." if wort
                                              else ("Eine Bestellung oder Abbestellung ist bei MensaMax nicht bestätigt – Stand unbekannt. "
                                                    "Bitte in MensaMax prüfen; homebase liest beim nächsten Abruf nach.") if offen
                                              else "Ein Essensauftrag wird gerade verarbeitet – Stand unbekannt."})

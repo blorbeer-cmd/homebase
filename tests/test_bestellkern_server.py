@@ -207,7 +207,8 @@ class Einreihen(KernServer):
     def test_zweite_bestellung_wartet_und_startet_von_selbst(self):
         self.eins_und_zwei()
         self.assertEqual(self.vorgemerkt(), {"anna": 380, "ben": 380})
-        self.assertEqual(self.essen("ben", FREITAG)["text"], "Wird bestellt – noch nicht bestätigt")
+        self.assertEqual(self.essen("anna", FREITAG)["text"], "Wird bestellt – noch nicht bestätigt")
+        self.assertEqual((self.essen("ben", FREITAG)["text"], self.essen("ben", FREITAG)["wartet"]), ("Wartet – noch nicht bestellt", "wartet"))
         self.fertig()
         self.assertEqual([a[0] for a in self.antworten.values()], [201, 201], self.antworten)
         self.assertEqual([k for k, _, _ in self.anbieter.gesendet], ["anna", "ben"])
@@ -235,6 +236,10 @@ class Einreihen(KernServer):
         self.weiter.set()
         self.bis(lambda: "reihe-0001" in self.antworten)
         self.assertEqual([b.get("angehalten") for b in self.laufend(tablet)], [warteschlange.ANGEHALTEN])
+        # Review PR #90, Runde 1: In Heute, Tag und Woche stand weiter „Wird bestellt“, und niemand erfuhr, dass etwas zu tun ist.
+        tag = self.api("GET", f"/api/tag?datum={FREITAG}", keks=tablet)[1]["tag"]
+        self.assertEqual({k["id"]: k["essen"]["text"] for k in tag["kinder"]}["ben"], "Angehalten – noch nicht bestellt")
+        self.assertIn("unter „Essen“ fortsetzen oder abbrechen", next(h["detail"] for h in tag["hinweise"] if h["kind"] == "ben" and "Essen" in h["text"]))
         self.assertEqual(self.api("POST", "/api/essen/fortsetzen", {"anfrage_id": "reihe-0002"}, keks=None)[0], 401)
         self.assertEqual(self.api("POST", "/api/essen/fortsetzen", {})[0], 400)
         self.assertEqual(len(self.anbieter.gesendet), 1)

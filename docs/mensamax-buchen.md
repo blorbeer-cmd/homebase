@@ -138,7 +138,8 @@ Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, sti
   Abruf, der dazwischenkommt. Stand, Preis und Konto werden erst geprüft, wenn eine Bestellung an der Reihe ist; passt etwas nicht mehr, wird sie
   mit Grund abgelehnt und nichts gesendet. Jede wartende lässt sich einzeln abbrechen (`POST /api/essen/abbrechen`).
 - Bleibt nach einer Bestellung ein gesendeter Tag ohne Bestätigung, hält die Reihe an, bis jemand sie fortsetzt
-  (`POST /api/essen/fortsetzen`, gleiche Rechte wie Bestellen). So sendet homebase nach einem unklaren Ausgang nie von selbst weiter.
+  (`POST /api/essen/fortsetzen`, gleiche Rechte wie Bestellen). Eingereihte Bestellungen von Hand laufen nach einem
+  unklaren Ausgang also nie von selbst weiter (Entscheidung des Nutzers vom 26.12.2026). Die Automatik ist davon unabhängig (Abschnitt 7).
 
 ## 4. Zustände im Aktionsprotokoll
 
@@ -208,6 +209,9 @@ Voraus“ (1 bis 12 Wochen, Standard 4) und die Preisgrenze je Essen (Pflicht zu
    der Versuch bleibt wiederholbar. Jede Zielwoche wird nur einmal bestellt.
    Kennung `auto-JJJJ-MM-TT`, weitere Versuche `…-v2` bis `…-v12` (höchstens vier Fehlversuche; Wiederholungen nach geändertem
    Vorlauf oder Neustart zählen nicht dazu). Aufträge von Hand dürfen keine Kennung mit `auto-` verwenden.
+   Enthält eine eingereihte Bestellung von Hand Tage der Zielwoche, wartet der Lauf, bis sie fertig oder abgebrochen ist; das Profil
+   nennt den Grund. Sonst fiele ein Tag aus beiden Wegen heraus. Am Sonntag, dem letzten fälligen Tag, läuft er trotzdem und lässt nur
+   diese Tage aus („Stand unbekannt“).
 3. Unter der Sperre `abruf.allein` wird zuerst die Zielwoche bei MensaMax gelesen (der geplante Abruf liest nur die
    laufende und nächste Woche).
 4. Bestellt wird nur, was die normale Vorschau als „bestellen“ zeigt: Kita mit Essen laut Wochenrhythmus, keine Ausnahme

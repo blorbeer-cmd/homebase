@@ -783,6 +783,10 @@ class OberflaecheEssenNeu(EssenNeu):
         fortsetzen = leiste.get_by_role("button", name=re.compile("^Fortsetzen"))
         fortsetzen.wait_for()
         self.assertEqual(len(self.anbieter.gesendet), 1)
+        heute = self.seite(HANDY)  # auch wer „Essen“ nicht öffnet, sieht, dass etwas zu tun ist
+        ansicht_oeffnen(heute, f"#/tag/{FREITAG}")
+        heute.get_by_text("Bitte unter „Essen“ fortsetzen oder abbrechen.", exact=False).first.wait_for()
+        self.assertEqual(heute.evaluate("() => zuKlaeren(zustand.gezeichneteDaten.tag).filter((h) => h.text === 'Essen noch nicht bestellt').length"), 1)
         seite.context.set_offline(True)
         fortsetzen.evaluate("(k) => k.click()")
         leiste.get_by_text("Das Fortsetzen ist nicht angekommen", exact=False).wait_for()
@@ -792,6 +796,42 @@ class OberflaecheEssenNeu(EssenNeu):
         leiste.wait_for(state="hidden")
         dialog.get_by_text("✓ Gebucht (von MensaMax bestätigt)").wait_for()
         self.assertEqual([(k, t) for k, t, _ in self.anbieter.gesendet], [("anna", MONTAG), ("anna", FREITAG), ("ben", DONNERSTAG)])
+
+    def test_verlorene_antwort_nennt_weiter_dass_die_bestellung_wartet(self):
+        # Review PR #90, Runde 1: Nach einer verlorenen Antwort (Handy gesperrt, Netzwechsel) hieß es nur noch „unklar“, auch bei angehaltener Reihe.
+        def verlieren(route):
+            wartend = threading.Thread(target=lambda: self.api("POST", "/api/essen/bestellen", json.loads(route.request.post_data)), daemon=True)
+            wartend.start()
+            self.addCleanup(wartend.join, 20)
+            route.fulfill(status=524, content_type="text/html", body="Zeitlimit")
+        with self.zustand.auftrag_laufend("auto-2026-12-07", [("ben", MONTAG)]):
+            for ort in ("tag", "schnell"):
+                with self.subTest(ort=ort):
+                    seite = self.seite(HANDY)
+                    seite.route("**/api/essen/bestellen", verlieren)
+                    ansicht_oeffnen(seite, f"#/tag/{FREITAG}")
+                    seite.get_by_role("button", name="Tag bearbeiten").wait_for()
+                    if ort == "tag":
+                        seite.get_by_role("button", name="Tag bearbeiten").click()
+                        fenster = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 4. Dezember")
+                        fenster.locator(".schnell > li", has_text="Anna: Nicht bestellt").get_by_role("button", name="Bestellen", exact=True).click()
+                        fenster.get_by_role("button", name="Jetzt bestellen").click()
+                    else:
+                        seite.evaluate("""() => essenSchnell(essenTagSuchen("2026-12-04"), ["ben"], "bestellen", document.body)""")
+                        fenster = seite.get_by_role("dialog", name="Bestellen · Freitag, 4. Dezember")
+                        fenster.get_by_role("button", name="Bestellen", exact=True).click()
+                    fenster.get_by_text("Keine lesbare Rückmeldung", exact=False).or_(fenster.get_by_text("Angekommen. Wartet", exact=False)).first.wait_for()
+                    # Sonst fragt die Seite alle 20 Sekunden nach: hier so lange, bis der Auftrag in der Reihe steht.
+                    seite.evaluate("""async () => {
+                      for (let n = 0; n < 50 && !document.querySelector("dialog[open]")?.innerText.includes("Angekommen. Wartet"); n++) {
+                        await offeneAuftraegeKlaeren();
+                        await new Promise((f) => setTimeout(f, 100));
+                      }}""")
+                    fenster.get_by_text("Angekommen. Wartet, bis die vorige Bestellung fertig ist", exact=False).wait_for()
+                    for b in self.zustand.bestellungen()["laufend"]:
+                        if not b["automatik"]:
+                            self.zustand.bestellung_abbrechen(b["id"])
+        self.assertEqual(self.anbieter.gesendet, [])
 
     def test_schnellbestellung_am_essenssymbol_nennt_das_warten(self):
         with self.zustand.auftrag_laufend("auto-2026-12-07", [("ben", MONTAG)]):

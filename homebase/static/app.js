@@ -994,7 +994,7 @@ function essenSignatur(daten) {
     if (!wert || typeof wert !== "object") return;
     if (typeof wert.datum === "string" && Array.isArray(wert.kinder)) {
       tage.push([wert.datum, wert.kinder.map((k) => [k.id, k.essen?.status, k.essen?.veraltet, k.essen?.abruf_fehler,
-        k.essen?.preis_cent, k.essen?.hinweis_art, k.essen?.in_bearbeitung, k.essen?.auftrag])]);
+        k.essen?.preis_cent, k.essen?.hinweis_art, k.essen?.in_bearbeitung, k.essen?.auftrag, k.essen?.wartet])]);
     }
     Object.values(wert).forEach(besuchen);
   };
@@ -1842,9 +1842,11 @@ function kalenderstandUnklar(tag) {
 function tagStandUnklar(tag) {
   return kalenderstandUnklar(tag) || tag.kinder.some((k) => !k.plan_bekannt || (k.essen.status === "unbekannt" && !k.essen.auftrag));
 }
-// Ein laufender Auftrag ist kein unklarer Stand und nichts zu klären, aber auch noch nicht „geregelt“.
+// Ein laufender Auftrag ist kein unklarer Stand und nichts zu klären, aber auch noch nicht „geregelt“. Steht die Reihe der eingereihten
+// Bestellungen, muss jemand in „Essen“ fortsetzen oder abbrechen: Das ist zu klären.
+const laeuftVonSelbst = (essen) => Boolean(essen?.auftrag) && essen.wartet !== "angehalten";
 const tagInArbeit = (tag) => tag.kinder.some((k) => k.essen.auftrag);
-const zuKlaeren = (tag) => tag.hinweise.filter((h) => h.art !== "mittagessen_pruefen" || !tag.kinder.find((k) => k.id === h.kind)?.essen.auftrag);
+const zuKlaeren = (tag) => tag.hinweise.filter((h) => h.art !== "mittagessen_pruefen" || !laeuftVonSelbst(tag.kinder.find((k) => k.id === h.kind)?.essen));
 const hinweisTitel = (tag) => (zuKlaeren(tag).length || !tagInArbeit(tag) ? "Zu klären" : "Hinweise");
 
 // anzeige: Text statt des Datums im Feld (Wochenansicht: Zeitraum „30.11. – 6.12.“). Das Datumsfeld bleibt darunter bedienbar.
@@ -3184,6 +3186,13 @@ function einzelRueckmeldung(e, aktion) {
       : e.uebersprungen?.length ? `– Übersprungen: ${e.uebersprungen[0].grund}` : `✕ ${nein}: ${e.nicht_gebucht[0]?.grund || "–"}`;
 }
 
+// Warum diese Bestellung auf dem Server noch nicht läuft, sonst null.
+function warteGrund(laufend, anfrageId) {
+  return !laufend.find((b) => b.id === anfrageId)?.wartet ? null
+    : laufend.some((b) => b.angehalten) ? "Wartet. Die Reihe ist angehalten: Bitte unter „Essen“ fortsetzen oder abbrechen."
+      : "Wartet, bis die vorige Bestellung fertig ist, und startet dann von selbst.";
+}
+
 // Eine Bestellung kann auf dem Server warten, bis die vorigen fertig sind (Warteschlange im Bestellkern). `zeigen` bekommt dann den Grund, sonst null.
 // Rückgabe: beendet das Nachfragen.
 function wartenVerfolgen(anfrageId, zeigen) {
@@ -3194,11 +3203,7 @@ function wartenVerfolgen(anfrageId, zeigen) {
     let laufend = null;
     try { ({ laufend } = await api("/api/essen/bestellungen")); } catch { /* nur Anzeige: die Antwort auf die Bestellung zählt */ }
     if (ende || sitzung !== zustand.sitzung) return;
-    if (laufend) {
-      zeigen(!laufend.find((b) => b.id === anfrageId)?.wartet ? null
-        : laufend.some((b) => b.angehalten) ? "Wartet. Die Reihe ist angehalten: Bitte unter „Essen“ fortsetzen oder abbrechen."
-          : "Wartet, bis die vorige Bestellung fertig ist, und startet dann von selbst.");
-    }
+    if (laufend) zeigen(warteGrund(laufend, anfrageId));
     zeitgeber = setTimeout(fragen, 2000);
   };
   zeitgeber = setTimeout(fragen, 1000);
@@ -3269,6 +3274,7 @@ let tagDialogNummer = 0;
 function essenAktion(kind) {
   const e = kind.essen;
   if (!alltagErlaubt() || (zustand.lesebetrieb && !zustand.buchen)) return { aktion: null, grund: null };
+  if (e.wartet) return { aktion: null, grund: e.wartet === "angehalten" ? "Eine Bestellung für diesen Tag ist angehalten. Bitte unter „Essen“ fortsetzen oder abbrechen." : "Für diesen Tag wartet schon eine Bestellung." };
   if (e.auftrag) return { aktion: null, grund: e.auftrag === "abbestellen" ? "Dieses Essen wird gerade abbestellt." : "Dieses Essen wird gerade bestellt." };
   if (e.in_bearbeitung) return { aktion: null, grund: "Ein Auftrag für dieses Essen wird gerade geklärt." };
   if (e.status === "bestellt") return { aktion: "abbestellen", grund: null };
@@ -5325,7 +5331,7 @@ async function offeneAuftraegeKlaeren() {
   if (!ungeklaert.length) return;
   klaerungLaeuft = true;
   const sitzung = zustand.sitzung;
-  let geklaert = false;
+  let geklaert = false, neuZeichnen = false;
   try {
     for (const id of ungeklaert) {
       try {
@@ -5346,6 +5352,20 @@ async function offeneAuftraegeKlaeren() {
         }
         // Dasselbe für die Rückmeldung in "Tag bearbeiten" (gleiche Auftragskennung).
         const dialogNachricht = tagDialogAnsicht?.nachricht;
+        const offen = zustand.offeneAuftraege.get(id);
+        if (offen && stand) offen.laeuft = stand.status === "laeuft";  // angekommen: Der Server nennt den Tag selbst („wird bestellt“, „wartet“)
+        if (stand?.status === "laeuft" && (schnell?.id === id || dialogNachricht?.auftrag === id)) {
+          const { laufend } = await api("/api/essen/bestellungen");
+          if (sitzung !== zustand.sitzung) return;
+          const grund = laufend.some((b) => b.id === id) ? `Angekommen. ${warteGrund(laufend, id) || "Die Bestellung läuft noch."}` : null;
+          if (grund && schnell?.id === id && essenSchnellErgebnis === schnell && schnell.unklar.some((z) => z.grund !== grund)) {
+            schnell.zeichnen({ gebucht: schnell.gebucht, nicht_gebucht: schnell.nicht_gebucht, unklar: schnell.unklar.map((z) => ({ ...z, grund })) }, true);
+          }
+          if (grund && dialogNachricht?.auftrag === id && tagDialogAnsicht?.nachricht === dialogNachricht && dialogNachricht.text !== `… ${grund}`) {
+            tagDialogAnsicht.nachricht = { ...dialogNachricht, text: `… ${grund}` };
+            neuZeichnen = true;
+          }
+        }
         if (stand && stand.status === "fertig" && bestellantwortLesbar(stand.ergebnis) && dialogNachricht?.auftrag === id) {
           const text = `${einzelRueckmeldung(stand.ergebnis, dialogNachricht.aktion)} · beim Server nachgelesen`;
           if (text !== dialogNachricht.text) {  // nur bei neuem Ausgang neu zeichnen
@@ -5366,16 +5386,16 @@ async function offeneAuftraegeKlaeren() {
   } finally {
     klaerungLaeuft = false;
   }
-  if (geklaert && sitzung === zustand.sitzung) {
+  if ((geklaert || neuZeichnen) && sitzung === zustand.sitzung) {
     route();  // lädt Ansicht und (über deren Daten) den Tagesdialog neu
     if (!DATENANSICHTEN.has(aktuelleRoute().ansicht)) tagDialogAuffrischen();
   }
 }
 
-// nurUnterwegs: nur Aufträge, auf deren Antwort diese Seite noch wartet.
+// nurUnterwegs: nur Aufträge, auf deren Antwort diese Seite noch wartet oder die nach einer verlorenen Antwort nachweislich auf dem Server laufen.
 function offenePaare(nurUnterwegs = false) {
   const paare = new Set();
-  for (const auftrag of zustand.offeneAuftraege.values()) if (!nurUnterwegs || auftrag.unterwegs && auftrag.geklaertUm === null) for (const z of auftrag.paare) paare.add(`${z.kind}|${z.datum}`);
+  for (const auftrag of zustand.offeneAuftraege.values()) if (!nurUnterwegs || (auftrag.unterwegs || auftrag.laeuft) && auftrag.geklaertUm === null) for (const z of auftrag.paare) paare.add(`${z.kind}|${z.datum}`);
   return paare;
 }
 
@@ -5394,6 +5414,7 @@ function mitOffenenAuftraegen(daten) {
         Object.assign(k.essen, { status: "unbekannt", text: "Stand unbekannt – wird geklärt", hinweis: "Mittagessen prüfen",
           hinweis_art: "mittagessen_pruefen", abruf_fehler: true });
         delete k.essen.auftrag;  // der Ausgang ist offen, nicht mehr „wird bestellt“
+        delete k.essen.wartet;
         if (Array.isArray(wert.hinweise)) {
           wert.hinweise = wert.hinweise.filter((h) => !(h.kind === k.id && /essen/i.test(h.text)));
           wert.hinweise.push({ art: "mittagessen_pruefen", kind: k.id, text: "Mittagessen prüfen",
@@ -5451,6 +5472,7 @@ function essenOhneBeleg(daten) {
           hinweis_art: "mittagessen_pruefen", abruf_fehler: true });
         delete k.essen.preis_cent;
         delete k.essen.auftrag;
+        delete k.essen.wartet;
       }
       if (Array.isArray(wert.hinweise)) wert.hinweise = wert.hinweise.map((h) => h.art === "essen_fehlt" || (h.art === "mittagessen_pruefen" && bekannt.has(h.kind))
         ? { art: "mittagessen_pruefen", kind: h.kind, text: "Mittagessen prüfen", detail: "Der Stand ist nicht aktuell – Stand unbekannt." } : h);
@@ -5598,7 +5620,7 @@ function essenDetailsInhalt(kind, tag) {
     ["Status", e.text],
     ["Gericht", e.gericht || "nicht bekannt"],
   ];
-  if (e.hinweis && !e.auftrag) zeilen.push(["Zu klären", e.hinweis]);
+  if (e.hinweis && !laeuftVonSelbst(e)) zeilen.push(["Zu klären", e.hinweis]);
   if (e.preis_cent !== undefined) zeilen.push(["Preis", euro(e.preis_cent)]);
   zeilen.push(["Quelle", e.quelle]);
   zeilen.push(["Abgerufen", `${standText(e.abgerufen)}${e.veraltet ? " · zu alt" : ""}${e.abruf_fehler ? " · Abruf fehlgeschlagen" : ""}`]);
