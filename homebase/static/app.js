@@ -2064,7 +2064,7 @@ const tagPfad = (datum, heute) => datum === heute ? "#/heute" : `#/tag/${datum}`
 // dreht sich schon beim Ziehen mit herein. Er ist nur ein Bild: nicht bedienbar, nicht vorgelesen und ohne Kennungen. Maße wie in bestellung/wischen.js.
 const NACHBAR_ABSTAND = 12;
 const NACHBAR_WINKEL = 90;  // Grad zwischen zwei Seiten: 90 ist ein Würfel
-const NACHBAR_SICHT = 1.1;  // Abstand des Blicks in Breiten: kleiner wirkt räumlicher
+const NACHBAR_SICHT = 2.6;  // Abstand des Blicks in Breiten: kleiner wirkt räumlicher
 const NACHBAR_KENNUNGEN = ["id", "for", "name", "aria-controls", "aria-describedby", "aria-labelledby", "data-fokus", "data-datum", "data-merker"];
 function alsBild(element) {
   for (const teil of [element, ...element.querySelectorAll("*")]) for (const name of NACHBAR_KENNUNGEN) teil.removeAttribute(name);

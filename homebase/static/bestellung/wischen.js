@@ -14,7 +14,7 @@ const RAND = 20;       // Pixel am Bildschirmrand: Dort beginnt die Zurück-Gest
 const BEGINN = 14;     // erst ab hier gilt es als Wischen
 const ABSTAND = 12;    // Pixel zwischen dem Zeitraum und seinem Nachbarn
 const WINKEL = 90;     // Grad zwischen zwei Seiten: 90 ist ein Würfel
-const SICHT = 1.1;     // Abstand des Blicks in Breiten: kleiner wirkt räumlicher
+const SICHT = 2.6;     // Abstand des Blicks in Breiten: kleiner wirkt räumlicher
 
 let zug = null;        // laufende Geste: {id, x, y, zeit, dx, dy, zieht}
 let nummer = 0;        // nur die jüngste Geste blättert
