@@ -1160,13 +1160,14 @@ function datenstand(tage, daten, offline) {
       if (!bisher || STAND_RANG[k.stand] > STAND_RANG[bisher.stand]) kalender.set(k.id, k);
     }
   }
-  let letzterEssenAbruf = null, essenZuAlt = 0, essenFehler = 0, essenOhneStand = 0, quelle = "Essen";
+  let letzterEssenAbruf = null, essenZuAlt = 0, essenFehler = 0, essenOhneStand = 0, essenInArbeit = 0, quelle = "Essen";
   for (const tag of tage) {
     for (const kind of essenKinder(tag)) {
       const e = kind.essen;
       quelle = e.quelle;
       if (e.abgerufen && (!letzterEssenAbruf || e.abgerufen > letzterEssenAbruf)) letzterEssenAbruf = e.abgerufen;
-      if (e.abruf_fehler) essenFehler++;
+      if (e.auftrag) essenInArbeit++;  // ein laufender Auftrag ist keine Störung; der Tag nennt ihn selbst
+      else if (e.abruf_fehler) essenFehler++;
       else if (e.veraltet) essenZuAlt++;
       else if (e.status === "unbekannt") essenOhneStand++;
     }
@@ -1184,7 +1185,7 @@ function datenstand(tage, daten, offline) {
   }
   const zeilen = [{
     name: quelle,
-    text: `${essenTeile.length ? essenTeile.join(", ") : "aktuell"} · ${offline ? "letzter Abruf" : "zuletzt"} ${standText(letzterEssenAbruf)}`,
+    text: `${[essenTeile.length ? essenTeile.join(", ") : "aktuell", ...(essenInArbeit && !offline ? [`${essenInArbeit}× in Arbeit`] : [])].join(", ")} · ${offline ? "letzter Abruf" : "zuletzt"} ${standText(letzterEssenAbruf)}`,
     problem: essenTeile.length > 0,
     gruppe: "MensaMax",
   }];
@@ -1839,8 +1840,11 @@ function kalenderstandUnklar(tag) {
 }
 
 function tagStandUnklar(tag) {
-  return kalenderstandUnklar(tag) || tag.kinder.some((k) => !k.plan_bekannt || k.essen.status === "unbekannt");
+  return kalenderstandUnklar(tag) || tag.kinder.some((k) => !k.plan_bekannt || (k.essen.status === "unbekannt" && !k.essen.auftrag));
 }
+// Ein laufender Auftrag ist kein unklarer Stand und nichts zu klären, aber auch noch nicht „geregelt“.
+const tagInArbeit = (tag) => tag.kinder.some((k) => k.essen.auftrag);
+const zuKlaeren = (tag) => tag.hinweise.filter((h) => h.art !== "mittagessen_pruefen" || !tag.kinder.find((k) => k.id === h.kind)?.essen.auftrag);
 
 // anzeige: Text statt des Datums im Feld (Wochenansicht: Zeitraum „30.11. – 6.12.“). Das Datumsfeld bleibt darunter bedienbar.
 function datumWahl(wert, beschriftung, ziel, anzeige = null) {
@@ -2825,7 +2829,7 @@ function abholKarte(tag, offline, morgen = false, essensstand = false, imFeed = 
       el("ul", { class: "essen-kinder" }, essenKinder(tag).map((kind) =>
         el("li", {}, kuerzelKnopf(kind, tag), el("span", {}, `${kind.name} · ${kind.essen.text}`))))) : null,
     imFeed && tag.hinweise.length ? null
-      : (imFeed ? null : hinweisListe(tag)) || (offline || tagStandUnklar(tag) ? null : el("p", { class: "pill ok" }, "Alles geregelt")));
+      : (imFeed ? null : hinweisListe(tag)) || (offline || tagStandUnklar(tag) || tagInArbeit(tag) ? null : el("p", { class: "pill ok" }, "Alles geregelt")));
 }
 
 // „Meine Aufgaben“: gleiche Aufgaben mehrerer Kinder stehen einmal („Flynn & Rune“). Eine offene Zuständigkeit steht nur unter
@@ -2870,7 +2874,7 @@ function tagesFlaeche(daten, offline, bild = false) {
   const bearbeiten = persoenlich ? tagBearbeitenKnopf(tag) : null;
   const haupt = el("section", { class: "panel", "aria-labelledby": "ablauf-titel" },
     persoenlich || familientablet || (imFeed(tag) && tag.hinweise.length) ? null :
-      (imFeed(tag) ? null : hinweisListe(tag)) || (offline || tagStandUnklar(tag) ? null : el("p", { class: "ruhig" }, icon("ok"), "Alles geregelt")),
+      (imFeed(tag) ? null : hinweisListe(tag)) || (offline || tagStandUnklar(tag) || tagInArbeit(tag) ? null : el("p", { class: "ruhig" }, icon("ok"), "Alles geregelt")),
     el("div", { class: "tagesablauf-kopf" }, el("h2", { id: "ablauf-titel" }, "Tagesablauf"),
       handy ? kuerzelReihe(tag) : persoenlich ? el("div", { class: "tagesablauf-aktionen" }, kuerzelReihe(tag), bearbeiten) : null),
     tagesablauf(tag, offline, handy),
@@ -2946,7 +2950,7 @@ function tagLink(tag) {
 }
 function tagKarte(tag) {
   const eintraege = ablaufEintraege(tag, true);
-  const klasse = ["panel", "tag", tag.ist_heute ? "heute" : "", tag.hinweise.length ? "achtung" : ""].join(" ").trim();
+  const klasse = ["panel", "tag", tag.ist_heute ? "heute" : "", zuKlaeren(tag).length ? "achtung" : ""].join(" ").trim();
   return el("li", { class: klasse },
     el("div", { class: "tag-kopf" },
       tagLink(tag),
@@ -2993,11 +2997,12 @@ function wochenFlaeche(daten, offline, kalenderHinweis) {
 
 function zeichneWoche(route, daten, offline) {
   standSetzen(datenstand(daten.tage, daten, offline));
-  const offen = daten.tage.reduce((n, t) => n + t.hinweise.length, 0);
+  const offen = daten.tage.reduce((n, t) => n + zuKlaeren(t).length, 0);
   const standUnklar = daten.tage.some(tagStandUnklar);
   const zusammenfassung = [
     offen ? `${offen} ${offen === 1 ? "Punkt" : "Punkte"} zu klären` : null,
     offline ? "Aktueller Stand unbekannt" : standUnklar ? "Datenstand teilweise unklar" : null,
+    !offline && daten.tage.some(tagInArbeit) ? "Essen in Arbeit" : null,
   ].filter(Boolean).join(", ") || "alles geregelt";
   const tagImUmschalter = daten.heute >= daten.start && daten.heute <= daten.ende ? daten.heute : daten.start;
   const auswahl = route.datum || begrenzterTag(tagImUmschalter);

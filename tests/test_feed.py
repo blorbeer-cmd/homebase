@@ -198,6 +198,31 @@ class Oberflaeche(EssenNeu):
             self.zeile(seite, "Anna · Essen wird abbestellt").wait_for()
             self.zeile(seite, "Ben · Essen wird bestellt").wait_for()
             self.assertEqual(self.zeile(seite, "Bestellstand unbekannt").count(), 0)
+            # Review PR #89, Runde 2: Auch der Datenstand meldet dafür keine Störung.
+            ansicht_oeffnen(seite, f"#/tag/{FREITAG}")
+            mensamax = seite.locator("#stand-liste").get_by_text("2× in Arbeit", exact=False)
+            mensamax.wait_for(state="attached")
+            self.assertIn("aktuell, 2× in Arbeit", mensamax.text_content())
+            self.assertNotIn("ohne Stand", seite.locator("#stand-liste").text_content())
+            def kalender_aktuell(route):  # der Kalender der Testdaten ist veraltet und wäre selbst „unklar“
+                antwort = route.fetch()
+                daten = antwort.json()
+                for tag in daten["tage"]:
+                    for k in tag["kalender"]:
+                        k["stand"] = "aktuell"
+                route.fulfill(response=antwort, json=daten)
+            seite.route("**/api/woche*", kalender_aktuell)
+            for groesse in (PC, HANDY):
+                seite.set_viewport_size({"width": groesse[0], "height": groesse[1]})
+                ansicht_oeffnen(seite, "#/")
+                ansicht_oeffnen(seite, f"#/woche/{FREITAG}")
+                seite.locator("#inhalt").get_by_role("list", name="Tage der Woche").wait_for()
+                text = seite.locator("#inhalt").inner_text()
+                for falsch in ("unklar", "geregelt", "zu klären"):
+                    self.assertNotIn(falsch, text.lower())
+            seite.unroute("**/api/woche*")
+            ansicht_oeffnen(seite, "#/")
+            self.zeile(seite, "Anna · Essen wird abbestellt").wait_for()
             seite.clock.set_fixed_time(self.zustand.jetzt())
             seite.context.set_offline(True)  # ohne Verbindung ist auch das nicht mehr bekannt
             seite.evaluate("window.dispatchEvent(new Event('offline'))")
