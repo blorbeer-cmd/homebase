@@ -487,6 +487,65 @@ class OberflaecheA6(unittest.TestCase):
         self.warte_bis(seite, lambda: nachbar.count() == 0, "abgebrochen")
         self.assertEqual(seite.evaluate("location.hash"), "#/tag/2026-12-03")
 
+    def nachbarn_vorgeladen(self, seite):
+        self.warte_bis(seite, lambda: seite.evaluate("[...nachbarDaten.values()].filter((e) => e.daten).length") >= 2, "Nachbarn vorgeladen")
+
+    def test_zwei_flaechen_kurz_nacheinander_lassen_den_tag_nicht_haengen(self):
+        # Review PR #86: Wer während des Einrastens auf der Tagesleiste wischte, sah danach dauerhaft nur das Bild des Nachbartages.
+        seite = self.persoenliche_handyseite(breite=360)
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        self.nachbarn_vorgeladen(seite)
+        seite.evaluate("""() => { const alt = Element.prototype.animate; Element.prototype.animate = function (s, o) {
+            return alt.call(this, s, o?.duration === 320 ? { ...o, duration: 4000 } : o); }; }""")  # die zweite Geste beginnt sicher mitten im Einrasten
+        self.wischgeste(seite, seite.locator(".handy-wischflaeche"), -150)
+        self.wischgeste(seite, seite.locator(".handy-streifentage").first, -150)
+        self.warte_bis(seite, lambda: seite.evaluate("location.hash") == "#/tag/2026-12-04", "der erste Schritt gilt")
+        self.warte_bis(seite, lambda: "4. Dez." in seite.locator(".handy-datumwahl").inner_text(), "neuer Tag gezeichnet")
+        self.warte_bis(seite, lambda: seite.locator("main > .wisch-nachbar").count() == 0, "kein Nachbar bleibt stehen")
+        self.assertEqual(seite.locator(".handy-wischflaeche").evaluate("f => [f.style.transform, f.style.opacity]"), ["", ""])
+
+    def test_langsamer_abruf_nach_dem_einrasten_sagt_dass_er_laedt(self):
+        # Review PR #86: Der Nachbartag stand unter dem alten Datum, ohne Hinweis auf das Laden.
+        seite = self.persoenliche_handyseite(breite=360)
+        for ziel, pfad, text in (("#/tag/2026-12-03", "tag", "Fr., 4. Dez. wird aktualisiert"), ("#/woche/2026-11-30", "woche", "13.12. wird aktualisiert")):
+            with self.subTest(ziel=ziel):
+                seite.evaluate("nachbarDaten.clear()")
+                ansicht_oeffnen(seite, ziel)
+                self.nachbarn_vorgeladen(seite)
+                wartend, halten = [], [True]
+                seite.route(f"**/api/{pfad}?*", lambda route: wartend.append(route) if halten else route.continue_())
+                self.wischgeste(seite, seite.locator(".handy-wischflaeche"), -150)
+                meldung = seite.locator(".wisch-laedt")
+                meldung.get_by_text(text).wait_for()
+                self.assertLessEqual(seite.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+                halten.clear()
+                for route in wartend:
+                    route.continue_()
+                self.warte_bis(seite, lambda: meldung.count() == 0 and seite.locator(".wisch-nachbar").count() == 0, "neue Ansicht steht")
+
+    def test_nachbar_ist_nie_aelter_als_die_gezeigte_ansicht(self):
+        # Review PR #86: Eine Änderung von einem anderen Gerät kam in der Ansicht an, der vorgeladene Nachbar blieb bis zu zwei Minuten alt.
+        seite = self.persoenliche_handyseite(breite=360)
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        self.nachbarn_vorgeladen(seite)
+        seite.evaluate("""async () => {
+            const senden = async (pfad, inhalt) => (await fetch(pfad, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(inhalt) })).json();
+            const ausnahme = { art: "krank", kind: "mila", von: "2026-12-02", bis: "2026-12-02" };
+            const vorschau = await senden("/api/ausnahmen/vorschau", { ausnahme });
+            await senden("/api/ausnahmen", { ausnahme, anfrage_id: "anderes-geraet-1", vorschau_stand: vorschau.vorschau_stand });
+        }""")  # an api() vorbei, wie von einem anderen Gerät
+        with seite.expect_response(lambda r: "datum=2026-12-02" in r.url):
+            seite.evaluate("route({ hintergrund: true })")
+        self.warte_bis(seite, lambda: seite.evaluate("[...nachbarDaten.values()].every((e) => e.daten)"), "Nachbarn neu gelesen")
+        cdp = self.wischgeste(seite, seite.locator(".handy-wischflaeche"), 120, loslassen=False)
+        bild = seite.locator("main > .wisch-nachbar")
+        bild.locator(".panel").first.wait_for()
+        alt = bild.inner_text()
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        self.warte_bis(seite, lambda: seite.evaluate("location.hash") == "#/tag/2026-12-02" and bild.count() == 0, "neuer Tag steht")
+        self.assertIn("rank", alt)
+        self.assertEqual(seite.locator(".handy-wischflaeche").inner_text(), alt)
+
     def test_wischen_bleibt_bei_neuerer_navigation_und_zeigt_uebergang_auch_nach_langsamem_abruf(self):
         # Codex-Review PR #26: Ein Tipp auf „Profil“ während des Hinausgleitens gewinnt; ein langsamer Abruf verliert den Übergang nicht.
         seite = self.persoenliche_handyseite(breite=360)

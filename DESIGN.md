@@ -34,7 +34,8 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
 - **Karussell beim Wischen** (Entscheidung des Nutzers vom 25.12.2026), gleich in Tag, Woche, Tagesleiste, Monatskalender und Essen: Die
   Seiten liegen wie die Seiten eines Würfels, der Nachbar dreht sich beim Ziehen mit herein. Ab einem Viertel der Breite (höchstens 80 px) oder mit
   schnellem Schwung rastet er ein (320 ms), sonst dreht sich alles zurück (260 ms). Danach leuchtet das Datum kurz auf. Bis der Nachbar geladen
-  ist, steht dort „… wird geladen“, nie ein unbelegter Stand. Ein zweiter Finger bricht ab, auf einer vergrößerten Seite wird nicht geblättert. Mit
+  ist, steht dort „… wird geladen“, nie ein unbelegter Stand. Dauert der Abruf nach dem Einrasten länger als 0,4 s, steht „… wird aktualisiert“ darüber. Eine
+  neue Berührung schließt das Einrasten sofort ab. Ein zweiter Finger bricht ab, auf einer vergrößerten Seite wird nicht geblättert. Mit
   „Bewegung reduzieren“ blendet der neue Inhalt nur über. Der Wochenrhythmus im Profil behält Hinaus- und Hereingleiten, weil dort Eingaben stehen.
 - Bei geschlossenem Kalender steht unten im Tag eine Leiste mit fünf Tagen. Wischen und
   Pfeile blättern die Leiste. Ein Tipp wählt den Tag. Bei einem Abruffehler oder offline

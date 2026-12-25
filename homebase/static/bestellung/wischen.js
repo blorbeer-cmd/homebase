@@ -18,6 +18,7 @@ const SICHT = 2.6;     // Abstand des Blicks in Breiten: kleiner wirkt räumlich
 
 let zug = null;        // laufende Geste: {id, x, y, zeit, dx, dy, zieht}
 let nummer = 0;        // nur die jüngste Geste blättert
+let einrasten = null;  // schließt ein laufendes Einrasten sofort ab
 let gezeigt = 0;       // wie weit der Würfel gerade gedreht ist, in Seiten: 0 der gezeigte Zeitraum vorn, -1 der nächste, 1 der vorherige
 let mitte = 0;         // Höhe des Blicks im gemeinsamen Rahmen, solange ein Nachbar hängt
 const nachbarn = new Map();  // Richtung (1 weiter, -1 zurück) → Element neben dem gezeigten Zeitraum
@@ -58,8 +59,8 @@ function enthaelt(u, montag) { return !!u && montag >= u.von && isoPlus(montag, 
 async function fuellen(nachbar, montag) {
   if (enthaelt(zustand.uebersicht, montag) && !zustand.unbekannt) { nachbar.replaceChildren(bildVon(zustand.uebersicht, montag)); return; }
   nachbar.replaceChildren(el("p", {klasse: "nachbar-laedt muted"}, `${datumKnapp(montag)} bis ${datumKnapp(isoPlus(montag, 7 * zustand.spanne - 3))} wird geladen …`));
-  const {spanne} = zustand, r = await app.api("GET", mitZeitraum(montag, uebersichtPfad));
-  if (r.ok && nachbar.isConnected && !zustand.unbekannt && zustand.spanne === spanne && r.daten.kinder.length && enthaelt(r.daten, montag)) nachbar.replaceChildren(bildVon(uebersichtNormalisieren(r.daten), montag));
+  const {spanne} = zustand, laedt = nachbar.firstChild, r = await app.api("GET", mitZeitraum(montag, uebersichtPfad));
+  if (r.ok && laedt.isConnected && !zustand.unbekannt && zustand.spanne === spanne && r.daten.kinder.length && enthaelt(r.daten, montag)) nachbar.replaceChildren(bildVon(uebersichtNormalisieren(r.daten), montag));
 }
 
 function nachbarZeigen(f, richtung) {
@@ -124,7 +125,10 @@ async function zurueckfedern() {
 async function blaettern(richtung) {
   const nr = ++nummer, {von, spanne, eigen} = zustand, alt = flaeche();
   if (!ruhig()) {
-    await gleitenNach(-richtung * schrittweite(alt), {duration: 320, easing: "cubic-bezier(0.2, 0.7, 0.3, 1)"});
+    const fertig = gleitenNach(-richtung * schrittweite(alt), {duration: 320, easing: "cubic-bezier(0.2, 0.7, 0.3, 1)"});
+    einrasten = () => { for (const teil of [alt, ...nachbarn.values()]) for (const lauf of teil.getAnimations()) lauf.finish(); };
+    await fertig;
+    einrasten = null;
     if (nr !== nummer) return;  // eine neuere Geste führt den Inhalt
     // Inzwischen anders geblättert, ein Fenster geöffnet oder die Ansicht verlassen: Die Geste verfällt.
     if (!frei() || zustand.von !== von || zustand.spanne !== spanne || zustand.eigen !== eigen) { aufraeumen(); return; }
@@ -144,6 +148,7 @@ export function wischenEinrichten() {
   window.visualViewport?.addEventListener("resize", merken);
   merken();
   document.addEventListener("pointerdown", (e) => {
+    einrasten?.();  // Wer schon wieder tippt oder wischt, wartet nicht: Der vorige Schritt gilt sofort und geht nicht verloren.
     if (zug && !e.isPrimary && e.pointerType === "touch") {  // ein zweiter Finger will vergrößern, nicht blättern
       const {zieht} = zug;
       zug = null;
@@ -158,7 +163,7 @@ export function wischenEinrichten() {
     if (e.pointerId !== zug?.id) return;
     zug.dx = e.clientX - zug.x;
     zug.dy = e.clientY - zug.y;
-    if (!zug.zieht && Math.abs(zug.dx) > BEGINN && seitlich(zug)) {
+    if (!zug.zieht && Math.abs(zug.dx) > BEGINN && seitlich(zug) && frei()) {  // lädt der vorige Schritt noch, folgt der Inhalt erst danach
       zug.zieht = true;
       nummer += 1;
       for (const teil of [flaeche(), ...nachbarn.values()]) for (const lauf of teil?.getAnimations() || []) lauf.cancel();  // ab jetzt folgt der Inhalt nur dem Finger

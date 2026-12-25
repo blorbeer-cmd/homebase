@@ -222,6 +222,7 @@ main { overflow-x: clip; }
 /* Karussell: Der Nachbar (Tag, Woche, Monat) hängt beim Wischen neben dem Gezeigten. Nur solange es ihn gibt, ist sein Rahmen der Bezugspunkt. */
 :is(main, .handy-monat, .zeitraum-monat, .handy-tagauswahl):has(> .wisch-nachbar) { position: relative; overflow-x: clip; }
 .wisch-nachbar { position: absolute; pointer-events: none; }
+.wisch-laedt { position: absolute; right: var(--space-4); z-index: 1; margin: var(--space-1) 0 0; font-size: 0.875rem; padding: var(--space-1) var(--space-3); border: 1px solid var(--edge); border-radius: var(--radius-m); background: var(--sheet); white-space: nowrap; }
 .nachbar-laedt { padding: var(--space-5) var(--space-3); text-align: center; }
 .state { padding: var(--space-5); text-align: center; color: var(--muted-ink); }
 .state.fehler { color: var(--alert); background: var(--apricot); border-radius: var(--radius-m); }

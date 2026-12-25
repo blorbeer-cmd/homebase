@@ -2074,6 +2074,7 @@ function alsBild(element) {
 function karussell(flaeche, bauen, oben = () => 0) {
   const nachbarn = new Map();  // Richtung (1 weiter, -1 zurück) → Element
   let gezeigt = 0;  // wie weit der Würfel gedreht ist, in Seiten: 0 das Gezeigte vorn, -1 der nächste, 1 der vorherige
+  let meldung = null;
   let mitte = 0;  // Höhe des Blicks im gemeinsamen Rahmen, solange ein Nachbar hängt
   const teile = () => [flaeche, ...nachbarn.values()];
   const weite = () => flaeche.offsetWidth + NACHBAR_ABSTAND;
@@ -2107,6 +2108,7 @@ function karussell(flaeche, bauen, oben = () => 0) {
   }
   return {
     weite, folgen, zeigen,
+    fertig() { for (const teil of teile()) for (const lauf of teil.getAnimations()) lauf.finish(); },
     anhalten() { for (const teil of teile()) for (const lauf of teil.getAnimations()) lauf.cancel(); },
     gleiten(dx, angaben) {
       const von = gezeigt;
@@ -2117,8 +2119,17 @@ function karussell(flaeche, bauen, oben = () => 0) {
       return Promise.allSettled([[0, flaeche], ...nachbarn].map(([richtung, teil]) =>
         teil.animate(schritte.map(({ anteil, ...rest }) => ({ ...lage(anteil + richtung), ...rest })), angaben).finished));
     },
+    // Steht der Nachbar vorn und der Abruf dauert, liegt diese Zeile über ihm (nicht, wenn er selbst schon „wird geladen“ sagt).
+    melden(text) {
+      if (meldung || !nachbarn.size || [...nachbarn.values()].some((n) => n.querySelector(".nachbar-laedt"))) return;
+      meldung = el("p", { class: "wisch-laedt", role: "status" }, text);
+      flaeche.after(meldung);
+      meldung.style.top = `${flaeche.offsetTop + oben()}px`;
+    },
     weg() {
       for (const nachbar of nachbarn.values()) nachbar.remove();
+      meldung?.remove();
+      meldung = null;
       nachbarn.clear();
       gezeigt = 0;
       Object.assign(flaeche.style, { transform: "", transformOrigin: "", opacity: "" });
@@ -2136,15 +2147,16 @@ function nachbarHolen(pfad) {
   if (!e || e.sitzung !== zustand.sitzung || Date.now() - e.zeit > NACHBAR_GILT_MS) return null;
   return e;
 }
-async function nachbarLaden(datum, woche) {
+// frisch: neu lesen, auch wenn schon etwas vorliegt; bis zur Antwort bleibt das Vorhandene das Bild, danach oder bei einem Fehler verfällt es.
+async function nachbarLaden(datum, woche, frisch = false) {
   const pfad = nachbarPfad(datum, woche);
   const vorhanden = nachbarHolen(pfad);
-  if (vorhanden) return vorhanden.antwort;
+  if (vorhanden && !frisch) return vorhanden.antwort;
   for (const [alt] of nachbarDaten) if (!nachbarHolen(alt)) nachbarDaten.delete(alt);
-  const eintrag = { sitzung: zustand.sitzung, zeit: Date.now(), daten: null };
+  const eintrag = { sitzung: zustand.sitzung, zeit: vorhanden?.zeit ?? Date.now(), daten: vorhanden?.daten ?? null };
   eintrag.antwort = api(pfad).then((daten) => {
     if (!ansichtLesbar(daten, woche) || daten.rolle !== zustand.rolle || (daten.person ?? null) !== (zustand.person?.id ?? null)) throw new Error("passt nicht");
-    eintrag.daten = daten;
+    Object.assign(eintrag, { daten, zeit: Date.now() });
     return nachbarDaten.get(pfad) === eintrag ? daten : null;  // inzwischen verfallen
   }).catch(() => {
     if (nachbarDaten.get(pfad) === eintrag) nachbarDaten.delete(pfad);
@@ -2153,10 +2165,12 @@ async function nachbarLaden(datum, woche) {
   nachbarDaten.set(pfad, eintrag);
   return eintrag.antwort;
 }
-function nachbarBild(datum, woche) {
+function nachbarName(datum, woche) {
   const start = montagVon(datum);
-  const halter = el("div", {}, el("p", { class: "nachbar-laedt muted" },
-    `${woche ? `${datumKurz(start)} – ${datumKurz(plusTage(start, 6))}` : handyDatumFormat.format(datumUTC(datum))} wird geladen …`));
+  return woche ? `${datumKurz(start)} – ${datumKurz(plusTage(start, 6))}` : handyDatumFormat.format(datumUTC(datum));
+}
+function nachbarBild(datum, woche) {
+  const halter = el("div", {}, el("p", { class: "nachbar-laedt muted" }, `${nachbarName(datum, woche)} wird geladen …`));
   const fuellen = (daten) => {
     if (!daten || nachbarUnsicher()) return;
     daten = mitOffenenAuftraegen(daten);
@@ -2164,7 +2178,8 @@ function nachbarBild(datum, woche) {
   };
   if (nachbarUnsicher()) return halter;
   const da = nachbarHolen(nachbarPfad(datum, woche))?.daten;
-  if (da) fuellen(da); else nachbarLaden(datum, woche).then(fuellen);
+  if (da) fuellen(da);
+  nachbarLaden(datum, woche).then((daten) => { if (daten !== da) fuellen(daten); });  // auch eine Antwort, die erst beim Ziehen kommt
   return halter;
 }
 
@@ -2181,6 +2196,9 @@ const wenigBewegung = matchMedia("(prefers-reduced-motion: reduce)");
 // { richtung, ziel } des zuletzt eingerasteten Wischens: gilt, bis die Ansicht für genau dieses Ziel fertig gezeichnet ist (auch nach
 // einem langsamen Abruf), und verfällt bei jeder anderen Navigation (Codex-Review PR #26).
 let wischEinflug = null;
+// Schließt ein laufendes Einrasten sofort ab: Wer schon wieder tippt oder wischt, wartet nicht, und der vorige Schritt geht nicht verloren.
+let wischEinrasten = null;
+document.addEventListener("pointerdown", () => wischEinrasten?.(), true);
 let wischNummer = 0;  // jede eingerastete Geste bekommt eine Nummer; nur die jüngste darf noch umschalten
 function wischEinflugHolen() {
   return wischEinflug && wischEinflug.ziel === location.hash ? wischEinflug.richtung : 0;
@@ -2200,9 +2218,11 @@ function wischHinweis(element, richtung) {
   element.addEventListener("animationend", () => element.classList.remove("wisch-hinweis"), { once: true });
 }
 
-function handyWischen(flaeche, weiter, { nurHandy = false, moeglich = () => true, einflug = false, hinweis = null, nachbar = null, oben } = {}) {
+function handyWischen(flaeche, weiter, { nurHandy = false, moeglich = () => true, einflug = false, hinweis = null, nachbar = null, oben, laedt } = {}) {
   const reihe = nachbar && flaeche.animate ? karussell(flaeche, nachbar, oben) : null;
   let start, klickSperre = 0, gezogen = false;
+  let verlassen = false;  // eingerastet und weitergeblättert: Diese Fläche wird gleich ersetzt und nimmt keine Geste mehr an
+  let eigene = 0;  // jüngste Geste auf dieser Fläche: Nur sie räumt den Würfel auf, auch wenn inzwischen auf einer anderen gewischt wird
   const breite = () => flaeche.getBoundingClientRect().width || document.documentElement.clientWidth;
   const setzen = (dx) => {
     if (wenigBewegung.matches) return;
@@ -2220,8 +2240,8 @@ function handyWischen(flaeche, weiter, { nurHandy = false, moeglich = () => true
     if (!gezogen || !vorher) { if (!reihe) setzen(0); gezogen = false; return; }
     if (reihe) {
       gezogen = false;
-      const geste = wischNummer;
-      reihe.gleiten(0, { duration: 260, easing: "cubic-bezier(0.3, 1.4, 0.5, 1)" }).then(() => { if (geste === wischNummer) reihe.weg(); });
+      const geste = eigene;
+      reihe.gleiten(0, { duration: 260, easing: "cubic-bezier(0.3, 1.4, 0.5, 1)" }).then(() => { if (geste === eigene) reihe.weg(); });
       return;
     }
     const opacity = flaeche.style.opacity;
@@ -2237,7 +2257,7 @@ function handyWischen(flaeche, weiter, { nurHandy = false, moeglich = () => true
       zurueckfedern();
       return;
     }
-    if (vergroessert()) return;  // Der Finger verschiebt den vergrößerten Ausschnitt.
+    if (verlassen || vergroessert()) return;  // Der Finger verschiebt den vergrößerten Ausschnitt.
     if (!e.isPrimary || e.pointerType !== "touch" || e.clientX < 20 || e.clientX > document.documentElement.clientWidth - 20) return;
     if (nurHandy && !handyBreite.matches) return;
     klickSperre = 0;
@@ -2251,7 +2271,7 @@ function handyWischen(flaeche, weiter, { nurHandy = false, moeglich = () => true
       flaeche.setPointerCapture(e.pointerId);
       gezogen = true;
       // Eine noch laufende Wischanimation (Zurückfedern, Hinausgleiten) ablösen: ab jetzt folgt die Fläche nur dem Finger.
-      wischNummer++;
+      eigene = ++wischNummer;
       if (reihe) reihe.anhalten(); else for (const animation of flaeche.getAnimations()) animation.cancel();
     }
     if (gezogen) setzen(gebremst(dx, dx < 0 ? 1 : -1));
@@ -2269,17 +2289,25 @@ function handyWischen(flaeche, weiter, { nurHandy = false, moeglich = () => true
     gezogen = false;
     // Der Wechsel gilt nur für die Ansicht, in der gewischt wurde: Hat inzwischen etwas anderes navigiert (z. B. ein Tipp auf
     // „Profil“ während des Hinausgleitens) oder eine neuere Geste begonnen, wird er verworfen.
-    const ausgang = location.hash, geste = ++wischNummer;
+    const ausgang = location.hash, geste = eigene = ++wischNummer;
     const gueltig = () => flaeche.isConnected && location.hash === ausgang && geste === wischNummer;
     const vorher = flaeche.style.translate, opacity = flaeche.style.opacity;
     if (reihe && !wenigBewegung.matches) {
       reihe.zeigen(richtung);
+      const einrasten = wischEinrasten = () => reihe.fertig();
       reihe.gleiten(-richtung * reihe.weite(), { duration: 320, easing: "cubic-bezier(0.2, 0.7, 0.3, 1)" }).then(() => {
-        if (geste !== wischNummer) return;  // eine neuere Geste führt den Inhalt
+        if (wischEinrasten === einrasten) wischEinrasten = null;
+        if (geste !== eigene) return;  // eine neuere Geste auf dieser Fläche führt den Inhalt
         if (!gueltig()) { reihe.weg(); return; }
         weiter(richtung);
         // Der Nachbar bleibt stehen, bis die frisch geladene Ansicht an derselben Stelle gezeichnet ist.
-        if (location.hash !== ausgang) { wischEinflug = { richtung, ziel: location.hash }; return; }
+        if (location.hash !== ausgang) {
+          verlassen = true;
+          wischEinflug = { richtung, ziel: location.hash };
+          // Dauert der Abruf, sagt eine Zeile, was da steht und dass es noch lädt: Der Kopf nennt bis dahin das alte Datum.
+          if (laedt) setTimeout(() => { if (flaeche.isConnected) reihe.melden(laedt(richtung)); }, 400);
+          return;
+        }
         reihe.weg();
         if (hinweis) wischHinweis(hinweis, richtung);
       });
@@ -2363,14 +2391,15 @@ function datumWischflaeche(flaeche, datum, pfad, woche = false) {
     const d = ziel(richtung);
     if (d) location.hash = pfad(d);
   }, { nurHandy: true, moeglich: (richtung) => Boolean(ziel(richtung)), nachbar: (richtung) => nachbarBild(ziel(richtung), woche),
+    laedt: (richtung) => `${nachbarName(ziel(richtung), woche)} wird aktualisiert …`,
     oben: () => (!woche || persoenlichesHandy() ? window.scrollY : 0) });  // Der neue Tag beginnt oben (routeZeichnen).
   // Neu gezeichnet nach einem eingerasteten Wischen: Der Nachbar stand schon da; nur mit „Bewegung reduzieren“ blendet der Inhalt kurz über.
   if (wenigBewegung.matches) wischHerein(flaeche, wischEinflugHolen());
-  // Kurz nach dem Zeichnen die Nachbarn holen, nur wo gewischt werden kann. Wer schnell weiterblättert, lädt nichts Überflüssiges.
+  // Kurz nach jedem Zeichnen die Nachbarn neu holen, damit sie nie älter sind als das Gezeigte, nur wo gewischt werden kann. Wer schnell weiterblättert, lädt nichts Überflüssiges.
   if (navigator.maxTouchPoints > 0 && handyBreite.matches && !nachbarUnsicher()) {
     setTimeout(() => {
       if (!flaeche.isConnected || nachbarUnsicher()) return;
-      for (const richtung of [1, -1]) if (ziel(richtung)) nachbarLaden(ziel(richtung), woche);
+      for (const richtung of [1, -1]) if (ziel(richtung)) nachbarLaden(ziel(richtung), woche, true);
     }, 400);
   }
   return flaeche;

@@ -242,5 +242,6 @@ Karussell beim Wischen (Entscheidung des Nutzers vom 25.12.2026). Nur Oberfläch
   sich zurück.
   Bisher glitt erst der alte Inhalt hinaus und dann der neue herein.
 - Meist liegt der Nachbar im schon geladenen Fenster von zwölf Wochen. Sonst wird er beim Ziehen gelesen; bis zur Antwort steht dort „wird geladen“, nie ein
-  Status ohne gültigen Stand. Er ist nur ein Bild: Bedienbar ist der Zeitraum, sobald er wie bei den Pfeilen geladen ist.
+  Status ohne gültigen Stand; fällt die Verbindung aus, wird auch er „Stand unbekannt“. Er ist nur ein Bild: Bedienbar ist der Zeitraum, sobald er wie bei den Pfeilen geladen ist.
+- Eine neue Berührung schließt das Einrasten sofort ab: Schnell nacheinander gewischt geht kein Schritt verloren.
 - „Bewegung reduzieren“ blendet weiter nur über.
