@@ -45,11 +45,14 @@ export function zeitraumLaedt() {
 }
 
 /* Am Handy bleibt die Zeile mit dem Zeitraum beim Scrollen oben stehen (Wochenliste). Ein neuer Zeitraum beginnt dann wieder mit seiner ersten Woche. */
-function anListenanfang() {
+export function wegZumListenanfang() {
   const ansicht = document.querySelector(".wochenansicht"), zeile = ansicht?.querySelector(".woche.karte");
-  if (!zeile || getComputedStyle(zeile).position !== "sticky") return;
-  const weg = ansicht.getBoundingClientRect().top - parseFloat(getComputedStyle(zeile).top);
-  if (weg < 0) scrollBy({top: weg, behavior: "instant"});
+  if (!zeile || getComputedStyle(zeile).position !== "sticky") return 0;
+  return Math.min(0, ansicht.getBoundingClientRect().top - parseFloat(getComputedStyle(zeile).top));
+}
+function anListenanfang() {
+  const weg = wegZumListenanfang();
+  if (weg) scrollBy({top: weg, behavior: "instant"});
 }
 
 export async function wocheSetzen(montag) {

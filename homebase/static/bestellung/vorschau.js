@@ -2,7 +2,7 @@
 import {abrufLaeuft} from "./abruf.js";
 import {lesenDannBestellen, senden, sendenBeides} from "./auftrag.js";
 import {ausserhalbEintraege, auswahlPruefen, auswahlTage, auswahlVerwerfen} from "./auswahl.js";
-import {wegziehen} from "./bewegung.js";
+import {wegziehen, zahlenRollen} from "./bewegung.js";
 import {fensterAbbrechen, fensterOeffnen} from "./fenster.js";
 import {$, datumKurz, el, euro} from "./grund.js";
 import {guthabenHinweise, guthabenVorschau, saldo, saldoText} from "./guthaben.js";
@@ -37,13 +37,14 @@ export function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitrau
   const abwahl = new Set(), kaesten = new Map(), aussen = new Set(ausserhalbEintraege());
   const hinweise = el("div", {klasse: "v-meldungen"}), status = el("p", {klasse: "meldung", id: "lesen-status", role: "status", hidden: true});
   const liste = el("div", {klasse: "v-liste"}, status, hinweis, hinweise);
-  const ok = el("button", {klasse: "knopf haupt", type: "button", id: "bestaetigen"});
+  const okText = el("span");  // eigener Knoten: Der Knopf ordnet seine Kinder nebeneinander an, rollende Zahlen brauchen fortlaufenden Text
+  const ok = el("button", {klasse: "knopf haupt", type: "button", id: "bestaetigen"}, okText);
   const abbrechen = el("button", {klasse: "knopf", type: "button",
     onclick: () => fensterAbbrechen(f)}, kuerzen ? "Schließen" : "Abbrechen");
   const titel = ab && be ? "abbestellen und bestellen" : ab ? "abbestellen" : "bestellen";
   const f = fensterOeffnen(kuerzen ? "Auswahl verkleinern" : "Vorschau: " + titel, liste, el("div", {klasse: "zeile v-aktionen"}, kuerzen ? null : ok, abbrechen));
   const konten = zeitraum?.konten || {...zustand.auswahlKonto};
-  let version = 0;
+  let version = 0, warten = null, zahlen = new Map();  // zahlen: zuletzt gezeigte Texte mit Zahlen, von dort rollen sie zum neuen Wert
   function uebernehmen() {
     if (!zeitraum && !abwahl.size) return;
     if (zeitraum) {
@@ -134,7 +135,9 @@ export function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitrau
   async function aktualisieren() {
     const nr = ++version;
     ok.disabled = true;
-    ok.textContent = "Vorschau wird aktualisiert …";
+    // Meist ist die Antwort sofort da: Dann rollen die Zahlen im Knopf vom alten zum neuen Wert. Erst wenn sie auf sich warten lässt, steht das dort.
+    clearTimeout(warten);
+    warten = setTimeout(() => { okText.textContent = "Vorschau wird aktualisiert …"; }, 400);
     status.hidden = true;
     const behalten = (t) => !abwahl.has(t.kind + "|" + t.datum);
     async function teil(alt) {
@@ -159,13 +162,28 @@ export function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitrau
     }
     try {
       const [a, b] = await Promise.all([teil(ab), teil(be)]);
-      if (version === nr && liste.isConnected && f.open) anzeigen(a, b);
+      if (version !== nr || !liste.isConnected || !f.open) return;
+      clearTimeout(warten);
+      anzeigen(a, b);
+      zahlenZeigen();
     } catch (fehler) {
       if (version !== nr || !liste.isConnected || !f.open) return;
-      ok.textContent = "Vorschau nicht möglich";
+      clearTimeout(warten);
+      okText.textContent = "Vorschau nicht möglich";
       hinweise.replaceChildren(el("p", {klasse: "meldung schlecht"}, fehler.message));
       liste.scrollTop = 0;
     }
+  }
+
+  // Nach jeder Abwahl rollen die Zahlen im Knopf, in den Überschriften und im Guthaben. Beim Öffnen gibt es noch keinen alten Wert.
+  function zahlenZeigen() {
+    const knoten = new Map([["knopf", okText], ["ab", abTitel], ["be", beTitel], ["lesen", lesenTitel]].filter(([, k]) => k));
+    for (const zeile of hinweise.querySelectorAll("[data-konto]")) {
+      [...zeile.querySelectorAll(".zahl-bestellen, .zahl-abbestellen, [data-betrag]")].forEach((k, i) => knoten.set(`${zeile.dataset.konto}|${i}`, k));
+    }
+    const vorher = zahlen;
+    zahlen = new Map([...knoten].map(([name, k]) => [name, k.textContent]));
+    for (const [name, k] of knoten) if (vorher.has(name)) zahlenRollen(k, vorher.get(name));
   }
 
   function anzeigen(a, b) {
@@ -184,11 +202,11 @@ export function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitrau
     $("#fenster-titel").textContent = "Vorschau: " + (a && !b ? "abbestellen" : b && !a ? "bestellen" : titel);
     const verb = a?.trotz.length ? "trotzdem abbestellen" : "abbestellen";
     ok.disabled = Boolean(a?.v.pause || b?.v?.pause || (a && !na) || (b && !nb && !nl) || (!a && !b));
-    if (nl) ok.textContent = (nb ? `${nb} bestellen + ` : "") + `${nl} lesen und bestellen`;
-    else if (a && b) ok.textContent = `${nb} Essen bestellen und ${na} ${verb} (${saldoText(saldo(a.v, b.v))})`;
-    else if (a) ok.textContent = `${na} Essen ${verb} (${saldoText(saldo(a.v))})`;
-    else if (b) ok.textContent = `${nb} Essen bestellen (${b.v.ohne_preis ? "Betrag offen" : euro(b.v.summe_cent)})`;
-    else ok.textContent = "Keine Tage gewählt";
+    if (nl) okText.textContent = (nb ? `${nb} bestellen + ` : "") + `${nl} lesen und bestellen`;
+    else if (a && b) okText.textContent = `${nb} Essen bestellen und ${na} ${verb} (${saldoText(saldo(a.v, b.v))})`;
+    else if (a) okText.textContent = `${na} Essen ${verb} (${saldoText(saldo(a.v))})`;
+    else if (b) okText.textContent = `${nb} Essen bestellen (${b.v.ohne_preis ? "Betrag offen" : euro(b.v.summe_cent)})`;
+    else okText.textContent = "Keine Tage gewählt";
     ok.title = nl ? `${app.name} liest jede Woche bei MensaMax und bestellt gleich alles, was angeboten wird.` : a && b
       ? `Zuerst abbestellen, danach bestellen. ${app.name} prüft das Ergebnis bei MensaMax.`
       : `${app.name} sendet nur die angehakten Aktionen und prüft das Ergebnis bei MensaMax.`;
@@ -207,7 +225,7 @@ export function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitrau
       return senden(teil.v, teil.v.aktion, teil.tage, teil.gewaehlt, ok, teil.trotz);
     };
   }
-  if (kuerzen) grenzeAnzeigen(); else anzeigen(ab, be);
+  if (kuerzen) grenzeAnzeigen(); else { anzeigen(ab, be); zahlenZeigen(); }
   f.scrollTop = 0;
 }
 

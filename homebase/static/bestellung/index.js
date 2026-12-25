@@ -6,6 +6,7 @@ import {heutePruefen} from "./heute.js";
 import {auswahlAnpassen, aktionsMenueSchliessen} from "./leiste.js";
 import "./vorschau.js";  // setzt die Vorschaufunktionen in austauschbar; ohne sie hätte der Bestellknopf kein Ziel
 import {filterVerlassen} from "./tafel.js";
+import {wischenEinrichten} from "./wischen.js";
 import {verbinden} from "./zustand.js";
 
 export {ansicht, ansichtAbgleichen, ansichtAufgebaut, statusUebernehmen} from "./ansicht.js";
@@ -25,5 +26,6 @@ export function einrichten(angaben) {
   window.addEventListener("resize", heutePruefen);
   document.addEventListener("scroll", heutePruefen, {passive: true, capture: true});
   for (const fenster of [$("#fenster"), $("#kalender")]) wegziehen(fenster);
+  wischenEinrichten();
   $("#kalender").addEventListener("close", neuaufbauNachholen);
 }

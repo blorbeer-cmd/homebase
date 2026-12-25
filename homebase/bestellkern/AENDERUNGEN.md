@@ -214,3 +214,34 @@ Kompakte Bestellvorschau (Entscheidung des Nutzers vom 24.12.2026). Nur Oberflä
 - Das Guthaben je Kind ist ein flacher Block mit Zahl der Essen, Kosten und geschätztem Rest. Der Hinweis auf zu wenig Guthaben ist kürzer.
 - Neues Modul `static/bestellung/vorschauwochen.js`; eine App mit eigener Dateiliste (Service Worker) nimmt es auf. Die Tabellen `.vorschau-tabelle` und
   `#lesen-tabelle` entfallen.
+
+## 1.12.0
+
+Zeitraum durch Wischen blättern (Wunsch des Nutzers vom 24.12.2026). Nur Oberfläche; die Python-Module sind unverändert.
+
+- Mit dem Finger nach links wischen zeigt den nächsten, nach rechts den vorherigen Zeitraum, um dieselbe Länge wie die Pfeile. Der Inhalt folgt dem Finger,
+  gleitet hinaus, und der neue kommt von der anderen Seite herein; zu kurz gezogen federt er zurück. „Bewegung reduzieren“ blendet nur über.
+- Gewischt wird auf der Wochenliste und der Zeile mit dem Zeitraum, mit Detailtafel auf der Tafel. Häkchen bleiben erhalten.
+- Zwei Finger, eine vergrößerte Seite und eine Tafel, die breiter als ihr Rahmen ist, blättern nicht: Dort verschiebt der Finger den Ausschnitt.
+- Neues Modul `static/bestellung/wischen.js`; eine App mit eigener Dateiliste (Service Worker) nimmt es auf. Ihr Hauptbereich braucht `overflow-x: clip`.
+
+## 1.12.1
+
+Kürzerer Guthaben-Kasten und rollende Zahlen in der Bestellvorschau (Rückmeldungen des Nutzers vom 25.12.2026). Nur Oberfläche; die Python-Module sind unverändert.
+
+- Je Kind steht eine kurze Zeile wie in der Auswahlleiste: „Anna 8 / 4 · -16,00 €“ und „danach ca. 364,00 €“. Mit nur einer Aktion steht nur deren Zahl da.
+- Die Überschrift, der Satz „Erst abbestellen …, dann bestellen …“ und die Gesamtsumme entfallen. Die Summe steht weiter im Knopf zum Bestätigen.
+- Beim An- und Abwählen rollen die Zahlen wie in der Auswahlleiste: im Knopf, in den Überschriften, im Guthaben und je Woche. „Vorschau wird aktualisiert …“
+  steht erst im Knopf, wenn die Antwort länger als 0,4 Sekunden dauert; gesperrt ist er sofort. „Bewegung reduzieren“ rollt nichts.
+
+## 1.13.0
+
+Karussell beim Wischen (Entscheidung des Nutzers vom 25.12.2026). Nur Oberfläche; die Python-Module sind unverändert.
+
+- Die Zeiträume liegen wie die Seiten eines Würfels: Der nächste oder vorherige dreht sich schon beim Ziehen mit herein. Losgelassen rastet er ein oder alles dreht
+  sich zurück.
+  Bisher glitt erst der alte Inhalt hinaus und dann der neue herein.
+- Meist liegt der Nachbar im schon geladenen Fenster von zwölf Wochen. Sonst wird er beim Ziehen gelesen; bis zur Antwort steht dort „wird geladen“, nie ein
+  Status ohne gültigen Stand; fällt die Verbindung aus, wird auch er „Stand unbekannt“. Er ist nur ein Bild: Bedienbar ist der Zeitraum, sobald er wie bei den Pfeilen geladen ist.
+- Eine neue Berührung schließt das Einrasten sofort ab: Schnell nacheinander gewischt geht kein Schritt verloren.
+- „Bewegung reduzieren“ blendet weiter nur über.
