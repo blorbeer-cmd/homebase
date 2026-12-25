@@ -728,6 +728,32 @@ class OberflaecheEssenNeu(EssenNeu):
         seite.get_by_role("button", name="Abbestellung prüfen, alte Auswahl aufheben").click()
         hinweis.get_by_text("nichts abzubestellen", exact=False).wait_for()
 
+    def test_pruefung_nennt_tage_mit_laufendem_auftrag(self):
+        # Review PR #89, Runde 1: Hier stand „Stand unbekannt. Bitte MensaMax abrufen“, obwohl gerade abbestellt wird.
+        self.anbieter.bestellt = {("anna", MONTAG), ("ben", MONTAG)}
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        seite = self.seite(HANDY)
+        with self.zustand.auftrag_laufend("anzeige-0001", [("anna", MONTAG), ("ben", MONTAG)], "abbestellen"):
+            ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+            seite.evaluate(f"() => essenZeitraumOeffnen('abbestellen', ['anna', 'ben'], '{MONTAG}', '{MONTAG}')")
+            hinweis = seite.locator("#essen-neu-hinweis")
+            hinweis.get_by_text("Für 2 Tage läuft noch ein Auftrag.", exact=False).wait_for()
+            self.assertNotIn("unbekannt", hinweis.inner_text())
+            self.assertNotIn("nichts abzubestellen", hinweis.inner_text())
+
+    def test_abbrechen_ohne_verbindung_behauptet_nicht_es_sei_nichts_gesendet(self):
+        # Review PR #89, Runde 1
+        seite = self.seite(HANDY)
+        with self.zustand.auftrag_laufend("anzeige-0001", [("anna", MONTAG), ("ben", MONTAG)]):
+            ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+            leiste = seite.locator("#bestellung-laeuft")
+            leiste.get_by_role("button", name="Abbrechen").wait_for()
+            seite.context.set_offline(True)
+            leiste.get_by_role("button", name="Abbrechen").evaluate("(k) => k.click()")  # auch wenn die Ansicht gerade gesperrt wird
+            leiste.get_by_text("Das Abbrechen ist nicht angekommen", exact=False).wait_for()
+            self.assertNotIn("nichts gesendet", leiste.inner_text())
+            self.assertFalse(self.zustand.bestellungen()["laufend"][0]["abbruch"])
+
     def test_ohne_geladenen_stand_nie_entwarnung(self):
         # Review PR #67: Scheitert Status oder Übersicht, ist offen, ob etwas bestellt ist, auch wenn vorher schon ein Stand geladen war.
         self.anbieter.bestellt = {("anna", MONTAG)}

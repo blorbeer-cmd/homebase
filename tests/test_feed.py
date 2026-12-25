@@ -190,6 +190,20 @@ class Oberflaeche(EssenNeu):
         zeile.get_by_text("frist abgelaufen", exact=False).wait_for()
         self.assertEqual(zeile.get_by_role("button", name="abbestellen", exact=False).count(), 0)
 
+    def test_laufender_auftrag_heisst_nicht_bestellstand_unbekannt(self):
+        # Review PR #89, Runde 1: Heute zeigte „Bestellstand unbekannt“, Tag und Woche dagegen „Essen wird abbestellt“.
+        with self.zustand.auftrag_laufend("anzeige-0001", [("anna", FREITAG)], "abbestellen"), \
+                self.zustand.auftrag_laufend("anzeige-0002", [("ben", FREITAG)]):
+            seite = self.seite(HANDY)
+            self.zeile(seite, "Anna · Essen wird abbestellt").wait_for()
+            self.zeile(seite, "Ben · Essen wird bestellt").wait_for()
+            self.assertEqual(self.zeile(seite, "Bestellstand unbekannt").count(), 0)
+            seite.clock.set_fixed_time(self.zustand.jetzt())
+            seite.context.set_offline(True)  # ohne Verbindung ist auch das nicht mehr bekannt
+            seite.evaluate("window.dispatchEvent(new Event('offline'))")
+            self.zeile(seite, "Bestellstand unbekannt").first.wait_for()
+            self.assertEqual(self.zeile(seite, "Essen wird").count(), 0)
+
     def test_offline_wird_daraus_bestellstand_unbekannt(self):
         seite = self.seite(HANDY)
         self.zeile(seite, "Essen noch bestellt").wait_for()

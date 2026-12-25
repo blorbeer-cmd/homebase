@@ -145,8 +145,8 @@ Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, sti
 | `nicht_gebucht` | nichts gesendet oder MensaMax zeigt nach dem Senden keine Änderung (mit Grund) | nein |
 | `unklar` | nach dem Senden nicht lesbar | ja |
 
-Offene Tage zeigen die Oberfläche und die API als „Stand unbekannt“, nie als „bestellt“ oder „nicht
-bestellt“.
+Offene Tage haben in der API den Status „unbekannt“. Die Oberfläche zeigt sie als „Wird bestellt“ oder „Wird abbestellt“, solange der
+Auftrag läuft, sonst als „Stand unbekannt“, nie als „bestellt“ oder „nicht bestellt“.
 
 ## 5. Fehlerfälle
 
@@ -193,7 +193,7 @@ Voraus“ (1 bis 12 Wochen, Standard 4) und die Preisgrenze je Essen (Pflicht zu
    Bricht ein Lauf nach der Planung und vor dem ersten Klick ab (Neustart), wird die Zielwoche mit einem neuen Versuch erneut
    gelesen und bestellt; gesendete oder noch offene Aufträge sperren sie weiter. Ob ein Versuch zu Ende lief, steht am Versuch
    selbst, nicht nur an der Kalenderwoche. Was schon vor dem ersten Klick feststeht (Stand unbekannt, übersprungene Tage mit
-   Grund), wird zusammen mit den geplanten Aufträgen gespeichert; während des Laufs stehen geplante Tage als „Stand unbekannt“
+   Grund), wird zusammen mit den geplanten Aufträgen gespeichert; während des Laufs stehen geplante Tage als „Wird bestellt“
    da. Bricht ein Lauf nach dem Senden und vor seinem Abschluss ab, holt der Hintergrundlauf nach dem Neustart den Abschluss
    nach, sobald kein Auftrag mehr nur geplant ist: Nicht gesendete Tage ohne lesbaren Stand stehen dann als „Stand unbekannt“
    da, auch wenn ein gesendeter Auftrag noch offen ist (er wird wie sonst nachgelesen); nichts wird erneut gesendet. Brach

@@ -108,7 +108,9 @@ function pfadFuer(methode, pfad) {
 async function api(methode, pfad, inhalt) {
   const ziel = pfadFuer(methode, pfad);
   if (methode === "POST" && navigator.onLine === false) {  // gar nicht erst senden: Der Ausgang ist dann eindeutig
-    return { ok: false, status: 409, daten: { fehler: "Keine Verbindung zum homebase-Server. Es wurde nichts gesendet." } };
+    return { ok: false, status: 409, daten: { fehler: pfad === "bestellen/abbrechen"  // über die laufende Bestellung sagt das nichts
+      ? "Keine Verbindung zum homebase-Server. Das Abbrechen ist nicht angekommen, die Bestellung kann weiterlaufen."
+      : "Keine Verbindung zum homebase-Server. Es wurde nichts gesendet." } };
   }
   const koerper = ziel === PFADE["POST abruf"] ? { woche: inhalt.datum, anzahl: inhalt.wochen } : inhalt;
   let antwort;
@@ -449,7 +451,8 @@ function pruefungErgebnis(p) {
   // aufhebt: Dann steht ein Planhinweis da). Alles andere gilt als offen, auch ein künftiger, hier noch unbekannter Status.
   const offen = tage.filter((t) => (![0, 6].includes(new Date(t.datum + "T12:00:00").getDay()) || t.gewaehlt || t.planhinweis) && !["bestellt", "nicht_bestellt", "kein_angebot"].includes(t.status))
     .sort((a, b) => a.datum < b.datum ? -1 : 1);
-  const spaeter = offen.filter((t) => t.status === "nicht_bestellbar"), unbekannt = offen.length - spaeter.length;
+  const spaeter = offen.filter((t) => t.status === "nicht_bestellbar"), arbeit = offen.filter((t) => ["wird_bestellt", "wird_abbestellt"].includes(t.status));
+  const unbekannt = offen.length - spaeter.length - arbeit.length;
   const ab = spaeter.length ? pruefbarAb(spaeter) : null;
   const fristVorbei = verhindert.every((t) => abbestellen ? t.frist_abbestellen_vorbei : t.frist_bestellen_vorbei);
   const zeitraum = von === bis ? datumKurz(von) : `${datumKurz(von)} bis ${datumKurz(bis)}`;
@@ -459,6 +462,7 @@ function pruefungErgebnis(p) {
     wahl.length ? `${abbestellen ? "Noch bestellt" : "Noch nicht bestellt"} und nicht angehakt: ${nenne(wahl)}` : "",
     verhindert.length ? `${abbestellen ? "Weiterhin bestellt" : "Weiterhin nicht bestellt"}: ${nenne(verhindert)} ${
       fristVorbei ? `Die ${abbestellen ? "Abbestellfrist" : "Bestellfrist"} ist vorbei.` : "Hier lässt sich das gerade nicht ändern."}` : "",
+    arbeit.length ? `Für ${arbeit.length} ${arbeit.length === 1 ? "Tag" : "Tage"} läuft noch ein Auftrag. Danach steht hier das Ergebnis.` : "",
     unbekannt ? `Für ${unbekannt} ${unbekannt === 1 ? "Tag" : "Tage"} ist der Stand unbekannt. Bitte MensaMax abrufen (Knopf oben rechts) und danach noch einmal prüfen.` : "",
     spaeter.length ? `Für ${spaeter.length} ${spaeter.length === 1 ? "Tag" : "Tage"} ist der Stand unbekannt, weil MensaMax ${spaeter.length === 1 ? "ihn" : "sie"} noch nicht zeigt. ${
       ab ? `Prüfen geht ab ${datumKurz(ab)}${spaeter.some((t) => homebase.montagVon(t.datum) !== homebase.montagVon(spaeter[0].datum)) ? " für die erste Woche, danach Woche für Woche" : ""}.` : "Bitte später noch einmal prüfen."}` : "",

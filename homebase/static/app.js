@@ -1747,7 +1747,7 @@ function hinweisInhalt(tag, gruppe, { essenAktionen = true } = {}) {
     essenAktionen ? hinweisEssenKnopf(tag, gruppe) : null].filter(Boolean);
 }
 const essenStandUnbekannt = (tag, h) => h.art === "mittagessen_pruefen"
-  && tag.kinder.find((k) => k.id === h.kind)?.essen.status === "unbekannt";
+  && ((essen) => essen?.status === "unbekannt" && !essen.auftrag)(tag.kinder.find((k) => k.id === h.kind)?.essen);  // ein laufender Auftrag nennt sich selbst
 // Bestellen oder Abbestellen gleich am Hinweis, mit der üblichen Vorschau. Nach Ablauf der Frist kein Knopf, der Text nennt sie.
 function hinweisEssenKnopf(tag, gruppe) {
   const { essen } = gruppe[0];
@@ -5357,6 +5357,7 @@ function mitOffenenAuftraegen(daten) {
         if (k.essen.auftrag && unterwegs.has(`${k.id}|${wert.datum}`)) continue;  // der Server arbeitet daran und sagt es schon genauer
         Object.assign(k.essen, { status: "unbekannt", text: "Stand unbekannt – wird geklärt", hinweis: "Mittagessen prüfen",
           hinweis_art: "mittagessen_pruefen", abruf_fehler: true });
+        delete k.essen.auftrag;  // der Ausgang ist offen, nicht mehr „wird bestellt“
         if (Array.isArray(wert.hinweise)) {
           wert.hinweise = wert.hinweise.filter((h) => !(h.kind === k.id && /essen/i.test(h.text)));
           wert.hinweise.push({ art: "mittagessen_pruefen", kind: k.id, text: "Mittagessen prüfen",
