@@ -1,10 +1,9 @@
-# Aktueller Auftrag: Fortschritt der Bestellung auch bei geschlossenem Fenster (Bestellkern 1.15.0)
+# Aktueller Auftrag: Weitere Bestellungen einreihen (Bestellkern 1.16.0)
 
-**25.12.2026** · Rückmeldung des Nutzers: Wer Fenster oder App während einer größeren Bestellung schließt, sieht nur „Stand unbekannt“. Künftig zeigt Essen
-eine Leiste mit Fortschritt und „Abbrechen“, auch nach dem erneuten Öffnen und auf anderen Geräten. Die Tage heißen überall „Wird bestellt“ oder „Wird
-abbestellt“, bis MensaMax sie bestätigt. Umgesetzt ist das in der gemeinsamen Bestelloberfläche (LunchLoop PR #64, `kern-v1.15.0`), homebase übernimmt sie als byte-gleiche
-Kopie und passt Heute, Tag und Woche an. Weitere Bestellungen einreihen (Warteschlange) ist ein eigener, späterer Auftrag. Nur Simulator und erfundene
-Daten, kein Merge durch Claude.
+**25.12.2026** · Auftrag des Nutzers („Starte auch das einreihen“): Während eine Bestellung läuft, lassen sich weitere abschicken. Sie warten auf dem Server,
+starten von selbst nacheinander und werden vor dem Senden neu geprüft. Jede ist einzeln abbrechbar; nach einer fehlenden Bestätigung hält die Reihe an, nach
+einem Neustart wird nichts nachgeholt. Umgesetzt ist das im gemeinsamen Bestellkern (LunchLoop PR #65, `kern-v1.16.0`), homebase übernimmt ihn als
+byte-gleiche Kopie und bindet ihn an (Rechte, Familie, „Tag bearbeiten“, Essenssymbol). Nur Simulator und erfundene Daten, kein Merge durch Claude.
 
 ## Frühere Aufträge
 

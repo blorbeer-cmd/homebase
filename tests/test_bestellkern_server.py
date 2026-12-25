@@ -6,12 +6,14 @@ und „Bestellung abbrechen“. Nur Simulator und erfundene Daten für zwei Kind
 
 from __future__ import annotations
 
+import copy
 import threading
 import time
 from datetime import timedelta
 from unittest.mock import patch
 
-from homebase.bestellkern import ablauf, mensamax, steuerung
+from homebase import abruf
+from homebase.bestellkern import ablauf, mensamax, steuerung, warteschlange
 
 from . import test_api, test_buchen
 from .kern.test_buchen import Anbieter as KernAnbieter
@@ -157,12 +159,132 @@ class BeidesUndAbbrechen(KernServer):
         self.assertEqual(status, 401)
 
 
+class Einreihen(KernServer):
+    """Kern 1.16.0 (Auftrag des Nutzers vom 25.12.2026): Weitere Bestellungen warten auf dem Server. Die Reihe selbst prüft LunchLoop, hier die Anbindung."""
+
+    def setUp(self):
+        super().setUp()
+        self.begonnen, self.weiter = threading.Event(), threading.Event()
+        self.antworten, self.faeden = {}, []
+        self.addCleanup(self.fertig)
+
+        def buchen(*angaben, **weitere):  # der erste Browserlauf hängt vor dem ersten Klick (ohne Schreibsperre)
+            if not self.begonnen.is_set():
+                self.begonnen.set()
+                self.weiter.wait(20)
+            return self.anbieter(*angaben, **weitere)
+        self.zustand.buchen_fn = buchen
+
+    def fertig(self):
+        self.weiter.set()
+        for faden in self.faeden:
+            faden.join(20)
+            self.assertFalse(faden.is_alive())
+
+    def bis(self, bedingung):
+        ende = time.monotonic() + 15
+        while not bedingung():
+            self.assertLess(time.monotonic(), ende, self.zustand.bestellungen())
+            time.sleep(0.01)
+
+    def starten(self, kennung, *paare):
+        faden = threading.Thread(target=lambda: self.antworten.update({kennung: self.senden(*paare, anfrage_id=kennung)}), daemon=True)
+        self.faeden.append(faden)
+        faden.start()
+
+    def laufend(self, keks="eltern"):
+        return self.api("GET", "/api/essen/bestellungen", keks=keks)[1]["laufend"]
+
+    def eins_und_zwei(self):
+        self.starten("reihe-0001", ("anna", FREITAG))
+        self.assertTrue(self.begonnen.wait(15))
+        self.starten("reihe-0002", ("ben", FREITAG))
+        self.bis(lambda: [b["id"] for b in self.laufend() if b["wartet"]] == ["reihe-0002"])
+
+    def vorgemerkt(self):
+        return {k["id"]: k["vorgemerkt_cent"] for k in self.api("GET", f"/api/essen/uebersicht?von={MO}&wochen=1")[1]["kinder"]}
+
+    def test_zweite_bestellung_wartet_und_startet_von_selbst(self):
+        self.eins_und_zwei()
+        self.assertEqual(self.vorgemerkt(), {"anna": 380, "ben": 380})
+        self.assertEqual(self.essen("ben", FREITAG)["text"], "Wird bestellt – noch nicht bestätigt")
+        self.fertig()
+        self.assertEqual([a[0] for a in self.antworten.values()], [201, 201], self.antworten)
+        self.assertEqual([k for k, _, _ in self.anbieter.gesendet], ["anna", "ben"])
+        self.assertEqual(self.vorgemerkt(), {"anna": 0, "ben": 0})
+        self.assertEqual(self.zustand.speicher.warteschlange_laden(), [])
+
+    def test_abruf_des_zeitplans_dazwischen_wird_abgewartet(self):
+        # Ohne eigenes BELEGT meldete homebase einer wartenden Bestellung „Ein anderer Abruf läuft gerade“ und verwarf sie.
+        self.eins_und_zwei()
+        echt, versuche = self.zustand.browser_belegen, []
+
+        def belegen():
+            versuche.append(1)
+            if len(versuche) == 1:
+                raise abruf.AbrufBelegt("Ein anderer Abruf läuft gerade.")
+            return echt()
+        with patch.object(self.zustand, "browser_belegen", belegen):
+            self.fertig()
+        self.assertEqual((len(versuche), self.antworten["reihe-0002"][0]), (2, 201), self.antworten)
+
+    def test_angehaltene_reihe_setzen_eltern_und_kuechentablet_fort(self):
+        tablet = self.anmelden(test_api.FAMILIE)
+        self.anbieter.nach_senden_defekt = {("anna", FREITAG)}
+        self.eins_und_zwei()
+        self.weiter.set()
+        self.bis(lambda: "reihe-0001" in self.antworten)
+        self.assertEqual([b.get("angehalten") for b in self.laufend(tablet)], [warteschlange.ANGEHALTEN])
+        self.assertEqual(self.api("POST", "/api/essen/fortsetzen", {"anfrage_id": "reihe-0002"}, keks=None)[0], 401)
+        self.assertEqual(self.api("POST", "/api/essen/fortsetzen", {})[0], 400)
+        self.assertEqual(len(self.anbieter.gesendet), 1)
+        self.assertEqual(self.api("POST", "/api/essen/fortsetzen", {"anfrage_id": "reihe-0002"}, keks=tablet), (200, {"fortgesetzt": True}))
+        self.fertig()
+        self.assertEqual(self.antworten["reihe-0002"][0], 201)
+        self.assertEqual([k for k, _, _ in self.anbieter.gesendet], ["anna", "ben"])
+
+    def test_mensamax_zuordnung_bleibt_auch_fuer_wartende_bestellungen_fest(self):
+        self.anbieter.nach_senden_defekt = {("anna", FREITAG)}
+        self.eins_und_zwei()
+
+        def umbenennen():
+            familie = self.api("GET", "/api/familie")[1]
+            neu = {k: copy.deepcopy(familie[k]) for k in ("kinder", "personen", "kalender", "stand")}
+            next(k for k in neu["kinder"] if k["id"] == "ben")["mensamax"]["benutzer"] = "ben-neu"
+            return self.api("PUT", "/api/familie", neu)
+        status, antwort = umbenennen()
+        self.assertEqual(status, 409, antwort)
+        self.assertIn("in einer Minute", antwort["fehler"])
+        self.weiter.set()
+        self.bis(lambda: "reihe-0001" in self.antworten)
+        status, antwort = umbenennen()
+        self.assertEqual(status, 409, antwort)
+        self.assertIn("fortsetzen oder abbrechen", antwort["fehler"])
+        self.assertEqual(self.api("POST", "/api/essen/abbrechen", {"anfrage_id": "reihe-0002"})[0], 200)
+        self.fertig()
+        self.assertEqual(self.antworten["reihe-0002"][0], 409)
+        self.assertEqual(umbenennen()[0], 200)
+
+    def test_nach_einem_neustart_nichts_nachgeholt_und_gemeldet(self):
+        self.weiter.set()
+        self.zustand.speicher.warteschlange_setzen([["reihe-0001"]])  # so endete der Prozess
+        self.zustand.hintergrund_starten()
+        self.addCleanup(self.zustand.hintergrund_beenden)
+        offen = self.api("GET", "/api/essen/status")[1]["abschluesse"]
+        self.assertEqual([a["id"] for a in offen], ["reihe-0001"])
+        self.assertIn("homebase wurde neu gestartet", offen[0]["text"])
+        self.assertEqual(self.senden(("anna", FREITAG), anfrage_id="reihe-0001")[0], 409)  # verspätete Kopie der alten Anfrage
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.assertEqual(self.api("POST", "/api/essen/abschluesse/quittieren", {"anfrage_id": "reihe-0001"})[0], 200)
+        self.assertEqual(self.zustand.speicher.warteschlange_laden(), [])
+
+
 class Beispielbetrieb(test_api.ServerTest):
     """Ohne echte Daten gibt es weder den kombinierten Zug noch das Abbrechen (Simulator, nichts zu senden)."""
 
     def test_beides_und_abbrechen_nur_mit_echtem_mensamax(self):
         keks = self.anmelden(test_api.ELTERN)
-        for pfad in ("/api/essen/beides", "/api/essen/abbrechen"):
+        for pfad in ("/api/essen/beides", "/api/essen/abbrechen", "/api/essen/fortsetzen"):
             antwort, _ = self.anfrage("POST", pfad, {"anfrage_id": "beispiel-0001"}, keks=keks)
             self.assertEqual(antwort.status, 409, pfad)
 

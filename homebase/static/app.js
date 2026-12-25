@@ -3184,6 +3184,27 @@ function einzelRueckmeldung(e, aktion) {
       : e.uebersprungen?.length ? `– Übersprungen: ${e.uebersprungen[0].grund}` : `✕ ${nein}: ${e.nicht_gebucht[0]?.grund || "–"}`;
 }
 
+// Eine Bestellung kann auf dem Server warten, bis die vorigen fertig sind (Warteschlange im Bestellkern). `zeigen` bekommt dann den Grund, sonst null.
+// Rückgabe: beendet das Nachfragen.
+function wartenVerfolgen(anfrageId, zeigen) {
+  const sitzung = zustand.sitzung;
+  let zeitgeber = null;
+  let ende = false;
+  const fragen = async () => {
+    let laufend = null;
+    try { ({ laufend } = await api("/api/essen/bestellungen")); } catch { /* nur Anzeige: die Antwort auf die Bestellung zählt */ }
+    if (ende || sitzung !== zustand.sitzung) return;
+    if (laufend) {
+      zeigen(!laufend.find((b) => b.id === anfrageId)?.wartet ? null
+        : laufend.some((b) => b.angehalten) ? "Wartet. Die Reihe ist angehalten: Bitte unter „Essen“ fortsetzen oder abbrechen."
+          : "Wartet, bis die vorige Bestellung fertig ist, und startet dann von selbst.");
+    }
+    zeitgeber = setTimeout(fragen, 2000);
+  };
+  zeitgeber = setTimeout(fragen, 1000);
+  return () => { ende = true; clearTimeout(zeitgeber); };
+}
+
 function essenAuftragBeenden(auftrag) {
   if (!auftrag || zustand.essenAuftragLaeuft !== auftrag) return;
   zustand.essenAuftragLaeuft = false;
@@ -3313,7 +3334,8 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
   const essenEinstieg = {};  // je Kind: Knopf der Essensaktion (für den Einstieg am Hinweis "Essen fehlt")
   const essenZeilen = essenKinder(tag).map((k) => {
     const laeuft = tagDialogLaufend?.datum === tag.datum && tagDialogLaufend.kind === k.id;
-    const titel = el("span", { class: "t-titel" }, `${k.name}: ${laeuft ? "Wird gesendet …" : k.essen.text}`);
+    const titel = el("span", { class: "t-titel" }, `${k.name}: ${laeuft ? tagDialogLaufend.text : k.essen.text}`);
+    if (laeuft) titel.dataset.laufend = "";
     const rueckmeldung = el("span", { class: "small", role: "status", tabindex: "-1", "data-fokus": `rueckmeldung-${k.id}` });
     if (nachricht?.kind === k.id) { rueckmeldung.textContent = nachricht.text; fokusNachher = rueckmeldung; }
     const { aktion, grund: ohneAktion } = essenAktion(k);
@@ -3353,8 +3375,14 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
           rueck().textContent = "Es wird gerade ein anderer Essensauftrag gesendet. Bitte die Rückmeldung abwarten.";
           return;
         }
-        tagDialogLaufend = { datum: tag.datum, kind: k.id };
-        titel.textContent = `${k.name}: Wird gesendet …`;
+        const laufend = tagDialogLaufend = { datum: tag.datum, kind: k.id, text: "Wird gesendet …" };
+        titel.textContent = `${k.name}: ${laufend.text}`;
+        titel.dataset.laufend = "";
+        const wartenEnde = echtGebucht(v) ? wartenVerfolgen(anfrageId, (grund) => {
+          laufend.text = grund || "Wird gesendet …";
+          const zeile = dialog.querySelector("[data-laufend]");  // der Dialog kann inzwischen neu gezeichnet sein
+          if (tagDialogLaufend === laufend && zeile) zeile.textContent = `${k.name}: ${laufend.text}`;
+        }) : () => {};
         auftragOffen(anfrageId, paar);  // bis zur lesbaren Rückmeldung: Stand unbekannt
         let e;
         try {
@@ -3362,7 +3390,9 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
             body: JSON.stringify({ ...anfrage, anfrage_id: anfrageId, bestaetigt: bestaetigungAus(v),
               ...(fristTrotz(v).length ? { trotz_frist: fristTrotz(v) } : {}) }) });
           if (!bestellantwortLesbar(e)) throw new Verbindungsfehler("Rückmeldung nicht lesbar.");
+          wartenEnde();
         } catch (fehler) {
+          wartenEnde();
           if (sitzung !== zustand.sitzung) return;  // erst die Sitzung prüfen, dann die eigene Sperre freigeben
           tagDialogLaufend = null;
           essenAuftragBeenden(auftrag);
@@ -5861,6 +5891,13 @@ async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, 
   abbrechen.disabled = true;
   status.closest(".essen-schnell")?.removeAttribute("data-bestaetigung");  // gesendet: keine offene Bestätigung mehr
   auftragOffen(anfrageId, paare);
+  const wartet = el("span", { class: "muted", "data-wartet": "" });
+  status.append(wartet);
+  const wartenEnde = echtGebucht(v) ? wartenVerfolgen(anfrageId, (grund) => {
+    const text = grund ? ` ${grund}` : "";
+    if (wartet.textContent !== text) wartet.textContent = text;
+    ja.textContent = grund ? "Eingereiht" : "Wird gesendet …";
+  }) : () => {};
   let e;
   let gelesen = false;
   try {
@@ -5868,7 +5905,9 @@ async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, 
       body: JSON.stringify({ ...anfrage, anfrage_id: anfrageId, bestaetigt: bestaetigungAus(v), ...(trotz.length ? { trotz_frist: trotz } : {}) }) });
     if (!bestellantwortLesbar(e)) throw new Verbindungsfehler("Rückmeldung nicht lesbar.");
     gelesen = true;
+    wartenEnde();
   } catch (fehler) {
+    wartenEnde();
     if (sitzung !== zustand.sitzung) return;
     essenAuftragBeenden(auftrag);
     if (fehler instanceof NichtAngemeldet) { auftragGeklaert(anfrageId); dialog.close(); return zeigeAnmeldung("Bitte erneut anmelden."); }

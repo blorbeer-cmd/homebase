@@ -980,6 +980,23 @@ class Speicher:
             else:
                 db.execute("INSERT OR REPLACE INTO meta VALUES ('automatik_wartet', ?)", (json.dumps(wert),))
 
+    def warteschlange_laden(self) -> list[list[str]]:
+        """Bestellungen, die beim Ende der App noch in der Warteschlange standen (Bestellkern)."""
+        with self._verbindung() as db:
+            zeile = db.execute("SELECT wert FROM meta WHERE schluessel = 'warteschlange'").fetchone()
+        try:
+            wert = json.loads(zeile[0]) if zeile else []
+        except (TypeError, ValueError):
+            return []
+        return [e for e in wert if isinstance(e, list) and all(isinstance(k, str) for k in e)] if isinstance(wert, list) else []
+
+    def warteschlange_setzen(self, kennungen: list[list[str]]) -> None:
+        with self.sperre, self._verbindung() as db:
+            if kennungen:
+                db.execute("INSERT OR REPLACE INTO meta VALUES ('warteschlange', ?)", (json.dumps(kennungen),))
+            else:
+                db.execute("DELETE FROM meta WHERE schluessel = 'warteschlange'")
+
     def bestellanfragen(self, praefix: str, anzahl: int) -> list[tuple[str, dict, str]]:
         """Die neuesten gespeicherten Ergebnisse, deren Kennung mit `praefix` beginnt: (Kennung, Ergebnis, erstellt)."""
         muster = praefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"

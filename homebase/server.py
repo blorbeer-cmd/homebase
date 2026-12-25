@@ -82,6 +82,7 @@ class Zustand(steuerung.Bestellsteuerung):
     20.12.2026)."""
 
     MENUEWAHL = False
+    BELEGT = (steuerung.Belegt, abruf_modul.AbrufBelegt)  # browser_belegen: auch der Zeitplan-Dienst kann den Browser halten
 
     def __init__(self, daten: dict, codes: dict[str, str], jetzt_fest: datetime | None = None,
                  datenordner: Path | str | None = None, iterationen: int = zugang.ITERATIONEN,
@@ -403,9 +404,11 @@ class Zustand(steuerung.Bestellsteuerung):
 
     def hintergrund_starten(self, intervall: float = 60.0) -> None:
         """Lesebetrieb: Prüft offene Buchungen ab sofort und danach in Abständen, auch ohne dass jemand die App öffnet (E5:
-        Nach einem Neustart liest homebase offene Aktionen selbst nach). Fehler hier stoppen die Prüfung nie."""
+        Nach einem Neustart liest homebase offene Aktionen selbst nach). Fehler hier stoppen die Prüfung nie. Bestellungen, die beim
+        Ende noch warteten, werden vorher als „nicht gesendet“ gemeldet; nur hier, nie im Zeitplan-Dienst."""
         if not self.echt or self.speicher is None or self._hintergrund is not None:
             return
+        self.wartende_abschliessen()  # vor der ersten Anfrage: nie nachholen, was beim Ende noch in der Reihe wartete
         self._ende = threading.Event()
 
         def lauf() -> None:
@@ -1022,7 +1025,9 @@ class Zustand(steuerung.Bestellsteuerung):
 
     def essen_uebersicht(self, von: date, wochen: int) -> dict:
         """Stand aller Kinder für die Essen-Ansicht (ansicht.essen_uebersicht). Liest nur gespeicherte Abrufe, nie bei MensaMax."""
+        eingereiht = self.eingereihte()
         with self.speicher.eine_transaktion():  # ein Stand: erst die offenen Aufträge, dann Essensdaten, Plan und Konten
+            vorgemerkt = self.vorgemerkte_kosten(eingereiht)
             in_arbeit = self.laufende_tage()
             offen = self.laufende_paare()  # ein Auftrag, der danach endet, hat seine Daten schon gespeichert und wird mitgelesen
             daten = self.speicher.daten()
@@ -1034,6 +1039,7 @@ class Zustand(steuerung.Bestellsteuerung):
         uebersicht = ansicht.essen_uebersicht(daten, von, wochen, self.jetzt(), self.einstellungen, offen, menues, konten, in_arbeit)
         for kind in uebersicht["kinder"]:
             kind.update(zeichen.get(kind["id"], {"farbe": None, "foto": None}))
+            kind["vorgemerkt_cent"] = vorgemerkt.get(kind["id"], 0)  # verbrauchen laufende und wartende Bestellungen vom Guthaben noch
         return uebersicht
 
     def kinderzeichen(self) -> dict[str, dict]:
@@ -1605,6 +1611,10 @@ class Anfrage(BaseHTTPRequestHandler):
             if self._alltag_pruefen() is None:
                 return None
             return self._bestellung_abbrechen()
+        if pfad == "/api/essen/fortsetzen":
+            if self._alltag_pruefen() is None:
+                return None
+            return self._bestellung_fortsetzen()
         if pfad in ("/api/ausnahmen", "/api/ausnahmen/vorschau"):
             konto = self._alltag_pruefen()
             if konto is None:
@@ -1938,16 +1948,23 @@ class Anfrage(BaseHTTPRequestHandler):
     def _bestellung_abbrechen(self):
         """„Bestellung abbrechen“ (Entscheidung des Nutzers vom 20.12.2026): vor dem ersten Klick wird nichts gesendet, danach bleiben
         gesendete Tage, jeder weitere wird übersprungen. Schließen der Seite bricht nichts ab."""
+        return self._auftrag_steuern(self.zustand.bestellung_abbrechen, "Abbrechen")
+
+    def _bestellung_fortsetzen(self):
+        """Nach einer fehlenden Bestätigung von MensaMax hält die Reihe der wartenden Bestellungen an, bis jemand sie fortsetzt."""
+        return self._auftrag_steuern(self.zustand.bestellung_fortsetzen, "Fortsetzen")
+
+    def _auftrag_steuern(self, steuern, wort: str):
         z = self.zustand
         if not z.echt or z.speicher is None:
-            return self._fehler(HTTPStatus.CONFLICT, "Abbrechen gibt es nur bei Bestellungen mit echtem MensaMax.")
+            return self._fehler(HTTPStatus.CONFLICT, f"{wort} gibt es nur bei Bestellungen mit echtem MensaMax.")
         try:
             eingabe = self._koerper()
         except ValueError as fehler:
             return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
         if not isinstance(eingabe, dict) or set(eingabe) != {"anfrage_id"}:
             return self._fehler(HTTPStatus.BAD_REQUEST, "Anfrage-Kennung fehlt.")
-        return self._json(*z.bestellung_abbrechen(eingabe["anfrage_id"]))
+        return self._json(*steuern(eingabe["anfrage_id"]))
 
     def _bestellen_ausfuehren(self, anfrage_id, aktion, bestaetigt, paare) -> tuple[HTTPStatus, dict]:
         """Beispielbetrieb: bucht im Simulator, liest nach und speichert das Ergebnis mit der Kennung (Rückgabe: Status, Inhalt)."""
@@ -2404,10 +2421,12 @@ class Anfrage(BaseHTTPRequestHandler):
                 # hinzu, wird nichts gespeichert und die neue Vorschau gezeigt.
                 if wirkung and eingabe.get("bestaetigt") != wirkung:
                     return self._json(HTTPStatus.CONFLICT, {"fehler": "Bitte die Folgen bestätigen.", "wirkung": wirkung})
-                if z.echt and z.laufende_auftraege() and z.speicher._quellen_aus(alt)[0] != z.speicher._quellen_aus(neu)[0]:
-                    # Ein laufender Bestellauftrag hält sein MensaMax-Konto bis zum Klick fest: Die Zuordnung ändert sich erst danach.
-                    return self._fehler(HTTPStatus.CONFLICT, "Gerade läuft eine Bestellung bei MensaMax. Die MensaMax-Zuordnung kann "
-                                        "erst danach geändert werden. Bitte in einer Minute erneut speichern.")
+                if z.echt and z.bestellung_laeuft() and z.speicher._quellen_aus(alt)[0] != z.speicher._quellen_aus(neu)[0]:
+                    # Ein laufender oder wartender Bestellauftrag hält sein MensaMax-Konto bis zum Klick fest: Die Zuordnung ändert sich erst danach.
+                    return self._fehler(HTTPStatus.CONFLICT, "Gerade läuft oder wartet eine Bestellung bei MensaMax. Die MensaMax-Zuordnung kann "
+                                        "erst danach geändert werden. " + (
+                                            "Die Reihe ist angehalten. Bitte unter „Essen“ fortsetzen oder abbrechen und danach erneut speichern."
+                                            if z.reihe_steht() else "Bitte in einer Minute erneut speichern."))
                 z.daten = z.speicher.familie_speichern(neu, alt["stand"], google)
             except speicher_modul.GoogleVerbindungGeaendert:
                 return self._json(HTTPStatus.CONFLICT, {"fehler": "Der Google-Zugang wurde inzwischen neu verbunden. Bitte den "

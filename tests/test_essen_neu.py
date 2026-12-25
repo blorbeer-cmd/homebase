@@ -742,6 +742,71 @@ class OberflaecheEssenNeu(EssenNeu):
             self.assertNotIn("unbekannt", hinweis.inner_text())
             self.assertNotIn("nichts abzubestellen", hinweis.inner_text())
 
+    def test_zweite_bestellung_einreihen_und_angehaltene_reihe_fortsetzen(self):
+        # Kern 1.16.0: In Essen und über „Tag bearbeiten“ steht da, dass gewartet wird, und nach einer fehlenden Bestätigung geht es nur mit „Fortsetzen“ weiter.
+        begonnen, weiter = threading.Event(), threading.Event()
+        self.addCleanup(weiter.set)
+
+        def buchen(*angaben, **weitere):
+            if not begonnen.is_set():
+                begonnen.set()
+                weiter.wait(20)
+            return self.anbieter(*angaben, **weitere)
+        self.zustand.buchen_fn = buchen
+        self.zustand._nachlesen_zeit = float("inf")  # der unklare Tag bleibt hier unklar
+        self.anbieter.nach_senden_defekt = {("anna", MONTAG)}
+        erste = threading.Thread(target=lambda: self.senden(("anna", MONTAG), anfrage_id="reihe-0001"), daemon=True)
+        erste.start()
+        self.assertTrue(begonnen.wait(15))
+        tag = self.seite(HANDY)
+        ansicht_oeffnen(tag, f"#/tag/{FREITAG}")
+        tag.get_by_role("button", name="Tag bearbeiten").click()
+        dialog = tag.get_by_role("dialog", name="Tag bearbeiten · Freitag, 4. Dezember")
+        dialog.locator(".schnell > li", has_text="Anna: Nicht bestellt").get_by_role("button", name="Bestellen", exact=True).click()
+        dialog.get_by_role("button", name="Jetzt bestellen").click()
+        dialog.get_by_text("Anna: Wartet, bis die vorige Bestellung fertig ist").wait_for()
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, f"#/organisieren/essen/{DONNERSTAG}")
+        self.zelle(seite, "ben", DONNERSTAG).click()
+        seite.locator("#aktion").click()
+        fenster = seite.locator("#fenster")
+        fenster.get_by_text("Diese wird eingereiht und startet danach von selbst.", exact=False).wait_for()
+        fenster.get_by_role("button", name="1 Essen bestellen").click()
+        fenster.get_by_role("button", name="Eingereiht").wait_for()
+        seite.keyboard.press("Escape")
+        leiste = seite.locator("#bestellung-laeuft")
+        self.assertEqual(leiste.get_by_text("Bestellung wartet").count(), 2)
+        self.assertLessEqual(seite.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
+        weiter.set()
+        erste.join(15)
+        dialog.get_by_text("Die Reihe ist angehalten", exact=False).wait_for()
+        fortsetzen = leiste.get_by_role("button", name=re.compile("^Fortsetzen"))
+        fortsetzen.wait_for()
+        self.assertEqual(len(self.anbieter.gesendet), 1)
+        seite.context.set_offline(True)
+        fortsetzen.evaluate("(k) => k.click()")
+        leiste.get_by_text("Das Fortsetzen ist nicht angekommen", exact=False).wait_for()
+        self.assertNotIn("nichts gesendet", leiste.inner_text())
+        seite.context.set_offline(False)
+        fortsetzen.click()
+        leiste.wait_for(state="hidden")
+        dialog.get_by_text("✓ Gebucht (von MensaMax bestätigt)").wait_for()
+        self.assertEqual([(k, t) for k, t, _ in self.anbieter.gesendet], [("anna", MONTAG), ("anna", FREITAG), ("ben", DONNERSTAG)])
+
+    def test_schnellbestellung_am_essenssymbol_nennt_das_warten(self):
+        with self.zustand.auftrag_laufend("auto-2026-12-07", [("ben", MONTAG)]):
+            seite = self.seite(HANDY)
+            ansicht_oeffnen(seite, f"#/woche/{MO}")
+            seite.get_by_role("button", name=re.compile(r"^Anna, .*4\. Dezember: Nicht bestellt")).wait_for()
+            seite.evaluate("""() => { const tag = zustand.gezeichneteDaten.tage.find((t) => t.datum === "2026-12-04"); essenSchnell(tag, ["anna"], "bestellen", document.body); }""")
+            fenster = seite.get_by_role("dialog", name="Bestellen · Freitag, 4. Dezember")
+            fenster.get_by_role("button", name="Bestellen", exact=True).click()
+            fenster.get_by_text("Wartet, bis die vorige Bestellung fertig ist", exact=False).wait_for()
+            fenster.get_by_role("button", name="Eingereiht").wait_for()
+            self.assertEqual(self.anbieter.gesendet, [])
+        fenster.get_by_text("✓ Anna: Bestellt").wait_for()
+        self.assertEqual(fenster.locator("[data-wartet]").count(), 0)
+
     def test_abbrechen_ohne_verbindung_behauptet_nicht_es_sei_nichts_gesendet(self):
         # Review PR #89, Runde 1
         seite = self.seite(HANDY)
