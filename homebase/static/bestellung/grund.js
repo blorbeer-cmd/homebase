@@ -59,7 +59,7 @@ export function kennung() { return "auftrag-" + Date.now().toString(36) + Math.r
 
 /* Pfade der Symbole (24 × 24, nur Linien). */
 export const SYMBOLE = {
-  schloss: "M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3", schliessen: "M6 6l12 12M18 6L6 18", ausserhalb: "M14 4h6v6M20 4l-8 8M10 6H5v13h13v-5",
+  schloss: "M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3", schliessen: "M6 6l12 12M18 6L6 18",
   zurueck: "M15 6l-6 6 6 6", weiter: "M9 6l6 6-6 6", abrufen: "M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6",
   kalender: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4", haken: "M5 12.5l4.5 4.5L19 7.5", frage: "M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17h.01",
   kreis: "M12 5a7 7 0 1 0 0 14a7 7 0 1 0 0-14", strich: "M7 12h10", essen: "M4 3v7a3 3 0 0 0 6 0V3M7 3v18M17 3c-2 2-3 4-3 7s1 3 3 3v8",

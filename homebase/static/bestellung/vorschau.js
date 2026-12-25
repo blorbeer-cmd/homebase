@@ -1,7 +1,7 @@
 /* Vorschau vor jedem Senden, auch für ungelesene Tage und die kombinierte Aktion. */
 import {abrufLaeuft} from "./abruf.js";
 import {lesenDannBestellen, senden, sendenBeides} from "./auftrag.js";
-import {ausserhalbEintraege, auswahlPruefen, auswahlTage, auswahlVerwerfen} from "./auswahl.js";
+import {auswahlPruefen, auswahlTage, auswahlVerwerfen} from "./auswahl.js";
 import {wegziehen, zahlenRollen} from "./bewegung.js";
 import {fensterAbbrechen, fensterOeffnen} from "./fenster.js";
 import {$, datumKurz, el, euro} from "./grund.js";
@@ -33,8 +33,17 @@ export function abwahlFragen(f, anzahl, uebernehmen) {
   zurueck.focus();
 }
 
+/* Gewählte Tage, die nicht zur Aktion passen: je Stand ein Satz, egal in welcher Woche sie liegen. */
+function unveraendert(tage) {
+  const zahlen = {bestellt: 0, nicht_bestellt: 0, unbekannt: 0};
+  for (const s of tage) zahlen[zustand.preise?.[s]?.status in zahlen ? zustand.preise[s].status : "unbekannt"] += 1;
+  const grund = {bestellt: ["ist schon bestellt", "sind schon bestellt"], nicht_bestellt: ["ist nicht bestellt", "sind nicht bestellt"], unbekannt: ["hat keinen aktuellen Stand", "haben keinen aktuellen Stand"]};
+  return Object.entries(zahlen).filter(([, n]) => n).map(([stand, n]) => el("p", {klasse: "v-unveraendert muted small", "data-stand": stand},
+    n === 1 ? `1 weiterer gewählter Tag ${grund[stand][0]} und bleibt unverändert.` : `${n} weitere gewählte Tage ${grund[stand][1]} und bleiben unverändert.`));
+}
+
 export function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitraum = null} = {}) {
-  const abwahl = new Set(), kaesten = new Map(), aussen = new Set(ausserhalbEintraege());
+  const abwahl = new Set(), kaesten = new Map();
   const hinweise = el("div", {klasse: "v-meldungen"}), status = el("p", {klasse: "meldung", id: "lesen-status", role: "status", hidden: true});
   const liste = el("div", {klasse: "v-liste"}, status, hinweis, hinweise);
   const okText = el("span");  // eigener Knoten: Der Knopf ordnet seine Kinder nebeneinander an, rollende Zahlen brauchen fortlaufenden Text
@@ -85,11 +94,10 @@ export function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitrau
     kaesten.set(feld, tage);
     return el("label", eigenschaften, ...inhalt, feld);
   }
-  if (aussen.size) liste.append(kasten([...aussen], "Alle außerhalb", {klasse: "v-wahl"}, `Alle außerhalb (${aussen.size})`));
   const aktiv = new Set();
   function anhaengen(eintraege, aktion, id) {
     for (const e of eintraege) aktiv.add(e.tag);
-    const teil = vorschauWochen(eintraege, {aktion, id, abwahl, aussen, kasten, geprueft: !kuerzen});
+    const teil = vorschauWochen(eintraege, {aktion, id, abwahl, kasten, geprueft: !kuerzen});
     wochen.push(teil.auffrischen);
     liste.append(teil.knoten);
   }
@@ -120,16 +128,7 @@ export function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitrau
   if (be?.v) anhaengen(eintraegeAus(be.v, []), "bestellen", "wochen-bestellen");
   const lesenTitel = be?.v && be.lesen.length && abschnitt("lesen");
   if (be?.lesen.length) anhaengen(eintraegeOffen(be.lesen, zustand.kinder), "lesen und bestellen", "wochen-lesen");
-  const weitere = [...aussen].filter((s) => !aktiv.has(s));
-  if (weitere.length) {
-    const namen = Object.fromEntries(zustand.kinder.map((k) => [k.id, k.name]));
-    liste.append(el("h3", {klasse: "vorschau-teil"}, "Außerhalb · bei dieser Aktion unverändert"));
-    for (const s of weitere) {
-      const [id, datum] = s.split("|");
-      const stand = ({bestellt: "bestellt", nicht_bestellt: "nicht bestellt"})[zustand.preise[s]?.status] || "Stand unbekannt";
-      liste.append(kasten([s], null, {klasse: "v-wahl"}, `${namen[id]} ${datumKurz(datum)} · ${stand}`));
-    }
-  }
+  hinweise.after(...unveraendert([...zustand.auswahl].filter((s) => !aktiv.has(s))));
 
   // Der Dienst bindet die Bestätigung an genau die verbleibenden Kinder, Menüs und Preise.
   async function aktualisieren() {

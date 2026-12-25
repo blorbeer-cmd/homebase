@@ -293,11 +293,14 @@
 
   .auswahlleiste { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); padding: var(--space-2) var(--space-3); background: var(--paper); border: 1px solid var(--edge); border-radius: var(--radius-s); }
   .auswahlleiste.aktiv { border-color: var(--plum); }
-  /* Eine Zeile: Anzahl, Verteilung auf die Kinder und der Hinweis auf Tage außerhalb der Ansicht; rechts das rote Kreuz und die Aktionen. Die Leiste hat feste Mindesthöhe,
-     damit nichts springt, wenn der Hinweis erscheint oder verschwindet. Auf schmalen Geräten bleiben zwei Zeilen für den Text reserviert. */
+  /* Eine Zeile: Anzahl und Verteilung auf die Kinder; rechts das rote Kreuz und die Aktionen. Die Leiste hat feste Mindesthöhe,
+     damit nichts springt, wenn sich die Zahlen ändern. Auf schmalen Geräten bleiben zwei Zeilen für den Text reserviert. */
   .auswahlleiste { min-height: calc(var(--knopf) + 2 * var(--space-2) + 2px); }
   .auswahl-text { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-width: 0; }
   .auswahl-text strong { font-size: var(--text-l); }
+  .auswahl-stand { position: relative; display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; }
+  .auswahl-stand .symbol { flex: none; width: 1rem; height: 1rem; stroke-width: 3; color: var(--plum); }
+  #auswahl-wort:empty + .symbol { display: none; }  /* der Haken steht nur neben einer Zahl, nie neben Zeitraum oder „Stand unbekannt“ */
   /* Rollende Ziffern (bewegung.js): Der neue Wert (.wert) bleibt als Text stehen, die sichtbare Walze darüber besteht nur aus CSS-Inhalt. */
   .zahl { position: relative; white-space: nowrap; }
   .wert { opacity: 0; }
@@ -310,23 +313,17 @@
   .auswahl-knoepfe .kurz { white-space: pre; line-height: 1.15; }
   .auswahl-knoepfe .kurz, .platz-knapp .auswahl-knoepfe .lang { display: none; }
   .platz-knapp .auswahl-knoepfe .kurz { display: inline; }
-  /* Wenn auch die Kurzfassung nicht neben den Text passt, teilen sich Anzahl und Hinweis die erste Zeile. */
+  /* Wenn auch die Kurzfassung nicht neben den Text passt, stehen Anzahl und Zahlen je Kind untereinander. */
   @media (width > 40rem) {
-    .zweizeilig .auswahl-text { display: grid; grid-template-columns: auto auto; align-content: center; min-height: 4.5rem; }
-    .zweizeilig #auswahlliste-platz { grid-column: 2; grid-row: 1; white-space: nowrap; }
-    .zweizeilig #auswahlsumme { grid-column: 1 / -1; grid-row: 2; }
+    .zweizeilig .auswahl-text { display: grid; align-content: center; min-height: 4.5rem; }
   }
   @media (max-width: 40rem) { .auswahl-text { min-height: 6.5rem; align-content: center; } }
   /* „Anna 25 / 12“: erst die Tage zum Bestellen, dann die zum Abbestellen; Vorleser und Tooltip nennen es ausgeschrieben, die Farbe ist nur Zusatz. */
   .zahl-bestellen { color: var(--plum); font-weight: 650; }
-  .zahl-abbestellen { color: var(--berry); font-weight: 650; }
   .zahl-lesen { color: var(--muted-ink); font-weight: 650; }
+  .zahl-abbestellen { color: var(--berry); font-weight: 650; }
   .nur-vorleser { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .je-kind { position: relative; }
-  .chip-knopf { position: relative; display: inline-flex; align-items: center; gap: var(--space-1); min-height: 32px; padding: 0 var(--space-3); border: 1px solid var(--edge); border-radius: 999px; background: var(--sheet); color: var(--plum); font: inherit; font-size: var(--text-s); font-weight: 600; cursor: pointer; }
-  .chip-knopf::before { content: ""; position: absolute; inset: -6px 0; }
-  .chip-knopf .symbol { width: 14px; height: 14px; }
-  .chip-knopf:hover { background: var(--lilac); }
   .knopf.kreuz { color: var(--berry); border-color: var(--berry); }
   .knopf.kreuz .symbol { width: 18px; height: 18px; stroke-width: 2.4; }
   .knopf.kreuz:hover { background: var(--rose); }
@@ -354,9 +351,6 @@
   .menue-eintrag:disabled { opacity: 0.55; cursor: not-allowed; }
   .vorschau-teil { margin: var(--space-3) 0 var(--space-1); font-size: var(--text-m, 1rem); }
   .vorschau-teil.abbestellen { color: var(--berry); }
-  #auswahlliste-platz:empty { display: none; }
-  .auswahlliste ul { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: grid; gap: var(--space-1); max-height: 40vh; overflow: auto; }
-  .auswahlliste summary { cursor: pointer; min-height: var(--touch); display: flex; align-items: center; color: var(--plum); font-weight: 600; font-size: var(--text-s); }
 
   @media (max-width: 899px) {
     .seitenkopf h1 { flex-basis: 100%; }
@@ -516,18 +510,13 @@
     &:has(.auswahlleiste.zweizeilig) :is(button, input, a) { scroll-margin-bottom: calc(var(--leiste-unten) + 3 * var(--touch) + 3 * var(--space-3)); }
     .auswahl-text { flex: 1 1 0; min-height: 0; gap: 0 var(--space-2); line-height: 1.2; }
     .auswahl-text strong { font-size: var(--text-s); }
-    #auswahlzahl.zeitraum { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }  /* steht schon in der Zeile oben */
+    .auswahl-stand:has(.zeitraum) { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }  /* steht schon in der Zeile oben */
     .gesperrt-zahl { display: none; }  /* die Tage zeigen es selbst */
-    #auswahlzahl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #auswahlzahl { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .auswahlleiste:not(.aktiv) #auswahlzahl { white-space: normal; }  /* „Nächste Woche“ darf umbrechen, damit die Leiste ohne Auswahl auch mit breiter Schrift niedrig bleibt */
-    /* Auch mit breiter Schrift bleibt die Leiste niedrig: höchstens zwei Zeilen Zahlen, der Hinweis „außerhalb“ bricht nie um. Was nicht passt, steht in einer eigenen Zeile (.zweizeilig, leiste.js). */
+    /* Auch mit breiter Schrift bleibt die Leiste niedrig: höchstens zwei Zeilen Zahlen. Was nicht passt, steht in einer eigenen Zeile (.zweizeilig, leiste.js). */
     #auswahlsumme { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: 0.75rem; }
     .je-kind { white-space: nowrap; }
-    .auswahlleiste:has(#auswahlliste) { padding-block: var(--space-1); }
-    #auswahlliste-platz { display: flex; min-width: 0; }
-    .auswahl-text .chip-knopf { min-height: 0; padding: 0 var(--space-1); font-size: 0.6875rem; line-height: 1.2; white-space: nowrap; }
-    .auswahl-text .chip-knopf::before { inset: -16px -4px; }
-    .auswahl-text .chip-knopf .symbol { display: none; }
     .name-lang { display: none; }
     .name-kurz { display: inline; font-weight: 700; }
     .auswahlleiste > .kreuz { margin: 0; flex: none; width: var(--touch); }
@@ -536,9 +525,6 @@
     .auswahlleiste.zweizeilig { flex-wrap: wrap; row-gap: var(--space-1); }
     .zweizeilig .auswahl-text { flex: 1 0 100%; padding: 0 var(--space-1); }
     .zweizeilig #auswahlsumme { display: block; }
-    .auswahlleiste.zweizeilig:has(#auswahlliste) { padding-block: var(--space-2); }
-    .zweizeilig .auswahl-text .chip-knopf { min-height: 32px; }
-    .zweizeilig .auswahl-text .chip-knopf::before { inset: -7px -4px; }
     .zweizeilig .auswahl-knoepfe, .zweizeilig .teilknopf, .zweizeilig .teilknopf > .knopf:first-child { flex: 1 1 auto; }
     .auswahl-knoepfe .knopf { min-height: var(--knopf); font-size: var(--text-s); }
     .heute-sprung { min-height: var(--knopf); padding: 0 var(--space-3); font-size: var(--text-s); }
@@ -565,7 +551,6 @@
     .tag-wahl .status, .auswahl-text #auswahlsumme { font-size: 0.625rem; }
     .auswahl-text strong, .auswahl-knoepfe .kurz { font-size: var(--text-s); }
     .auswahlleiste { gap: var(--space-1); }
-    .auswahl-text .chip-knopf { padding: 0; border: 0; background: none; font-size: 0.625rem; text-decoration: underline; }  /* ohne Rahmen passt der Hinweis auch mit breiter Schrift neben das Kreuz */
     .auswahl-knoepfe .teilknopf > .knopf:first-child { padding: 0 var(--space-2); }
   }
 
@@ -635,6 +620,7 @@
   .v-konten > [data-konto] { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--space-3); }
   .v-meldungen { display: grid; gap: var(--space-2); }
   .v-wochen { margin-block: var(--space-2) var(--space-3); }
+  .v-unveraendert { margin: var(--space-2) 0; }
   .v-legende { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); margin: 0 0 var(--space-1); }
   .v-legende > span { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; }
   .v-grund { margin: 0 0 var(--space-1); }
@@ -669,7 +655,6 @@
   .v-aktionen .knopf { white-space: normal; min-width: 0; padding-block: var(--space-2); }
   .v-aktionen .haupt { flex: 1 1 9rem; }
   .v-liste { padding-bottom: var(--space-4); scroll-padding-bottom: var(--space-4); overflow: auto; overflow-wrap: anywhere; }
-  .v-wahl { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: var(--touch); cursor: pointer; }
   #abwahl-frage p { margin: var(--space-2) 0 var(--space-4); }
   #abwahl-frage .knopf { white-space: normal; }
   @media (max-width: 36rem) { #abwahl-frage .knopf { width: 100%; } }
