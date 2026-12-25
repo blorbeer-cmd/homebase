@@ -1233,6 +1233,16 @@ class OberflaecheEssenNeu(EssenNeu):
         ansicht_oeffnen(seite, adresse)  # der Link selbst zeigt Kind und Tag weiterhin immer
         self.zelle(seite, "ben", MONTAG).wait_for()
         self.assertEqual(self.filterstand(seite)[3:], [[], []])
+        # Auch, wenn homebase dazwischen neu geöffnet wurde und die Ansicht erst mit dem Link lädt.
+        seite.locator("#filterfeld").get_by_text("Ben", exact=True).click()
+        seite.locator('.chip:has([data-wochentag="mo"])').click()
+        seite.goto("about:blank")
+        seite.goto(f"http://127.0.0.1:{self.port}/")
+        seite.get_by_role("heading", name="Heute").wait_for()
+        self.assertIn(adresse, seite.evaluate("sessionStorage.getItem('homebase-essen-wahl')"))
+        ansicht_oeffnen(seite, adresse)
+        self.zelle(seite, "ben", MONTAG).wait_for()
+        self.assertEqual(self.filterstand(seite)[3:], [[], []])
 
     def test_neuladen_waehrend_einer_pruefung_behaelt_die_filter_davor(self):
         seite = self.seite(PC)

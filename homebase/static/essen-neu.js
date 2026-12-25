@@ -83,7 +83,7 @@ function wahlLaden() {
   const { von, laufendeWoche, spanne, eigen } = wahl;
   if (eigen && !(tag(eigen.von) && tag(eigen.bis) && eigen.von <= eigen.bis)) return;
   Object.assign(zustand, { von, laufendeWoche, spanne, eigen: eigen || null, kinderAus: new Set(wahl.kinderAus), wochentageAus: new Set(wahl.wochentageAus) });
-  wahlAdresse = wahl.adresse;
+  if (homebase.adresseVomLaden()) wahlAdresse = wahl.adresse;  // sonst ist es ein neuer Aufruf, auch bei gleicher Adresse
 }
 
 const aufgebaut = () => homebase.sichtbar() && Boolean($("#essen-neu")) && ansichtAufgebaut();
