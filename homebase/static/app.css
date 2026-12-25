@@ -219,6 +219,12 @@ main:focus { outline: none; }
 @keyframes wisch-hinweis { from { background-color: var(--lilac); color: var(--plum); } }
 /* Beim Wischen gleitet Inhalt seitlich hinaus: nichts davon darf die Seite waagerecht verbreitern (kein Scrollcontainer, sticky bleibt). */
 main { overflow-x: clip; }
+/* Karussell: Der Nachbar (Tag, Woche, Monat) hängt beim Wischen neben dem Gezeigten. Nur solange es ihn gibt, ist sein Rahmen der Bezugspunkt. */
+:is(main, .handy-monat, .zeitraum-monat, .handy-tagauswahl):has(> .wisch-nachbar) { position: relative; overflow-x: clip; }
+.wisch-nachbar { position: absolute; pointer-events: none; }
+.wisch-laedt { position: absolute; right: var(--space-4); z-index: 1; margin: var(--space-1) 0 0; font-size: 0.875rem; padding: var(--space-1) var(--space-3); border: 1px solid var(--edge); border-radius: var(--radius-m); background: var(--sheet); white-space: nowrap; }
+.wisch-nachbar:has(.nachbar-laedt) + .wisch-laedt { display: none; }
+.nachbar-laedt { padding: var(--space-5) var(--space-3); text-align: center; }
 .state { padding: var(--space-5); text-align: center; color: var(--muted-ink); }
 .state.fehler { color: var(--alert); background: var(--apricot); border-radius: var(--radius-m); }
 .state .primary { margin-top: var(--space-3); }
@@ -396,6 +402,7 @@ input.datum-wahl { width: auto; background: var(--sheet); }
     background: var(--paper); border-block: 1px solid var(--edge);
   }
   :is(.handy-monatstage, .handy-streifentage, .handy-wischflaeche) { touch-action: pan-y pinch-zoom; }
+  .vergroessert :is(.handy-monatstage, .handy-streifentage, .handy-wischflaeche) { touch-action: auto; }  /* der Finger verschiebt den Ausschnitt */
   /* Gewischt wird überall dort, wo Tag oder Woche stehen könnten: Die Wischfläche reicht bis zur unteren Leiste, auch wenn
      wenig darin steht (Wunsch des Nutzers vom 07.12.2026). Der leere Teil ist unsichtbar und gleitet mit. */
   body.persoenlicher-zugang:has(main > .handy-wischflaeche) { display: flex; flex-direction: column; min-height: 100dvh; }
@@ -414,6 +421,7 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   .handy-datumsleiste > .handy-markierstatus { color: var(--alert); }
   .handy-tagauswahl { display: grid; grid-template-columns: var(--touch) minmax(0, 1fr) var(--touch); }
   .handy-streifentage { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .handy-tagauswahl > .handy-pfeil { position: relative; z-index: 1; background: var(--sheet); }  /* beim Wischen gleiten die Tage darunter durch */
   /* Wochenpfeile neben dem Datum (volle Berührungsfläche): nur wenn der Titel daneben passt (app.js prüft das). */
   /* Bleibt kein Platz, verschwinden die Pfeile nur optisch; für Tastatur und Screenreader bleiben sie erreichbar und erscheinen mit Fokus. */
   .handy-kopf.ohne-wochenpfeile .handy-wochenpfeil:not(:focus-visible) {
@@ -507,8 +515,8 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   .handy-achse .t-quelle.farbe-2 { background: var(--pale-denim); color: var(--denim-ink); }
   .handy-achse .t-quelle.farbe-3 { background: var(--stone); color: var(--stone-ink); }
   .handy-achse .t-quelle.farbe-4 { background: var(--edge); color: var(--ink); }
-  .handy-tag #ablauf-titel { margin: 0; }
-  .handy-tag [aria-labelledby="ablauf-titel"] > button { margin-top: var(--space-2); }
+  .handy-tag .tagesablauf-kopf > h2 { margin: 0; }
+  .handy-tag .tagesablauf-kopf ~ button { margin-top: var(--space-2); }
 }
 
 /* Hinweise */

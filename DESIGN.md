@@ -31,6 +31,12 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
   im Tag (Aufgaben, Tagesablauf und die freie Fläche darunter bis zur unteren Leiste) wechselt den Tag,
   in der Woche (Liste und freie Fläche darunter) und über die Essensliste die Woche. Kleine Pfeile neben dem Datum bleiben für
   Tastatur und Screenreader. **Heute** springt zum aktuellen Tag oder zur laufenden Woche.
+- **Karussell beim Wischen** (Entscheidung des Nutzers vom 25.12.2026), gleich in Tag, Woche, Tagesleiste, Monatskalender und Essen: Die
+  Seiten liegen wie die Seiten eines Würfels, der Nachbar dreht sich beim Ziehen mit herein. Ab einem Viertel der Breite (höchstens 80 px) oder mit
+  schnellem Schwung rastet er ein (320 ms), sonst dreht sich alles zurück (260 ms). Danach leuchtet das Datum kurz auf. Bis der Nachbar geladen
+  ist, steht dort „… wird geladen“, nie ein unbelegter Stand. Dauert der Abruf nach dem Einrasten länger als 0,4 s, steht „… wird aktualisiert“ darüber, auch wenn das Bild erst später kommt. Eine
+  neue Berührung schließt das Einrasten sofort ab. Ein zweiter Finger bricht ab, auf einer vergrößerten Seite wird nicht geblättert. Mit
+  „Bewegung reduzieren“ blendet der neue Inhalt nur über. Der Wochenrhythmus im Profil behält Hinaus- und Hereingleiten, weil dort Eingaben stehen.
 - Bei geschlossenem Kalender steht unten im Tag eine Leiste mit fünf Tagen. Wischen und
   Pfeile blättern die Leiste. Ein Tipp wählt den Tag. Bei einem Abruffehler oder offline
   steht der Status im Monatskalender und in der Datumsleiste als Text.
@@ -119,6 +125,8 @@ vom 23.12.2026). Gestaltet wird sie in LunchLoop. Für homebase gilt zusätzlich
   danach. Ein Tipp auf ein Quadrat wählt den Tag ab. Was vom üblichen Preis abweicht oder nicht gesendet wird, steht immer unter der Woche
   (Entscheidung des Nutzers vom 24.12.2026).
 - Die Aktionsleiste schwebt am unteren Rand, am Handy über der Navigation, dort nur mit den Zahlen je Kind und den Knöpfen. Der Hinweis auf einen fertigen Auftrag bleibt beim Scrollen oben sichtbar.
+- Wischen über die Liste blättert den Zeitraum wie die Pfeile: nach links weiter, nach rechts zurück. Der Nachbar-Zeitraum
+  dreht sich beim Ziehen mit herein (Karussell wie in Tag und Woche; Wünsche des Nutzers vom 24. und 25.12.2026).
 - Die Liste zeigt zuerst vier Wochen ab der laufenden. Kalender, Pfeile und „1 bis 12 Wochen“ ändern den Zeitraum, er bleibt bis zum nächsten Laden der
   Seite. Ohne Haken gelten alle offenen Tage der gezeigten Wochen, Kinder und Wochentage (Rückmeldung des Nutzers vom 23.12.2026). „Heute“ schwebt über
   der Aktionsleiste, sobald die laufende Woche nicht zu sehen ist, auch bei ausgeschaltetem Buchen.

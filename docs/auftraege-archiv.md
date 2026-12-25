@@ -2,7 +2,13 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
-## Kompakte Bestellvorschau (Bestellkern 1.11.0), erledigt (PR #85)
+## Zeitraum durch Wischen blättern (Bestellkern 1.12.0)
+
+**24.12.2026** · Wunsch des Nutzers: In der Essen-Übersicht soll Wischen nach links und rechts den Zeitraum weiter- oder zurückblättern, mit Animation. Umgesetzt
+ist das in der gemeinsamen Bestelloberfläche (LunchLoop PR #59, `kern-v1.12.0`), homebase übernimmt sie als byte-gleiche Kopie. Kein Eingriff in den
+Bestellweg. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Kompakte Bestellvorschau (Bestellkern 1.11.0)
 
 **24.12.2026** · Rückmeldung des Nutzers am Handy: Die Vorschau zum Bestellen soll kompakter und übersichtlicher sein. Er hat Entwurf B gewählt: dieselbe Wochenliste
 wie in der Essen-Ansicht, nur mit den gewählten Tagen, dazu Kosten, Guthaben und Abweichungen. Umgesetzt ist das in der gemeinsamen Bestelloberfläche (LunchLoop
@@ -14,6 +20,14 @@ PR #58, `kern-v1.11.0`), homebase übernimmt sie als byte-gleiche Kopie. Kein Ei
 Programm lief im Arbeitsspeicher weiter und deutete den entfallenen Schalter als „aus“; der Hinweis auf die neue Version war aus dem Bild gescrollt. Die App
 lädt sich deshalb in Übersicht und Essen selbst neu, sobald dabei nichts verloren geht (`pwa.md`, „Updates“). Nur Oberfläche, Simulator und erfundene
 Daten, kein Merge durch Claude.
+
+## Versuch der Anmeldung für die Android-App vorbereiten (PR #84)
+
+**24.12.2026** · Der Nutzer hat ADR 0009 im Home-Lab-Repo (kleine Android-App für die Widgets) angenommen und die Vorbereitung des Versuchs
+beauftragt (Schritt 1). Dazu gehören eine Testversion der App (`android/versuch/`), die nur Anmelden, Abrufen und Erneuern über Cloudflare
+prüft, und die Gegenstelle `/api/app/versuch` am externen Eingang hinter `HOMEBASE_ACCESS_APP_AUD`, standardmäßig aus und nur mit
+Beispieldaten. Aufbau und Abbau beschreibt die Anleitung im Home-Lab-Repo. Änderungen bei Cloudflare gibt der Nutzer gesondert frei. Widgets,
+Kopplung der Geräte und Bestellen gehören nicht dazu. Kein Merge durch Claude.
 
 ## Doppeltes nach dem gemeinsamen Kern entfernen (Arbeitspaket 6, Teil 2), erledigt (PR #82)
 

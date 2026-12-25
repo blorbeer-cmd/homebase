@@ -362,6 +362,9 @@ Entscheidung des Nutzers vom 24.12.2026: Die Aktionsleiste nahm am Handy zu viel
 | Zeitraum in der Wochenliste | flache Zeile, bleibt beim Scrollen oben stehen; nur ohne Detailtafel, also in homebase | In LunchLoop scrollt die Tafel im selben Rahmen, dort bleibt der Kopf wie bisher. |
 | Zahl der Wochen (Kern 1.10.1) | steht klein hinter dem Datum in der flachen Zeile | Wunsch des Nutzers vom 24.12.2026; sonst zeigt sie erst das Filterfeld. |
 | Vorschau als Wochenliste (Kern 1.11.0) | dieselben Wochenblöcke wie in der Übersicht, nur mit den Tagen der Aktion; Abweichungen stehen unter der Woche | Entscheidung des Nutzers vom 24.12.2026 (Entwurf B); vorher brauchte jedes Essen am Handy fünf Zeilen. |
+| Zeitraum durch Wischen blättern (Kern 1.12.0) | Wochenliste bzw. Tafel folgt dem Finger und gleitet hinaus, Schrittweite wie die Pfeile; in beiden Apps | Wunsch des Nutzers vom 24.12.2026; Tag und Woche in homebase lassen sich schon so blättern. |
+| Guthaben-Kasten und rollende Zahlen der Vorschau (Kern 1.12.1) | je Kind eine kurze Zeile wie in der Auswahlleiste, ohne Reihenfolge und Gesamtsumme; Zahlen rollen beim Abwählen; in beiden Apps | Rückmeldung des Nutzers vom 25.12.2026. |
+| Karussell beim Wischen (Kern 1.13.0) | Der Nachbar-Zeitraum dreht sich schon beim Ziehen wie auf einem Würfel mit herein; in beiden Apps | Entscheidung des Nutzers vom 25.12.2026; in homebase folgen Tag, Woche und Monat. |
 | Größen | homebase setzt am Handy kleinere Werte für `--touch`, `--knopf`, Schrift und Abstände; LunchLoop behält seine | Der Wunsch betrifft homebase; die gemeinsame Oberfläche folgt den Werten der App. |
 
 ### 5.16 Stand nach Paket 6 (Freigeben, Doppeltes entfernen)

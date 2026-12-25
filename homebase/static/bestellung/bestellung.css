@@ -91,6 +91,14 @@
   .foto-meldung.fehler { color: var(--berry); }
 
   .woche { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  /* Waagerecht blättert der Finger den Zeitraum (wischen.js). Die Tafel scrollt selbst und braucht die Angabe deshalb auch. */
+  .wochenansicht, #wochenkarte, .tafel-rahmen { touch-action: pan-y pinch-zoom; }
+  .wochenansicht, .woche { position: relative; }  /* Bezug für den Nachbar-Zeitraum */
+  .nachbar { position: absolute; }
+  #wochenkarte:has(> .nachbar) { overflow-y: clip; }  /* Eine höhere Tafel nebenan ragt nicht über das, was unter der Karte steht. */
+  .nachbar-laedt { display: grid; place-items: center; min-height: 12rem; padding: var(--space-4); border: 1px solid var(--edge); border-radius: var(--radius-m); background: var(--sheet); text-align: center; }
+  /* Eine zu breite Tafel und eine vergrößerte Seite verschiebt der Finger auch seitlich. */
+  .tafel-rahmen.breit, .vergroessert & :is(.wochenansicht, #wochenkarte, .tafel-rahmen) { touch-action: auto; }
   .woche-kopf { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
   .filterfeld > .filter { margin-left: auto; }
   .filterknopf, .gericht-je-kind, .name-kurz { display: none; }  /* nur am Handy, siehe „Handy“ unten */

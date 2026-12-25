@@ -1014,6 +1014,33 @@ class OberflaecheEssenNeu(EssenNeu):
                 expect(seite.locator("#bestaetigen")).to_have_text("5 Essen bestellen (20,40 €)")
         self.assertEqual(self.anbieter.gesendet, [])
 
+    def test_wischen_blaettert_den_zeitraum(self):
+        from playwright.sync_api import expect
+        # Wunsch des Nutzers vom 24.12.2026 (Bestellkern 1.12.0): links weiter, rechts zurück, am Handy und am Küchentablet.
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        for groesse in (HANDY, TABLET):
+            with self.subTest(groesse=groesse):
+                seite = self.seite(groesse, rolle=test_api.FAMILIE if groesse == TABLET else test_api.ELTERN)
+                seite.emulate_media(reduced_motion="no-preference")
+                ansicht_oeffnen(seite, "#/organisieren/essen")
+                cdp = seite.context.new_cdp_session(seite)
+                cdp.send("Emulation.setTouchEmulationEnabled", {"enabled": True})
+                erste = seite.locator("#essen-neu [data-montag]").first
+                expect(erste).to_have_attribute("data-montag", MO.isoformat())
+                for dx, montag in ((-200, MO + timedelta(weeks=4)), (200, MO)):
+                    kasten = seite.locator(".wochenliste").bounding_box()
+                    x, y = kasten["x"] + kasten["width"] / 2, kasten["y"] + 120
+                    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+                    for n in range(1, 9):
+                        seite.wait_for_timeout(16)  # Abstand zweier Bilder, wie bei einem Finger
+                        cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x + dx * n / 8, "y": y}]})
+                    self.assertLessEqual(seite.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
+                    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+                    expect(erste).to_have_attribute("data-montag", montag.isoformat())
+                    seite.wait_for_function("() => !document.querySelector('.wochenliste').getAnimations().length")
+                self.assertEqual(self.gewaehlt(seite), set())
+        self.assertEqual(self.anbieter.gesendet, [])
+
     def test_wegziehen_ohne_requestclose_im_browser(self):
         # Review PR #71: Ohne requestClose() blieben Fenster am Handy nach dem Wegziehen offen und verschoben (Bestellkern 1.4.3).
         self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))

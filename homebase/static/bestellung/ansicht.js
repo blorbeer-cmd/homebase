@@ -82,6 +82,7 @@ export function zeilenUnbekannt() {
       q.setAttribute("aria-disabled", "true"); q.tabIndex = -1; q.setAttribute("aria-label", "Stand unbekannt (nicht wählbar)");
     }
   }
+  for (const nachbar of document.querySelectorAll(".nachbar")) nachbar.replaceChildren(el("p", {klasse: "nachbar-laedt muted"}, "Stand unbekannt"));  // das Bild beim Wischen (wischen.js) zeigt auch keinen alten Stand
   einzelheitenZeigen();
   const aufgaben = document.querySelector(".aufgaben");
   if (aufgaben) aufgaben.hidden = true;  // ohne gültigen Stand keine Aussage wie „noch nicht bestellt“

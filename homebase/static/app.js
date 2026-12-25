@@ -80,7 +80,9 @@ function standLesen() {
   } catch { return null; }
 }
 
+const nachbarDaten = new Map();  // vorgeladene Nachbartage und -wochen für das Wischen: Pfad → { sitzung, zeit, daten, antwort } (nachbarLaden)
 function standLoeschen() {
+  nachbarDaten.clear();
   try { localStorage.removeItem(STAND_SCHLUESSEL); } catch { /* Browserspeicher kann deaktiviert sein. */ }
 }
 
@@ -321,7 +323,8 @@ const schreibend = new Set();
 async function apiAntwort(pfad, optionen = {}) {
   const lauf = (optionen.method || "GET") === "GET" ? null : { sitzung: zustand.sitzung };
   if (lauf) schreibend.add(lauf);
-  try { return await apiAbruf(pfad, optionen); } finally { schreibend.delete(lauf); }
+  // Nach einer Änderung können vorgeladene Nachbartage überholt sein.
+  try { return await apiAbruf(pfad, optionen); } finally { if (lauf) nachbarDaten.clear(); schreibend.delete(lauf); }
 }
 async function apiAbruf(pfad, optionen) {
   const sitzung = zustand.sitzung;
@@ -2057,11 +2060,139 @@ const handyDatumFormat = new Intl.DateTimeFormat("de-DE", {
 const handyMonatFormat = new Intl.DateTimeFormat("de-DE", { month: "long", year: "numeric", timeZone: "UTC" });
 const datumUTC = (iso) => new Date(`${iso}T00:00:00Z`);
 const tagPfad = (datum, heute) => datum === heute ? "#/heute" : `#/tag/${datum}`;
+// Karussell beim Wischen (Entscheidung des Nutzers vom 25.12.2026): Tage, Wochen und Monate liegen wie die Seiten eines Würfels, der Nachbar
+// dreht sich schon beim Ziehen mit herein. Er ist nur ein Bild: nicht bedienbar, nicht vorgelesen und ohne Kennungen. Maße wie in bestellung/wischen.js.
+const NACHBAR_ABSTAND = 12;
+const NACHBAR_WINKEL = 90;  // Grad zwischen zwei Seiten: 90 ist ein Würfel
+const NACHBAR_SICHT = 2.6;  // Abstand des Blicks in Breiten: kleiner wirkt räumlicher
+const NACHBAR_KENNUNGEN = ["id", "for", "name", "aria-controls", "aria-describedby", "aria-labelledby", "data-fokus", "data-datum", "data-merker"];
+function alsBild(element) {
+  for (const teil of [element, ...element.querySelectorAll("*")]) for (const name of NACHBAR_KENNUNGEN) teil.removeAttribute(name);
+  return element;
+}
+// bauen(richtung) liefert den Inhalt des Nachbarn; oben() die Verschiebung nach unten, wenn die neue Ansicht wieder ganz oben beginnt.
+function karussell(flaeche, bauen, oben = () => 0) {
+  const nachbarn = new Map();  // Richtung (1 weiter, -1 zurück) → Element
+  let gezeigt = 0;  // wie weit der Würfel gedreht ist, in Seiten: 0 das Gezeigte vorn, -1 der nächste, 1 der vorherige
+  let meldung = null;
+  let mitte = 0;  // Höhe des Blicks im gemeinsamen Rahmen, solange ein Nachbar hängt
+  const teile = () => [flaeche, ...nachbarn.values()];
+  const weite = () => flaeche.offsetWidth + NACHBAR_ABSTAND;
+  function zeigen(richtung) {
+    if (nachbarn.has(richtung)) return;
+    const nachbar = el("div", { class: "wisch-nachbar", inert: true, "aria-hidden": "true" }, bauen(richtung));
+    nachbarn.set(richtung, nachbar);
+    flaeche.after(nachbar);  // erst einhängen, dann messen: Der Nachbar macht den gemeinsamen Rahmen zum Bezugspunkt (app.css)
+    Object.assign(nachbar.style, { left: `${flaeche.offsetLeft}px`, top: `${flaeche.offsetTop + oben()}px`, width: `${flaeche.offsetWidth}px` });
+    // Beide drehen sich um dieselbe senkrechte Achse; der Blick geht auf die Mitte des sichtbaren Teils, auch bei langen oder gescrollten Tagen.
+    if (nachbarn.size === 1) {
+      const { top, bottom } = flaeche.getBoundingClientRect();
+      mitte = flaeche.offsetTop + (Math.max(top, 0) + Math.min(bottom, window.innerHeight)) / 2 - top;
+    }
+    for (const teil of [flaeche, nachbar]) teil.style.transformOrigin = `50% ${mitte - teil.offsetTop}px`;
+  }
+  // Lage auf dem Würfel: 0 vorn, 1 und -1 eine Seite weiter (dort ist sie nicht mehr zu sehen). Immer dieselben Schritte, damit der Browser
+  // dazwischen dreht. Die Kante zwischen zwei Seiten steht am weitesten vor: Um so viel rückt der Würfel nach hinten, sonst ragte er über den Kopf.
+  function lage(anteil) {
+    const radius = weite() / 2 / Math.tan(NACHBAR_WINKEL * Math.PI / 360), weg = Math.min(1, Math.abs(anteil));
+    const vorstand = radius / Math.cos(NACHBAR_WINKEL * Math.PI / 360) * Math.cos((0.5 - Math.min(weg, 1 - weg)) * NACHBAR_WINKEL * Math.PI / 180) - radius;
+    return {
+      transform: `perspective(${Math.round(NACHBAR_SICHT * flaeche.offsetWidth)}px) translateZ(${-radius - vorstand}px) rotateY(${Math.sign(anteil) * weg * NACHBAR_WINKEL}deg) translateZ(${radius}px)`,
+      opacity: weg === 1 ? 0 : 1 - 0.45 * weg,
+    };
+  }
+  function folgen(dx) {
+    gezeigt = Math.max(-1, Math.min(1, dx / weite()));
+    Object.assign(flaeche.style, lage(gezeigt));
+    for (const [richtung, nachbar] of nachbarn) Object.assign(nachbar.style, lage(gezeigt + richtung));
+  }
+  return {
+    weite, folgen, zeigen,
+    fertig() { for (const teil of teile()) for (const lauf of teil.getAnimations()) lauf.finish(); },
+    anhalten() { for (const teil of teile()) for (const lauf of teil.getAnimations()) lauf.cancel(); },
+    gleiten(dx, angaben) {
+      const von = gezeigt;
+      folgen(dx);
+      // Auf halbem Weg steht die Kante vorn: Dort bekommt die Bewegung einen eigenen Schritt.
+      const halb = Math.sign(von + gezeigt) / 2, offset = (halb - von) / (gezeigt - von);
+      const schritte = [{ anteil: von }, ...(offset > 0 && offset < 1 ? [{ anteil: halb, offset }] : []), { anteil: gezeigt }];
+      return Promise.allSettled([[0, flaeche], ...nachbarn].map(([richtung, teil]) =>
+        teil.animate(schritte.map(({ anteil, ...rest }) => ({ ...lage(anteil + richtung), ...rest })), angaben).finished));
+    },
+    // Steht der Nachbar vorn und der Abruf dauert, liegt diese Zeile über ihm. Solange er selbst „wird geladen“ sagt, blendet app.css sie aus;
+    // kommt sein Inhalt vor der neuen Ansicht an, ist sie da.
+    melden(richtung, text) {
+      const vorn = nachbarn.get(richtung);
+      if (meldung || !vorn) return;
+      meldung = el("p", { class: "wisch-laedt", role: "status" }, text);
+      vorn.after(meldung);
+      meldung.style.top = `${flaeche.offsetTop + oben()}px`;
+    },
+    weg() {
+      for (const nachbar of nachbarn.values()) nachbar.remove();
+      meldung?.remove();
+      meldung = null;
+      nachbarn.clear();
+      gezeigt = 0;
+      Object.assign(flaeche.style, { transform: "", transformOrigin: "", opacity: "" });
+    },
+  };
+}
+
+// Nachbartage und -wochen liegen kurz im Arbeitsspeicher, damit sie beim Ziehen sofort zu sehen sind. Sie dienen nur dem Bild: Nach dem Wechsel
+// zählt allein der frische Abruf. Nach einer Änderung, einer Abmeldung oder zwei Minuten verfallen sie.
+const NACHBAR_GILT_MS = 2 * 60 * 1000;
+const nachbarPfad = (datum, woche) => `${woche ? "/api/woche" : "/api/tag"}?datum=${datum}`;
+const nachbarUnsicher = () => zustand.standUngeprueft || zustand.offlineAnzeige || document.hidden;
+function nachbarHolen(pfad) {
+  const e = nachbarDaten.get(pfad);
+  if (!e || e.sitzung !== zustand.sitzung || Date.now() - e.zeit > NACHBAR_GILT_MS) return null;
+  return e;
+}
+// frisch: neu lesen, auch wenn schon etwas vorliegt; bis zur Antwort bleibt das Vorhandene das Bild, danach oder bei einem Fehler verfällt es.
+async function nachbarLaden(datum, woche, frisch = false) {
+  const pfad = nachbarPfad(datum, woche);
+  const vorhanden = nachbarHolen(pfad);
+  if (vorhanden && !frisch) return vorhanden.antwort;
+  for (const [alt] of nachbarDaten) if (!nachbarHolen(alt)) nachbarDaten.delete(alt);
+  const eintrag = { sitzung: zustand.sitzung, zeit: vorhanden?.zeit ?? Date.now(), daten: vorhanden?.daten ?? null };
+  // Inzwischen neu gelesen: Dann zählt die jüngere Antwort, damit auch ein schon gezeigtes Bild sie bekommt. Verfallen: nichts.
+  const gilt = (daten) => { const jetzt = nachbarDaten.get(pfad); return jetzt === eintrag ? daten : jetzt?.antwort ?? null; };
+  eintrag.antwort = api(pfad).then((daten) => {
+    if (!ansichtLesbar(daten, woche) || daten.rolle !== zustand.rolle || (daten.person ?? null) !== (zustand.person?.id ?? null)) throw new Error("passt nicht");
+    Object.assign(eintrag, { daten, zeit: Date.now() });
+    return gilt(daten);
+  }).catch(() => {
+    const ersatz = gilt(null);
+    if (nachbarDaten.get(pfad) === eintrag) nachbarDaten.delete(pfad);
+    return ersatz;  // Den Grund nennt die Ansicht nach dem Wechsel selbst.
+  });
+  nachbarDaten.set(pfad, eintrag);
+  return eintrag.antwort;
+}
+function nachbarName(datum, woche) {
+  const start = montagVon(datum);
+  return woche ? `${datumKurz(start)} – ${datumKurz(plusTage(start, 6))}` : handyDatumFormat.format(datumUTC(datum));
+}
+function nachbarBild(datum, woche) {
+  const halter = el("div", {}, el("p", { class: "nachbar-laedt muted" }, `${nachbarName(datum, woche)} wird geladen …`));
+  const fuellen = (daten) => {
+    if (!daten || nachbarUnsicher()) return;
+    daten = mitOffenenAuftraegen(daten);
+    halter.replaceChildren(alsBild(woche ? wochenFlaeche(daten, false, null) : tagesFlaeche(daten, false, true)));
+  };
+  if (nachbarUnsicher()) return halter;
+  const da = nachbarHolen(nachbarPfad(datum, woche))?.daten;
+  if (da) fuellen(da);
+  nachbarLaden(datum, woche).then((daten) => { if (daten !== da) fuellen(daten); });  // auch eine Antwort, die erst beim Ziehen kommt
+  return halter;
+}
+
 const erlaubtesDatum = (datum) => datum >= ERSTES_DATUM && datum <= LETZTES_DATUM;
 
-// Wischen mit spürbarer Rückmeldung (Wunsch des Nutzers vom 07.12.2026): Der Inhalt folgt dem Finger. Ab der Schwelle (ein Viertel
-// der Breite, höchstens 80 px, oder ein schneller Schwung) rastet der Wechsel ein: Der alte Inhalt gleitet hinaus, der neue kommt
-// von der anderen Seite herein und das Datum oben leuchtet kurz auf. Darunter federt der Inhalt zurück; gibt es in diese Richtung
+// Wischen mit spürbarer Rückmeldung (Wunsch des Nutzers vom 07.12.2026): Der Inhalt folgt dem Finger, mit nachbar(richtung) zusammen mit
+// seinem Nachbarn (karussell). Ab der Schwelle (ein Viertel der Breite, höchstens 80 px, oder ein schneller Schwung) rastet der Wechsel
+// ein: Der Nachbar gleitet an seinen Platz (ohne Nachbar gleitet der alte Inhalt hinaus und der neue herein) und das Datum oben leuchtet kurz auf. Darunter federt der Inhalt zurück; gibt es in diese Richtung
 // nichts mehr (Ende des erlaubten Zeitraums), folgt er nur gebremst und federt immer zurück. Mit „Bewegung reduzieren“ verschiebt
 // sich nichts: Nach dem Wechsel blendet der neue Inhalt nur kurz über.
 // moeglich(richtung): ob es in diese Richtung weitergeht. einflug: der Inhalt wird an Ort und Stelle neu gefüllt (Monatskalender,
@@ -2070,6 +2201,9 @@ const wenigBewegung = matchMedia("(prefers-reduced-motion: reduce)");
 // { richtung, ziel } des zuletzt eingerasteten Wischens: gilt, bis die Ansicht für genau dieses Ziel fertig gezeichnet ist (auch nach
 // einem langsamen Abruf), und verfällt bei jeder anderen Navigation (Codex-Review PR #26).
 let wischEinflug = null;
+// Schließt ein laufendes Einrasten sofort ab: Wer schon wieder tippt oder wischt, wartet nicht, und der vorige Schritt geht nicht verloren.
+let wischEinrasten = null;
+document.addEventListener("pointerdown", () => wischEinrasten?.(), true);
 let wischNummer = 0;  // jede eingerastete Geste bekommt eine Nummer; nur die jüngste darf noch umschalten
 function wischEinflugHolen() {
   return wischEinflug && wischEinflug.ziel === location.hash ? wischEinflug.richtung : 0;
@@ -2089,17 +2223,32 @@ function wischHinweis(element, richtung) {
   element.addEventListener("animationend", () => element.classList.remove("wisch-hinweis"), { once: true });
 }
 
-function handyWischen(flaeche, weiter, { nurHandy = false, moeglich = () => true, einflug = false, hinweis = null } = {}) {
+function handyWischen(flaeche, weiter, { nurHandy = false, moeglich = () => true, einflug = false, hinweis = null, nachbar = null, oben, laedt } = {}) {
+  const reihe = nachbar && flaeche.animate ? karussell(flaeche, nachbar, oben) : null;
   let start, klickSperre = 0, gezogen = false;
+  let verlassen = false;  // eingerastet und weitergeblättert: Diese Fläche wird gleich ersetzt und nimmt keine Geste mehr an
+  let eigene = 0;  // jüngste Geste auf dieser Fläche: Nur sie räumt den Würfel auf, auch wenn inzwischen auf einer anderen gewischt wird
   const breite = () => flaeche.getBoundingClientRect().width || document.documentElement.clientWidth;
   const setzen = (dx) => {
     if (wenigBewegung.matches) return;
+    if (reihe) {
+      const richtung = dx < 0 ? 1 : -1;
+      if (dx && moeglich(richtung)) reihe.zeigen(richtung);
+      reihe.folgen(dx);
+      return;
+    }
     flaeche.style.translate = dx ? `${dx}px 0` : "";
     flaeche.style.opacity = dx ? String(1 - Math.min(Math.abs(dx) / breite(), 1) * 0.35) : "";
   };
   const zurueckfedern = () => {
-    const vorher = flaeche.style.translate;
-    if (!gezogen || !vorher) { setzen(0); gezogen = false; return; }
+    const vorher = reihe ? flaeche.style.transform : flaeche.style.translate;
+    if (!gezogen || !vorher) { if (!reihe) setzen(0); gezogen = false; return; }
+    if (reihe) {
+      gezogen = false;
+      const geste = eigene;
+      reihe.gleiten(0, { duration: 260, easing: "cubic-bezier(0.3, 1.4, 0.5, 1)" }).then(() => { if (geste === eigene) reihe.weg(); });
+      return;
+    }
     const opacity = flaeche.style.opacity;
     setzen(0);
     gezogen = false;
@@ -2108,6 +2257,12 @@ function handyWischen(flaeche, weiter, { nurHandy = false, moeglich = () => true
   };
   const gebremst = (dx, richtung) => moeglich(richtung) ? dx : Math.sign(dx) * Math.min(Math.abs(dx) * 0.25, 40);
   flaeche.addEventListener("pointerdown", (e) => {
+    if (!e.isPrimary && e.pointerType === "touch" && start) {  // ein zweiter Finger will vergrößern, nicht blättern
+      start = null;
+      zurueckfedern();
+      return;
+    }
+    if (verlassen || vergroessert()) return;  // Der Finger verschiebt den vergrößerten Ausschnitt.
     if (!e.isPrimary || e.pointerType !== "touch" || e.clientX < 20 || e.clientX > document.documentElement.clientWidth - 20) return;
     if (nurHandy && !handyBreite.matches) return;
     klickSperre = 0;
@@ -2121,8 +2276,8 @@ function handyWischen(flaeche, weiter, { nurHandy = false, moeglich = () => true
       flaeche.setPointerCapture(e.pointerId);
       gezogen = true;
       // Eine noch laufende Wischanimation (Zurückfedern, Hinausgleiten) ablösen: ab jetzt folgt die Fläche nur dem Finger.
-      wischNummer++;
-      for (const animation of flaeche.getAnimations()) animation.cancel();
+      eigene = ++wischNummer;
+      if (reihe) reihe.anhalten(); else for (const animation of flaeche.getAnimations()) animation.cancel();
     }
     if (gezogen) setzen(gebremst(dx, dx < 0 ? 1 : -1));
   });
@@ -2139,9 +2294,30 @@ function handyWischen(flaeche, weiter, { nurHandy = false, moeglich = () => true
     gezogen = false;
     // Der Wechsel gilt nur für die Ansicht, in der gewischt wurde: Hat inzwischen etwas anderes navigiert (z. B. ein Tipp auf
     // „Profil“ während des Hinausgleitens) oder eine neuere Geste begonnen, wird er verworfen.
-    const ausgang = location.hash, geste = ++wischNummer;
+    const ausgang = location.hash, geste = eigene = ++wischNummer;
     const gueltig = () => flaeche.isConnected && location.hash === ausgang && geste === wischNummer;
     const vorher = flaeche.style.translate, opacity = flaeche.style.opacity;
+    if (reihe && !wenigBewegung.matches) {
+      reihe.zeigen(richtung);
+      const einrasten = wischEinrasten = () => reihe.fertig();
+      reihe.gleiten(-richtung * reihe.weite(), { duration: 320, easing: "cubic-bezier(0.2, 0.7, 0.3, 1)" }).then(() => {
+        if (wischEinrasten === einrasten) wischEinrasten = null;
+        if (geste !== eigene) return;  // eine neuere Geste auf dieser Fläche führt den Inhalt
+        if (!gueltig()) { reihe.weg(); return; }
+        weiter(richtung);
+        // Der Nachbar bleibt stehen, bis die frisch geladene Ansicht an derselben Stelle gezeichnet ist.
+        if (location.hash !== ausgang) {
+          verlassen = true;
+          wischEinflug = { richtung, ziel: location.hash };
+          // Dauert der Abruf, sagt eine Zeile, was da steht und dass es noch lädt: Der Kopf nennt bis dahin das alte Datum.
+          if (laedt) setTimeout(() => { if (flaeche.isConnected) reihe.melden(richtung, laedt(richtung)); }, 400);
+          return;
+        }
+        reihe.weg();
+        if (hinweis) wischHinweis(hinweis, richtung);
+      });
+      return;
+    }
     setzen(0);
     const umschalten = () => {
       weiter(richtung);
@@ -2171,6 +2347,10 @@ function handyWischen(flaeche, weiter, { nurHandy = false, moeglich = () => true
     if (e.detail && Date.now() < klickSperre) { e.preventDefault(); e.stopPropagation(); }
   }, true);
 }
+
+// touch-action gilt schon beim Aufsetzen des Fingers, deshalb steht die Vergrößerung vorher als Klasse fest (wie in bestellung/wischen.js).
+const vergroessert = () => (window.visualViewport?.scale || 1) > 1.01;
+window.visualViewport?.addEventListener("resize", () => document.documentElement.classList.toggle("vergroessert", vergroessert()));
 
 async function handyAenderungen(tage, status, offline) {
   if (!tage.length) return;
@@ -2215,9 +2395,18 @@ function datumWischflaeche(flaeche, datum, pfad, woche = false) {
   handyWischen(flaeche, (richtung) => {
     const d = ziel(richtung);
     if (d) location.hash = pfad(d);
-  }, { nurHandy: true, moeglich: (richtung) => Boolean(ziel(richtung)) });
-  // Neu gezeichnet nach einem eingerasteten Wischen: Der neue Tag bzw. die neue Woche gleitet von der Seite herein.
-  wischHerein(flaeche, wischEinflugHolen());
+  }, { nurHandy: true, moeglich: (richtung) => Boolean(ziel(richtung)), nachbar: (richtung) => nachbarBild(ziel(richtung), woche),
+    laedt: (richtung) => `${nachbarName(ziel(richtung), woche)} wird aktualisiert …`,
+    oben: () => (!woche || persoenlichesHandy() ? window.scrollY : 0) });  // Der neue Tag beginnt oben (routeZeichnen).
+  // Neu gezeichnet nach einem eingerasteten Wischen: Der Nachbar stand schon da; nur mit „Bewegung reduzieren“ blendet der Inhalt kurz über.
+  if (wenigBewegung.matches) wischHerein(flaeche, wischEinflugHolen());
+  // Kurz nach jedem Zeichnen die Nachbarn neu holen, damit sie nie älter sind als das Gezeigte, nur wo gewischt werden kann. Wer schnell weiterblättert, lädt nichts Überflüssiges.
+  if (navigator.maxTouchPoints > 0 && handyBreite.matches && !nachbarUnsicher()) {
+    setTimeout(() => {
+      if (!flaeche.isConnected || nachbarUnsicher()) return;
+      for (const richtung of [1, -1]) if (ziel(richtung)) nachbarLaden(ziel(richtung), woche, true);
+    }, 400);
+  }
   return flaeche;
 }
 
@@ -2369,7 +2558,7 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
     if (e.key === "Escape" && !fest && !monat.hidden && e.target === oeffnen) umklappen(false);
   });
 
-  function datumsElement(tag, imMonat) {
+  function datumsElement(tag, imMonat, anfang = monatsanfang) {
     const heuteText = tag === heute ? "Heute, " : "";
     const name = `${heuteText}${handyDatumFormat.format(datumUTC(tag))}`;
     const attrs = {
@@ -2378,25 +2567,31 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
     };
     return imMonat
       ? el("button", { ...attrs, type: "button", disabled: !erlaubtesDatum(tag),
-        "aria-pressed": String(tag === datum), "data-nachbarmonat": tag.slice(0, 7) !== monatsanfang.slice(0, 7) ? "" : null,
+        "aria-pressed": String(tag === datum), "data-nachbarmonat": tag.slice(0, 7) !== anfang.slice(0, 7) ? "" : null,
         onclick: () => waehlen(tag) }, el("strong", {}, Number(tag.slice(8))))
       : el("a", { ...attrs, href: tagPfad(tag, heute), "data-fokus": `handy-tag-${tag}` },
         el("span", {}, wochentagKurz(tag)), el("strong", {}, Number(tag.slice(8))));
   }
+  function monatsTage(anfang) {
+    const d = datumUTC(anfang);
+    d.setUTCMonth(d.getUTCMonth() + 1);
+    const ende = plusTage(montagVon(plusTage(d.toISOString().slice(0, 10), -1)), 6);
+    const tage = [];
+    for (let tag = montagVon(anfang); tag <= ende; tag = plusTage(tag, 1)) tage.push(datumsElement(tag, true, anfang));
+    return tage;
+  }
   function zeigeMonat() {
     monatTitel.textContent = handyMonatFormat.format(datumUTC(monatsanfang));
     monat.dataset.monat = monatsanfang;
-    const start = montagVon(monatsanfang);
-    const ende = plusTage(montagVon(plusTage(monatVersetzt(1), -1)), 6);
-    const tage = [];
-    for (let tag = start; tag <= ende; tag = plusTage(tag, 1)) tage.push(datumsElement(tag, true));
+    const tage = monatsTage(monatsanfang);
     tageRaster.replaceChildren(...tage);
     vorigerMonat.disabled = !monatErlaubt(monatVersetzt(-1));
     naechsterMonat.disabled = !monatErlaubt(monatVersetzt(1));
     handyAenderungen(tage.filter((t) => !t.disabled), monatStatus, offline);
   }
   handyWischen(tageRaster, monatWechseln,
-    { moeglich: (richtung) => monatErlaubt(monatVersetzt(richtung)), einflug: true, hinweis: monatTitel });
+    { moeglich: (richtung) => monatErlaubt(monatVersetzt(richtung)), einflug: true, hinweis: monatTitel,
+      nachbar: (richtung) => alsBild(el("div", { class: "handy-monatstage" }, monatsTage(monatVersetzt(richtung)))) });
 
   if (!woche && !fest) {
     const letzterStart = plusTage(LETZTES_DATUM, -4);
@@ -2409,8 +2604,9 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
       start = begrenzterStart(plusTage(start, 5 * richtung));
       zeigeTage();
     }
+    const streifen = (ab) => Array.from({ length: 5 }, (_, i) => datumsElement(plusTage(ab, i), false));
     function zeigeTage() {
-      const tage = Array.from({ length: 5 }, (_, i) => datumsElement(plusTage(start, i), false));
+      const tage = streifen(start);
       raster.replaceChildren(...tage);
       zurueck.disabled = start === ERSTES_DATUM;
       vor.disabled = plusTage(start, 4) === LETZTES_DATUM;
@@ -2419,6 +2615,7 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
     tageLeiste.append(zurueck, raster, vor);
     handyWischen(raster, weiter, {
       einflug: true, moeglich: (richtung) => begrenzterStart(plusTage(start, 5 * richtung)) !== start,
+      nachbar: (richtung) => alsBild(el("div", { class: "handy-streifentage" }, streifen(begrenzterStart(plusTage(start, 5 * richtung))))),
     });
     zeigeTage();
   }
@@ -2659,19 +2856,47 @@ function meinTag(tag, offline, handy = false, imFeed = false) {
 }
 
 // ---------- Heute / Tag ----------
+// Der Inhalt eines Tages am Handy (und im gemeinsamen Zugang) unter dem Kopf. bild: nur als Nachbar beim Wischen, ohne eigene Abrufknöpfe.
+function tagesFlaeche(daten, offline, bild = false) {
+  const tag = daten.tag;
+  const persoenlich = Boolean(persoenlicheAnsicht() && tag.meine_aufgaben);
+  const familientablet = dashboardAktiv();
+  const handy = persoenlich && persoenlichesHandy();
+  const feed = hinweisFeed(daten);
+  const imFeed = (t) => feedTage(daten).some((x) => x.datum === t.datum);
+  const bearbeiten = persoenlich ? tagBearbeitenKnopf(tag) : null;
+  const haupt = el("section", { class: "panel", "aria-labelledby": "ablauf-titel" },
+    persoenlich || familientablet || (imFeed(tag) && tag.hinweise.length) ? null :
+      (imFeed(tag) ? null : hinweisListe(tag)) || (offline || tagStandUnklar(tag) ? null : el("p", { class: "ruhig" }, icon("ok"), "Alles geregelt")),
+    el("div", { class: "tagesablauf-kopf" }, el("h2", { id: "ablauf-titel" }, "Tagesablauf"),
+      handy ? kuerzelReihe(tag) : persoenlich ? el("div", { class: "tagesablauf-aktionen" }, kuerzelReihe(tag), bearbeiten) : null),
+    tagesablauf(tag, offline, handy),
+    handy ? bearbeiten : null,
+    // Der Abruf hängt am unklaren Kalenderstand, nicht daran, ob der Tagesablauf schon Einträge hat.
+    offline || bild ? null : kalenderEinzel(kalenderstandUnklar(tag)));
+  if (handy) return el("div", { class: "handy-tag" }, feed, meinTag(tag, offline, true, imFeed(tag)), haupt);
+  const morgen = abholKarte(daten.morgen, offline, true, familientablet, imFeed(daten.morgen));
+  const tagesteile = persoenlich
+    ? el("div", { class: "tagesseite" }, meinTag(tag, offline, false, imFeed(tag)), el("div", { class: "tagesstapel" }, haupt, morgen))
+    : familientablet
+      ? el("div", { class: "tagesstapel" }, el("div", { class: "abhol-uebersicht" }, abholKarte(tag, offline, false, true, imFeed(tag)), morgen), haupt)
+      : el("div", { class: "layout" }, haupt, el("div", { class: "side" }, morgen));
+  return feed ? el("div", { class: `tagesstapel${familientablet ? " mit-feed-gross" : ""}` }, feed, tagesteile) : tagesteile;
+}
+function tagBearbeitenKnopf(tag) {
+  return alltagErlaubt()
+    ? el("button", { type: "button", class: "nav-btn ghost", onclick: () => tagBearbeiten(tag) },
+      icon("termin"), el("span", {}, "Tag bearbeiten")) : null;
+}
 function zeichneTag(route, daten, offline) {
   const tag = daten.tag;
   const persoenlich = Boolean(persoenlicheAnsicht() && tag.meine_aufgaben);
   const familientablet = dashboardAktiv();
   const handy = persoenlich && persoenlichesHandy();
   const istHeute = tag.ist_heute;
-  const feed = hinweisFeed(daten);
-  const imFeed = (t) => feedTage(daten).some((x) => x.datum === t.datum);
   const springen = (d) => tagPfad(d, daten.heute);
   standSetzen(datenstand(handy ? [tag] : [tag, daten.morgen], daten, offline));
-  const bearbeiten = alltagErlaubt()
-    ? el("button", { type: "button", class: "nav-btn ghost", onclick: () => tagBearbeiten(tag) },
-      icon("termin"), el("span", {}, "Tag bearbeiten")) : null;
+  const inhaltTag = tagesFlaeche(daten, offline);
   const kopf = handy ? null : el("div", { class: "view-head" },
     el("div", {},
       el("div", { class: "title-line" },
@@ -2685,30 +2910,13 @@ function zeichneTag(route, daten, offline) {
         navKnopf(`#/tag/${plusTage(tag.datum, -1)}`, "Vortag", "links", "Vorheriger Tag", erlaubtesDatum(plusTage(tag.datum, -1))),
         datumWahl(tag.datum, "Datum wählen", (d) => `#/tag/${d}`),
         navKnopf(`#/tag/${plusTage(tag.datum, 1)}`, "Nächster Tag", "rechts", "Nächster Tag", erlaubtesDatum(plusTage(tag.datum, 1)))),
-      persoenlich ? null : bearbeiten));
-  const haupt = el("section", { class: "panel", "aria-labelledby": "ablauf-titel" },
-    persoenlich || familientablet || (imFeed(tag) && tag.hinweise.length) ? null :
-      (imFeed(tag) ? null : hinweisListe(tag)) || (offline || tagStandUnklar(tag) ? null : el("p", { class: "ruhig" }, icon("ok"), "Alles geregelt")),
-    el("div", { class: "tagesablauf-kopf" }, el("h2", { id: "ablauf-titel" }, "Tagesablauf"),
-      handy ? kuerzelReihe(tag) : persoenlich ? el("div", { class: "tagesablauf-aktionen" }, kuerzelReihe(tag), bearbeiten) : null),
-    tagesablauf(tag, offline, handy),
-    handy ? bearbeiten : null,
-    // Der Abruf hängt am unklaren Kalenderstand, nicht daran, ob der Tagesablauf schon Einträge hat.
-    offline ? null : kalenderEinzel(kalenderstandUnklar(tag)));
+      persoenlich ? null : tagBearbeitenKnopf(tag)));
   if (handy) {
     const datum = handyDatum(tag.datum, daten.heute, false, offline);
-    const tagInhalt = el("div", { class: "handy-tag" }, feed, meinTag(tag, offline, true, imFeed(tag)), haupt);
-    inhalt.replaceChildren(datum.kopf, datum.monat, datumWischflaeche(tagInhalt, tag.datum, springen), datum.leiste);
+    inhalt.replaceChildren(datum.kopf, datum.monat, datumWischflaeche(inhaltTag, tag.datum, springen), datum.leiste);
     tagAufklappen();
     return;
   }
-  const morgen = abholKarte(daten.morgen, offline, true, familientablet, imFeed(daten.morgen));
-  const tagesteile = persoenlich
-    ? el("div", { class: "tagesseite" }, meinTag(tag, offline, false, imFeed(tag)), el("div", { class: "tagesstapel" }, haupt, morgen))
-    : familientablet
-      ? el("div", { class: "tagesstapel" }, el("div", { class: "abhol-uebersicht" }, abholKarte(tag, offline, false, true, imFeed(tag)), morgen), haupt)
-      : el("div", { class: "layout" }, haupt, el("div", { class: "side" }, morgen));
-  const inhaltTag = feed ? el("div", { class: `tagesstapel${familientablet ? " mit-feed-gross" : ""}` }, feed, tagesteile) : tagesteile;
   // PC, persönlicher Zugang: der Monatskalender steht fest in einer Spalte neben dem Tag.
   const kalender = persoenlich ? handyDatum(tag.datum, daten.heute, false, offline, { umschalter: false, fest: true }) : null;
   inhalt.replaceChildren(kopfzeile(ansichtUmschalter("tag", tag.datum, daten.heute), kopf),
@@ -2765,6 +2973,21 @@ function wochenKopf(titel, daten, zusammenfassung, ziel) {
         navKnopf(`#/${ziel}/${plusTage(daten.start, 7)}`, "Nächste Woche", "rechts", "Nächste Woche", erlaubtesDatum(plusTage(daten.start, 7))))));
 }
 
+// Der Inhalt einer Woche unter dem Kopf; kalenderHinweis: der Baustein zum Abrufen (null im Bild des Nachbarn beim Wischen).
+function wochenFlaeche(daten, offline, kalenderHinweis) {
+  if (persoenlichesHandy()) {
+    const liste = el("ol", { class: "handy-woche", "aria-label": "Tage der Woche" }, daten.tage.map((t) => handyWochenTag(t, offline)));
+    const unklar = offline ? `? ${zustand.offlineGrund === "server" ? "Abruf fehlgeschlagen" : "Offline"}: Stand unbekannt` : daten.tage.some(tagStandUnklar) ? "? Stand für einzelne Tage unklar" : null;
+    // Die Liste sitzt in einer eigenen Wischfläche, die bis zur unteren Leiste reicht; die Karte selbst bleibt so hoch wie ihr Inhalt.
+    return el("div", {}, unklar ? el("p", { class: "handy-wochenstatus" }, unklar) : null, liste,
+      kalenderHinweis ? el("div", { class: "handy-wochenhinweis" }, kalenderHinweis) : null);
+  }
+  return el("div", { class: "wochen-inhalt" }, ...[
+    kalenderHinweis && el("div", { class: "panel" },
+      daten.tage.some(kalenderstandUnklar) ? el("p", { class: "small" }, "Der Kalenderstand ist für einzelne Tage unklar.") : null, kalenderHinweis),
+    el("ol", { class: "woche", "aria-label": "Tage der Woche" }, daten.tage.map(tagKarte))].filter(Boolean));
+}
+
 function zeichneWoche(route, daten, offline) {
   standSetzen(datenstand(daten.tage, daten, offline));
   const offen = daten.tage.reduce((n, t) => n + t.hinweise.length, 0);
@@ -2776,24 +2999,13 @@ function zeichneWoche(route, daten, offline) {
   const tagImUmschalter = daten.heute >= daten.start && daten.heute <= daten.ende ? daten.heute : daten.start;
   const auswahl = route.datum || begrenzterTag(tagImUmschalter);
   const springen = (d) => `#/woche/${d}`;
-  const kalenderUnklarWoche = daten.tage.some(kalenderstandUnklar);
-  const kalenderHinweis = offline ? null : kalenderEinzel(kalenderUnklarWoche);
+  const wochenInhalt = wochenFlaeche(daten, offline, offline ? null : kalenderEinzel(daten.tage.some(kalenderstandUnklar)));
   if (persoenlichesHandy()) {
     const datum = handyDatum(auswahl, daten.heute, true, offline);
-    const liste = el("ol", { class: "handy-woche", "aria-label": "Tage der Woche" }, daten.tage.map((t) => handyWochenTag(t, offline)));
-    const unklar = offline ? `? ${zustand.offlineGrund === "server" ? "Abruf fehlgeschlagen" : "Offline"}: Stand unbekannt` : standUnklar ? "? Stand für einzelne Tage unklar" : null;
-    inhalt.replaceChildren(...[datum.kopf, datum.monat,
-      unklar ? el("p", { class: "handy-wochenstatus" }, unklar) : null,
-      // Die Liste sitzt in einer eigenen Wischfläche, die bis zur unteren Leiste reicht; die Karte selbst bleibt so hoch wie ihr Inhalt.
-      datumWischflaeche(el("div", {}, liste, kalenderHinweis ? el("div", { class: "handy-wochenhinweis" }, kalenderHinweis) : null),
-        auswahl, springen, true)].filter(Boolean));
+    inhalt.replaceChildren(datum.kopf, datum.monat, datumWischflaeche(wochenInhalt, auswahl, springen, true));
     tagZuklappen(auswahl);
     return;
   }
-  const wochenInhalt = el("div", { class: "wochen-inhalt" }, ...[
-    kalenderHinweis && el("div", { class: "panel" },
-      kalenderUnklarWoche ? el("p", { class: "small" }, "Der Kalenderstand ist für einzelne Tage unklar.") : null, kalenderHinweis),
-    el("ol", { class: "woche", "aria-label": "Tage der Woche" }, daten.tage.map(tagKarte))].filter(Boolean));
   const kalender = persoenlicheAnsicht() ? handyDatum(auswahl, daten.heute, true, offline, { umschalter: false, fest: true }) : null;
   inhalt.replaceChildren(kopfzeile(ansichtUmschalter("woche", auswahl, daten.heute), wochenKopf("Woche", daten, zusammenfassung, "woche")),
     kalender ? mitKalenderSpalte(kalender.monat, wochenInhalt) : datumWischflaeche(wochenInhalt, auswahl, springen, true));
@@ -2846,14 +3058,12 @@ function monatsZeitraum(von, bis, heute, { schluessel, einzeln = () => false, ma
     else { setzen(bis, tag); wartetAufEnde = false; }
     zeigen();
   }
-  function zeigen() {
-    const fokus = raster.contains(document.activeElement) ? document.activeElement.dataset.datum : null;
-    zustand.zeitraumKalender = { schluessel, von: von.value, bis: bis.value, monatsanfang, wartetAufEnde };
-    titel.textContent = handyMonatFormat.format(datumUTC(monatsanfang));
-    const start = montagVon(monatsanfang);
-    const ende = plusTage(montagVon(plusTage(versetzt(1), -1)), 6);
+  function monatsTage(anfang) {
+    const d = datumUTC(anfang);
+    d.setUTCMonth(d.getUTCMonth() + 1);
+    const ende = plusTage(montagVon(plusTage(d.toISOString().slice(0, 10), -1)), 6);
     const tage = [];
-    for (let tag = start; tag <= ende; tag = plusTage(tag, 1)) {
+    for (let tag = montagVon(anfang); tag <= ende; tag = plusTage(tag, 1)) {
       const rand = tag === von.value || tag === bis.value;
       tage.push(el("button", { type: "button", class: "handy-datum", "data-datum": tag, disabled: !erlaubtesDatum(tag),
         "aria-pressed": String(tag >= von.value && tag <= bis.value),
@@ -2861,10 +3071,16 @@ function monatsZeitraum(von, bis, heute, { schluessel, einzeln = () => false, ma
         "aria-current": tag === heute ? "date" : null, "data-ausgewaehlt": rand ? "" : null,
         "data-aenderung": markiert?.(tag) ? "" : null,
         "data-im-zeitraum": !rand && tag > von.value && tag < bis.value ? "" : null,
-        "data-nachbarmonat": tag.slice(0, 7) !== monatsanfang.slice(0, 7) ? "" : null, onclick: () => waehlen(tag) },
+        "data-nachbarmonat": tag.slice(0, 7) !== anfang.slice(0, 7) ? "" : null, onclick: () => waehlen(tag) },
       el("strong", {}, Number(tag.slice(8)))));
     }
-    raster.replaceChildren(...tage);
+    return tage;
+  }
+  function zeigen() {
+    const fokus = raster.contains(document.activeElement) ? document.activeElement.dataset.datum : null;
+    zustand.zeitraumKalender = { schluessel, von: von.value, bis: bis.value, monatsanfang, wartetAufEnde };
+    titel.textContent = handyMonatFormat.format(datumUTC(monatsanfang));
+    raster.replaceChildren(...monatsTage(monatsanfang));
     vorher.disabled = !monatErlaubt(versetzt(-1));
     nachher.disabled = !monatErlaubt(versetzt(1));
     if (fokus) raster.querySelector(`[data-datum="${fokus}"]`)?.focus({ preventScroll: true });
@@ -2873,7 +3089,8 @@ function monatsZeitraum(von, bis, heute, { schluessel, einzeln = () => false, ma
         : `${handyDatumFormat.format(datumUTC(von.value))} – ${handyDatumFormat.format(datumUTC(bis.value))}${wartetAufEnde ? " · Ende antippen" : ""}`)
       : "Anfang antippen";
   }
-  handyWischen(raster, monatWechseln, { moeglich: (richtung) => monatErlaubt(versetzt(richtung)), einflug: true, hinweis: titel });
+  handyWischen(raster, monatWechseln, { moeglich: (richtung) => monatErlaubt(versetzt(richtung)), einflug: true, hinweis: titel,
+    nachbar: (richtung) => alsBild(el("div", { class: "handy-monatstage" }, monatsTage(versetzt(richtung)))) });
   for (const feld of [von, bis]) feld.hidden = true;
   zeigen();
   const legende = el("legend", {}, "Zeitraum");
