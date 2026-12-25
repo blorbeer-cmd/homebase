@@ -9,7 +9,7 @@ import { grundspanne } from "./bestellung/zeitraum.js";
 
 const ABGLEICH_MS = 30 * 1000;
 const WOCHEN = 12;  // so viele Wochen kann die Liste zeigen
-const WAHL_SCHLUESSEL = "homebase-essen-wahl";  // auch in app.js (sitzungAusblenden)
+const WAHL_SCHLUESSEL = "homebase-essen-wahl";  // auch in app.js (sitzungAusblenden) und sw.js (LOESCHSEITE)
 const RUECKSPRUNG = { heute: "Zurück zu Heute", tag: "Zurück zum Tag", woche: "Zurück zur Woche" };
 
 let homebase = null;       // Anbindung an app.js: api, Datumshilfen und Meldungen (starten)
@@ -25,6 +25,7 @@ let gemeldet = null;       // zuletzt gemeldeter Zeitraum für das gemeinsame Da
 let geblaettert = false;   // seit dem Öffnen selbst einen anderen Zeitraum gewählt
 let offen = null;          // Tag und Herkunft, mit denen geöffnet wurde, solange niemand eine andere Adresse öffnet: Fehlt die Ansicht trotzdem, hat eine Störung sie ausgeblendet (Fernzugang)
 let nachholen = null;      // Ausnahme, deren Prüfung noch kein Ergebnis hat, falls die Ansicht mittendrin ausgeblendet wird
+let wahlAdresse = null;    // Adresse, auf der die gemerkte Wahl vor dem Neuladen galt, bis jemand eine andere öffnet (wahlLaden)
 let vorherigeWahl = null;  // Zeitraum und Filter vor einer Prüfung nach einer Ausnahme (wahlMerken)
 
 /* Einmal je Seitenaufruf. */
@@ -70,7 +71,7 @@ function wahlSpeichern() {
   const { von, laufendeWoche, spanne, eigen, kinderAus, wochentageAus } = vorherigeWahl || zustand;
   try {
     if (!von) sessionStorage.removeItem(WAHL_SCHLUESSEL);
-    else sessionStorage.setItem(WAHL_SCHLUESSEL, JSON.stringify({ wer, von, laufendeWoche, spanne, eigen, kinderAus: [...kinderAus], wochentageAus: [...wochentageAus] }));
+    else sessionStorage.setItem(WAHL_SCHLUESSEL, JSON.stringify({ wer, adresse: location.hash, von, laufendeWoche, spanne, eigen, kinderAus: [...kinderAus], wochentageAus: [...wochentageAus] }));
   } catch { /* ohne Browserspeicher gilt die Wahl bis zum Neuladen */ }
 }
 function wahlLaden() {
@@ -82,6 +83,7 @@ function wahlLaden() {
   const { von, laufendeWoche, spanne, eigen } = wahl;
   if (eigen && !(tag(eigen.von) && tag(eigen.bis) && eigen.von <= eigen.bis)) return;
   Object.assign(zustand, { von, laufendeWoche, spanne, eigen: eigen || null, kinderAus: new Set(wahl.kinderAus), wochentageAus: new Set(wahl.wochentageAus) });
+  wahlAdresse = wahl.adresse;
 }
 
 const aufgebaut = () => homebase.sichtbar() && Boolean($("#essen-neu")) && ansichtAufgebaut();
@@ -306,7 +308,7 @@ export async function zeigen(inhalt, { datum, kind, zurueck, vorhaben }) {
   unfertig = null;
   nachholen = vorhaben || null;
   if (!vorhaben) springen(datum || zustand.status.jetzt.slice(0, 10));
-  if (herkunft && !vorhaben) { zustand.offeneWochen.add(homebase.montagVon(datum)); einblenden(kind, datum); }
+  if (herkunft && !vorhaben) { zustand.offeneWochen.add(homebase.montagVon(datum)); if (location.hash !== wahlAdresse) einblenden(kind, datum); }
   await neuLaden(true);
   if (!aktuell()) return;
   if (!vorhaben && !ansichtAufgebaut()) return offenLassen({ datum, kind, zurueck });
@@ -331,7 +333,7 @@ function springen(datum) {
 }
 
 /* Der Tag und das Kind, von denen aus die Ansicht geöffnet wurde, sind immer wählbar, auch wenn ihr Wochentag oder das Kind vorher abgewählt war. Andere
-   Filter bleiben. */
+   Filter bleiben. Nach dem Neuladen derselben Adresse gilt dagegen, was dort zuletzt eingestellt war (wahlAdresse). */
 function einblenden(kind, datum) {
   zustand.wochentageAus.delete(KUERZEL_TAG[new Date(datum + "T12:00:00").getDay()]);
   if (kind) zustand.kinderAus.delete(kind);
@@ -526,7 +528,7 @@ function auswahlZeigen(block) {
 }
 
 /* Wer eine andere Adresse öffnet, setzt nichts Unterbrochenes fort (zeigen). */
-export function adresseGewechselt() { offen = null; }
+export function adresseGewechselt() { offen = null; wahlAdresse = null; }
 
 /* Ob die App die Seite nach einem Update neu laden darf: Auswahl, Prüfung nach einer Ausnahme, offene Fenster, ein noch nicht gelesenes Ergebnis und
    Unterbrochenes stehen nur im Speicher dieser Seite. Prüfung und Unterbrochenes zählen nur, solange die Ansicht noch offen ist (auch ausgeblendet durch
@@ -555,6 +557,7 @@ export function zuruecksetzen() {
   offen = null;
   nachholen = null;
   vorherigeWahl = null;
+  wahlAdresse = null;
   document.body.classList.remove("ohneverbindung");
   $("#ergebnis-hinweis")?.remove();
   // Erst schließen (innere Rückfragen zuerst), dann leeren: Ein leerer, noch offener Dialog würde die ganze Seite sperren.

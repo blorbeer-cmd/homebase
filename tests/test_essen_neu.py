@@ -1217,6 +1217,23 @@ class OberflaecheEssenNeu(EssenNeu):
         self.assertEqual(self.filterstand(seite), [MONTAG.isoformat(), 2, {"von": von.isoformat(), "bis": bis.isoformat()}, ["ben"], ["fr"]])
         self.assertEqual(self.anbieter.gesendet, [])
 
+    def test_neuladen_nach_dem_ruecksprunglink_behaelt_die_filter(self):
+        # Review PR #88: Die Adresse nennt Kind und Tag; beim Neuladen schaltete sie beide wieder ein.
+        seite = self.seite(PC)
+        adresse = f"#/organisieren/essen/{MONTAG}?zurueck=heute&kind=ben"
+        ansicht_oeffnen(seite, adresse)
+        self.zelle(seite, "ben", MONTAG).wait_for()
+        seite.locator("#filterfeld").get_by_text("Ben", exact=True).click()
+        seite.locator('.chip:has([data-wochentag="mo"])').click()
+        for _ in range(2):
+            seite.reload()
+            self.zelle(seite, "anna", DIENSTAG).wait_for()
+            self.assertEqual(self.filterstand(seite)[3:], [["ben"], ["mo"]])
+        ansicht_oeffnen(seite, "#/heute")
+        ansicht_oeffnen(seite, adresse)  # der Link selbst zeigt Kind und Tag weiterhin immer
+        self.zelle(seite, "ben", MONTAG).wait_for()
+        self.assertEqual(self.filterstand(seite)[3:], [[], []])
+
     def test_neuladen_waehrend_einer_pruefung_behaelt_die_filter_davor(self):
         seite = self.seite(PC)
         ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
@@ -1251,7 +1268,8 @@ class OberflaecheEssenNeu(EssenNeu):
                     self.browser_anmelden(seite, test_api.FAMILIE)
                 else:
                     ansicht_oeffnen(seite, "#/heute")
-                    seite.evaluate("(w) => addEventListener('pagehide', () => sessionStorage.setItem('homebase-essen-wahl', w))", wert)
+                    # Danach schreibt die Seite beim Verlassen nichts mehr: Der Wert steht genau so da.
+                    seite.evaluate("(w) => { sessionStorage.setItem('homebase-essen-wahl', w); Storage.prototype.setItem = Storage.prototype.removeItem = () => {}; }", wert)
                     seite.reload()
                     seite.locator("#inhalt[data-route]").wait_for(state="attached")
                 ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
