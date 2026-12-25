@@ -2669,7 +2669,7 @@ class OberflaecheA6(unittest.TestCase):
         self.wischgeste(seite, flaeche, 150)
         seite.get_by_role("heading", name="Montag", exact=True).wait_for()
         cdp = self.wischgeste(seite, flaeche, 200, loslassen=False)  # vor Montag gibt es nichts: gebremst, federt zurück
-        self.warte_bis(seite, lambda: flaeche.evaluate("e => parseFloat(e.style.transform) || 0") == 40, "gebremst am Wochenanfang")
+        self.warte_bis(seite, lambda: flaeche.evaluate("e => parseFloat(e.style.translate) || 0") == 40, "gebremst am Wochenanfang")
         cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
         seite.wait_for_timeout(300)
         self.assertEqual(seite.locator(".rhythmus-tagtitel").inner_text(), "Montag")
