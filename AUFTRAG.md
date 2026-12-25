@@ -1,8 +1,10 @@
-# Aktueller Auftrag: Zeitraum durch Wischen blättern (Bestellkern 1.12.0)
+# Aktueller Auftrag: Karussell beim Wischen (Bestellkern 1.13.0)
 
-**24.12.2026** · Wunsch des Nutzers: In der Essen-Übersicht soll Wischen nach links und rechts den Zeitraum weiter- oder zurückblättern, mit Animation. Umgesetzt
-ist das in der gemeinsamen Bestelloberfläche (LunchLoop PR #59, `kern-v1.12.0`), homebase übernimmt sie als byte-gleiche Kopie. Kein Eingriff in den
-Bestellweg. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+**25.12.2026** · Entscheidung des Nutzers unter drei Animationen: Beim Wischen hängt der Nachbar direkt neben dem Gezeigten und kommt schon beim Ziehen mit
+herein, überall gleich. In Essen kommt das aus der gemeinsamen Bestelloberfläche (LunchLoop PR #60, `kern-v1.13.0`), in Tag, Woche, Tagesleiste und
+Monatskalender aus `karussell` und `handyWischen` in `homebase/static/app.js`. Nachbartage und -wochen werden dafür kurz vorgeladen (nur im
+Arbeitsspeicher). Der Wochenrhythmus im Profil behält seine bisherige Bewegung, weil dort Eingaben stehen. Kein Eingriff in den Bestellweg. Nur Simulator und
+erfundene Daten, kein Merge durch Claude.
 
 ## Frühere Aufträge
 

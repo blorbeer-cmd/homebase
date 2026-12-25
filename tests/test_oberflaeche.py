@@ -403,17 +403,82 @@ class OberflaecheA6(unittest.TestCase):
         self.pruefe_wischuebergang(seite, uebergaenge, verschoben=False)
 
     def pruefe_wischuebergang(self, seite, uebergaenge, verschoben):
-        """Nach einem Wischen: Die neue Fläche kam herein (seitlich oder nur überblendet) und das Datum oben leuchtete auf."""
+        """Nach einem Wischen: Der Nachbar glitt an seinen Platz (oder die neue Fläche blendete nur über) und das Datum oben leuchtete auf."""
         self.warte_bis(seite, lambda: seite.evaluate(
             "() => window.__uebergaenge.some(u => u.name === 'wisch-hinweis' && u.klasse.includes('handy-datumwahl'))"),
             "Datum leuchtet auf")
         alle = uebergaenge()
-        herein = [u["bilder"] for u in alle if "handy-wischflaeche" in u["klasse"] and "bilder" in u and '"opacity":0' in u["bilder"].replace(" ", "")
-                  and '"opacity":1' in u["bilder"].replace(" ", "") and "100%" not in u["bilder"]]
-        self.assertTrue(herein, f"kein Hereingleiten bzw. keine Überblendung: {alle}")
-        self.assertEqual(any("translate" in b and "36%" in b for b in herein), verschoben, herein)
-        if not verschoben:
-            self.assertFalse([u for u in alle if "bilder" in u and "translate" in u["bilder"]], alle)
+        bilder = lambda klasse: [u["bilder"] for u in alle if klasse in u["klasse"] and "bilder" in u]  # noqa: E731
+        if verschoben:
+            self.assertTrue(any("0px" in b.split("},")[-1] for b in bilder("wisch-nachbar")), f"Nachbar rastet nicht ein: {alle}")
+            self.assertFalse([b for b in bilder("handy-wischflaeche") if "opacity" in b], f"zweite Bewegung nach dem Einrasten: {alle}")
+        else:
+            self.assertTrue([b for b in bilder("handy-wischflaeche") if '"opacity":1' in b.replace(" ", "")], f"keine Überblendung: {alle}")
+            self.assertFalse([u for u in alle if "translate" in u.get("bilder", "")], alle)
+            self.assertFalse(bilder("wisch-nachbar"))
+
+    def test_nachbar_kommt_beim_ziehen_mit_herein(self):
+        # Entscheidung des Nutzers vom 25.12.2026 („Karussell“): Der nächste Tag, die nächste Woche und der nächste Monat hängen daneben.
+        seite = self.persoenliche_handyseite(breite=360)
+        nachbar = seite.locator(".wisch-nachbar")
+        for ziel, erwartet in (("#/tag/2026-12-03", ".mein-tag"), ("#/woche/2026-11-30", ".handy-wochenzeile")):
+            with self.subTest(ziel=ziel):
+                ansicht_oeffnen(seite, ziel)
+                flaeche = seite.locator(".handy-wischflaeche")
+                cdp = self.wischgeste(seite, flaeche, -120, loslassen=False)
+                nachbar.locator(erwartet).first.wait_for()
+                self.warte_bis(seite, lambda: flaeche.evaluate("e => e.style.translate") == "-120px", "Finger angekommen")
+                a, b = flaeche.bounding_box(), nachbar.bounding_box()
+                self.assertAlmostEqual(b["x"] - a["x"], a["width"] + 16, delta=1)
+                self.assertAlmostEqual(b["y"], a["y"], delta=1)
+                self.assertEqual(nachbar.evaluate("n => [n.inert, n.ariaHidden, n.querySelectorAll('[id], [data-fokus], [data-datum]').length]"),
+                                 [True, "true", 0])
+                self.assertLessEqual(seite.evaluate("document.documentElement.scrollWidth - innerWidth"), 0, f"beim Ziehen {ziel}")
+                bild = nachbar.locator(erwartet).first.inner_text()
+                cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+                self.warte_bis(seite, lambda: seite.evaluate("location.hash") != ziel and nachbar.count() == 0, "neue Ansicht steht")
+                self.assertEqual(seite.locator(f".handy-wischflaeche {erwartet}").first.inner_text(), bild)
+                neu = seite.locator(".handy-wischflaeche").bounding_box()
+                self.assertAlmostEqual(neu["x"], a["x"] + 120, delta=1)
+        # Der Monatskalender: Nachbarmonat daneben, danach genau ein Raster an seinem Platz.
+        seite.locator(".handy-datumwahl").click()
+        raster = seite.locator("#handy-monat .handy-monatstage").first
+        cdp = self.wischgeste(seite, raster, -120, loslassen=False)
+        self.warte_bis(seite, lambda: raster.evaluate("e => e.style.translate") == "-120px", "Finger angekommen")
+        self.assertGreaterEqual(nachbar.locator(".handy-datum").count(), 28)
+        self.assertLessEqual(seite.evaluate("document.documentElement.scrollWidth - innerWidth"), 0, "beim Ziehen im Monat")
+        bild, titel = nachbar.inner_text(), seite.locator("#handy-monat-titel").inner_text()
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        self.warte_bis(seite, lambda: nachbar.count() == 0, "Monat eingerastet")
+        self.assertNotEqual(seite.locator("#handy-monat-titel").inner_text(), titel)
+        self.assertEqual(raster.inner_text(), bild)
+        self.assertEqual(raster.evaluate("e => e.style.translate"), "")
+
+    def test_nachbar_zeigt_nie_einen_ueberholten_oder_unbelegten_stand(self):
+        seite = self.persoenliche_handyseite(breite=360)
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        nachbar = seite.locator(".wisch-nachbar")
+        flaeche = seite.locator(".handy-wischflaeche")
+        self.warte_bis(seite, lambda: seite.evaluate("nachbarDaten.size") >= 2, "Nachbarn vorgeladen")
+        # Eine Änderung verwirft die vorgeladenen Tage.
+        seite.evaluate("() => api('/api/gibt-es-nicht', { method: 'POST', body: '{}' }).catch(() => {})")
+        self.warte_bis(seite, lambda: seite.evaluate("nachbarDaten.size") == 0, "verworfen nach einer Änderung")
+        # Ohne Antwort steht dort nur, dass geladen wird.
+        seite.route("**/api/tag?*", lambda route: route.abort())
+        cdp = self.wischgeste(seite, flaeche, -120, loslassen=False)
+        nachbar.get_by_text("wird geladen").wait_for()
+        self.assertEqual(nachbar.locator(".panel").count(), 0)
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchCancel", "touchPoints": []})
+        self.warte_bis(seite, lambda: nachbar.count() == 0, "zurückgefedert")
+        # Vergrößern: Ein zweiter Finger bricht das Blättern ab.
+        box = flaeche.bounding_box()
+        x, y = box["x"] + 200, box["y"] + 60
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y, "id": 1}]})
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x - 100, "y": y, "id": 1}]})
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x - 100, "y": y, "id": 1}, {"x": x, "y": y + 40, "id": 2}]})
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        self.warte_bis(seite, lambda: nachbar.count() == 0, "abgebrochen")
+        self.assertEqual(seite.evaluate("location.hash"), "#/tag/2026-12-03")
 
     def test_wischen_bleibt_bei_neuerer_navigation_und_zeigt_uebergang_auch_nach_langsamem_abruf(self):
         # Codex-Review PR #26: Ein Tipp auf „Profil“ während des Hinausgleitens gewinnt; ein langsamer Abruf verliert den Übergang nicht.
