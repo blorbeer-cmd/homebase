@@ -2154,13 +2154,16 @@ async function nachbarLaden(datum, woche, frisch = false) {
   if (vorhanden && !frisch) return vorhanden.antwort;
   for (const [alt] of nachbarDaten) if (!nachbarHolen(alt)) nachbarDaten.delete(alt);
   const eintrag = { sitzung: zustand.sitzung, zeit: vorhanden?.zeit ?? Date.now(), daten: vorhanden?.daten ?? null };
+  // Inzwischen neu gelesen: Dann zählt die jüngere Antwort, damit auch ein schon gezeigtes Bild sie bekommt. Verfallen: nichts.
+  const gilt = (daten) => { const jetzt = nachbarDaten.get(pfad); return jetzt === eintrag ? daten : jetzt?.antwort ?? null; };
   eintrag.antwort = api(pfad).then((daten) => {
     if (!ansichtLesbar(daten, woche) || daten.rolle !== zustand.rolle || (daten.person ?? null) !== (zustand.person?.id ?? null)) throw new Error("passt nicht");
     Object.assign(eintrag, { daten, zeit: Date.now() });
-    return nachbarDaten.get(pfad) === eintrag ? daten : null;  // inzwischen verfallen
+    return gilt(daten);
   }).catch(() => {
+    const ersatz = gilt(null);
     if (nachbarDaten.get(pfad) === eintrag) nachbarDaten.delete(pfad);
-    return null;  // Den Grund nennt die Ansicht nach dem Wechsel selbst.
+    return ersatz;  // Den Grund nennt die Ansicht nach dem Wechsel selbst.
   });
   nachbarDaten.set(pfad, eintrag);
   return eintrag.antwort;

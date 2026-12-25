@@ -546,6 +546,28 @@ class OberflaecheA6(unittest.TestCase):
         self.assertIn("rank", alt)
         self.assertEqual(seite.locator(".handy-wischflaeche").inner_text(), alt)
 
+    def test_nachbar_fuellt_sich_auch_wenn_das_vorladen_den_abruf_ersetzt(self):
+        # Review PR #86: Wer gleich nach dem Zeichnen zog, sah „wird geladen“, solange der Finger lag, obwohl die Antwort längst da war.
+        seite = self.persoenliche_handyseite(breite=360)
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        self.nachbarn_vorgeladen(seite)
+        for zweite_zuerst in (False, True):
+            with self.subTest(zweite_zuerst=zweite_zuerst):
+                seite.evaluate("nachbarDaten.clear()")
+                wartend = []
+                seite.route("**/api/tag?datum=2026-12-04", lambda route: wartend.append(route))
+                cdp = self.wischgeste(seite, seite.locator(".handy-wischflaeche"), -120, loslassen=False)
+                nachbar = seite.locator("main > .wisch-nachbar")
+                nachbar.get_by_text("wird geladen").wait_for()
+                seite.evaluate("() => { nachbarLaden('2026-12-04', false, true); }")  # das Vorladen 0,4 s nach dem Zeichnen
+                self.warte_bis(seite, lambda: len(wartend) == 2, "beide Abrufe laufen")
+                for route in (reversed(wartend) if zweite_zuerst else wartend):
+                    route.continue_()
+                nachbar.locator(".panel").first.wait_for()
+                cdp.send("Input.dispatchTouchEvent", {"type": "touchCancel", "touchPoints": []})
+                self.warte_bis(seite, lambda: nachbar.count() == 0, "zurückgefedert")
+                seite.unroute("**/api/tag?datum=2026-12-04")
+
     def test_wischen_bleibt_bei_neuerer_navigation_und_zeigt_uebergang_auch_nach_langsamem_abruf(self):
         # Codex-Review PR #26: Ein Tipp auf „Profil“ während des Hinausgleitens gewinnt; ein langsamer Abruf verliert den Übergang nicht.
         seite = self.persoenliche_handyseite(breite=360)
