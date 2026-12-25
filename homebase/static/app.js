@@ -5352,8 +5352,6 @@ async function offeneAuftraegeKlaeren() {
         }
         // Dasselbe für die Rückmeldung in "Tag bearbeiten" (gleiche Auftragskennung).
         const dialogNachricht = tagDialogAnsicht?.nachricht;
-        const offen = zustand.offeneAuftraege.get(id);
-        if (offen && stand) offen.laeuft = stand.status === "laeuft";  // angekommen: Der Server nennt den Tag selbst („wird bestellt“, „wartet“)
         if (stand?.status === "laeuft" && (schnell?.id === id || dialogNachricht?.auftrag === id)) {
           const { laufend } = await api("/api/essen/bestellungen");
           if (sitzung !== zustand.sitzung) return;
@@ -5392,10 +5390,10 @@ async function offeneAuftraegeKlaeren() {
   }
 }
 
-// nurUnterwegs: nur Aufträge, auf deren Antwort diese Seite noch wartet oder die nach einer verlorenen Antwort nachweislich auf dem Server laufen.
+// nurUnterwegs: nur Aufträge, auf deren Antwort diese Seite noch wartet.
 function offenePaare(nurUnterwegs = false) {
   const paare = new Set();
-  for (const auftrag of zustand.offeneAuftraege.values()) if (!nurUnterwegs || (auftrag.unterwegs || auftrag.laeuft) && auftrag.geklaertUm === null) for (const z of auftrag.paare) paare.add(`${z.kind}|${z.datum}`);
+  for (const auftrag of zustand.offeneAuftraege.values()) if (!nurUnterwegs || auftrag.unterwegs && auftrag.geklaertUm === null) for (const z of auftrag.paare) paare.add(`${z.kind}|${z.datum}`);
   return paare;
 }
 
@@ -5410,7 +5408,7 @@ function mitOffenenAuftraegen(daten) {
     if (typeof wert.datum === "string" && Array.isArray(wert.kinder)) {
       for (const k of wert.kinder) {
         if (!k.essen || !offen.has(`${k.id}|${wert.datum}`)) continue;
-        if (k.essen.auftrag && unterwegs.has(`${k.id}|${wert.datum}`)) continue;  // der Server arbeitet daran und sagt es schon genauer
+        if (k.essen.auftrag && (k.essen.wartet || unterwegs.has(`${k.id}|${wert.datum}`))) continue;  // der Server arbeitet daran oder reiht ihn noch ein und sagt es schon genauer
         Object.assign(k.essen, { status: "unbekannt", text: "Stand unbekannt – wird geklärt", hinweis: "Mittagessen prüfen",
           hinweis_art: "mittagessen_pruefen", abruf_fehler: true });
         delete k.essen.auftrag;  // der Ausgang ist offen, nicht mehr „wird bestellt“
