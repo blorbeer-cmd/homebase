@@ -196,6 +196,10 @@ function wocheAufklappen(knopf) {
 
 export function guthabenZahl(kind) { return euro(kind.guthaben_cent); }
 
+/* „Wird bestellt“ und „Wird abbestellt“ stehen nur in der Legende, solange ein Tag so heißt; Aufträge beginnen und enden bei offener Ansicht. */
+const kommtVor = (u, status) => u.kinder.some((k) => k.tage.some((t) => t.status === status));
+export function legendeAktualisieren(u) { for (const p of document.querySelectorAll("[data-legende-auftrag]")) p.hidden = !kommtVor(u, p.dataset.legendeAuftrag); }
+
 /* Überblick über zwölf Wochen: je Woche ein Block mit einem Quadrat je Kind und Tag. Bestellte Tage zeigen das Kürzel des Menüs. Der Kopf eines Blocks zeigt
    die Woche in der Detailtafel (der angezeigte Zeitraum ist hervorgehoben); ohne Detailtafel klappt er Gerichte, Preise und Hinweise der Woche auf. */
 export function uebersichtLeiste(u, aktiv) {
@@ -234,8 +238,8 @@ export function uebersichtLeiste(u, aktiv) {
     ...menues.map((name) => el("span", {klasse: "legenden-punkt", "data-menue-legende": name}, legendenQuadrat({id: "", name: "", menue: name}, {status: "bestellt", gewaehlt: true, bestellt_menue: name}), "Bestellt: " + name)),
     ...(menues.length ? [] : [el("span", {klasse: "legenden-punkt"}, legendenQuadrat({id: "", name: ""}, {status: "bestellt", gewaehlt: true}), "Bestellt")]),
     ...[["nicht_bestellt", "Nicht bestellt"], ["unbekannt", "Stand unbekannt"], ...(u.kinder.some((k) => k.tage.some((t) => t.status === "nicht_bestellbar")) ? [["nicht_bestellbar", "Noch nicht bestellbar"]] : []),
-      ...["wird_bestellt", "wird_abbestellt"].filter((s) => u.kinder.some((k) => k.tage.some((t) => t.status === s))).map((s) => [s, STATUS_TEXT[s]]), ["kein", `Kein ${app.tag}`]].map(([status, text]) =>
-      el("span", {klasse: "legenden-punkt"}, legendenQuadrat({id: "", name: ""}, status === "kein" ? null : {status, gewaehlt: true}), text)),
+      ...["wird_bestellt", "wird_abbestellt"].map((s) => [s, STATUS_TEXT[s]]), ["kein", `Kein ${app.tag}`]].map(([status, text]) =>
+      el("span", {klasse: "legenden-punkt", ...(status.startsWith("wird_") ? {"data-legende-auftrag": status, hidden: !kommtVor(u, status)} : {})}, legendenQuadrat({id: "", name: ""}, status === "kein" ? null : {status, gewaehlt: true}), text)),
     el("span", {klasse: "legenden-punkt"}, el("span", {klasse: "sq gewaehlt", "aria-hidden": "true"}, wahlMarke("")), "Zum Bestellen gewählt"),
     el("span", {klasse: "legenden-punkt"}, el("span", {klasse: "sq bestellt gewaehlt", "aria-hidden": "true"}, wahlMarke("bestellt")), "Zum Abbestellen gewählt")];
   return el("section", {klasse: "ueberblick" + (app.detailtafel ? "" : " wochenliste"), "aria-labelledby": "ueberblick-titel"},

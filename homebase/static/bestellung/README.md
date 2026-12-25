@@ -71,7 +71,8 @@ auf ein Foto, das noch geöffnet wird; bei `null` war es nicht lesbar, dann nich
 
 **Laufende Aufträge** (`laufend.js`): Der Status enthält unter `bestellungen` das Ergebnis von `Bestellsteuerung.bestellungen()`, `GET bestellungen` liefert
 dasselbe ohne den übrigen Status. Solange etwas läuft, fragt die Oberfläche alle zwei Sekunden nach und zeigt die Leiste mit „Abbrechen“. Der Weg muss deshalb
-schnell antworten. In der Übersicht liefert die App an jedem Tag aus `laufende_tage()` zusätzlich `auftrag` („bestellen“ oder „abbestellen“) und lässt
+schnell antworten. Häkchen auf Tagen in Arbeit ruhen (`zustand.ruhend`) und kehren zurück, wenn der Auftrag dort nichts erreicht hat; zum Leeren der Auswahl
+nimmt die App deshalb `auswahlLeeren()`. In der Übersicht liefert die App an jedem Tag aus `laufende_tage()` zusätzlich `auftrag` („bestellen“ oder „abbestellen“) und lässt
 `status` auf „unbekannt“. Damit fertige Aufträge gemeldet werden, ruft der Server nach jedem Bestellen `abschluss_merken()` auf. Fehlen die Angaben, bleibt die Leiste leer.
 
 ## Bewegungen

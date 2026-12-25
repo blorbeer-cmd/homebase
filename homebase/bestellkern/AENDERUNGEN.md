@@ -273,3 +273,8 @@ Fortschritt und Abbrechen auch bei geschlossenem Fenster (Entscheidung des Nutze
 - Tage in Arbeit heißen „Wird bestellt“ oder „Wird abbestellt“ statt „Stand unbekannt“ und lassen sich so lange nicht wählen.
 - Geht die Antwort auf eine Bestellung verloren, fragt das Fenster weiter nach und zeigt „Bestellung läuft noch“, solange der Dienst arbeitet. „Ausgang
   unklar“ steht dort nur noch, wenn der Dienst nicht antwortet.
+- Häkchen auf Tagen in Arbeit ruhen so lange. Hat der Auftrag dort nichts gesendet, sind die Tage danach wieder gewählt. Apps leeren die Auswahl mit
+  `auswahlLeeren()`.
+- Ein Häkchen gilt nur für die Aktion, die der Tag beim Ankreuzen anbot. Wird er woanders bestellt oder abbestellt, entfällt es, statt die Gegenaktion
+  anzubieten.
+- Scheitert „Abbrechen“ in der Leiste, bleibt der Grund dort stehen, bis man es erneut versucht oder der Auftrag endet.

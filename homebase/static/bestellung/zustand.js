@@ -28,6 +28,7 @@ export const zustand = {
   kinder: null,              // Kinder mit ihren Tagen, wie die Tafel sie zeigt
   preise: null,              // gemerkter Stand je Tag „kind|datum“, auch außerhalb des geladenen Fensters
   auswahl: new Set(),        // gewählte Tage „kind|datum“
+  ruhend: new Map(),        // gewählte Tage „kind|datum“, die gerade ein Auftrag bearbeitet: {status, konto} (haekchenFolgen in tage.js)
   auswahlKonto: {},          // MensaMax-Konto je Kind beim Ankreuzen
   menueTag: {},              // gewähltes Menü je Tag (nur mit Menüwahl)
   menueVerfallen: {},        // Hinweise zu Menüs, die es nicht mehr gibt

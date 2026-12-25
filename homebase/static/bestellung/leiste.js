@@ -1,6 +1,6 @@
 /* Aktionsleiste: Zahlen je Kind, Knopf mit Pfeil, Auswahl aufheben. */
 import {abrufSperreAnwenden} from "./abruf.js";
-import {anzahlAusserhalb} from "./auswahl.js";
+import {anzahlAusserhalb, auswahlLeeren} from "./auswahl.js";
 import {welleVorbereiten, zahlenRollen} from "./bewegung.js";
 import {fensterOeffnen} from "./fenster.js";
 import {$, el, euro, isoPlus, kalenderwoche, kurzname, symbol} from "./grund.js";
@@ -82,7 +82,7 @@ export function auswahlAufhebenFragen() {
   const abbrechen = el("button", {klasse: "knopf", type: "button", id: "aufheben-abbrechen", onclick: () => $("#fenster").close()}, "Abbrechen");
   const f = fensterOeffnen("Auswahl aufheben?",
     el("p", {}, `${n} gewählte ${n === 1 ? "Tag wird" : "Tage werden"} abgewählt. Es wird nichts bestellt oder abbestellt.`),
-    el("div", {klasse: "zeile"}, el("button", {klasse: "knopf gefahr", type: "button", id: "aufheben-bestaetigen", onclick: () => { $("#fenster").close(); zustand.auswahl.clear(); zustand.aktionModus = null; app.neuLaden(); }}, "Aufheben"), abbrechen));
+    el("div", {klasse: "zeile"}, el("button", {klasse: "knopf gefahr", type: "button", id: "aufheben-bestaetigen", onclick: () => { $("#fenster").close(); auswahlLeeren(); zustand.aktionModus = null; app.neuLaden(); }}, "Aufheben"), abbrechen));
   abbrechen.focus();  // die sichere Wahl liegt unter dem Finger, nicht die zerstörende
   return f;
 }

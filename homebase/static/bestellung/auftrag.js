@@ -10,6 +10,7 @@ import {preiseMerken, tagZu} from "./tage.js";
 import {vorschauFenster} from "./vorschau.js";
 import {app, zustand} from "./zustand.js";
 
+const UNKLARE_TAGE = " Tage unter „Unklar“ wurden schon gesendet: bitte in MensaMax prüfen und nicht erneut bestellen.";
 const ERSTE_NACHFRAGE_MS = 500;  // dann kennt der Dienst den Auftrag, und der Fortschritt steht auch über der Ansicht (laufend.js)
 
 /* Die bestätigte Vorschau, wie der Dienst sie beim Senden prüft (Tage, Menü, Einzelpreise, Summe, Konto). */
@@ -43,8 +44,11 @@ export function abbruchAnbieten(knopf, id) {
 export function abbruchHinweis(...teile) {
   const unklar = teile.some((e) => e && e.unklar && e.unklar.length);
   return "Die Bestellung wurde abgebrochen: Danach wurde nichts mehr gesendet. Was MensaMax bestätigt hat, bleibt bestehen."
-    + (unklar ? " Tage unter „Unklar“ wurden schon gesendet: bitte in MensaMax prüfen und nicht erneut bestellen." : "");
+    + (unklar ? UNKLARE_TAGE : "");
 }
+
+/* Hinweis über dem Ergebnis der kombinierten Aktion, wenn das Bestellen ungesendet blieb. */
+export function stoppHinweis(stopp, abgebrochen, erster) { return stopp + (abgebrochen && erster.unklar?.length ? UNKLARE_TAGE : ""); }
 
 /* Fragt während eines Auftrags den Stand der Tage ab (x von y bearbeitet). Rückgabe: Funktion zum Beenden. */
 export function lesenFortschritt(id, melden, knopf) {
@@ -317,7 +321,7 @@ export async function sendenBeides(ab, be, knopf) {
     const e = r.daten;
     auswahlAbziehen(ab.gewaehlt);
     if (e.bestellen) { ergebnisAnzeigen(ctx, () => ergebnisZeigen(e.abbestellen, e.bestellen, e.abgebrochen ? abbruchHinweis(e.abbestellen, e.bestellen) : null)); auswahlAbziehen(be.gewaehlt); }
-    else ergebnisAnzeigen(ctx, () => ergebnisZeigen(e.abbestellen, null, e.stopp + (e.abgebrochen && e.abbestellen.unklar?.length ? " Tage unter „Unklar“ wurden schon gesendet: bitte in MensaMax prüfen und nicht erneut bestellen." : "")));  // das Bestellen blieb ungesendet: der Grund steht oben
+    else ergebnisAnzeigen(ctx, () => ergebnisZeigen(e.abbestellen, null, stoppHinweis(e.stopp, e.abgebrochen, e.abbestellen)));  // das Bestellen blieb ungesendet: der Grund steht oben
     await app.statusLaden();
     app.neuLaden();
     return;

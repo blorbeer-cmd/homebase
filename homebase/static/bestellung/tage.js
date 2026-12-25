@@ -45,10 +45,37 @@ export function menueWaehlbar(kind, t) {
 /* Menüzeile, aus der ein Kind bestellt wird (Standardmenü des Kindes oder das aus den Einstellungen). */
 export function menueDe(kindId) { const k = zustand.uebersicht && zustand.uebersicht.kinder.find((x) => x.id === kindId); return k ? k.menue : null; }
 
+/* Was ein Häkchen an einem Tag bewirkt. Einen ungelesenen Tag liest der Dienst zuerst und bestellt ihn dann. */
+const richtung = (status) => status === "bestellt" ? "abbestellen" : "bestellen";
+
+/* Ein Häkchen gilt für die Aktion, die der Tag beim Ankreuzen angeboten hat. Bedeutet es nach einem neuen Stand die Gegenaktion (woanders bestellt oder
+   abbestellt, unklarer Ausgang), entfällt es: Aus „bestellen“ wird nie von selbst „abbestellen“ und umgekehrt. Verglichen wird mit dem Stand davor
+   (zustand.preise), deshalb läuft das vor dessen Aktualisierung.
+   Während ein Auftrag den Tag bearbeitet, ruht das Häkchen. Hat er dort nichts erreicht (abgebrochen, nicht gesendet), ist der Tag danach wieder gewählt. */
+function haekchenFolgen(kind, t) {
+  const s = kind.id + "|" + t.datum;
+  if (inAuftrag(t)) {
+    if (zustand.auswahl.delete(s)) zustand.ruhend.set(s, {status: t.status, konto: zustand.auswahlKonto[kind.id] ?? kind.konto});  // das Konto beim Ankreuzen
+    return;
+  }
+  const neu = richtung(statusEff(kind.id, t)), r = zustand.ruhend.get(s);
+  if (!r) {
+    const vorher = zustand.preise[s];
+    if (vorher && zustand.auswahl.has(s) && richtung(vorher.status) !== neu) zustand.auswahl.delete(s);
+    return;
+  }
+  zustand.ruhend.delete(s);
+  if (neu !== (r.status === "wird_bestellt" ? "bestellen" : "abbestellen")) { delete zustand.menueTag[s]; return; }
+  if (r.konto !== kind.konto || !kindAktiv(kind.id) || !waehlbar(t, kind)) return;
+  zustand.auswahl.add(s);
+  if (zustand.auswahlKonto[kind.id] === undefined) zustand.auswahlKonto[kind.id] = kind.konto;
+}
+
 export function preiseMerken(kinder) {
   zustand.preise = zustand.preise || {};
   for (const k of kinder) for (const t of k.tage) {
     const s = k.id + "|" + t.datum;
+    haekchenFolgen(k, t);
     if (s in zustand.menueTag && !inAuftrag(t) && !gewaehltesMenue(k.id, t)) {
       // Das gewählte Menü gibt es nicht mehr (anderer Abruf, Tag inzwischen bestellt): Wahl und Häkchen entfallen, und der Grund steht in der Woche –
       // sonst würde eine gesammelte Bestellung still das Standardmenü bestellen.

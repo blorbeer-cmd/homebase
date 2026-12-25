@@ -1,7 +1,7 @@
 /* Laufende Bestellungen: Fortschritt und „Abbrechen“ über der Ansicht, auch wenn das Bestellfenster oder die App geschlossen war oder ein anderes Gerät
    bestellt hat. Der Dienst nennt sie (GET bestellungen, im Status dasselbe Feld); diese Datei sendet nur den Wunsch abzubrechen. */
 import {ansichtAbgleichen} from "./ansicht.js";
-import {abbruchHinweis, beidesLesen} from "./auftrag.js";
+import {abbruchHinweis, beidesLesen, stoppHinweis} from "./auftrag.js";
 import {ergebnisAnzeigen, ergebnisZeigen, hinweisEntfernen} from "./ergebnis.js";
 import {fensterOeffnen} from "./fenster.js";
 import {$, el} from "./grund.js";
@@ -22,7 +22,7 @@ function zeile(b) {
   const knopf = el("button", {klasse: "knopf gefahr", type: "button", onclick: () => abbrechen(b.id)}, "Abbrechen");
   const zahl = el("span", {klasse: "muted small", "data-lauf-zahl": ""});
   return el("div", {klasse: "lauf", "data-lauf": b.id}, el("div", {klasse: "lauf-text"}, el("strong", {}, b.automatik ? "Automatische Bestellung läuft" : TITEL[b.aktion]), zahl),
-    b.automatik ? null : knopf, el("progress", {"aria-label": "Bearbeitete Tage"}));
+    b.automatik ? null : knopf, el("progress", {"aria-label": "Bearbeitete Tage"}), el("p", {klasse: "lauf-fehler small", role: "alert", hidden: true}));
 }
 
 /* An Ort und Stelle aktualisieren: Fokus und Berührung auf „Abbrechen“ gehen durch den nächsten Stand nicht verloren. */
@@ -34,9 +34,12 @@ function fuellen(leiste) {
     if (!z) { z = zeile(b); leiste.append(z); }
     const balken = z.querySelector("progress"), knopf = z.querySelector("button");
     balken.max = b.gesamt || 1; balken.value = b.bearbeitet;
-    z.querySelector("[data-lauf-zahl]").textContent = ohneAntwort ? "Gerade keine Verbindung, der Stand ist unbekannt" : b.fehler
-      || (b.gesamt && b.bearbeitet >= b.gesamt ? "Ergebnis wird geprüft …" : `${b.bearbeitet} von ${b.gesamt} bearbeitet`);
-    if (knopf) { knopf.disabled = !!b.abbruch; knopf.textContent = b.abbruch ? "Wird abgebrochen …" : "Abbrechen"; }
+    z.querySelector("[data-lauf-zahl]").textContent = ohneAntwort ? "Gerade keine Verbindung, der Stand ist unbekannt"
+      : (b.gesamt && b.bearbeitet >= b.gesamt ? "Ergebnis wird geprüft …" : `${b.bearbeitet} von ${b.gesamt} bearbeitet`);
+    const abbruch = b.abbruch || b.abbruchLaeuft, fehler = z.querySelector(".lauf-fehler"), text = (!abbruch && b.fehler) || "";
+    if (fehler.textContent !== text) fehler.textContent = text;  // nur bei einer Änderung: Vorleser sagen es einmal an
+    fehler.hidden = !text;
+    if (knopf) { knopf.disabled = !!abbruch; knopf.textContent = abbruch ? "Wird abgebrochen …" : "Abbrechen"; }
   }
   leiste.hidden = !laufend.length;
 }
@@ -46,9 +49,10 @@ function zeigen() { const leiste = $("#bestellung-laeuft"); if (leiste) fuellen(
 async function abbrechen(id) {
   const eintrag = () => zustand.bestellungen.laufend.find((b) => b.id === id);
   const setzen = (werte) => { const b = eintrag(); if (b) Object.assign(b, werte); zeigen(); };
-  setzen({abbruch: true, fehler: null});
+  setzen({abbruchLaeuft: true, fehler: null});
   const r = await app.api("POST", "bestellen/abbrechen", {anfrage_id: id});
-  if (!r.ok) setzen({abbruch: false, fehler: r.daten.fehler || "Abbrechen hat nicht geklappt. Bitte noch einmal versuchen."});
+  if (r.ok) setzen({abbruchLaeuft: false, abbruch: true});
+  else setzen({abbruchLaeuft: false, fehler: r.daten.fehler || "Abbrechen hat nicht geklappt. Bitte noch einmal versuchen."});
 }
 
 /* Den Stand des Dienstes übernehmen. Rückgabe: ob ein Auftrag begonnen hat oder zu Ende ist (dann ändern sich auch die Tage der Ansicht). */
@@ -57,7 +61,9 @@ export function bestellungenUebernehmen(daten) {
   nummer += 1;  // eine noch laufende Abfrage ist damit überholt
   const kennungen = (liste) => liste.map((b) => b.id).join();
   const wechsel = kennungen(zustand.bestellungen.laufend) !== kennungen(daten.laufend);
-  zustand.bestellungen = {laufend: daten.laufend, ohneAntwort: false};
+  // Was nur diese Seite weiß (ein Abbruch ist unterwegs oder gescheitert), bleibt über die nächste Abfrage hinaus stehen.
+  const alt = Object.fromEntries(zustand.bestellungen.laufend.map((b) => [b.id, b]));
+  zustand.bestellungen = {laufend: daten.laufend.map((b) => ({...b, abbruchLaeuft: alt[b.id]?.abbruchLaeuft, fehler: alt[b.id]?.fehler})), ohneAntwort: false};
   zeigen();
   for (const f of daten.fertig) fertigZeigen(f);
   for (const h of document.querySelectorAll("#ergebnis-hinweis [data-vom-dienst]"))  // inzwischen auf einem anderen Gerät angesehen
@@ -100,7 +106,7 @@ async function fertigOeffnen(f) {
     return false;  // nicht gezeigt: Der Dienst hält es weiter vor
   }
   const [erster, zweiter] = f.beides ? [s.ergebnis.abbestellen, s.ergebnis.bestellen] : [s.ergebnis, null];
-  ergebnisZeigen(erster, zweiter, f.stopp || (f.abgebrochen ? abbruchHinweis(erster, zweiter) : null));
+  ergebnisZeigen(erster, zweiter, f.stopp ? stoppHinweis(f.stopp, f.abgebrochen, erster) : (f.abgebrochen ? abbruchHinweis(erster, zweiter) : null));
   return true;
 }
 

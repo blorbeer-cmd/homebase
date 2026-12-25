@@ -769,6 +769,31 @@ class OberflaecheEssenNeu(EssenNeu):
         self.assertEqual(self.gewaehlt(seite), {f"anna|{MONTAG}"})
         self.assertEqual(self.anbieter.gesendet, [])
 
+    def test_ruhende_haekchen_mischen_sich_nie_unter_die_pruefung_nach_einer_ausnahme(self):
+        # Kern 1.15.0: Häkchen auf Tagen in Arbeit ruhen. Erreicht der Auftrag dort nichts, dürfen sie nicht neben den Tagen der Ausnahme zurückkehren.
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        mittwoch = DIENSTAG + timedelta(days=1)
+        abgleichen = "async () => { const {ansichtAbgleichen} = await import('/bestellung/index.js'); await ansichtAbgleichen(true); }"
+        for weitere in (False, True):  # ohne weitere Auswahl gibt es keine Rückfrage
+            with self.subTest(weitere=weitere):
+                seite = self.seite()
+                ansicht_oeffnen(seite, f"#/organisieren/essen/{DIENSTAG}")
+                self.zelle(seite, "anna", DIENSTAG).click()
+                if weitere:
+                    self.zelle(seite, "ben", DIENSTAG).click()
+                with self.zustand.auftrag_laufend(f"anzeige-000{int(weitere)}", [("anna", DIENSTAG)]):
+                    seite.evaluate(abgleichen)
+                    self.auf_stand_warten(seite, "anna", DIENSTAG, "Wird bestellt")
+                    ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+                    seite.evaluate(f"() => essenZeitraumOeffnen('abbestellen', ['anna'], '{MONTAG}', '{mittwoch}')")
+                    if weitere:
+                        seite.get_by_role("button", name="Abbestellung prüfen, alte Auswahl aufheben").click()
+                    seite.locator("#essen-neu-hinweis").get_by_text("1 Tag ist zum Abbestellen angehakt", exact=False).wait_for()
+                seite.evaluate(abgleichen)
+                self.auf_stand_warten(seite, "anna", DIENSTAG, "Nicht bestellt")
+                self.assertEqual(self.gewaehlt(seite), {f"anna|{MONTAG}"})
+
     def test_offline_ist_alles_unbekannt_und_gesperrt(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
         self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))

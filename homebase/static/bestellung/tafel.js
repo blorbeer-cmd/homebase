@@ -1,6 +1,6 @@
 /* Tafel des angezeigten Zeitraums: Tage als Zeilen, Kinder als Spalten. */
 import {zeilenUnbekannt} from "./ansicht.js";
-import {auswahlMerken, menueHinweisLoeschen} from "./auswahl.js";
+import {auswahlMerken, kindAbwaehlen, menueHinweisLoeschen} from "./auswahl.js";
 import {ruhig} from "./bewegung.js";
 import {fensterOeffnen} from "./fenster.js";
 import {$, dargestellt, datumKnapp, datumKurz, el, euro, isoPlus, kalenderwoche, KUERZEL_TAG, kurzname, montagVon, statusMarke, symbol, WOCHENTAGE, WOCHENTAGE_ALLE} from "./grund.js";
@@ -75,7 +75,7 @@ export function kindUmschalten(kind, aktiv) {
   else {
     if ((zustand.kinder || []).filter((k) => kindAktiv(k.id)).length <= 1) return;  // mindestens ein Kind bleibt gewählt
     zustand.kinderAus.add(kind.id);
-    zustand.auswahl = new Set([...zustand.auswahl].filter((s) => s.split("|")[0] !== kind.id));  // ein abgewähltes Kind wird nie mitbestellt
+    kindAbwaehlen(kind.id);  // ein abgewähltes Kind wird nie mitbestellt
   }
   wocheNeuZeichnen();
   document.querySelector(`[data-kind-chip="${CSS.escape(kind.id)}"]`)?.focus();

@@ -1,7 +1,7 @@
 /* Essen für mehrere Tage und Wochen: verbindet die gemeinsame Bestelloberfläche in bestellung/ mit homebase. Hier stehen nur die
    Übersetzung der API-Pfade, der Stand für die Kopfzeile, Rücksprünge und die Vorauswahl nach einer Ausnahme. Wochenliste, Auswahl, Vorschau und Ergebnis
    gehören der gemeinsamen Oberfläche und werden in LunchLoop geändert (docs/bestellkern-abgleich.md). Entschieden wird immer auf dem Server. */
-import { $, ansicht, ansichtAbgleichen, ansichtAufgebaut, datumKurz, einrichten, el, fensterOeffnen, statusUebernehmen, zustand } from "./bestellung/index.js";
+import { $, ansicht, ansichtAbgleichen, ansichtAufgebaut, auswahlLeeren, datumKurz, einrichten, el, fensterOeffnen, statusUebernehmen, zustand } from "./bestellung/index.js";
 import { abrufText } from "./bestellung/abruf.js";
 import { KUERZEL_TAG } from "./bestellung/grund.js";
 import { waehlbar } from "./bestellung/tage.js";
@@ -158,7 +158,7 @@ function nurLesenSetzen(an) {
   const ziel = $("#essen-neu");
   if (!ziel || ziel.classList.contains("nur-lesen") === an) return;
   ziel.classList.toggle("nur-lesen", an);
-  if (an) { zustand.auswahl.clear(); zustand.aktionModus = null; }
+  if (an) { auswahlLeeren(); zustand.aktionModus = null; }
   umbauen = true;
   nurAnzeigen();
 }
@@ -393,7 +393,7 @@ function melden(text, knopf = null, haftet = false) {
    den neuen Tagen vermischt: Dann entscheidet die Familie. */
 async function vorhabenPruefen(v, aktuell) {
   const n = zustand.auswahl.size;
-  if (!n) return vorhabenAnwenden(v, aktuell);
+  if (!n) { auswahlLeeren(); return vorhabenAnwenden(v, aktuell); }  // Häkchen auf Tagen in Arbeit kehren sonst später zwischen die neuen zurück
   const wort = v.aktion === "abbestellen" ? "Abbestellung" : "Bestellung";
   const behalten = el("button", { klasse: "knopf", type: "button", id: "vorhaben-behalten", onclick: () => $("#fenster").close() }, "Auswahl behalten");
   fensterOeffnen("Es sind schon Tage ausgewählt",
@@ -401,7 +401,7 @@ async function vorhabenPruefen(v, aktuell) {
     el("div", { klasse: "zeile" }, el("button", { klasse: "knopf haupt", type: "button", id: "vorhaben-neu", onclick: async () => {
       $("#fenster").addEventListener("close", () => { nachholen = v; }, { once: true });  // bestätigt, also bis zum Ergebnis offen
       $("#fenster").close();
-      zustand.auswahl.clear();
+      auswahlLeeren();
       zustand.aktionModus = null;
       await vorhabenAnwenden(v, aktuell);
     } }, `${wort} prüfen, alte Auswahl aufheben`), behalten));
