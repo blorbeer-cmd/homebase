@@ -204,6 +204,22 @@ class Oberflaeche(EssenNeu):
             mensamax.wait_for(state="attached")
             self.assertIn("aktuell, 2× in Arbeit", mensamax.text_content())
             self.assertNotIn("ohne Stand", seite.locator("#stand-liste").text_content())
+            # Review PR #89, Runde 3: Auch Liste, Essensfenster und „Tag bearbeiten“ nennen den laufenden Auftrag nicht „zu klären“
+            # (am Freitag ist außerdem nichts offen).
+            ansicht_oeffnen(seite, f"#/tag/{FREITAG}")
+            seite.locator("#inhalt").get_by_role("button", name="Anna, ", exact=False).first.click()
+            fenster = seite.locator("#essen-dialog")
+            fenster.get_by_text("Wird abbestellt", exact=False).first.wait_for()
+            self.assertNotIn("klären", fenster.inner_text())
+            seite.keyboard.press("Escape")
+            seite.get_by_role("button", name="Tag bearbeiten").first.click()
+            fenster = seite.locator("#tag-dialog")
+            fenster.get_by_text("Anna · Essen wird abbestellt").wait_for()
+            self.assertEqual(fenster.get_by_role("heading", name="Hinweise").count(), 1)
+            self.assertNotIn("zu klären", fenster.inner_text().lower())
+            seite.keyboard.press("Escape")
+            self.assertEqual(seite.locator('#inhalt [aria-label="Zu klären"]').count(), 0)
+
             def kalender_aktuell(route):  # der Kalender der Testdaten ist veraltet und wäre selbst „unklar“
                 antwort = route.fetch()
                 daten = antwort.json()

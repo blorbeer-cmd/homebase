@@ -1714,7 +1714,7 @@ function hinweisGruppen(tag) {
 function hinweisListe(tag, kompakt = false, { essenAktionen = true } = {}) {
   const ergebnis = essenAktionen ? mensaErgebnisFuer(tag) : null;
   if (!tag.hinweise.length && !ergebnis) return null;
-  return el("ul", { class: "hinweise", "aria-label": "Zu klären" },
+  return el("ul", { class: "hinweise", "aria-label": hinweisTitel(tag) },
     ergebnis ? abrufErgebnisZeile(ergebnis) : null,
     hinweisGruppen(tag).map((gruppe) => hinweisZeile(tag, gruppe, { kompakt, essenAktionen })));
 }
@@ -1845,6 +1845,7 @@ function tagStandUnklar(tag) {
 // Ein laufender Auftrag ist kein unklarer Stand und nichts zu klären, aber auch noch nicht „geregelt“.
 const tagInArbeit = (tag) => tag.kinder.some((k) => k.essen.auftrag);
 const zuKlaeren = (tag) => tag.hinweise.filter((h) => h.art !== "mittagessen_pruefen" || !tag.kinder.find((k) => k.id === h.kind)?.essen.auftrag);
+const hinweisTitel = (tag) => (zuKlaeren(tag).length || !tagInArbeit(tag) ? "Zu klären" : "Hinweise");
 
 // anzeige: Text statt des Datums im Feld (Wochenansicht: Zeitraum „30.11. – 6.12.“). Das Datumsfeld bleibt darunter bedienbar.
 function datumWahl(wert, beschriftung, ziel, anzeige = null) {
@@ -2859,7 +2860,7 @@ function meinTag(tag, offline, handy = false, imFeed = false) {
       : el("p", { class: "muted" }, offline || kalenderstandUnklar(tag) || tag.kinder.some((k) => !k.plan_bekannt)
         ? "Aktueller Aufgabenstand unklar." : "Für dich ist kein Bringen oder Abholen eingetragen."),
     tag.hinweise.length && !imFeed ? el("div", {},
-      el("h3", { class: "abschnitt" }, "Gemeinsam zu klären"), hinweisListe(tag)) : null);
+      el("h3", { class: "abschnitt" }, zuKlaeren(tag).length ? "Gemeinsam zu klären" : "Hinweise"), hinweisListe(tag)) : null);
 }
 
 // ---------- Heute / Tag ----------
@@ -3454,9 +3455,9 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
   const fuerAlle = essenKinder(tag).length > 1 && !standVeraltet
     ? essenSchnellKnoepfe(tag, essenKinder(tag), { klein: true, fokusPraefix: "tag-alle", vorher: () => dialog.close() }) : [];
   // Am Hinweis "Essen fehlt" direkt die passende Essensaktion des Kindes anbieten (öffnet dort die Vorschau).
-  const zuKlaeren = hinweisListe(tag, false, { essenAktionen: false });  // eigene Knöpfe unten; das erneute Lesen steht unter „Mittagessen“
+  const hinweise = hinweisListe(tag, false, { essenAktionen: false });  // eigene Knöpfe unten; das erneute Lesen steht unter „Mittagessen“
   const namen = Object.fromEntries(tag.kinder.map((k) => [k.id, k.name]));
-  for (const li of zuKlaeren?.querySelectorAll(".hinweis") || []) {
+  for (const li of hinweise?.querySelectorAll(".hinweis") || []) {
     if (!/essen/i.test(li.querySelector("strong")?.textContent || "")) continue;
     // Ein gemeinsamer Hinweis mehrerer Kinder (data-kind: „mila jonas“) bekommt je Kind eine eigene Essensaktion.
     for (const kindId of li.dataset.kind.split(" ")) {
@@ -3472,7 +3473,7 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
   dialog.replaceChildren(...[
     el("div", { class: "dialog-head" }, el("h2", { id: "tag-dialog-titel", tabindex: "-1" }, `Tag bearbeiten · ${tag.titel}`),
       kreuzKnopf("Schließen", { "data-fokus": "schliessen", onclick: () => dialog.close() })),
-    zuKlaeren ? el("section", { class: "dialog-abschnitt" }, el("h3", {}, "Zu klären"), zuKlaeren) : null,
+    hinweise ? el("section", { class: "dialog-abschnitt" }, el("h3", {}, hinweisTitel(tag)), hinweise) : null,
     el("section", { class: "dialog-abschnitt" }, el("h3", {}, "Ausnahme eintragen"),
       el("ul", { class: "schnell" }, tag.kinder.map((k) => el("li", {}, el("span", { class: "t-titel" }, k.name),
         el("span", { class: "schnell-knoepfe" }, ausnahmeLink("krank", "Krank", k), ausnahmeLink("spaeter_bringen", "Später bringen", k),
@@ -5567,7 +5568,7 @@ function essenDetailsInhalt(kind, tag) {
     ["Status", e.text],
     ["Gericht", e.gericht || "nicht bekannt"],
   ];
-  if (e.hinweis) zeilen.push(["Zu klären", e.hinweis]);
+  if (e.hinweis && !e.auftrag) zeilen.push(["Zu klären", e.hinweis]);
   if (e.preis_cent !== undefined) zeilen.push(["Preis", euro(e.preis_cent)]);
   zeilen.push(["Quelle", e.quelle]);
   zeilen.push(["Abgerufen", `${standText(e.abgerufen)}${e.veraltet ? " · zu alt" : ""}${e.abruf_fehler ? " · Abruf fehlgeschlagen" : ""}`]);
