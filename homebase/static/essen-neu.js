@@ -9,6 +9,7 @@ import { grundspanne } from "./bestellung/zeitraum.js";
 
 const ABGLEICH_MS = 30 * 1000;
 const WOCHEN = 12;  // so viele Wochen kann die Liste zeigen
+const WAHL_SCHLUESSEL = "homebase-essen-wahl";  // auch in app.js (sitzungAusblenden)
 const RUECKSPRUNG = { heute: "Zurück zu Heute", tag: "Zurück zum Tag", woche: "Zurück zur Woche" };
 
 let homebase = null;       // Anbindung an app.js: api, Datumshilfen und Meldungen (starten)
@@ -30,6 +31,10 @@ let vorherigeWahl = null;  // Zeitraum und Filter vor einer Prüfung nach einer 
 export function starten(anbindung) {
   homebase = anbindung;
   anfang = structuredClone(zustand);
+  wahlLaden();
+  // Beim Neuladen und bevor das Handy die Seite im Hintergrund verwirft
+  window.addEventListener("pagehide", wahlSpeichern);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) wahlSpeichern(); });
   einrichten({
     name: "homebase", tag: "Betreuungstag", fristVon: "der Betreuung", menuewahl: false, detailtafel: false,
     leer: "Noch kein Kind mit Essen über MensaMax. Einrichten geht unter Profil → Familie.",
@@ -56,6 +61,28 @@ function ergebnisHoeheFolgen() {
   neu();
 }
 const ergebnisHoehe = () => $("#ergebnis-hinweis")?.offsetHeight || 0;
+
+/* Zeitraum und Filter überstehen das Neuladen der Seite (Rückmeldung des Nutzers vom 25.12.2026), nur in diesem Tab und nur für dieselbe Anmeldung.
+   Während einer Prüfung nach einer Ausnahme zählen die Werte davor (wahlMerken). Angehakte Tage gehören nicht dazu. */
+function wahlSpeichern() {
+  const wer = homebase.wer();
+  if (!wer) return;
+  const { von, laufendeWoche, spanne, eigen, kinderAus, wochentageAus } = vorherigeWahl || zustand;
+  try {
+    if (!von) sessionStorage.removeItem(WAHL_SCHLUESSEL);
+    else sessionStorage.setItem(WAHL_SCHLUESSEL, JSON.stringify({ wer, von, laufendeWoche, spanne, eigen, kinderAus: [...kinderAus], wochentageAus: [...wochentageAus] }));
+  } catch { /* ohne Browserspeicher gilt die Wahl bis zum Neuladen */ }
+}
+function wahlLaden() {
+  let wahl = null;
+  try { wahl = JSON.parse(sessionStorage.getItem(WAHL_SCHLUESSEL) || "null"); } catch { /* nicht lesbar: Vorgabe */ }
+  const tag = (wert) => typeof wert === "string" && /^\d{4}-\d{2}-\d{2}$/.test(wert) && !Number.isNaN(Date.parse(wert));
+  if (!wahl || wahl.wer !== homebase.wer() || !tag(wahl.von) || !Number.isInteger(wahl.spanne) || wahl.spanne < 1 || wahl.spanne > WOCHEN) return;
+  if (!Array.isArray(wahl.kinderAus) || !Array.isArray(wahl.wochentageAus)) return;
+  const { von, laufendeWoche, spanne, eigen } = wahl;
+  if (eigen && !(tag(eigen.von) && tag(eigen.bis) && eigen.von <= eigen.bis)) return;
+  Object.assign(zustand, { von, laufendeWoche, spanne, eigen: eigen || null, kinderAus: new Set(wahl.kinderAus), wochentageAus: new Set(wahl.wochentageAus) });
+}
 
 const aufgebaut = () => homebase.sichtbar() && Boolean($("#essen-neu")) && ansichtAufgebaut();
 

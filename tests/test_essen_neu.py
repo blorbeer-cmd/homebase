@@ -1172,6 +1172,92 @@ class OberflaecheEssenNeu(EssenNeu):
                 self.zelle(seite, "anna", von).wait_for()
                 self.assertEqual(seite.evaluate(wahl), gewaehlt)
 
+    def filter_stellen(self, seite):
+        """Zwei Wochen, ohne Ben und ohne Freitag."""
+        seite.locator('#zeitraum-wahl .chip:has(input[value="2"])').click()
+        seite.wait_for_function("() => document.querySelectorAll('#essen-neu [data-montag]').length === 2")
+        seite.locator("#filterfeld").get_by_text("Ben", exact=True).click()
+        seite.locator('.chip:has([data-wochentag="fr"])').click()
+
+    def filterstand(self, seite):
+        return seite.evaluate("""async () => { const { zustand: z } = await import('/bestellung/index.js');
+            return [z.von, z.spanne, z.eigen, [...z.kinderAus], [...z.wochentageAus]]; }""")
+
+    def test_zeitraum_und_filter_bleiben_beim_neuladen(self):
+        # Rückmeldung des Nutzers vom 25.12.2026: Nach dem Aktualisieren der Seite waren die Filter weg.
+        seite = self.seite(PC)
+        seite.clock.set_fixed_time(self.zustand.jetzt())
+        ansicht_oeffnen(seite, "#/organisieren/essen")
+        self.zelle(seite, "anna", MONTAG).wait_for()
+        self.filter_stellen(seite)
+        self.zelle(seite, "anna", MONTAG).click()
+        gestellt = [MO.isoformat(), 2, None, ["ben"], ["fr"]]
+        self.assertEqual(self.filterstand(seite), gestellt)
+        for _ in range(2):
+            seite.reload()
+            self.zelle(seite, "anna", MONTAG).wait_for()
+            self.assertEqual(self.filterstand(seite), gestellt)
+            self.assertEqual(seite.locator("#essen-neu [data-montag]").count(), 2)
+            self.assertFalse(seite.locator('[data-wochentag="fr"]').is_checked())
+            self.assertEqual(self.gewaehlt(seite), set())
+        # Weitergeblättert und mit eigenem Zeitraum
+        seite.get_by_role("button", name="2 Wochen weiter").click()
+        self.zelle(seite, "anna", MO + timedelta(weeks=2)).wait_for()
+        seite.reload()
+        self.zelle(seite, "anna", MO + timedelta(weeks=2)).wait_for()
+        self.assertEqual(self.filterstand(seite), [(MO + timedelta(weeks=2)).isoformat(), 2, None, ["ben"], ["fr"]])
+        von, bis = MONTAG + timedelta(days=2), MONTAG + timedelta(days=10)
+        seite.locator("#eigener-zeitraum").click()
+        seite.locator(f'[data-kal="{von}"]').click()
+        seite.locator(f'[data-kal="{bis}"]').click()
+        seite.locator("#kal-uebernehmen").click()
+        self.zelle(seite, "anna", von).wait_for()
+        seite.reload()
+        self.zelle(seite, "anna", von).wait_for()
+        self.assertEqual(self.filterstand(seite), [MONTAG.isoformat(), 2, {"von": von.isoformat(), "bis": bis.isoformat()}, ["ben"], ["fr"]])
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_neuladen_waehrend_einer_pruefung_behaelt_die_filter_davor(self):
+        seite = self.seite(PC)
+        ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+        self.zelle(seite, "anna", MONTAG).wait_for()
+        self.filter_stellen(seite)
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        seite.evaluate(f"() => essenZeitraumOeffnen('bestellen', ['ben'], '{MONTAG}', '{MONTAG}')")
+        seite.locator("#essen-neu-hinweis").get_by_text("zum Bestellen angehakt", exact=False).wait_for()
+        seite.reload()
+        self.zelle(seite, "anna", MONTAG).wait_for()
+        self.assertEqual(self.filterstand(seite), [MO.isoformat(), 2, None, ["ben"], ["fr"]])
+
+    def test_gemerkte_filter_gelten_nur_fuer_dieselbe_anmeldung(self):
+        seite = self.seite(PC)
+        ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+        self.zelle(seite, "anna", MONTAG).wait_for()
+        self.filter_stellen(seite)
+        seite.reload()
+        self.zelle(seite, "anna", MONTAG).wait_for()
+        gemerkt = seite.evaluate("() => sessionStorage.getItem('homebase-essen-wahl')")
+        self.assertIn("ben", gemerkt)
+        seite.evaluate("() => abmelden()")
+        seite.get_by_label("Zugangscode").wait_for()
+        self.assertIsNone(seite.evaluate("() => sessionStorage.getItem('homebase-essen-wahl')"))
+        vorgabe = [MO.isoformat(), 4, None, [], []]
+        # Fremde oder unbrauchbare Angaben im Speicher ändern nichts und stören nicht.
+        for nr, wert in enumerate((gemerkt, "kaputt", json.dumps({"wer": "familie|", "von": "morgen", "spanne": 99}))):
+            with self.subTest(wert=wert):
+                seite.evaluate("(w) => sessionStorage.setItem('homebase-essen-wahl', w)", wert)
+                if not nr:
+                    seite.evaluate("() => { location.hash = '#/heute'; }")
+                    self.browser_anmelden(seite, test_api.FAMILIE)
+                else:
+                    ansicht_oeffnen(seite, "#/heute")
+                    seite.evaluate("(w) => addEventListener('pagehide', () => sessionStorage.setItem('homebase-essen-wahl', w))", wert)
+                    seite.reload()
+                    seite.locator("#inhalt[data-route]").wait_for(state="attached")
+                ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+                self.zelle(seite, "anna", MONTAG).wait_for()
+                self.assertEqual(self.filterstand(seite), vorgabe)
+
     def test_nach_einer_pruefung_gelten_zeitraum_und_filter_wie_davor(self):
         # Review PR #77: Eine vergangene Ausnahme direkt nach einer anderen Prüfung behielt deren Tage und Kinder.
         self.anbieter.bestellt = {("ben", MONTAG)}

@@ -31,6 +31,10 @@ liegen nicht darin.
 Am Fernzugang über Cloudflare speichert die App nur, wenn das im Browser eingeschaltet ist; Einzelheiten in
 [`docs/fernzugang.md`](fernzugang.md).
 
+**Zeitraum und Filter in Essen** (`essen-neu.js`, Browserspeicher `sessionStorage`, Schlüssel `homebase-essen-wahl`): Zeitraum, abgewählte Kinder (nur ihre
+Kennung) und abgewählte Wochentage überstehen das Neuladen der Seite. Sie gelten nur in diesem Tab und für dieselbe Anmeldung; gelöscht wird beim Abmelden,
+bei einer abgelaufenen Sitzung und mit dem Schließen des Tabs. Angehakte Tage und Bestellungen liegen nicht darin.
+
 ## Ohne Netz
 
 Ist der Server nicht erreichbar (kein Netz, Server aus, Proxy meldet 5xx), startet die Oberfläche aus dem Zwischenspeicher und
