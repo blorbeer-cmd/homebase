@@ -157,7 +157,7 @@ bestellt“.
 | Unbekannte Seitenstruktur | ganze Woche `nicht_gebucht`, nichts gesendet |
 | Anmeldung scheitert, Playwright oder Edge fehlt | alle Tage des Kindes `nicht_gebucht` |
 | Teilfehler (ein Tag ok, einer nicht) | je Tag eigenes Ergebnis |
-| Antwort an den Browser geht verloren | Auftrag läuft weiter; die Oberfläche fragt per Kennung nach |
+| Antwort an den Browser geht verloren, Fenster oder App geschlossen | Auftrag läuft weiter; Essen zeigt „Bestellung läuft“ mit Fortschritt und „Abbrechen“, danach einen Hinweis auf das Ergebnis |
 | Seite nach dem Senden nicht lesbar | `unklar`, kein „bestellt“ |
 | Neustart nach `gesendet` | ein Hintergrundlauf liest nach dem Start sofort und danach regelmäßig nach, auch ohne geöffnete App (nie blind wiederholen) |
 | Neustart nach `geplant` | `nicht_gebucht` (nie gesendet) |

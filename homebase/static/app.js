@@ -993,7 +993,7 @@ function essenSignatur(daten) {
     if (!wert || typeof wert !== "object") return;
     if (typeof wert.datum === "string" && Array.isArray(wert.kinder)) {
       tage.push([wert.datum, wert.kinder.map((k) => [k.id, k.essen?.status, k.essen?.veraltet, k.essen?.abruf_fehler,
-        k.essen?.preis_cent, k.essen?.hinweis_art, k.essen?.in_bearbeitung])]);
+        k.essen?.preis_cent, k.essen?.hinweis_art, k.essen?.in_bearbeitung, k.essen?.auftrag])]);
     }
     Object.values(wert).forEach(besuchen);
   };
@@ -3239,6 +3239,7 @@ let tagDialogNummer = 0;
 function essenAktion(kind) {
   const e = kind.essen;
   if (!alltagErlaubt() || (zustand.lesebetrieb && !zustand.buchen)) return { aktion: null, grund: null };
+  if (e.auftrag) return { aktion: null, grund: e.auftrag === "abbestellen" ? "Dieses Essen wird gerade abbestellt." : "Dieses Essen wird gerade bestellt." };
   if (e.in_bearbeitung) return { aktion: null, grund: "Ein Auftrag für dieses Essen wird gerade geklärt." };
   if (e.status === "bestellt") return { aktion: "abbestellen", grund: null };
   if (e.hinweis_art === "essen_fehlt") return { aktion: "bestellen", grund: null };
@@ -5235,7 +5236,7 @@ async function zeichneQuellen() {
 }
 
 // ---------- Essensstand: Server ist die einzige Quelle ----------
-// Laufende Aufträge kennzeichnet der Server selbst ("Auftrag läuft – Stand unbekannt"). Die Oberfläche merkt sich nur
+// Laufende Aufträge kennzeichnet der Server selbst („Wird bestellt – noch nicht bestätigt“). Die Oberfläche merkt sich nur
 // Aufträge, deren Rückmeldung sie nicht lesen konnte, und fragt den Server per Kennung, ob sie erledigt sind.
 // Beim Absenden nur merken (nicht neu zeichnen: die Bestätigung mit "Wird gesendet …" bleibt stehen). Jede weitere
 // Anzeige zeigt die Tage dann als "Stand unbekannt".
@@ -5332,15 +5333,16 @@ async function offeneAuftraegeKlaeren() {
   }
 }
 
-function offenePaare() {
+// nurUnterwegs: nur Aufträge, auf deren Antwort diese Seite noch wartet.
+function offenePaare(nurUnterwegs = false) {
   const paare = new Set();
-  for (const auftrag of zustand.offeneAuftraege.values()) for (const z of auftrag.paare) paare.add(`${z.kind}|${z.datum}`);
+  for (const auftrag of zustand.offeneAuftraege.values()) if (!nurUnterwegs || auftrag.unterwegs && auftrag.geklaertUm === null) for (const z of auftrag.paare) paare.add(`${z.kind}|${z.datum}`);
   return paare;
 }
 
 // Tage offener Aufträge als "Stand unbekannt" über die geladenen Daten legen (Tag, Woche, Essen, Dialoge).
 function mitOffenenAuftraegen(daten) {
-  const offen = offenePaare();
+  const offen = offenePaare(), unterwegs = offenePaare(true);
   if (!offen.size) return daten;
   const kopie = JSON.parse(JSON.stringify(daten));
   const besuchen = (wert) => {
@@ -5349,6 +5351,7 @@ function mitOffenenAuftraegen(daten) {
     if (typeof wert.datum === "string" && Array.isArray(wert.kinder)) {
       for (const k of wert.kinder) {
         if (!k.essen || !offen.has(`${k.id}|${wert.datum}`)) continue;
+        if (k.essen.auftrag && unterwegs.has(`${k.id}|${wert.datum}`)) continue;  // der Server arbeitet daran und sagt es schon genauer
         Object.assign(k.essen, { status: "unbekannt", text: "Stand unbekannt – wird geklärt", hinweis: "Mittagessen prüfen",
           hinweis_art: "mittagessen_pruefen", abruf_fehler: true });
         if (Array.isArray(wert.hinweise)) {
@@ -5401,12 +5404,13 @@ function essenOhneBeleg(daten) {
     if (!wert || typeof wert !== "object") return;
     if (typeof wert.datum === "string" && Array.isArray(wert.kinder)) {
       // Hinweise aus einem bis eben bekannten Stand („Essen noch bestellt“, auch an vergangenen Tagen ohne Aktion) gelten nicht mehr.
-      const bekannt = new Set(wert.kinder.filter((k) => k.essen && k.essen.status !== "unbekannt").map((k) => k.id));
+      const bekannt = new Set(wert.kinder.filter((k) => k.essen && (k.essen.status !== "unbekannt" || k.essen.auftrag)).map((k) => k.id));
       for (const k of wert.kinder) {
         if (!k.essen) continue;
         Object.assign(k.essen, { status: "unbekannt", text: "Stand unbekannt", gericht: null, hinweis: "Mittagessen prüfen",
           hinweis_art: "mittagessen_pruefen", abruf_fehler: true });
         delete k.essen.preis_cent;
+        delete k.essen.auftrag;
       }
       if (Array.isArray(wert.hinweise)) wert.hinweise = wert.hinweise.map((h) => h.art === "essen_fehlt" || (h.art === "mittagessen_pruefen" && bekannt.has(h.kind))
         ? { art: "mittagessen_pruefen", kind: h.kind, text: "Mittagessen prüfen", detail: "Der Stand ist nicht aktuell – Stand unbekannt." } : h);

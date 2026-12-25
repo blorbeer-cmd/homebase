@@ -1,9 +1,10 @@
-# Aktueller Auftrag: Vorschau ohne „außerhalb“, kürzere Leiste (Bestellkern 1.14.0)
+# Aktueller Auftrag: Fortschritt der Bestellung auch bei geschlossenem Fenster (Bestellkern 1.15.0)
 
-**25.12.2026** · Rückmeldung des Nutzers am Handy: Die Bestellvorschau soll nicht unterscheiden, ob gewählte Tage gerade zu sehen sind, und der Hinweis
-„außerhalb“ in der Auswahlleiste ist missverständlich. Die Unterscheidung in der Vorschau entfällt; in der Leiste steht „✓ 10 (3)“, in Klammern die gewählten
-Tage, die gerade nicht zu sehen sind. Umgesetzt ist das in der gemeinsamen Bestelloberfläche (LunchLoop PR #62, `kern-v1.14.0`), homebase übernimmt sie als
-byte-gleiche Kopie. Kein Eingriff in den Bestellweg. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+**25.12.2026** · Rückmeldung des Nutzers: Wer Fenster oder App während einer größeren Bestellung schließt, sieht nur „Stand unbekannt“. Künftig zeigt Essen
+eine Leiste mit Fortschritt und „Abbrechen“, auch nach dem erneuten Öffnen und auf anderen Geräten. Die Tage heißen überall „Wird bestellt“ oder „Wird
+abbestellt“, bis MensaMax sie bestätigt. Umgesetzt ist das in der gemeinsamen Bestelloberfläche (LunchLoop PR #64), homebase übernimmt sie als byte-gleiche
+Kopie und passt Heute, Tag und Woche an. Weitere Bestellungen einreihen (Warteschlange) ist ein eigener, späterer Auftrag. Nur Simulator und erfundene
+Daten, kein Merge durch Claude.
 
 ## Frühere Aufträge
 

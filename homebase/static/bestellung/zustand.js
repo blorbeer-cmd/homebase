@@ -42,6 +42,8 @@ export const zustand = {
   abrufLokal: false, abrufAbgelehnt: null, abrufTeil: "",  // Abruf aus diesem Fenster
   dialogNr: 0, zeilenNr: 0,                   // laufende Nummern gegen verspätete Antworten
   wartet: new Set(),                          // Kennungen, auf deren Antwort diese Seite noch wartet
+  gezeigt: new Set(),                         // Kennungen, deren Ausgang diese Seite schon gezeigt hat
+  bestellungen: {laufend: [], ohneAntwort: false},  // laufende Aufträge aller Seiten laut Dienst (laufend.js)
 };
 
 /* Funktionen, die Browsertests ersetzen können (vorschau, vorschauBeides, wochenTage). Aufrufer in anderen Dateien nehmen sie von hier; jede Datei trägt

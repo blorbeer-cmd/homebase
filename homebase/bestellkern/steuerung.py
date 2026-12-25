@@ -70,9 +70,12 @@ class Bestellsteuerung:
         self.browser_sperre = threading.Lock()
         self._laufend_sperre = threading.Lock()
         self._vorgemerkt: dict[str, int] = {}  # Kennung -> Anzahl: zweiter Teil einer kombinierten Aktion, gilt bis zum Senden als laufend
-        self._beides: set[str] = set()  # Gesamtkennungen laufender kombinierter Aktionen: eine parallele Kopie hört „läuft“
+        # Gesamtkennungen laufender kombinierter Aktionen (eine parallele Kopie hört „läuft“) mit ihren geprüften Teilen (Kennung, Aktion, Tage)
+        self._beides: dict[str, list[tuple[str, str, list[tuple[str, str]]]]] = {}
         self._laufend: dict[str, list[list[tuple[str, str]]]] = {}
+        self._laufend_aktion: dict[str, str] = {}  # Kennung eines laufenden Auftrags -> „bestellen“ oder „abbestellen“
         self._abschluesse: dict[str, dict] = {}  # Kennung -> Abschluss ohne Eintrag unter „Meldungen“, bis die Oberfläche ihn gezeigt hat
+        self._fertige: dict[str, dict] = {}  # Kennung -> fertiger Auftrag, dessen Ergebnis noch keine Seite gezeigt hat (bestellungen)
         self._stopp: set[str] = set()  # Kennungen laufender Aufträge, die auf Wunsch abgebrochen werden: kein weiterer Klick
         self._beenden_angefordert = False  # nach dem Beenden der App: keine neue Bestellung mehr
 
@@ -90,13 +93,15 @@ class Bestellsteuerung:
 
     # --- Aufträge ---------------------------------------------------------------------------------------------------
     @contextmanager
-    def auftrag_laufend(self, anfrage_id: str, paare: list[tuple[str, date]]):
+    def auftrag_laufend(self, anfrage_id: str, paare: list[tuple[str, date]], aktion: str = "bestellen"):
         """Markiert einen Versuch als laufend, bis er beendet ist (auch bei Fehlern)."""
         with self._laufend_sperre:
             if self._beenden_angefordert:
                 raise WirdBeendet(anfrage_id)
             versuch = [(kind, tag.isoformat()) for kind, tag in paare]
             self._laufend.setdefault(anfrage_id, []).append(versuch)
+            if versuch:
+                self._laufend_aktion.setdefault(anfrage_id, aktion)
         try:
             yield versuch
         finally:
@@ -105,6 +110,7 @@ class Bestellsteuerung:
                 versuche[:] = [v for v in versuche if v is not versuch]  # nach Identität, nie den ersten wertgleichen Eintrag
                 if not versuche:
                     del self._laufend[anfrage_id]
+                    self._laufend_aktion.pop(anfrage_id, None)
                 self._stopp_aufraeumen(anfrage_id)
 
     @contextmanager
@@ -125,13 +131,18 @@ class Bestellsteuerung:
     def abschluss_merken(self, anfrage_id, status: HTTPStatus, daten: dict) -> None:
         """Hält den Ausgang eines Auftrags der Oberfläche vor, der nichts gesendet hat und deshalb nicht unter „Meldungen“ steht
         (abgelehnt oder abgebrochen, bevor etwas gesendet wurde, oder nichts zu bestellen). So erscheint er auch nach dem Schließen und erneuten Öffnen
-        des App-Fensters als Hinweis, bis die Oberfläche ihn gezeigt hat (abschluss_quittieren; Review PR #38)."""
+        des App-Fensters als Hinweis, bis die Oberfläche ihn gezeigt hat (abschluss_quittieren; Review PR #38). Hat der Auftrag etwas
+        gesendet, merkt sich der Dienst nur, dass er fertig ist; das Ergebnis selbst steht im Aktionsprotokoll (bestellungen)."""
         if not isinstance(anfrage_id, str) or not isinstance(daten, dict):
             return
         if status == HTTPStatus.CONFLICT and isinstance(daten.get("fehler"), str):
             text = daten["fehler"]
         elif status in (HTTPStatus.OK, HTTPStatus.CREATED) and "abbestellen" not in daten and not self.speicher.buchungen(anfrage_id):
             text = "Es war kein Tag zu bestellen oder abzubestellen. Es wurde nichts gesendet."
+        elif status in (HTTPStatus.OK, HTTPStatus.CREATED):
+            if not daten.get("wiederholt"):  # eine Wiederholung liest nur ein früheres Ergebnis
+                self._fertig_merken(anfrage_id, daten)
+            return
         else:
             return
         with self._laufend_sperre:
@@ -139,6 +150,15 @@ class Bestellsteuerung:
             self._abschluesse[anfrage_id] = {"id": anfrage_id, "zeit": self.jetzt().isoformat(timespec="seconds"), "text": text}
             while len(self._abschluesse) > 20:
                 del self._abschluesse[next(iter(self._abschluesse))]
+
+    def _fertig_merken(self, anfrage_id: str, daten: dict) -> None:
+        eintrag = {"id": anfrage_id, "zeit": self.jetzt().isoformat(timespec="seconds"), "beides": "abbestellen" in daten,
+                   "abgebrochen": bool(daten.get("abgebrochen")), "stopp": daten.get("stopp")}
+        with self._laufend_sperre:
+            self._fertige.pop(anfrage_id, None)
+            self._fertige[anfrage_id] = eintrag
+            while len(self._fertige) > 20:
+                del self._fertige[next(iter(self._fertige))]
 
     def abschluesse(self) -> list[dict]:
         with self._laufend_sperre:
@@ -149,7 +169,42 @@ class Bestellsteuerung:
             return fehler(HTTPStatus.BAD_REQUEST, "Anfrage-Kennung fehlt.")
         with self._laufend_sperre:
             self._abschluesse.pop(anfrage_id, None)
+            self._fertige.pop(anfrage_id, None)
         return antwort(HTTPStatus.OK, {"quittiert": True})
+
+    # --- Fortschritt für jede Seite (Kern 1.15.0, Wunsch des Nutzers vom 25.12.2026) ------------------------------------
+    def bestellungen(self) -> dict:
+        """Laufende Aufträge mit Fortschritt und fertige, deren Ergebnis noch keine Seite gezeigt hat. Nur lesen, für jede Seite und jedes
+        Gerät: So bleiben Fortschritt und „Abbrechen“ erreichbar, wenn das Bestellfenster oder die App geschlossen war. Eine kombinierte
+        Aktion ist ein Eintrag (Gesamtkennung). „gesamt“ zählt die gewählten Tage, nach dem Planen die geplanten."""
+        with self._laufend_sperre:
+            auftraege = [(k, "beides", [(teil, paare) for teil, _, paare in teile], any(teil in self._stopp for teil, _, _ in teile))
+                         for k, teile in self._beides.items() if teile]
+            enthalten = {teil for _, _, teile, _ in auftraege for teil, _ in teile}
+            for k, versuche in self._laufend.items():
+                paare = next((v for v in versuche if v), None)  # ohne Tage: nur eine Nachfrage zu einer bekannten Kennung
+                if paare and k not in enthalten:
+                    auftraege.append((k, self._laufend_aktion[k], [(k, paare)], k in self._stopp))
+            fertige = [dict(f) for f in self._fertige.values()]
+        laufend = []
+        for k, aktion, teile, stopp in auftraege:  # ohne _laufend_sperre: Der Speicher hat seine eigene Sperre
+            staende = [(self.fortschritt(teil), paare) for teil, paare in teile]
+            laufend.append({"id": k, "aktion": aktion, "automatik": ist_automatik_kennung(k), "abbruch": stopp,
+                            "bearbeitet": sum(s["bearbeitet"] for s, _ in staende),
+                            "gesamt": sum(s["gesamt"] or len(paare) for s, paare in staende)})
+        return {"laufend": laufend, "fertig": fertige}
+
+    def laufende_tage(self) -> dict[tuple[str, str], str]:
+        """(Kind, ISO-Datum) -> „bestellen“ oder „abbestellen“ für jeden Tag eines laufenden Auftrags. Der Stand bleibt „unbekannt“, bis
+        MensaMax ihn bestätigt; die Oberfläche nennt damit nur den Grund („wird bestellt“). Bei der kombinierten Aktion zählen von
+        Anfang an beide Teile."""
+        with self._laufend_sperre:
+            tage = {paar: aktion for teile in self._beides.values() for _, aktion, paare in teile for paar in paare}
+            for k, versuche in self._laufend.items():
+                for versuch in versuche:
+                    for paar in versuch:
+                        tage[paar] = self._laufend_aktion[k]
+        return tage
 
     def _abbruch_sichern(self, kennungen) -> None:
         """In einer Transaktion, vor jeder Bestätigung eines Abbruchs (Review PR #38, Runden 6 bis 9): Jede betroffene Kennung, die noch
@@ -207,6 +262,7 @@ class Bestellsteuerung:
         """Tage mit unbekanntem Stand: laufende Aufträge und offene Einträge des Aktionsprotokolls."""
         with self._laufend_sperre:
             paare = {paar for versuche in self._laufend.values() for versuch in versuche for paar in versuch}
+            paare |= {paar for teile in self._beides.values() for _, _, tage in teile for paar in tage}
         return paare | {(b["kind"], b["datum"]) for b in self.speicher.buchungen(nur_offen=True)}
 
     def _ohne_nachweis(self, daten: dict) -> set[tuple[str, str]]:
@@ -359,7 +415,7 @@ class Bestellsteuerung:
             return fehler(HTTPStatus.BAD_REQUEST, str(problem))
         betroffen = [(kind, tag) for kind, tag in paare if (kind, tag.isoformat()) in bestaetigt[0]]
         try:
-            with self.auftrag_laufend(anfrage_id, betroffen) as versuch:
+            with self.auftrag_laufend(anfrage_id, betroffen, aktion) as versuch:
                 try:
                     return self._bestellen_echt(anfrage_id, aktion, bestaetigt, paare, preise, konto, versuch, trotz_frist,
                                                 menues, menues_bestaetigt)
@@ -625,7 +681,7 @@ class Bestellsteuerung:
         with self._laufend_sperre:  # parallele Kopien derselben Gesamtkennung: nur eine führt aus, die anderen lesen nach (Review PR #38, Runde 5)
             if anfrage_id in self._beides:
                 return antwort(HTTPStatus.ACCEPTED, {"status": "laeuft", "anfrage_id": anfrage_id})
-            self._beides.add(anfrage_id)
+            self._beides[anfrage_id] = []
         try:
             # Beide Teile sind schon vor der ersten Prüfung vorgemerkt und bleiben es bis zum Ende: Ein Abbruch in dieser Zeit gilt und wird
             # nicht weggeräumt (Review PR #38, Runde 4); wer einen Teil nachfragt, hört „läuft“, bis er gesendet oder verworfen ist.
@@ -635,7 +691,7 @@ class Bestellsteuerung:
             return fehler(HTTPStatus.CONFLICT, beendet_text())
         finally:
             with self._laufend_sperre:
-                self._beides.discard(anfrage_id)
+                del self._beides[anfrage_id]
 
     def _beides_lauf(self, anfrage_id, teile, id_ab, id_be) -> tuple[HTTPStatus, dict]:
         """Teil von beides ab der geprüften Form der Eingabe, mit beiden Teilen vorgemerkt."""
@@ -659,6 +715,10 @@ class Bestellsteuerung:
                     for teil in teile.values():
                         self._ungesendet_verwerfen(teil["anfrage_id"])
                     return fehler(HTTPStatus.CONFLICT, STAND_GEAENDERT)
+            with self._laufend_sperre:  # ab hier nennen Fortschritt und Tage beide Teile
+                self._beides[anfrage_id] = [
+                    (teil["anfrage_id"], aktion, [(k, t.isoformat()) for k, t in g[5] if (k, t.isoformat()) in g[1][0]])
+                    for (aktion, teil), g in zip(teile.items(), gepruefte)]
         with self.schreib_sperre:
             # Beide Teile gemeinsam auswerten (Review PR #38, Runde 3): Ist der Bestellteil schon bekannt (verworfen, gespeichert oder
             # laufend), der Abbestellteil aber nie begonnen, wird nicht mehr abbestellt; der Abbestellteil wird ebenfalls verworfen.

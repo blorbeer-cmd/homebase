@@ -708,7 +708,12 @@ class PlanenApi(ServerTest):
             self.assertEqual((mila()["essen"]["status"], mila()["essen"]["in_bearbeitung"]), ("unbekannt", True))
             woche = self.json("GET", "/api/woche?datum=2026-12-07")
             montag = next(t for t in woche["tage"] if t["datum"] == "2026-12-07")
-            self.assertNotIn(("mila", "Essen fehlt"), [(h["kind"], h["text"]) for h in montag["hinweise"]])
+            texte = [(h["kind"], h["text"]) for h in montag["hinweise"]]
+            self.assertNotIn(("mila", "Essen fehlt"), texte)
+            # Seit dem 25.12.2026 heißt es dabei „wird bestellt“ statt „Mittagessen prüfen“.
+            self.assertEqual((mila()["essen"]["auftrag"], mila()["essen"]["text"]), ("bestellen", "Wird bestellt – noch nicht bestätigt"))
+            self.assertIn(("mila", "Essen wird bestellt"), texte)
+            self.assertNotIn(("mila", "Mittagessen prüfen"), texte)
             self.assertEqual(self.json("GET", "/api/essen/auftrag?id=laufend-00001")["status"], "laeuft")
             weiter.set()
             faden.join(5)
@@ -789,8 +794,8 @@ class PlanenApi(ServerTest):
         anmelden = self.zustand.auftrag_laufend
 
         @contextmanager
-        def gemeldet(anfrage_id, paare):
-            with anmelden(anfrage_id, paare):
+        def gemeldet(anfrage_id, *angaben):
+            with anmelden(anfrage_id, *angaben):
                 angemeldet.append(anfrage_id)
                 if len(angemeldet) == 2:
                     zweiter_angemeldet.set()

@@ -366,6 +366,7 @@ Entscheidung des Nutzers vom 24.12.2026: Die Aktionsleiste nahm am Handy zu viel
 | Guthaben-Kasten und rollende Zahlen der Vorschau (Kern 1.12.1) | je Kind eine kurze Zeile wie in der Auswahlleiste, ohne Reihenfolge und Gesamtsumme; Zahlen rollen beim Abwählen; in beiden Apps | Rückmeldung des Nutzers vom 25.12.2026. |
 | Karussell beim Wischen (Kern 1.13.0) | Der Nachbar-Zeitraum dreht sich schon beim Ziehen wie auf einem Würfel mit herein; in beiden Apps | Entscheidung des Nutzers vom 25.12.2026; in homebase folgen Tag, Woche und Monat. |
 | Vorschau ohne „außerhalb“, kürzere Leiste (Kern 1.14.0) | Alle gewählten Tage stehen gleich da, egal welche Woche zu sehen ist; die Leiste nennt gewählte Tage außerhalb der Ansicht in Klammern („✓ 10 (3)“); in beiden Apps | Rückmeldung des Nutzers vom 25.12.2026: In der Vorschau soll nicht unterschieden werden, der Hinweis in der Leiste war missverständlich. |
+| Fortschritt und Abbrechen bei geschlossenem Fenster (Kern 1.15.0) | Leiste „Bestellung läuft“ über der Ansicht, Tage in Arbeit heißen „Wird bestellt“ oder „Wird abbestellt“; in beiden Apps | Entscheidung des Nutzers vom 25.12.2026: Bisher stand dort „Stand unbekannt“, obwohl der Auftrag weiterlief. |
 | Größen | homebase setzt am Handy kleinere Werte für `--touch`, `--knopf`, Schrift und Abstände; LunchLoop behält seine | Der Wunsch betrifft homebase; die gemeinsame Oberfläche folgt den Werten der App. |
 
 ### 5.16 Stand nach Paket 6 (Freigeben, Doppeltes entfernen)

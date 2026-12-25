@@ -257,3 +257,19 @@ Vorschau ohne „außerhalb“ und kürzere Auswahlleiste (Rückmeldung des Nutz
 - In der Leiste steht statt „10 gewählt“ und dem Chip „3 außerhalb“ nur noch „✓ 10 (3)“. In Klammern stehen die gewählten Tage, die gerade nicht zu
   sehen sind; ohne solche Tage entfällt die Klammer. Tooltip und Vorleser sagen es ausgeschrieben. Die Zahlen je Kind und der Hauptknopf bleiben.
 - `ausserhalbEintraege` heißt jetzt `anzahlAusserhalb` und liefert die Zahl. Entfallen: `auswahlHinweis`, `#auswahlliste`, `.chip-knopf`.
+
+## 1.15.0
+
+Fortschritt und Abbrechen auch bei geschlossenem Fenster (Entscheidung des Nutzers vom 25.12.2026). Am Bestellweg selbst ändert sich nichts.
+
+- Neu in `steuerung.Bestellsteuerung`: `bestellungen()` liefert laufende Aufträge mit Fortschritt (`laufend`; eine kombinierte Aktion zählt als einer)
+  und fertige, deren Ergebnis noch niemand gesehen hat (`fertig`, höchstens 20, nur bis zum Neustart des Dienstes). `laufende_tage()` nennt je Kind und
+  Tag, ob ein Auftrag gerade bestellt oder abbestellt. `auftrag_laufend` nimmt dafür die Aktion entgegen.
+- `laufende_paare()` enthält bei der kombinierten Aktion von Anfang an die Tage beider Teile.
+- Die App liefert `GET bestellungen`, im Status das Feld `bestellungen` und in der Übersicht je Tag in Arbeit `auftrag` („bestellen“ oder „abbestellen“). Der
+  `status` bleibt dort „unbekannt“, bis MensaMax die Buchung zeigt.
+- Oberfläche (`laufend.js`): Die Leiste „Bestellung läuft“ zeigt über der Ansicht den Fortschritt mit „Abbrechen“, auch nach dem erneuten Öffnen und auf anderen
+  Geräten. Automatische Bestellungen haben dort keinen Knopf. Danach erscheint der Hinweis „Eine Bestellung ist fertig.“ mit „Ansehen“.
+- Tage in Arbeit heißen „Wird bestellt“ oder „Wird abbestellt“ statt „Stand unbekannt“ und lassen sich so lange nicht wählen.
+- Geht die Antwort auf eine Bestellung verloren, fragt das Fenster weiter nach und zeigt „Bestellung läuft noch“, solange der Dienst arbeitet. „Ausgang
+  unklar“ steht dort nur noch, wenn der Dienst nicht antwortet.

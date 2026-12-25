@@ -2,12 +2,15 @@
 import {abrufSperreAnwenden} from "./abruf.js";
 import {auswahlAbziehen, auswahlVerwerfen} from "./auswahl.js";
 import {fortschrittZeigen} from "./bewegung.js";
-import {ergebnisAnzeigen, ergebnisListe, ergebnisZeigen, quittieren} from "./ergebnis.js";
+import {ergebnisAnzeigen, ergebnisListe, ergebnisZeigen, hinweisEntfernen, quittieren} from "./ergebnis.js";
 import {fensterOeffnen} from "./fenster.js";
 import {$, el, kennung, montagVon} from "./grund.js";
+import {auftragLesen, planen} from "./laufend.js";
 import {preiseMerken, tagZu} from "./tage.js";
 import {vorschauFenster} from "./vorschau.js";
 import {app, zustand} from "./zustand.js";
+
+const ERSTE_NACHFRAGE_MS = 500;  // dann kennt der Dienst den Auftrag, und der Fortschritt steht auch über der Ansicht (laufend.js)
 
 /* Die bestätigte Vorschau, wie der Dienst sie beim Senden prüft (Tage, Menü, Einzelpreise, Summe, Konto). */
 export function bestaetigung(v, gewaehlt) {
@@ -109,6 +112,7 @@ export async function lesenDannBestellen(erst, knopf, status) {
   abrufSperreAnwenden();
   const ende = lesenFortschritt(id, melden, knopf);
   zustand.wartet.add(id);
+  planen(ERSTE_NACHFRAGE_MS);
   const r = await app.api("POST", "bestellen", {anfrage_id: id, aktion: "bestellen", lesen: erst.lesen, konten: erst.konten,
     ...(erst.gewaehlt.length ? {tage: erst.gewaehlt.map(({kind, datum, menue}) => ({kind, datum, ...(menue ? {menue} : {})})), bestaetigt: bestaetigung(erst.v, erst.gewaehlt)} : {})})
     .finally(() => { ende(); zurueck(); zustand.abrufLokal = false; abrufSperreAnwenden(); });
@@ -168,14 +172,11 @@ export async function lesenDannBestellen(erst, knopf, status) {
       return;
     }
     // Keine eindeutige Antwort: nachlesen, nie neu senden.
-    const unklar = "Der Ausgang einer Bestellung ist unklar. ";
-    ergebnisAnzeigen(ctx, () => fensterOeffnen("Ausgang unklar", el("p", {klasse: "meldung"}, `${app.name} hat keine Antwort bekommen, die Bestellung kann trotzdem bei MensaMax angekommen sein. Es wird nachgelesen. Bitte nicht erneut bestellen.`)), unklar);
     const stand = await auftragNachlesen(id, ctx);
     if (stand === "verworfen") ergebnisAnzeigen(ctx, () => fensterOeffnen("Nichts gesendet", el("p", {klasse: "meldung schlecht"}, `Die Bestellung ist bei ${app.name} nicht angekommen. Es wurde nichts gesendet. Bitte die Vorschau neu anzeigen und erneut bestätigen.`),
       el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")), "Eine Bestellung wurde nicht gesendet. ");
     else {
-      if (stand === "offen") ergebnisAnzeigen(ctx, () => fensterOeffnen("Ausgang unklar", el("p", {klasse: "meldung"}, `Der Ausgang ist noch nicht geklärt. Bitte in MensaMax prüfen oder ${app.spaeter}. Nicht erneut bestellen.`),
-        el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")), unklar);
+      if (stand === "offen") offenZeigen(ctx);
       auswahlAbziehen([...erst.gewaehlt, ...erst.lesen]);
     }
     await app.statusLaden();
@@ -183,13 +184,47 @@ export async function lesenDannBestellen(erst, knopf, status) {
   } finally { zustand.wartet.delete(id); }
 }
 
+const UNKLAR = "Der Ausgang einer Bestellung ist unklar. ";
+const schliessenKnopf = () => el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen");
+
+function offenZeigen(ctx, stopp = null) {
+  ergebnisAnzeigen({...ctx, offen: true}, () => fensterOeffnen("Ausgang unklar", el("p", {klasse: "meldung"}, `Der Ausgang ist noch nicht geklärt. Bitte in MensaMax prüfen oder ${app.spaeter}. Nicht erneut bestellen.` + (stopp ? " " + stopp : "")),
+    schliessenKnopf()), UNKLAR);
+}
+
+/* Die Antwort auf einen Auftrag fehlt (Verbindung weg, App im Hintergrund): beim Dienst nachfragen, nie neu senden. Arbeitet er noch daran, ist nichts unklar:
+   Es wird gewartet, bis er fertig ist. Erst wenn der Dienst selbst mehrmals nicht antwortet, bleibt der Ausgang offen.
+   lesen() liefert {status: "laeuft" | "fertig" | "unbekannt" | "ohne", ergebnis}. Rückgabe wie lesen() oder {status: "offen"}. */
+async function ausgangAbwarten(ctx, lesen) {
+  let ohne = 0, gezeigt = null;
+  zustand.wartet.add(ctx.id);
+  planen();
+  try {
+    for (;;) {
+      const s = await lesen();
+      if (s.status === "fertig" || s.status === "unbekannt") return s;
+      if (s.status === "laeuft") ohne = 0;
+      else if (++ohne > 10) return {status: "offen"};
+      if (gezeigt !== s.status) {
+        gezeigt = s.status;
+        const vorlaeufig = {...ctx, offen: true};  // noch kein Ergebnis: Der Dienst hält es weiter vor
+        if (s.status === "ohne") {
+          ergebnisAnzeigen(vorlaeufig, () => fensterOeffnen("Ausgang unklar", el("p", {klasse: "meldung"}, `${app.name} hat keine Antwort bekommen, die Bestellung kann trotzdem bei MensaMax angekommen sein. Es wird nachgelesen. Bitte nicht erneut bestellen.`)), UNKLAR);
+        } else if ($("#fenster").open && zustand.dialogNr === ctx.marke) {
+          ergebnisAnzeigen(vorlaeufig, () => fensterOeffnen("Bestellung läuft noch", el("p", {klasse: "meldung", id: "laeuft-weiter"}, `Die Verbindung war kurz unterbrochen. ${app.name} arbeitet weiter an der Bestellung. Den Fortschritt zeigt die Essen-Ansicht.`), schliessenKnopf()));
+        } else hinweisEntfernen(ctx.id);  // den Fortschritt nennt schon die Leiste
+        ctx.marke = vorlaeufig.marke;
+      }
+      await new Promise((weiter) => setTimeout(weiter, 2000));
+    }
+  } finally { zustand.wartet.delete(ctx.id); }
+}
+
 /* Rückgabe: "fertig" (Ergebnis gezeigt), "verworfen" (der Dienst hat den Auftrag nie angenommen: endgültig nichts gesendet) oder "offen". */
-export async function auftragNachlesen(id, ctx, versuch = 0, stopp = null) {  // stopp: Hinweis, was nach diesem Auftrag ungesendet blieb (kombinierte Aktion)
-  const s = await app.api("GET", "auftrag/" + encodeURIComponent(id));
-  if (s.ok && s.daten.status === "fertig") { ergebnisAnzeigen(ctx, () => ergebnisZeigen(s.daten.ergebnis, null, stopp)); return "fertig"; }
-  if (s.ok && s.daten.status === "unbekannt") return "verworfen";
-  if (versuch < 10) { await new Promise((fertig) => setTimeout(fertig, 2000)); return auftragNachlesen(id, ctx, versuch + 1, stopp); }
-  return "offen";
+export async function auftragNachlesen(id, ctx, stopp = null) {  // stopp: Hinweis, was nach diesem Auftrag ungesendet blieb (kombinierte Aktion)
+  const s = await ausgangAbwarten(ctx, () => auftragLesen(id));
+  if (s.status === "fertig") ergebnisAnzeigen(ctx, () => ergebnisZeigen(s.ergebnis, null, stopp));
+  return s.status === "unbekannt" ? "verworfen" : s.status;
 }
 
 export function bestellFortschritt(id, anzahl, knopf) {
@@ -223,13 +258,12 @@ export async function sendenKern(v, aktion, tage, gewaehlt, knopf, trotz = [], m
   const ctx = {marke, id};  // das Fenster, aus dem bestätigt wurde: nur dort darf das Ergebnis sofort erscheinen, sonst als Hinweis
   const ende = bestellFortschritt(id, gewaehlt.length, knopf), zurueck = abbruchAnbieten(knopf, id);
   zustand.wartet.add(id);
+  planen(ERSTE_NACHFRAGE_MS);
   const r = await app.api("POST", "bestellen", {anfrage_id: id, aktion, tage, bestaetigt: bestaetigung(v, gewaehlt),
     ...(trotz.length ? {trotz_frist: trotz} : {})}).finally(() => { ende(); zurueck(); zustand.wartet.delete(id); });
   const sicherNichtGesendet = !r.ok && r.status >= 400 && r.status < 500 && !r.daten.gebucht;
   if (!r.ok && !sicherNichtGesendet) {
-    const unklar = "Der Ausgang einer Bestellung ist unklar. ";
-    ergebnisAnzeigen(ctx, () => fensterOeffnen("Ausgang unklar", el("p", {klasse: "meldung"}, `${app.name} hat keine Antwort bekommen, die Bestellung kann trotzdem bei MensaMax angekommen sein. Es wird nachgelesen. Bitte nicht erneut bestellen.`)), unklar);
-    const stand = await auftragNachlesen(id, ctx, 0, stopp);
+    const stand = await auftragNachlesen(id, ctx, stopp);
     if (stand === "verworfen") {  // der Dienst hat den Auftrag nie erhalten: nichts gesendet, die Auswahl bleibt, erneut bestellen ist erlaubt
       ergebnisAnzeigen(ctx, () => fensterOeffnen("Nichts gesendet", el("p", {klasse: "meldung schlecht"}, `Die Bestellung ist bei ${app.name} nicht angekommen. Es wurde nichts gesendet. Bitte die Vorschau neu anzeigen und erneut bestätigen.`),
         el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")), "Eine Bestellung wurde nicht gesendet. ");
@@ -237,8 +271,7 @@ export async function sendenKern(v, aktion, tage, gewaehlt, knopf, trotz = [], m
       app.neuLaden();
       return {ok: false};
     }
-    if (stand === "offen") ergebnisAnzeigen(ctx, () => fensterOeffnen("Ausgang unklar", el("p", {klasse: "meldung"}, `Der Ausgang ist noch nicht geklärt. Bitte in MensaMax prüfen oder ${app.spaeter}. Nicht erneut bestellen.` + (stopp ? " " + stopp : "")),
-      el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")), unklar);
+    if (stand === "offen") offenZeigen(ctx, stopp);
     auswahlAbziehen(gewaehlt);
     await app.statusLaden();
     app.neuLaden();
@@ -277,6 +310,7 @@ export async function sendenBeides(ab, be, knopf) {
   const teil = (x, aktion) => ({aktion, tage: x.tage, bestaetigt: bestaetigung(x.v, x.gewaehlt), ...(x.trotz.length ? {trotz_frist: x.trotz} : {})});
   const ende = beidesFortschritt(id, ab.gewaehlt.length, be.gewaehlt.length, knopf), zurueck = abbruchAnbieten(knopf, id);
   zustand.wartet.add(id);
+  planen(ERSTE_NACHFRAGE_MS);
   const r = await app.api("POST", "bestellen/beides", {anfrage_id: id, abbestellen: teil(ab, "abbestellen"), bestellen: teil(be, "bestellen")})
     .finally(() => { ende(); zurueck(); zustand.wartet.delete(id); });
   if (r.ok && r.status !== 202) {
@@ -294,20 +328,17 @@ export async function sendenBeides(ab, be, knopf) {
     else ergebnisAnzeigen(ctx, () => fensterOeffnen("Nichts gesendet", el("p", {klasse: "meldung schlecht"}, r.daten.fehler)), "Eine Bestellung wurde nicht gesendet. ");
     return;
   }
-  const unklar = "Der Ausgang einer Bestellung ist unklar. ";
-  ergebnisAnzeigen(ctx, () => fensterOeffnen("Ausgang unklar", el("p", {klasse: "meldung"}, `${app.name} hat keine Antwort bekommen, die Aufträge können trotzdem bei MensaMax angekommen sein. Es wird nachgelesen. Bitte nicht erneut bestellen.`)), unklar);
-  const fertig = await beidesNachlesen(id);
+  const {status, ergebnis: fertig} = await ausgangAbwarten(ctx, () => beidesLesen(id));
   if (fertig) {
     auswahlAbziehen(ab.gewaehlt);
     if (fertig.bestellen) auswahlAbziehen(be.gewaehlt);
     ergebnisAnzeigen(ctx, () => ergebnisZeigen(fertig.abbestellen, fertig.bestellen, fertig.bestellen ? null : "Das Bestellen wurde nicht gesendet. Bitte zuerst in MensaMax prüfen und die Bestellung danach neu starten."));
-  } else if (fertig === null) {
+  } else if (status === "unbekannt") {
     ergebnisAnzeigen(ctx, () => fensterOeffnen("Nichts gesendet", el("p", {klasse: "meldung schlecht"}, `Der Auftrag ist bei ${app.name} nicht angekommen. Es wurde nichts gesendet. Bitte die Vorschau neu anzeigen und erneut bestätigen.`),
       el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")), "Eine Bestellung wurde nicht gesendet. ");
   } else {
     auswahlAbziehen([...ab.gewaehlt, ...be.gewaehlt]);
-    ergebnisAnzeigen(ctx, () => fensterOeffnen("Ausgang unklar", el("p", {klasse: "meldung"}, `Der Ausgang ist noch nicht geklärt. Bitte in MensaMax prüfen oder ${app.spaeter}. Nicht erneut bestellen.`),
-      el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")), unklar);
+    offenZeigen(ctx);
   }
   await app.statusLaden();
   app.neuLaden();
@@ -334,17 +365,12 @@ export function beidesFortschritt(id, anzahlAb, anzahlBe, knopf) {
   return () => { fertig = true; clearTimeout(timer); };
 }
 
-/* Liest beide Teile einer kombinierten Aktion nach. Rückgabe {abbestellen, bestellen} (bestellen null, wenn es nie gesendet wurde), null (der Auftrag kam nie
-   an: nichts gesendet) oder undefined (noch offen). */
-export async function beidesNachlesen(id) {
-  for (let versuch = 0; versuch <= 10; versuch += 1) {
-    if (versuch) await new Promise((fertig) => setTimeout(fertig, 2000));
-    const a = await app.api("GET", "auftrag/" + encodeURIComponent(id + "-ab"));
-    if (!a.ok || a.daten.status === "laeuft") continue;
-    if (a.daten.status === "unbekannt") return null;
-    const b = await app.api("GET", "auftrag/" + encodeURIComponent(id + "-be"));
-    if (!b.ok || b.daten.status === "laeuft") continue;
-    return {abbestellen: a.daten.ergebnis, bestellen: b.daten.status === "fertig" ? b.daten.ergebnis : null};
-  }
-  return undefined;
+/* Stand beider Teile einer kombinierten Aktion, wie auftragLesen. ergebnis: {abbestellen, bestellen}; bestellen ist null, wenn es nie gesendet wurde.
+   „unbekannt“: Der Auftrag kam nie an, nichts gesendet. */
+export async function beidesLesen(id) {
+  const a = await auftragLesen(id + "-ab");
+  if (a.status !== "fertig") return a;
+  const b = await auftragLesen(id + "-be");
+  if (b.status !== "fertig" && b.status !== "unbekannt") return b;
+  return {status: "fertig", ergebnis: {abbestellen: a.ergebnis, bestellen: b.status === "fertig" ? b.ergebnis : null}};
 }

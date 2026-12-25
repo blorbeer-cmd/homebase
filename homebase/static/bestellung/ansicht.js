@@ -6,6 +6,7 @@ import {fokusMerken, fokusZurueck} from "./fenster.js";
 import {$, el, euro, montagVon, statusSetzen, symbol} from "./grund.js";
 import {guthabenStand, guthabenText} from "./guthaben.js";
 import {heuteBeobachten} from "./heute.js";
+import {bestellungenUebernehmen, laufendLeiste} from "./laufend.js";
 import {auswahlAktualisieren, auswahlLeiste} from "./leiste.js";
 import {gerichteJeKind, wochenKarte, wochenZaehlung, zelleBedienbar} from "./tafel.js";
 import {bestelltesMenue, kindAktiv, menueWaehlbar, preiseMerken, statusEff, tagAnzeige, tageImBereich, tagSichtbar, uebersichtNormalisieren, waehlbar} from "./tage.js";
@@ -55,7 +56,7 @@ export async function ansicht(ziel) {
     return;
   }
   const fokus = ziel.contains(document.activeElement) ? fokusMerken() : null;
-  ziel.replaceChildren(kopf, aufgabenListe(u), ...(app.detailtafel ? [wochenKarte(u.kinder, zustand.von), uebersichtLeiste(u, zustand.von)]
+  ziel.replaceChildren(kopf, laufendLeiste(), aufgabenListe(u), ...(app.detailtafel ? [wochenKarte(u.kinder, zustand.von), uebersichtLeiste(u, zustand.von)]
     : [el("div", {klasse: "wochenansicht"}, wochenKarte(u.kinder, zustand.von), uebersichtLeiste(u, zustand.von), el("div", {klasse: "aktionen unten"}, auswahlLeiste(u.kinder)))]));
   auswahlAktualisieren();
   if (!app.detailtafel) heuteBeobachten();
@@ -159,6 +160,7 @@ export function statusUebernehmen(daten) {
   zustand.status = daten;
   abrufstandZeigen(daten.abruf);
   abschluesseZeigen(daten.abschluesse);
+  bestellungenUebernehmen(daten.bestellungen);
 }
 
 /* Die sichtbare Ansicht mit dem Dienst abgleichen, nachdem die App ihren Status geladen hat (ok: ob das gelang). Neu aufgebaut wird nur bei Abweichungen

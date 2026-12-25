@@ -84,7 +84,7 @@ export function kindUmschalten(kind, aktiv) {
 /* Zahl der Tage je Status in einer Woche (gewählte Kinder und Wochentage) als Text für die Wochenzeile. */
 export function wochenZaehlung(kinder, m) {
   const zahl = (status) => kinder.filter((k) => kindAktiv(k.id)).flatMap((k) => k.tage.filter((t) => t.datum >= m && t.datum <= isoPlus(m, 6) && tagSichtbar(t) && !wochentagAus(t.datum) && statusEff(k.id, t) === status)).length;
-  return [[zahl("nicht_bestellt"), "offen"], [zahl("bestellt"), "bestellt"], [zahl("unbekannt"), "unbekannt"], [zahl("nicht_bestellbar"), "noch nicht bestellbar"]].filter(([n]) => n).map(([n, t]) => `${n} ${t}`).join(" · ");
+  return [[zahl("nicht_bestellt"), "offen"], [zahl("bestellt"), "bestellt"], [zahl("wird_bestellt"), "wird bestellt"], [zahl("wird_abbestellt"), "wird abbestellt"], [zahl("unbekannt"), "unbekannt"], [zahl("nicht_bestellbar"), "noch nicht bestellbar"]].filter(([n]) => n).map(([n, t]) => `${n} ${t}`).join(" · ");
 }
 
 /* Planhinweis: Text der App zu einem Tag aus ihrem eigenen Plan (Feld „planhinweis“ des Tages, etwa „Abholung klären“). Er wird nur angezeigt und

@@ -63,7 +63,7 @@ const aufgebaut = () => homebase.sichtbar() && Boolean($("#essen-neu")) && ansic
 const PFADE = {
   "POST vorschau": "/api/essen/vorschau", "POST bestellen": "/api/essen/bestellen", "POST bestellen/beides": "/api/essen/beides",
   "POST bestellen/abbrechen": "/api/essen/abbrechen", "POST abschluesse/quittieren": "/api/essen/abschluesse/quittieren",
-  "GET abruf": "/api/quellen/mensamax/abruf", "POST abruf": "/api/quellen/mensamax/abrufen", "GET status": "/api/essen/status",
+  "GET abruf": "/api/quellen/mensamax/abruf", "POST abruf": "/api/quellen/mensamax/abrufen", "GET status": "/api/essen/status", "GET bestellungen": "/api/essen/bestellungen",
 };
 function pfadFuer(methode, pfad) {
   const fest = PFADE[`${methode} ${pfad}`];

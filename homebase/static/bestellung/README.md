@@ -69,6 +69,11 @@ auf ein Foto, das noch geöffnet wird; bei `null` war es nicht lesbar, dann nich
 `foto_pruefen` und liefert Fotos nur an Personen, die die Kinder sehen dürfen. Das Formular steht in einem Element mit der Klasse
 `bestellung`.
 
+**Laufende Aufträge** (`laufend.js`): Der Status enthält unter `bestellungen` das Ergebnis von `Bestellsteuerung.bestellungen()`, `GET bestellungen` liefert
+dasselbe ohne den übrigen Status. Solange etwas läuft, fragt die Oberfläche alle zwei Sekunden nach und zeigt die Leiste mit „Abbrechen“. Der Weg muss deshalb
+schnell antworten. In der Übersicht liefert die App an jedem Tag aus `laufende_tage()` zusätzlich `auftrag` („bestellen“ oder „abbestellen“) und lässt
+`status` auf „unbekannt“. Damit fertige Aufträge gemeldet werden, ruft der Server nach jedem Bestellen `abschluss_merken()` auf. Fehlen die Angaben, bleibt die Leiste leer.
+
 ## Bewegungen
 
 `bewegung.js` und `bestellung.css` enthalten kurze Bewegungen: Häkchen-Welle, rollende Zahlen, Fortschritt im Knopf, Menü aus dem Pfeil, gleitende
@@ -89,10 +94,10 @@ mit zwei Fingern, auf einer vergrößerten Seite und auf einer Tafel, die breite
 ## Pfade der API
 
 `GET uebersicht`, `POST vorschau`, `POST bestellen`, `POST bestellen/beides`, `POST bestellen/abbrechen`, `GET auftrag/<Kennung>`,
-`GET fortschritt/<Kennung>`, `GET abruf`, `POST abruf`, `POST abschluesse/quittieren`. Ein- und Ausgaben entsprechen dem Bestellkern
+`GET fortschritt/<Kennung>`, `GET bestellungen`, `GET abruf`, `POST abruf`, `POST abschluesse/quittieren`. Ein- und Ausgaben entsprechen dem Bestellkern
 (`steuerung.Bestellsteuerung`). Heißen die Pfade in einer App anders, übersetzt ihre `api`-Funktion.
 
-Aus dem Status liest die Oberfläche `jetzt`, `abrufbar_bis`, `max_essen`, `abruf` und `abschluesse`.
+Aus dem Status liest die Oberfläche `jetzt`, `abrufbar_bis`, `max_essen`, `abruf`, `abschluesse` und `bestellungen`.
 
 ## CSS-Variablen der App
 

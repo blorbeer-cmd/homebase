@@ -1023,6 +1023,7 @@ class Zustand(steuerung.Bestellsteuerung):
     def essen_uebersicht(self, von: date, wochen: int) -> dict:
         """Stand aller Kinder für die Essen-Ansicht (ansicht.essen_uebersicht). Liest nur gespeicherte Abrufe, nie bei MensaMax."""
         with self.speicher.eine_transaktion():  # ein Stand: erst die offenen Aufträge, dann Essensdaten, Plan und Konten
+            in_arbeit = self.laufende_tage()
             offen = self.laufende_paare()  # ein Auftrag, der danach endet, hat seine Daten schon gespeichert und wird mitgelesen
             daten = self.speicher.daten()
             kennzeichen = self.speicher.mensamax_kennzeichen()
@@ -1030,7 +1031,7 @@ class Zustand(steuerung.Bestellsteuerung):
             offen |= self._ohne_nachweis(daten)
             zeichen = self.kinderzeichen()
         konten = {k["id"]: buchen_modul.konto_stand(kennzeichen, [k["id"]]) for k in daten["kinder"]}
-        uebersicht = ansicht.essen_uebersicht(daten, von, wochen, self.jetzt(), self.einstellungen, offen, menues, konten)
+        uebersicht = ansicht.essen_uebersicht(daten, von, wochen, self.jetzt(), self.einstellungen, offen, menues, konten, in_arbeit)
         for kind in uebersicht["kinder"]:
             kind.update(zeichen.get(kind["id"], {"farbe": None, "foto": None}))
         return uebersicht
@@ -1041,11 +1042,11 @@ class Zustand(steuerung.Bestellsteuerung):
                 for kind, z in self.speicher.kinderzeichen().items()}
 
     def essen_status(self) -> dict:
-        """Kopfdaten der Essen-Ansicht: Uhrzeit des Servers, Grenzen, laufender Abruf, noch nicht gezeigte Ausgänge und Störungen."""
+        """Kopfdaten der Essen-Ansicht: Uhrzeit des Servers, Grenzen, laufender Abruf, laufende Aufträge, noch nicht gezeigte Ausgänge und Störungen."""
         jetzt = self.jetzt()
         letzter = ansicht.tag_montag(regeln.lokal(jetzt).date()) + timedelta(weeks=abruf_modul.MENSAMAX_MAX_WOCHEN_VORAUS)
         return {"jetzt": regeln.lokal(jetzt).isoformat(timespec="seconds"), "max_essen": MAX_ESSEN, "abrufbar_bis": letzter.isoformat(),
-                "abruf": self.essen_abrufstand(jetzt), "abschluesse": self.abschluesse(), "buchen": self.buchen,
+                "abruf": self.essen_abrufstand(jetzt), "abschluesse": self.abschluesse(), "bestellungen": self.bestellungen(), "buchen": self.buchen,
                 "seitencheck": self.speicher.seitencheck_laden(), "offene_buchungen": len(self.speicher.buchungen(nur_offen=True))}
 
     def essen_abrufstand(self, jetzt: datetime) -> dict:
@@ -1547,9 +1548,9 @@ class Anfrage(BaseHTTPRequestHandler):
         teile = urlsplit(self.path)
         if teile.path.startswith("/api/"):
             abfrage = parse_qs(teile.query)
-            # Der Fortschritt eines laufenden Auftrags liest nur das Aktionsprotokoll. Ohne Auffrischen wartet er nicht auf die
+            # Der Fortschritt laufender Aufträge liest nur das Aktionsprotokoll. Ohne Auffrischen wartet er nicht auf die
             # Schreibsperre, die der Kern während eines einzelnen Klicks hält (klick_sperre).
-            if not (teile.path == "/api/essen/auftrag" and abfrage.get("fortschritt") == ["1"]):
+            if not (teile.path == "/api/essen/bestellungen" or (teile.path == "/api/essen/auftrag" and abfrage.get("fortschritt") == ["1"])):
                 self.zustand.auffrischen()
             return self._api_get(teile.path, abfrage)
         return self._statisch(teile.path)
@@ -1886,7 +1887,7 @@ class Anfrage(BaseHTTPRequestHandler):
         # gespeichert und der Datenstand aktualisiert ist. Die Antwort geht erst hinaus, wenn der Auftrag nicht mehr als laufend gilt.
         betroffen = [(kind, tag) for kind, tag in paare if (kind, tag.isoformat()) in bestaetigt[0]]
         try:
-            with z.auftrag_laufend(anfrage_id, betroffen):
+            with z.auftrag_laufend(anfrage_id, betroffen, aktion):
                 status, inhalt = self._bestellen_ausfuehren(anfrage_id, aktion, bestaetigt, paare)
         except AuftragVerworfen:
             return self._fehler(HTTPStatus.CONFLICT, "Dieser Auftrag kam zu spät an und wurde bereits als nicht angekommen "
@@ -2758,6 +2759,10 @@ class Anfrage(BaseHTTPRequestHandler):
                     return self._fehler(HTTPStatus.CONFLICT, NUR_ECHT)
                 # Der Zugang geht mit: Die Seite merkt so einen Wechsel der Anmeldung in einem anderen Tab.
                 return self._json(HTTPStatus.OK, {**z.essen_status(), "rolle": rolle, "person": z.person(konto)})
+            if pfad == "/api/essen/bestellungen":  # laufende Aufträge mit Fortschritt, fertige ohne gezeigtes Ergebnis
+                if not z.echt or z.speicher is None:
+                    return self._fehler(HTTPStatus.CONFLICT, NUR_ECHT)
+                return self._json(HTTPStatus.OK, z.bestellungen())
             if pfad == "/api/essen/auftrag":
                 return self._auftrag_status(abfrage)
             if pfad == "/api/persoenliche-aenderungen":
@@ -2773,6 +2778,7 @@ class Anfrage(BaseHTTPRequestHandler):
                 tag = self._datum_param(abfrage)
                 # Erst die laufenden Aufträge, dann den Datenstand lesen: Ist ein Auftrag schon fertig, ist auch der
                 # Datenstand schon der neue.
+                in_arbeit = z.laufende_tage()
                 laufend = z.laufende_paare()
                 unklar = z.unklare_paare()
                 daten = z.daten
@@ -2783,7 +2789,7 @@ class Anfrage(BaseHTTPRequestHandler):
                 antwort["buchen"] = z.buchen
                 # Automatisch bestellen wirkt (Datenstand-Menü nennt es neben den Buchungen von Hand)
                 antwort["automatik"] = bool(z.echt and z.buchen and z.speicher is not None and z.automatik.ein)
-                return self._json(HTTPStatus.OK, ansicht.essen_in_bearbeitung(antwort, laufend, unklar))
+                return self._json(HTTPStatus.OK, ansicht.essen_in_bearbeitung(antwort, laufend, unklar, in_arbeit))
         except ValueError as fehler:
             return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler) or "Ungültige Anfrage.")
         return self._fehler(HTTPStatus.NOT_FOUND, "Nicht gefunden.")

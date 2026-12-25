@@ -4,7 +4,13 @@ import {bereichBis} from "./zeitraum.js";
 import {app, austauschbar, heuteIso, zustand} from "./zustand.js";
 
 /* Sichtbar und wählbar ist ein Tag ab heute, an einem gewählten Wochentag des Kindes oder schon bestellt (wie bisher). */
-export function tagSichtbar(t) { return t.datum >= heuteIso() && (t.gewaehlt || t.status === "bestellt"); }
+export function tagSichtbar(t) { return t.datum >= heuteIso() && (t.gewaehlt || belegt(t)); }
+
+/* Ein laufender Auftrag bestellt den Tag gerade oder bestellt ihn ab. Der Dienst liefert dafür den Status „unbekannt“ und das Feld „auftrag“; bestellt oder
+   abbestellt heißt der Tag erst, wenn MensaMax es bestätigt hat. Bis dahin lässt er sich nicht wählen. */
+export function inAuftrag(t) { return !!t && (t.status === "wird_bestellt" || t.status === "wird_abbestellt"); }
+/* Der Tag gehört auch ohne Betreuung in die Ansicht. */
+export function belegt(t) { return !!t && (t.status === "bestellt" || inAuftrag(t)); }
 
 /* Eine Zeile in der Tafel bekommt auch ein Tag, zu dem die App nur einen Planhinweis hat (z. B. gemeinsamer Schließtag). Wählbar wird er dadurch nicht. */
 export function tagInTafel(t) { return tagSichtbar(t) || (!!t.planhinweis && t.datum >= heuteIso()); }
@@ -43,7 +49,7 @@ export function preiseMerken(kinder) {
   zustand.preise = zustand.preise || {};
   for (const k of kinder) for (const t of k.tage) {
     const s = k.id + "|" + t.datum;
-    if (s in zustand.menueTag && !gewaehltesMenue(k.id, t)) {
+    if (s in zustand.menueTag && !inAuftrag(t) && !gewaehltesMenue(k.id, t)) {
       // Das gewählte Menü gibt es nicht mehr (anderer Abruf, Tag inzwischen bestellt): Wahl und Häkchen entfallen, und der Grund steht in der Woche –
       // sonst würde eine gesammelte Bestellung still das Standardmenü bestellen.
       zustand.menueVerfallen[s] = `${k.name}, ${datumKurz(t.datum)}: „${zustand.menueTag[s]}“ ist nicht mehr bestellbar (${["nicht_bestellt", "kein_angebot"].includes(t.status) ? "wird nicht mehr angeboten" : "der Tag hat sich geändert"}). Der Tag ist abgewählt.`;
@@ -69,6 +75,7 @@ export function wochentagChipAus(datum) { return zustand.wochentageAus.has(KUERZ
 export function uebersichtNormalisieren(u) {
   const grenze = zustand.status && zustand.status.abrufbar_bis;
   for (const k of u.kinder) for (const t of k.tage) {
+    if (t.status === "unbekannt" && t.auftrag) { t.status = t.auftrag === "abbestellen" ? "wird_abbestellt" : "wird_bestellt"; continue; }
     if (t.status === "unbekannt" && (t.portal_fehlt || (grenze && montagVon(t.datum) > grenze))) t.status = "nicht_bestellbar";
   }
   return u;

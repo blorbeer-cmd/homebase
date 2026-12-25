@@ -12,6 +12,7 @@ import json
 import os
 import re
 import struct
+import threading
 import unittest
 import urllib.request
 import zlib
@@ -204,13 +205,38 @@ class Uebersicht(EssenNeu):
         self.assertEqual((self.tag("anna", FREITAG)["status"], self.tag("ben", FREITAG)["status"]), ("unbekannt", "nicht_bestellt"))
         self.assertEqual(self.api("GET", "/api/essen/status")[1]["offene_buchungen"], 1)
 
+    def test_laufender_auftrag_mit_fortschritt_und_aktion_je_tag(self):
+        self.anbieter.bestellt = {("ben", FREITAG)}
+        self.stand_lesen(self.zustand.jetzt())
+        self.zustand.speicher.ausnahme_anlegen({"art": "essen_verzicht", "kind": "ben", "datum": FREITAG.isoformat()}, "verzicht-ben", self.zustand.jetzt())
+        self.zustand.daten_neu_laden()
+        with self.zustand.auftrag_laufend("anzeige-0001", [("anna", FREITAG)]), \
+                self.zustand.auftrag_laufend("anzeige-0002", [("ben", FREITAG)], "abbestellen"):
+            for keks in ("eltern", self.anmelden(test_api.FAMILIE)):
+                with self.subTest(keks=keks):
+                    status, stand = self.api("GET", "/api/essen/bestellungen", keks=keks)
+                    self.assertEqual((status, [(b["id"], b["aktion"], b["bearbeitet"], b["gesamt"]) for b in stand["laufend"]]),
+                                     (200, [("anzeige-0001", "bestellen", 0, 1), ("anzeige-0002", "abbestellen", 0, 1)]))
+                    self.assertEqual(self.api("GET", "/api/essen/status", keks=keks)[1]["bestellungen"], stand)
+            anna, ben = self.tag("anna", FREITAG), self.tag("ben", FREITAG)
+            self.assertEqual((anna["status"], anna["auftrag"]), ("unbekannt", "bestellen"))
+            self.assertEqual((ben["status"], ben["auftrag"], ben["gewaehlt"]), ("unbekannt", "abbestellen", False))
+            self.assertNotIn("Stand unbekannt", ben.get("planhinweis", ""))  # „Wird abbestellt“ steht schon da
+            tag = self.api("GET", f"/api/tag?datum={FREITAG}")[1]["tag"]
+            texte = {k["id"]: k["essen"]["text"] for k in tag["kinder"]}
+            self.assertEqual(texte, {"anna": "Wird bestellt – noch nicht bestätigt", "ben": "Wird abbestellt – noch nicht bestätigt"})
+            self.assertEqual({(h["kind"], h["text"]) for h in tag["hinweise"] if "essen" in h["text"].lower()},
+                             {("anna", "Essen wird bestellt"), ("ben", "Essen wird abbestellt")})
+        self.assertNotIn("auftrag", self.tag("anna", FREITAG))
+        self.assertEqual(self.api("GET", "/api/essen/bestellungen")[1], {"laufend": [], "fertig": []})
+
     def test_ungueltige_angaben(self):
         for abfrage in ("wochen=0", "wochen=13", "wochen=viele", "von=2026-13-01&wochen=1", "von=2099-12-31&wochen=12"):
             with self.subTest(abfrage=abfrage):
                 self.assertEqual(self.api("GET", f"/api/essen/uebersicht?{abfrage}")[0], 400)
 
     def test_ohne_anmeldung_nichts(self):
-        for pfad in ("/api/essen/uebersicht?wochen=1", "/api/essen/status"):
+        for pfad in ("/api/essen/uebersicht?wochen=1", "/api/essen/status", "/api/essen/bestellungen"):
             self.assertEqual(self.api("GET", pfad, keks=None)[0], 401)
         self.assertEqual(self.api("POST", "/api/essen/abschluesse/quittieren", {"anfrage_id": "x-0001"}, keks=None)[0], 401)
 
@@ -414,6 +440,43 @@ class OberflaecheEssenNeu(EssenNeu):
                 seite.keyboard.press("Escape")
                 self.auf_stand_warten(seite, "anna", tag, "Bestellt")
         self.assertEqual(len(self.anbieter.gesendet), 6)  # je Kind und Tag genau einmal
+
+    def test_bestellung_laeuft_nach_dem_schliessen_der_app_sichtbar_weiter(self):
+        # Rückmeldung des Nutzers vom 25.12.2026: Nach dem Schließen stand dort nur „Stand unbekannt“.
+        begonnen, weiter = threading.Event(), threading.Event()
+        self.addCleanup(weiter.set)
+
+        def klick(kind, tag):
+            begonnen.set()
+            weiter.wait(20)
+        self.anbieter.beim_klick = klick
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, f"#/organisieren/essen/{DONNERSTAG}")
+        for kind in ("anna", "ben"):
+            self.zelle(seite, kind, DONNERSTAG).click()
+        seite.locator("#aktion").click()
+        seite.locator("#fenster").get_by_role("button", name="2 Essen bestellen").click()
+        self.assertTrue(begonnen.wait(15))
+        seite.close()
+        neu = self.seite(HANDY)
+        ansicht_oeffnen(neu, f"#/organisieren/essen/{DONNERSTAG}")
+        leiste = neu.locator("#bestellung-laeuft")
+        leiste.get_by_text("von 2 bearbeitet").wait_for()
+        for kind in ("anna", "ben"):
+            self.auf_stand_warten(neu, kind, DONNERSTAG, "Wird bestellt")
+        self.assertEqual(neu.locator("#ergebnis-hinweis").count(), 0)
+        self.assertLessEqual(neu.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
+        leiste.get_by_role("button", name="Abbrechen").click()
+        leiste.get_by_role("button", name="Wird abgebrochen …").wait_for()
+        neu.wait_for_function("async () => (await (await fetch('/api/essen/bestellungen')).json()).laufend[0]?.abbruch")
+        weiter.set()
+        neu.locator("#ergebnis-hinweis").get_by_text("Eine Bestellung wurde abgebrochen.").wait_for()
+        leiste.wait_for(state="hidden")
+        self.auf_stand_warten(neu, "anna", DONNERSTAG, "Bestellt")
+        self.auf_stand_warten(neu, "ben", DONNERSTAG, "Nicht bestellt")
+        neu.locator("#ergebnis-hinweis").get_by_role("button", name="Ansehen").click()
+        neu.locator("#fenster").get_by_text("Danach wurde nichts mehr gesendet.").first.wait_for()
+        self.assertEqual(len(self.anbieter.gesendet), 1)
 
     def test_offene_app_laedt_sich_nach_einem_update_selbst_neu(self):
         # Rückmeldung des Nutzers vom 24.12.2026: Das alte Programm lief am Handy nach dem Update weiter.
