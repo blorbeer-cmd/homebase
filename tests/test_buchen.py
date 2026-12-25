@@ -707,10 +707,10 @@ class Wiederholung(BuchenBasis):
         self.assertEqual(len(self.anbieter.gesendet), 1)
 
     def test_bekannte_kennung_wird_genau_einmal_beantwortet_und_nie_mit_anderer_auswahl_ausgefuehrt(self):
-        # Auftrag ohne sendbare Tage (Tag ist ausgelassen): Ergebnis wird gespeichert, es gibt keine Protokollzeilen.
-        samstag = date(2026, 12, 5)
-        status, erste = self.senden(("anna", samstag), anfrage_id="auftrag-leer1")
-        self.assertEqual((status, erste["gebucht"], self.zeilen()), (201, [], []))
+        # Gespeichertes Ergebnis ohne Protokollzeilen (nichts gesendet), wie es Stände vor Kern 1.16.0 hinterlassen haben.
+        self.zustand.speicher.bestellanfrage_speichern("auftrag-leer1", {
+            "simulation": False, "aktion": "bestellen", "gebucht": [], "nicht_gebucht": [], "unklar": [], "summe_cent": 0,
+            "schon_bestellt": 0, "ohne_essen": 1, "ohne_preis": 0}, JETZT)
         # Dieselbe Kennung mit einer anderen, gültig bestätigten Auswahl: nur das gespeicherte Ergebnis, nichts wird gesendet.
         antworten = []
         original = server.Anfrage._json
@@ -732,9 +732,13 @@ class Wiederholung(BuchenBasis):
 
     def test_neue_kennung_fuer_bereits_bestellten_tag_sendet_nichts(self):
         self.senden(("anna", FREITAG))
-        status, e = self.senden(("anna", FREITAG), anfrage_id="auftrag-0002")
-        self.assertEqual(status, 201, e)
-        self.assertEqual((e["schon_bestellt"], e["gebucht"]), (1, []))
+        v = self.vorschau(("anna", FREITAG))
+        self.assertEqual((v["anzahl"], v["kinder"][0]["tage"][0]["text"]), (0, "schon bestellt"))
+        # Seit Kern 1.16.0 kommt eine Bestellung ohne bestätigten Tag nicht mehr in die Reihe.
+        for tage in ((("anna", FREITAG),), (("anna", date(2026, 12, 5)),)):  # schon bestellt; Samstag ohne Essen
+            status, e = self.senden(*tage, anfrage_id="auftrag-0002")
+            self.assertEqual(status, 400, e)
+            self.assertIn("kein bestätigter Tag", e["fehler"])
         self.assertEqual(len(self.anbieter.gesendet), 1)
 
     def test_offene_aktion_sperrt_denselben_tag_fuer_einen_zweiten_auftrag(self):
