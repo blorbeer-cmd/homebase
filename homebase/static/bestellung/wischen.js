@@ -1,6 +1,6 @@
 /* Den Zeitraum mit dem Finger blättern: nach links wischen zeigt den nächsten, nach rechts den vorherigen, wie die Pfeile um die Länge des Zeitraums.
-   Karussell: Der Nachbar-Zeitraum hängt neben dem gezeigten und kommt schon beim Ziehen mit herein. Weit genug oder schnell genug gezogen rastet er ein,
-   sonst federn beide zurück. Senkrechtes Scrollen und Vergrößern bleiben beim Browser (touch-action in bestellung.css), ebenso das Verschieben einer
+   Karussell: Die Zeiträume liegen wie Seiten auf einer Trommel. Der Nachbar dreht sich schon beim Ziehen mit herein. Weit genug oder schnell genug
+   gezogen rastet er ein, sonst dreht sich alles zurück. Senkrechtes Scrollen und Vergrößern bleiben beim Browser (touch-action in bestellung.css), ebenso das Verschieben einer
    vergrößerten Seite oder einer Tafel, die breiter als ihr Rahmen ist. Bei „Bewegung reduzieren“ verschiebt sich nichts, der neue Inhalt blendet nur kurz ein. */
 import {ruhig} from "./bewegung.js";
 import {$, datumKnapp, el, isoPlus} from "./grund.js";
@@ -12,10 +12,12 @@ import {app, zustand} from "./zustand.js";
 
 const RAND = 20;       // Pixel am Bildschirmrand: Dort beginnt die Zurück-Geste des Handys
 const BEGINN = 14;     // erst ab hier gilt es als Wischen
-const ABSTAND = 16;    // Pixel zwischen dem Zeitraum und seinem Nachbarn
+const ABSTAND = 12;    // Pixel zwischen dem Zeitraum und seinem Nachbarn
+const WINKEL = 58;     // Grad zwischen zwei Seiten der Trommel: größer dreht stärker
 
 let zug = null;        // laufende Geste: {id, x, y, zeit, dx, dy, zieht}
 let nummer = 0;        // nur die jüngste Geste blättert
+let gezeigt = 0;       // wie weit die Trommel gerade gedreht ist, in Seiten: 0 der gezeigte Zeitraum vorn, -1 der nächste, 1 der vorherige
 const nachbarn = new Map();  // Richtung (1 weiter, -1 zurück) → Element neben dem gezeigten Zeitraum
 
 /* Bewegt wird, was zum Zeitraum gehört: die Wochenliste, mit Detailtafel die Tafel. Immer neu gesucht, weil ein Abgleich sie jederzeit ersetzen kann. */
@@ -65,28 +67,46 @@ function nachbarZeigen(f, richtung) {
   Object.assign(nachbar.style, {left: f.offsetLeft + "px", top: f.offsetTop - wegZumListenanfang() + "px", width: f.offsetWidth + "px"});
   nachbarn.set(richtung, nachbar);
   f.after(nachbar);
+  // Beide drehen sich um dieselbe senkrechte Achse; der Blick geht auf die Mitte des Bildschirms, auch bei langen oder gescrollten Listen.
+  const mitte = innerHeight / 2 - f.parentNode.getBoundingClientRect().top - f.parentNode.clientTop;
+  for (const teil of [f, nachbar]) teil.style.transformOrigin = `50% ${mitte - teil.offsetTop}px`;
   fuellen(nachbar, isoPlus(zustand.von, richtung * 7 * zustand.spanne));
 }
 function aufraeumen() {
   for (const nachbar of nachbarn.values()) nachbar.remove();
   nachbarn.clear();
+  gezeigt = 0;
   const f = flaeche();
-  if (f) f.style.translate = "";
+  if (f) Object.assign(f.style, {transform: "", transformOrigin: "", opacity: ""});
 }
 function schrittweite(f) { return f.offsetWidth + ABSTAND; }
+
+/* Lage auf der Trommel: 0 vorn, 1 und -1 eine Seite weiter (dort ist sie nicht mehr zu sehen). Immer dieselben Schritte, damit der Browser dazwischen dreht. Die
+   Kante zwischen zwei Seiten steht am weitesten vor: Um so viel rückt die Trommel nach hinten, sonst ragte sie über die Zeilen darüber. */
+function lage(anteil, f) {
+  const radius = schrittweite(f) / 2 / Math.tan(WINKEL * Math.PI / 360), weg = Math.min(1, Math.abs(anteil));
+  const vorstand = radius / Math.cos(WINKEL * Math.PI / 360) * Math.cos((0.5 - Math.min(weg, 1 - weg)) * WINKEL * Math.PI / 180) - radius;
+  return {
+    transform: `perspective(${Math.round(2.6 * f.offsetWidth)}px) translateZ(${-radius - vorstand}px) rotateY(${Math.sign(anteil) * weg * WINKEL}deg) translateZ(${radius}px)`,
+    opacity: weg === 1 ? 0 : 1 - 0.45 * weg,
+  };
+}
 
 /* Der gezeigte Zeitraum und seine Nachbarn bewegen sich immer gemeinsam. */
 function verschieben(dx) {
   const f = flaeche();
   if (!f || ruhig()) return;
   if (dx) nachbarZeigen(f, dx < 0 ? 1 : -1);
-  f.style.translate = `${dx}px 0`;
-  for (const [richtung, nachbar] of nachbarn) nachbar.style.translate = `${dx + richtung * schrittweite(f)}px 0`;
+  gezeigt = Math.max(-1, Math.min(1, dx / schrittweite(f)));
+  Object.assign(f.style, lage(gezeigt, f));
+  for (const [richtung, nachbar] of nachbarn) Object.assign(nachbar.style, lage(gezeigt + richtung, f));
 }
 function gleitenNach(dx, angaben) {
-  const f = flaeche(), teile = [f, ...nachbarn.values()], vorher = teile.map((teil) => teil.style.translate || "0 0");
+  const f = flaeche(), von = gezeigt;
   verschieben(dx);
-  return Promise.allSettled(teile.map((teil, i) => teil.animate([{translate: vorher[i]}, {translate: teil.style.translate}], angaben).finished));
+  // Auf halbem Weg steht die Kante vorn: Dort bekommt die Bewegung einen eigenen Schritt.
+  const halb = Math.sign(von + gezeigt) / 2, offset = (halb - von) / (gezeigt - von), schritte = [{anteil: von}, ...(offset > 0 && offset < 1 ? [{anteil: halb, offset}] : []), {anteil: gezeigt}];
+  return Promise.allSettled([[0, f], ...nachbarn].map(([richtung, teil]) => teil.animate(schritte.map(({anteil, ...rest}) => ({...lage(anteil + richtung, f), ...rest})), angaben).finished));
 }
 
 async function zurueckfedern() {
@@ -99,7 +119,7 @@ async function zurueckfedern() {
 async function blaettern(richtung) {
   const nr = ++nummer, {von, spanne, eigen} = zustand, alt = flaeche();
   if (!ruhig()) {
-    await gleitenNach(-richtung * schrittweite(alt), {duration: 220, easing: "cubic-bezier(0.2, 0.7, 0.3, 1)"});
+    await gleitenNach(-richtung * schrittweite(alt), {duration: 320, easing: "cubic-bezier(0.2, 0.7, 0.3, 1)"});
     if (nr !== nummer) return;  // eine neuere Geste führt den Inhalt
     // Inzwischen anders geblättert, ein Fenster geöffnet oder die Ansicht verlassen: Die Geste verfällt.
     if (!frei() || zustand.von !== von || zustand.spanne !== spanne || zustand.eigen !== eigen) { aufraeumen(); return; }

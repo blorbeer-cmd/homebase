@@ -310,6 +310,11 @@ class OberflaecheA6(unittest.TestCase):
             cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
         return cdp
 
+    def gezogen(self, seite, flaeche, dx, beschreibung):
+        """Wartet, bis die Fläche im selben Anteil gedreht ist, wie der Finger über die Breite gezogen hat (karussell in app.js)."""
+        self.warte_bis(seite, lambda: flaeche.evaluate("""(f, dx) => { const w = /rotateY\\((-?[\\d.]+)deg/.exec(f.style.transform);
+            return Boolean(w) && Math.abs(w[1] / 58 * (f.offsetWidth + 12) - dx) < 0.5; }""", dx), beschreibung)
+
     def uebergaenge_aufzeichnen(self, seite):
         """Zeichnet ab jetzt jede Animation im Browser auf (Element, Schlüsselbilder bzw. CSS-Name): auch eine bereits beendete bleibt
         prüfbar (Codex-Review PR #26)."""
@@ -333,13 +338,12 @@ class OberflaecheA6(unittest.TestCase):
         anfang = datum.inner_text()
         # Während der Geste folgt der Inhalt dem Finger.
         cdp = self.wischgeste(seite, flaeche, -60, loslassen=False)
-        self.warte_bis(seite, lambda: flaeche.evaluate("e => parseFloat(e.style.translate) || 0") == -60, "Inhalt folgt dem Finger")
+        self.gezogen(seite, flaeche, -60, "Inhalt folgt dem Finger")
         cdp.send("Input.dispatchTouchEvent", {"type": "touchCancel", "touchPoints": []})
-        self.warte_bis(seite, lambda: flaeche.evaluate("e => e.style.translate") == "", "Zurückfedern nach Abbruch")
+        self.warte_bis(seite, lambda: flaeche.evaluate("e => e.style.transform") == "", "Zurückfedern nach Abbruch")
         # Zu kurz: federt zurück, der Tag bleibt.
         self.wischgeste(seite, flaeche, -28)
-        self.assertEqual(flaeche.evaluate("e => e.style.translate"), "")
-        seite.wait_for_timeout(300)
+        self.warte_bis(seite, lambda: flaeche.evaluate("e => e.style.transform") == "", "zurückgefedert")
         self.assertEqual(datum.inner_text(), anfang)
         # Weit genug: der nächste Tag gleitet herein und das Datum oben leuchtet kurz auf.
         uebergaenge = self.uebergaenge_aufzeichnen(seite)
@@ -355,11 +359,11 @@ class OberflaecheA6(unittest.TestCase):
         self.warte_bis(seite, lambda: "31. Dez" in datum.inner_text(), "letzter erlaubter Tag")
         flaeche = seite.locator(".handy-wischflaeche")
         cdp = self.wischgeste(seite, flaeche, -200, loslassen=False)
-        self.warte_bis(seite, lambda: flaeche.evaluate("e => parseFloat(e.style.translate) || 0") == -40, "gebremst am Ende des Zeitraums")
+        self.gezogen(seite, flaeche, -40, "gebremst am Ende des Zeitraums")
         cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
         seite.wait_for_timeout(300)
         self.assertEqual(seite.evaluate("location.hash"), "#/tag/2035-12-31")
-        self.assertEqual(flaeche.evaluate("e => e.style.translate"), "")
+        self.assertEqual(flaeche.evaluate("e => e.style.transform"), "")
         self.pruefe_ohne_ueberlauf(seite, "nach dem Wischen")
 
     def test_wischen_geht_auch_unter_wenig_inhalt_bis_zur_unteren_leiste(self):
@@ -396,7 +400,7 @@ class OberflaecheA6(unittest.TestCase):
         uebergaenge = self.uebergaenge_aufzeichnen(seite)
         cdp = self.wischgeste(seite, flaeche, -150, loslassen=False)
         seite.wait_for_timeout(100)
-        self.assertEqual(flaeche.evaluate("e => e.style.translate"), "")
+        self.assertEqual(flaeche.evaluate("e => e.style.transform"), "")
         cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
         self.warte_bis(seite, lambda: datum.inner_text() != anfang, "nächster Tag nach Wischen")
         # Nur eine kurze Überblendung, keine Verschiebung.
@@ -410,11 +414,11 @@ class OberflaecheA6(unittest.TestCase):
         alle = uebergaenge()
         bilder = lambda klasse: [u["bilder"] for u in alle if klasse in u["klasse"] and "bilder" in u]  # noqa: E731
         if verschoben:
-            self.assertTrue(any("0px" in b.split("},")[-1] for b in bilder("wisch-nachbar")), f"Nachbar rastet nicht ein: {alle}")
-            self.assertFalse([b for b in bilder("handy-wischflaeche") if "opacity" in b], f"zweite Bewegung nach dem Einrasten: {alle}")
+            self.assertTrue(any("rotateY(0deg)" in b.split("},")[-1] for b in bilder("wisch-nachbar")), f"Nachbar rastet nicht ein: {alle}")
+            self.assertFalse([b for b in bilder("handy-wischflaeche") if "rotateY" not in b], f"zweite Bewegung nach dem Einrasten: {alle}")
         else:
             self.assertTrue([b for b in bilder("handy-wischflaeche") if '"opacity":1' in b.replace(" ", "")], f"keine Überblendung: {alle}")
-            self.assertFalse([u for u in alle if "translate" in u.get("bilder", "")], alle)
+            self.assertFalse([u for u in alle if "translate" in u.get("bilder", "") or "rotate" in u.get("bilder", "")], alle)
             self.assertFalse(bilder("wisch-nachbar"))
 
     def test_nachbar_kommt_beim_ziehen_mit_herein(self):
@@ -425,12 +429,15 @@ class OberflaecheA6(unittest.TestCase):
             with self.subTest(ziel=ziel):
                 ansicht_oeffnen(seite, ziel)
                 flaeche = seite.locator(".handy-wischflaeche")
+                vorher = flaeche.bounding_box()
+                ruhend = (round(vorher["x"]), round(vorher["width"]))
                 cdp = self.wischgeste(seite, flaeche, -120, loslassen=False)
                 nachbar.locator(erwartet).first.wait_for()
-                self.warte_bis(seite, lambda: flaeche.evaluate("e => e.style.translate") == "-120px", "Finger angekommen")
+                self.gezogen(seite, flaeche, -120, "Finger angekommen")
                 a, b = flaeche.bounding_box(), nachbar.bounding_box()
-                self.assertAlmostEqual(b["x"] - a["x"], a["width"] + 16, delta=1)
-                self.assertAlmostEqual(b["y"], a["y"], delta=1)
+                self.assertTrue(0 <= b["x"] - a["x"] - a["width"] <= 16, (a, b))  # Kante an Kante auf der Trommel
+                self.assertEqual(nachbar.evaluate("n => n.offsetTop"), flaeche.evaluate("f => f.offsetTop"))
+                self.assertGreaterEqual(min(a["y"], b["y"]), vorher["y"] - 1, "ragt beim Drehen über den Kopf")
                 self.assertEqual(nachbar.evaluate("n => [n.inert, n.ariaHidden, n.querySelectorAll('[id], [data-fokus], [data-datum]').length]"),
                                  [True, "true", 0])
                 self.assertLessEqual(seite.evaluate("document.documentElement.scrollWidth - innerWidth"), 0, f"beim Ziehen {ziel}")
@@ -439,12 +446,12 @@ class OberflaecheA6(unittest.TestCase):
                 self.warte_bis(seite, lambda: seite.evaluate("location.hash") != ziel and nachbar.count() == 0, "neue Ansicht steht")
                 self.assertEqual(seite.locator(f".handy-wischflaeche {erwartet}").first.inner_text(), bild)
                 neu = seite.locator(".handy-wischflaeche").bounding_box()
-                self.assertAlmostEqual(neu["x"], a["x"] + 120, delta=1)
+                self.assertEqual((round(neu["x"]), round(neu["width"])), ruhend)
         # Der Monatskalender: Nachbarmonat daneben, danach genau ein Raster an seinem Platz.
         seite.locator(".handy-datumwahl").click()
         raster = seite.locator("#handy-monat .handy-monatstage").first
         cdp = self.wischgeste(seite, raster, -120, loslassen=False)
-        self.warte_bis(seite, lambda: raster.evaluate("e => e.style.translate") == "-120px", "Finger angekommen")
+        self.gezogen(seite, raster, -120, "Finger angekommen")
         self.assertGreaterEqual(nachbar.locator(".handy-datum").count(), 28)
         self.assertLessEqual(seite.evaluate("document.documentElement.scrollWidth - innerWidth"), 0, "beim Ziehen im Monat")
         bild, titel = nachbar.inner_text(), seite.locator("#handy-monat-titel").inner_text()
@@ -452,7 +459,7 @@ class OberflaecheA6(unittest.TestCase):
         self.warte_bis(seite, lambda: nachbar.count() == 0, "Monat eingerastet")
         self.assertNotEqual(seite.locator("#handy-monat-titel").inner_text(), titel)
         self.assertEqual(raster.inner_text(), bild)
-        self.assertEqual(raster.evaluate("e => e.style.translate"), "")
+        self.assertEqual(raster.evaluate("e => e.style.transform"), "")
 
     def test_nachbar_zeigt_nie_einen_ueberholten_oder_unbelegten_stand(self):
         seite = self.persoenliche_handyseite(breite=360)
@@ -505,10 +512,10 @@ class OberflaecheA6(unittest.TestCase):
         flaeche = seite.locator(".handy-wischflaeche")
         cdp = self.wischgeste(seite, flaeche, -28)
         cdp = self.wischgeste(seite, flaeche, 60, loslassen=False)
-        self.warte_bis(seite, lambda: flaeche.evaluate("e => parseFloat(getComputedStyle(e).translate) || 0") == 60,
-                       "neue Geste folgt dem Finger trotz Zurückfedern")
+        self.gezogen(seite, flaeche, 60, "neue Geste folgt dem Finger trotz Zurückfedern")
+        self.assertEqual(flaeche.evaluate("e => e.getAnimations().length"), 0)
         cdp.send("Input.dispatchTouchEvent", {"type": "touchCancel", "touchPoints": []})
-        self.warte_bis(seite, lambda: flaeche.evaluate("e => e.style.translate") == "", "zurück nach Abbruch")
+        self.warte_bis(seite, lambda: flaeche.evaluate("e => e.style.transform") == "", "zurück nach Abbruch")
         anfang = datum.inner_text()
         abrufe = []
         def verzoegert(route):
@@ -2662,7 +2669,7 @@ class OberflaecheA6(unittest.TestCase):
         self.wischgeste(seite, flaeche, 150)
         seite.get_by_role("heading", name="Montag", exact=True).wait_for()
         cdp = self.wischgeste(seite, flaeche, 200, loslassen=False)  # vor Montag gibt es nichts: gebremst, federt zurück
-        self.warte_bis(seite, lambda: flaeche.evaluate("e => parseFloat(e.style.translate) || 0") == 40, "gebremst am Wochenanfang")
+        self.warte_bis(seite, lambda: flaeche.evaluate("e => parseFloat(e.style.transform) || 0") == 40, "gebremst am Wochenanfang")
         cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
         seite.wait_for_timeout(300)
         self.assertEqual(seite.locator(".rhythmus-tagtitel").inner_text(), "Montag")

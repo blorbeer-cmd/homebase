@@ -229,7 +229,8 @@ Zeitraum durch Wischen blättern (Wunsch des Nutzers vom 24.12.2026). Nur Oberfl
 
 Karussell beim Wischen (Entscheidung des Nutzers vom 25.12.2026). Nur Oberfläche; die Python-Module sind unverändert.
 
-- Der nächste oder vorherige Zeitraum hängt neben dem gezeigten und kommt schon beim Ziehen mit herein. Losgelassen rastet er ein oder beide federn zurück.
+- Die Zeiträume liegen wie Seiten auf einer Trommel: Der nächste oder vorherige dreht sich schon beim Ziehen mit herein. Losgelassen rastet er ein oder alles dreht
+  sich zurück.
   Bisher glitt erst der alte Inhalt hinaus und dann der neue herein.
 - Meist liegt der Nachbar im schon geladenen Fenster von zwölf Wochen. Sonst wird er beim Ziehen gelesen; bis zur Antwort steht dort „wird geladen“, nie ein
   Status ohne gültigen Stand. Er ist nur ein Bild: Bedienbar ist der Zeitraum, sobald er wie bei den Pfeilen geladen ist.

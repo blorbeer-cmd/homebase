@@ -2060,9 +2060,10 @@ const handyDatumFormat = new Intl.DateTimeFormat("de-DE", {
 const handyMonatFormat = new Intl.DateTimeFormat("de-DE", { month: "long", year: "numeric", timeZone: "UTC" });
 const datumUTC = (iso) => new Date(`${iso}T00:00:00Z`);
 const tagPfad = (datum, heute) => datum === heute ? "#/heute" : `#/tag/${datum}`;
-// Karussell beim Wischen (Entscheidung des Nutzers vom 25.12.2026): Der Nachbar (Tag, Woche, Monat) hängt neben dem Gezeigten und kommt schon
-// beim Ziehen mit herein. Er ist nur ein Bild: nicht bedienbar, nicht vorgelesen und ohne Kennungen.
-const NACHBAR_ABSTAND = 16;
+// Karussell beim Wischen (Entscheidung des Nutzers vom 25.12.2026): Tage, Wochen und Monate liegen wie Seiten auf einer Trommel, der Nachbar
+// dreht sich schon beim Ziehen mit herein. Er ist nur ein Bild: nicht bedienbar, nicht vorgelesen und ohne Kennungen. Maße wie in bestellung/wischen.js.
+const NACHBAR_ABSTAND = 12;
+const NACHBAR_WINKEL = 58;  // Grad zwischen zwei Seiten der Trommel: größer dreht stärker
 const NACHBAR_KENNUNGEN = ["id", "for", "name", "aria-controls", "aria-describedby", "aria-labelledby", "data-fokus", "data-datum", "data-merker"];
 function alsBild(element) {
   for (const teil of [element, ...element.querySelectorAll("*")]) for (const name of NACHBAR_KENNUNGEN) teil.removeAttribute(name);
@@ -2071,6 +2072,7 @@ function alsBild(element) {
 // bauen(richtung) liefert den Inhalt des Nachbarn; oben() die Verschiebung nach unten, wenn die neue Ansicht wieder ganz oben beginnt.
 function karussell(flaeche, bauen, oben = () => 0) {
   const nachbarn = new Map();  // Richtung (1 weiter, -1 zurück) → Element
+  let gezeigt = 0;  // wie weit die Trommel gedreht ist, in Seiten: 0 das Gezeigte vorn, -1 der nächste, 1 der vorherige
   const teile = () => [flaeche, ...nachbarn.values()];
   const weite = () => flaeche.offsetWidth + NACHBAR_ABSTAND;
   function zeigen(richtung) {
@@ -2079,23 +2081,42 @@ function karussell(flaeche, bauen, oben = () => 0) {
     nachbarn.set(richtung, nachbar);
     flaeche.after(nachbar);  // erst einhängen, dann messen: Der Nachbar macht den gemeinsamen Rahmen zum Bezugspunkt (app.css)
     Object.assign(nachbar.style, { left: `${flaeche.offsetLeft}px`, top: `${flaeche.offsetTop + oben()}px`, width: `${flaeche.offsetWidth}px` });
+    // Beide drehen sich um dieselbe senkrechte Achse; der Blick geht auf die Mitte des Bildschirms, auch bei langen oder gescrollten Tagen.
+    const rahmen = flaeche.offsetParent, mitte = window.innerHeight / 2 - rahmen.getBoundingClientRect().top - rahmen.clientTop;
+    for (const teil of [flaeche, nachbar]) teil.style.transformOrigin = `50% ${mitte - teil.offsetTop}px`;
+  }
+  // Lage auf der Trommel: 0 vorn, 1 und -1 eine Seite weiter (dort ist sie nicht mehr zu sehen). Immer dieselben Schritte, damit der Browser
+  // dazwischen dreht. Die Kante zwischen zwei Seiten steht am weitesten vor: Um so viel rückt die Trommel nach hinten, sonst ragte sie über den Kopf.
+  function lage(anteil) {
+    const radius = weite() / 2 / Math.tan(NACHBAR_WINKEL * Math.PI / 360), weg = Math.min(1, Math.abs(anteil));
+    const vorstand = radius / Math.cos(NACHBAR_WINKEL * Math.PI / 360) * Math.cos((0.5 - Math.min(weg, 1 - weg)) * NACHBAR_WINKEL * Math.PI / 180) - radius;
+    return {
+      transform: `perspective(${Math.round(2.6 * flaeche.offsetWidth)}px) translateZ(${-radius - vorstand}px) rotateY(${Math.sign(anteil) * weg * NACHBAR_WINKEL}deg) translateZ(${radius}px)`,
+      opacity: weg === 1 ? 0 : 1 - 0.45 * weg,
+    };
   }
   function folgen(dx) {
-    flaeche.style.translate = dx ? `${dx}px 0` : "";
-    for (const [richtung, nachbar] of nachbarn) nachbar.style.translate = `${dx + richtung * weite()}px 0`;
+    gezeigt = Math.max(-1, Math.min(1, dx / weite()));
+    Object.assign(flaeche.style, lage(gezeigt));
+    for (const [richtung, nachbar] of nachbarn) Object.assign(nachbar.style, lage(gezeigt + richtung));
   }
   return {
     weite, folgen, zeigen,
     anhalten() { for (const teil of teile()) for (const lauf of teil.getAnimations()) lauf.cancel(); },
     gleiten(dx, angaben) {
-      const alle = teile(), vorher = alle.map((teil) => teil.style.translate || "0 0");
+      const von = gezeigt;
       folgen(dx);
-      return Promise.allSettled(alle.map((teil, i) => teil.animate([{ translate: vorher[i] }, { translate: teil.style.translate || "0 0" }], angaben).finished));
+      // Auf halbem Weg steht die Kante vorn: Dort bekommt die Bewegung einen eigenen Schritt.
+      const halb = Math.sign(von + gezeigt) / 2, offset = (halb - von) / (gezeigt - von);
+      const schritte = [{ anteil: von }, ...(offset > 0 && offset < 1 ? [{ anteil: halb, offset }] : []), { anteil: gezeigt }];
+      return Promise.allSettled([[0, flaeche], ...nachbarn].map(([richtung, teil]) =>
+        teil.animate(schritte.map(({ anteil, ...rest }) => ({ ...lage(anteil + richtung), ...rest })), angaben).finished));
     },
     weg() {
       for (const nachbar of nachbarn.values()) nachbar.remove();
       nachbarn.clear();
-      flaeche.style.translate = "";
+      gezeigt = 0;
+      Object.assign(flaeche.style, { transform: "", transformOrigin: "", opacity: "" });
     },
   };
 }
@@ -2190,8 +2211,8 @@ function handyWischen(flaeche, weiter, { nurHandy = false, moeglich = () => true
     flaeche.style.opacity = dx ? String(1 - Math.min(Math.abs(dx) / breite(), 1) * 0.35) : "";
   };
   const zurueckfedern = () => {
-    const vorher = flaeche.style.translate;
-    if (!gezogen || !vorher) { setzen(0); gezogen = false; return; }
+    const vorher = reihe ? flaeche.style.transform : flaeche.style.translate;
+    if (!gezogen || !vorher) { if (!reihe) setzen(0); gezogen = false; return; }
     if (reihe) {
       gezogen = false;
       const geste = wischNummer;
@@ -2248,7 +2269,7 @@ function handyWischen(flaeche, weiter, { nurHandy = false, moeglich = () => true
     const vorher = flaeche.style.translate, opacity = flaeche.style.opacity;
     if (reihe && !wenigBewegung.matches) {
       reihe.zeigen(richtung);
-      reihe.gleiten(-richtung * reihe.weite(), { duration: 220, easing: "cubic-bezier(0.2, 0.7, 0.3, 1)" }).then(() => {
+      reihe.gleiten(-richtung * reihe.weite(), { duration: 320, easing: "cubic-bezier(0.2, 0.7, 0.3, 1)" }).then(() => {
         if (geste !== wischNummer) return;  // eine neuere Geste führt den Inhalt
         if (!gueltig()) { reihe.weg(); return; }
         weiter(richtung);
