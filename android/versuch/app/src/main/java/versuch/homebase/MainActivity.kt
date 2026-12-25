@@ -175,8 +175,10 @@ class MainActivity : Activity() {
     }
 
     private fun ausserhalb() {
+        if (zugangLesen(ablage.stand) == null) return melden("Nicht angemeldet.")
+        abrufen() // nur ein gültiger Zugang belegt etwas: erneuert ihn bei Bedarf und bricht sonst hier ab
         val stand = ablage.stand
-        val zugang = zugangLesen(stand) ?: return melden("Nicht angemeldet.")
+        val zugang = zugangLesen(stand) ?: return
         for (pfad in listOf("/api/tag", "/api/sitzung", "/")) {
             melden("$pfad mit dem Zugang der App: ${anmeldung.ausserhalb(stand.getString("host"), pfad, zugang)}")
         }
@@ -185,6 +187,8 @@ class MainActivity : Activity() {
     private fun fremdeRueckleitung() {
         val host = host() ?: return melden("Bitte zuerst die Testadresse eingeben, ohne Pfad.")
         val ziel = anmeldung.entdecken(host)
+        anmeldung.registrieren(ziel) // Gegenprobe: Mit der eigenen Rückleitung klappt es, sonst sagt eine Ablehnung nichts aus
+        melden("Eigene Rückleitung wird angenommen: ja")
         for (fremd in listOf("https://example.org/fremd", "homebase-fremd://anmeldung", "http://127.0.0.1:8765/fremd", "http://localhost:8765/fremd")) {
             try {
                 anmeldung.registrieren(ziel, fremd)
