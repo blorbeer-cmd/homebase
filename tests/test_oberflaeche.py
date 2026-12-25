@@ -313,7 +313,7 @@ class OberflaecheA6(unittest.TestCase):
     def gezogen(self, seite, flaeche, dx, beschreibung):
         """Wartet, bis die Fläche im selben Anteil gedreht ist, wie der Finger über die Breite gezogen hat (karussell in app.js)."""
         self.warte_bis(seite, lambda: flaeche.evaluate("""(f, dx) => { const w = /rotateY\\((-?[\\d.]+)deg/.exec(f.style.transform);
-            return Boolean(w) && Math.abs(w[1] / 58 * (f.offsetWidth + 12) - dx) < 0.5; }""", dx), beschreibung)
+            return Boolean(w) && Math.abs(w[1] / 90 * (f.offsetWidth + 12) - dx) < 0.5; }""", dx), beschreibung)
 
     def uebergaenge_aufzeichnen(self, seite):
         """Zeichnet ab jetzt jede Animation im Browser auf (Element, Schlüsselbilder bzw. CSS-Name): auch eine bereits beendete bleibt
@@ -435,7 +435,7 @@ class OberflaecheA6(unittest.TestCase):
                 nachbar.locator(erwartet).first.wait_for()
                 self.gezogen(seite, flaeche, -120, "Finger angekommen")
                 a, b = flaeche.bounding_box(), nachbar.bounding_box()
-                self.assertTrue(0 <= b["x"] - a["x"] - a["width"] <= 16, (a, b))  # Kante an Kante auf der Trommel
+                self.assertTrue(0 <= b["x"] - a["x"] - a["width"] <= 16, (a, b))  # Kante an Kante auf dem Würfel
                 self.assertEqual(nachbar.evaluate("n => n.offsetTop"), flaeche.evaluate("f => f.offsetTop"))
                 self.assertGreaterEqual(min(a["y"], b["y"]), vorher["y"] - 1, "ragt beim Drehen über den Kopf")
                 self.assertEqual(nachbar.evaluate("n => [n.inert, n.ariaHidden, n.querySelectorAll('[id], [data-fokus], [data-datum]').length]"),

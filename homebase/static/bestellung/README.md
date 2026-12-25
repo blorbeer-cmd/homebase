@@ -81,7 +81,7 @@ Zeitraum-Markierung und am Handy Fenster als Blatt von unten, das sich am Kopf w
 - „Bewegung reduzieren“ lässt nur kurzes Überblenden übrig. Kein Vibrieren, keine Bibliothek.
 
 Mit dem Finger lässt sich der Zeitraum blättern (`wischen.js`): nach links wischen weiter, nach rechts zurück, in derselben Schrittweite wie die Pfeile. Der
-Nachbar-Zeitraum liegt wie auf einer Trommel daneben und dreht sich beim Ziehen mit herein (`WINKEL`, Grad zwischen zwei Seiten). Er rastet ein (0,32 s), danach lädt die Oberfläche den neuen Zeitraum
+Nachbar-Zeitraum liegt wie die nächste Seite eines Würfels daneben und dreht sich beim Ziehen mit herein (`WINKEL`, `SICHT`). Er rastet ein (0,32 s), danach lädt die Oberfläche den neuen Zeitraum
 wie bei den Pfeilen. Bis dahin ist der Nachbar nur ein Bild (`inert`, ohne Kennungen) aus dem geladenen Fenster oder aus einem eigenen `GET uebersicht`; ohne
 gültigen Stand steht dort „wird geladen“. Die App schneidet am Rand ab, was hinausgleitet: Ihr Hauptbereich braucht `overflow-x: clip` (kein Scrollcontainer, sonst haftet die Zeile mit dem Zeitraum nicht mehr). Nicht geblättert wird
 mit zwei Fingern, auf einer vergrößerten Seite und auf einer Tafel, die breiter als ihr Rahmen ist: Dort verschiebt der Finger wie gewohnt den Ausschnitt.

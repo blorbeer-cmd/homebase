@@ -1,5 +1,5 @@
 /* Den Zeitraum mit dem Finger blättern: nach links wischen zeigt den nächsten, nach rechts den vorherigen, wie die Pfeile um die Länge des Zeitraums.
-   Karussell: Die Zeiträume liegen wie Seiten auf einer Trommel. Der Nachbar dreht sich schon beim Ziehen mit herein. Weit genug oder schnell genug
+   Karussell: Die Zeiträume liegen wie die Seiten eines Würfels. Der Nachbar dreht sich schon beim Ziehen mit herein. Weit genug oder schnell genug
    gezogen rastet er ein, sonst dreht sich alles zurück. Senkrechtes Scrollen und Vergrößern bleiben beim Browser (touch-action in bestellung.css), ebenso das Verschieben einer
    vergrößerten Seite oder einer Tafel, die breiter als ihr Rahmen ist. Bei „Bewegung reduzieren“ verschiebt sich nichts, der neue Inhalt blendet nur kurz ein. */
 import {ruhig} from "./bewegung.js";
@@ -13,11 +13,13 @@ import {app, zustand} from "./zustand.js";
 const RAND = 20;       // Pixel am Bildschirmrand: Dort beginnt die Zurück-Geste des Handys
 const BEGINN = 14;     // erst ab hier gilt es als Wischen
 const ABSTAND = 12;    // Pixel zwischen dem Zeitraum und seinem Nachbarn
-const WINKEL = 58;     // Grad zwischen zwei Seiten der Trommel: größer dreht stärker
+const WINKEL = 90;     // Grad zwischen zwei Seiten: 90 ist ein Würfel
+const SICHT = 1.1;     // Abstand des Blicks in Breiten: kleiner wirkt räumlicher
 
 let zug = null;        // laufende Geste: {id, x, y, zeit, dx, dy, zieht}
 let nummer = 0;        // nur die jüngste Geste blättert
-let gezeigt = 0;       // wie weit die Trommel gerade gedreht ist, in Seiten: 0 der gezeigte Zeitraum vorn, -1 der nächste, 1 der vorherige
+let gezeigt = 0;       // wie weit der Würfel gerade gedreht ist, in Seiten: 0 der gezeigte Zeitraum vorn, -1 der nächste, 1 der vorherige
+let mitte = 0;         // Höhe des Blicks im gemeinsamen Rahmen, solange ein Nachbar hängt
 const nachbarn = new Map();  // Richtung (1 weiter, -1 zurück) → Element neben dem gezeigten Zeitraum
 
 /* Bewegt wird, was zum Zeitraum gehört: die Wochenliste, mit Detailtafel die Tafel. Immer neu gesucht, weil ein Abgleich sie jederzeit ersetzen kann. */
@@ -67,8 +69,11 @@ function nachbarZeigen(f, richtung) {
   Object.assign(nachbar.style, {left: f.offsetLeft + "px", top: f.offsetTop - wegZumListenanfang() + "px", width: f.offsetWidth + "px"});
   nachbarn.set(richtung, nachbar);
   f.after(nachbar);
-  // Beide drehen sich um dieselbe senkrechte Achse; der Blick geht auf die Mitte des Bildschirms, auch bei langen oder gescrollten Listen.
-  const mitte = innerHeight / 2 - f.parentNode.getBoundingClientRect().top - f.parentNode.clientTop;
+  // Beide drehen sich um dieselbe senkrechte Achse; der Blick geht auf die Mitte des sichtbaren Teils, auch bei langen oder gescrollten Listen.
+  if (nachbarn.size === 1) {
+    const {top, bottom} = f.getBoundingClientRect();
+    mitte = f.offsetTop + (Math.max(top, 0) + Math.min(bottom, innerHeight)) / 2 - top;
+  }
   for (const teil of [f, nachbar]) teil.style.transformOrigin = `50% ${mitte - teil.offsetTop}px`;
   fuellen(nachbar, isoPlus(zustand.von, richtung * 7 * zustand.spanne));
 }
@@ -81,13 +86,13 @@ function aufraeumen() {
 }
 function schrittweite(f) { return f.offsetWidth + ABSTAND; }
 
-/* Lage auf der Trommel: 0 vorn, 1 und -1 eine Seite weiter (dort ist sie nicht mehr zu sehen). Immer dieselben Schritte, damit der Browser dazwischen dreht. Die
-   Kante zwischen zwei Seiten steht am weitesten vor: Um so viel rückt die Trommel nach hinten, sonst ragte sie über die Zeilen darüber. */
+/* Lage auf dem Würfel: 0 vorn, 1 und -1 eine Seite weiter (dort ist sie nicht mehr zu sehen). Immer dieselben Schritte, damit der Browser dazwischen dreht. Die
+   Kante zwischen zwei Seiten steht am weitesten vor: Um so viel rückt der Würfel nach hinten, sonst ragte er über die Zeilen darüber. */
 function lage(anteil, f) {
   const radius = schrittweite(f) / 2 / Math.tan(WINKEL * Math.PI / 360), weg = Math.min(1, Math.abs(anteil));
   const vorstand = radius / Math.cos(WINKEL * Math.PI / 360) * Math.cos((0.5 - Math.min(weg, 1 - weg)) * WINKEL * Math.PI / 180) - radius;
   return {
-    transform: `perspective(${Math.round(2.6 * f.offsetWidth)}px) translateZ(${-radius - vorstand}px) rotateY(${Math.sign(anteil) * weg * WINKEL}deg) translateZ(${radius}px)`,
+    transform: `perspective(${Math.round(SICHT * f.offsetWidth)}px) translateZ(${-radius - vorstand}px) rotateY(${Math.sign(anteil) * weg * WINKEL}deg) translateZ(${radius}px)`,
     opacity: weg === 1 ? 0 : 1 - 0.45 * weg,
   };
 }

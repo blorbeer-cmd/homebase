@@ -32,7 +32,7 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
   in der Woche (Liste und freie Fläche darunter) und über die Essensliste die Woche. Kleine Pfeile neben dem Datum bleiben für
   Tastatur und Screenreader. **Heute** springt zum aktuellen Tag oder zur laufenden Woche.
 - **Karussell beim Wischen** (Entscheidung des Nutzers vom 25.12.2026), gleich in Tag, Woche, Tagesleiste, Monatskalender und Essen: Die
-  Seiten liegen wie auf einer Trommel (58° zwischen zwei Seiten), der Nachbar dreht sich beim Ziehen mit herein. Ab einem Viertel der Breite (höchstens 80 px) oder mit
+  Seiten liegen wie die Seiten eines Würfels, der Nachbar dreht sich beim Ziehen mit herein. Ab einem Viertel der Breite (höchstens 80 px) oder mit
   schnellem Schwung rastet er ein (320 ms), sonst dreht sich alles zurück (260 ms). Danach leuchtet das Datum kurz auf. Bis der Nachbar geladen
   ist, steht dort „… wird geladen“, nie ein unbelegter Stand. Ein zweiter Finger bricht ab, auf einer vergrößerten Seite wird nicht geblättert. Mit
   „Bewegung reduzieren“ blendet der neue Inhalt nur über. Der Wochenrhythmus im Profil behält Hinaus- und Hereingleiten, weil dort Eingaben stehen.
