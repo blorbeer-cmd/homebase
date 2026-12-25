@@ -4,7 +4,13 @@ import {bereichBis} from "./zeitraum.js";
 import {app, austauschbar, heuteIso, zustand} from "./zustand.js";
 
 /* Sichtbar und wählbar ist ein Tag ab heute, an einem gewählten Wochentag des Kindes oder schon bestellt (wie bisher). */
-export function tagSichtbar(t) { return t.datum >= heuteIso() && (t.gewaehlt || t.status === "bestellt"); }
+export function tagSichtbar(t) { return t.datum >= heuteIso() && (t.gewaehlt || belegt(t)); }
+
+/* Ein laufender Auftrag bestellt den Tag gerade oder bestellt ihn ab. Der Dienst liefert dafür den Status „unbekannt“ und das Feld „auftrag“; bestellt oder
+   abbestellt heißt der Tag erst, wenn MensaMax es bestätigt hat. Bis dahin lässt er sich nicht wählen. */
+export function inAuftrag(t) { return !!t && (t.status === "wird_bestellt" || t.status === "wird_abbestellt"); }
+/* Der Tag gehört auch ohne Betreuung in die Ansicht. */
+export function belegt(t) { return !!t && (t.status === "bestellt" || inAuftrag(t)); }
 
 /* Eine Zeile in der Tafel bekommt auch ein Tag, zu dem die App nur einen Planhinweis hat (z. B. gemeinsamer Schließtag). Wählbar wird er dadurch nicht. */
 export function tagInTafel(t) { return tagSichtbar(t) || (!!t.planhinweis && t.datum >= heuteIso()); }
@@ -39,11 +45,38 @@ export function menueWaehlbar(kind, t) {
 /* Menüzeile, aus der ein Kind bestellt wird (Standardmenü des Kindes oder das aus den Einstellungen). */
 export function menueDe(kindId) { const k = zustand.uebersicht && zustand.uebersicht.kinder.find((x) => x.id === kindId); return k ? k.menue : null; }
 
+/* Was ein Häkchen an einem Tag bewirkt. Einen ungelesenen Tag liest der Dienst zuerst und bestellt ihn dann. */
+const richtung = (status) => status === "bestellt" ? "abbestellen" : "bestellen";
+
+/* Ein Häkchen gilt für die Aktion, die der Tag beim Ankreuzen angeboten hat. Bedeutet es nach einem neuen Stand die Gegenaktion (woanders bestellt oder
+   abbestellt, unklarer Ausgang), entfällt es: Aus „bestellen“ wird nie von selbst „abbestellen“ und umgekehrt. Verglichen wird mit dem Stand davor
+   (zustand.preise), deshalb läuft das vor dessen Aktualisierung.
+   Während ein Auftrag den Tag bearbeitet, ruht das Häkchen. Hat er dort nichts erreicht (abgebrochen, nicht gesendet), ist der Tag danach wieder gewählt. */
+function haekchenFolgen(kind, t) {
+  const s = kind.id + "|" + t.datum;
+  if (inAuftrag(t)) {
+    if (zustand.auswahl.delete(s)) zustand.ruhend.set(s, {status: t.status, konto: zustand.auswahlKonto[kind.id] ?? kind.konto});  // das Konto beim Ankreuzen
+    return;
+  }
+  const neu = richtung(statusEff(kind.id, t)), r = zustand.ruhend.get(s);
+  if (!r) {
+    const vorher = zustand.preise[s];
+    if (vorher && zustand.auswahl.has(s) && richtung(vorher.status) !== neu) zustand.auswahl.delete(s);
+    return;
+  }
+  zustand.ruhend.delete(s);
+  if (neu !== (r.status === "wird_bestellt" ? "bestellen" : "abbestellen")) { delete zustand.menueTag[s]; return; }
+  if (r.konto !== kind.konto || !kindAktiv(kind.id) || !waehlbar(t, kind)) return;
+  zustand.auswahl.add(s);
+  if (zustand.auswahlKonto[kind.id] === undefined) zustand.auswahlKonto[kind.id] = kind.konto;
+}
+
 export function preiseMerken(kinder) {
   zustand.preise = zustand.preise || {};
   for (const k of kinder) for (const t of k.tage) {
     const s = k.id + "|" + t.datum;
-    if (s in zustand.menueTag && !gewaehltesMenue(k.id, t)) {
+    haekchenFolgen(k, t);
+    if (s in zustand.menueTag && !inAuftrag(t) && !gewaehltesMenue(k.id, t)) {
       // Das gewählte Menü gibt es nicht mehr (anderer Abruf, Tag inzwischen bestellt): Wahl und Häkchen entfallen, und der Grund steht in der Woche –
       // sonst würde eine gesammelte Bestellung still das Standardmenü bestellen.
       zustand.menueVerfallen[s] = `${k.name}, ${datumKurz(t.datum)}: „${zustand.menueTag[s]}“ ist nicht mehr bestellbar (${["nicht_bestellt", "kein_angebot"].includes(t.status) ? "wird nicht mehr angeboten" : "der Tag hat sich geändert"}). Der Tag ist abgewählt.`;
@@ -69,6 +102,7 @@ export function wochentagChipAus(datum) { return zustand.wochentageAus.has(KUERZ
 export function uebersichtNormalisieren(u) {
   const grenze = zustand.status && zustand.status.abrufbar_bis;
   for (const k of u.kinder) for (const t of k.tage) {
+    if (t.status === "unbekannt" && t.auftrag) { t.status = t.auftrag === "abbestellen" ? "wird_abbestellt" : "wird_bestellt"; continue; }
     if (t.status === "unbekannt" && (t.portal_fehlt || (grenze && montagVon(t.datum) > grenze))) t.status = "nicht_bestellbar";
   }
   return u;

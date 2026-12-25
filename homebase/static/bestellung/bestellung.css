@@ -36,6 +36,8 @@
   .status .symbol { width: 14px; height: 14px; stroke-width: 2.4; }
   .status.bestellt { background: var(--mint); color: var(--pine); }
   .status.unbekannt { background: var(--apricot); color: var(--alert); }
+  .status.wird_bestellt { background: var(--lilac); color: var(--plum); }
+  .status.wird_abbestellt { background: var(--rose); color: var(--berry); }
   .status.nicht_bestellbar { background: transparent; color: var(--muted-ink); box-shadow: inset 0 0 0 1px var(--edge); }
   .status.kein_angebot { background: transparent; color: var(--muted-ink); box-shadow: inset 0 0 0 1px var(--edge); }
 
@@ -51,6 +53,17 @@
   .wochenwahl-mitte span { font-size: 0.75rem; color: var(--muted-ink); }
   .wochenwahl-mitte .wochenzahl { display: none; }
 
+  /* Laufende Bestellungen: eine flache Zeile je Auftrag mit Fortschritt und „Abbrechen“ */
+  .laufend { background: var(--sheet); border: 1px solid var(--plum); border-radius: var(--radius-m); }
+  .lauf { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-2) var(--space-3); }
+  .lauf + .lauf { border-top: 1px solid var(--edge); }
+  .lauf-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); min-width: 0; font-variant-numeric: tabular-nums; }
+  .lauf-fehler { grid-column: 1 / -1; margin: 0; color: var(--berry); }
+  .lauf progress { grid-column: 1 / -1; width: 100%; height: 6px; appearance: none; border: 0; border-radius: 999px; overflow: hidden; background: var(--lilac); }
+  .lauf progress::-webkit-progress-bar { background: var(--lilac); }
+  .lauf progress::-webkit-progress-value { background: var(--plum); border-radius: 999px; transition: inline-size 0.3s ease-out; }
+  .lauf progress::-moz-progress-bar { background: var(--plum); border-radius: 999px; }
+  @media (prefers-reduced-motion: reduce) { .lauf progress::-webkit-progress-value { transition: none; } }
   .aufgaben { background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m); }
   .aufgabe { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--edge); }
   .aufgabe:first-of-type { border-top: 0; }
@@ -230,6 +243,8 @@
   .menue-kuerzel { font-size: 0.6875rem; font-weight: 700; line-height: 1; letter-spacing: -0.01em; }
   .sq.bestellt { background: var(--mint); color: var(--pine); box-shadow: none; }
   .sq.unbekannt { background: var(--apricot); color: var(--alert); box-shadow: none; }
+  .sq.wird_bestellt { background: var(--lilac); color: var(--plum); box-shadow: none; }  /* eigene Farbe: weder „bestellt“ noch „Stand unbekannt“ */
+  .sq.wird_abbestellt { background: var(--rose); color: var(--berry); box-shadow: none; }
   .sq.kein { background: transparent; color: var(--muted-ink); box-shadow: none; }
   .sq.nicht_bestellbar { background: transparent; color: var(--muted-ink); box-shadow: inset 0 0 0 1px var(--edge); }
   .sq.vorbei { opacity: 0.55; }

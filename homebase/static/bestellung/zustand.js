@@ -28,6 +28,7 @@ export const zustand = {
   kinder: null,              // Kinder mit ihren Tagen, wie die Tafel sie zeigt
   preise: null,              // gemerkter Stand je Tag „kind|datum“, auch außerhalb des geladenen Fensters
   auswahl: new Set(),        // gewählte Tage „kind|datum“
+  ruhend: new Map(),        // gewählte Tage „kind|datum“, die gerade ein Auftrag bearbeitet: {status, konto} (haekchenFolgen in tage.js)
   auswahlKonto: {},          // MensaMax-Konto je Kind beim Ankreuzen
   menueTag: {},              // gewähltes Menü je Tag (nur mit Menüwahl)
   menueVerfallen: {},        // Hinweise zu Menüs, die es nicht mehr gibt
@@ -42,6 +43,8 @@ export const zustand = {
   abrufLokal: false, abrufAbgelehnt: null, abrufTeil: "",  // Abruf aus diesem Fenster
   dialogNr: 0, zeilenNr: 0,                   // laufende Nummern gegen verspätete Antworten
   wartet: new Set(),                          // Kennungen, auf deren Antwort diese Seite noch wartet
+  gezeigt: new Set(),                         // Kennungen, deren Ausgang diese Seite schon gezeigt hat
+  bestellungen: {laufend: [], ohneAntwort: false},  // laufende Aufträge aller Seiten laut Dienst (laufend.js)
 };
 
 /* Funktionen, die Browsertests ersetzen können (vorschau, vorschauBeides, wochenTage). Aufrufer in anderen Dateien nehmen sie von hier; jede Datei trägt

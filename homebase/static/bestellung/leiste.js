@@ -1,6 +1,6 @@
 /* Aktionsleiste: Zahlen je Kind, Knopf mit Pfeil, Auswahl aufheben. */
 import {abrufSperreAnwenden} from "./abruf.js";
-import {anzahlAusserhalb} from "./auswahl.js";
+import {anzahlAusserhalb, auswahlLeeren} from "./auswahl.js";
 import {welleVorbereiten, zahlenRollen} from "./bewegung.js";
 import {fensterOeffnen} from "./fenster.js";
 import {$, el, euro, isoPlus, kalenderwoche, kurzname, symbol} from "./grund.js";
@@ -82,7 +82,7 @@ export function auswahlAufhebenFragen() {
   const abbrechen = el("button", {klasse: "knopf", type: "button", id: "aufheben-abbrechen", onclick: () => $("#fenster").close()}, "Abbrechen");
   const f = fensterOeffnen("Auswahl aufheben?",
     el("p", {}, `${n} gewählte ${n === 1 ? "Tag wird" : "Tage werden"} abgewählt. Es wird nichts bestellt oder abbestellt.`),
-    el("div", {klasse: "zeile"}, el("button", {klasse: "knopf gefahr", type: "button", id: "aufheben-bestaetigen", onclick: () => { $("#fenster").close(); zustand.auswahl.clear(); zustand.aktionModus = null; app.neuLaden(); }}, "Aufheben"), abbrechen));
+    el("div", {klasse: "zeile"}, el("button", {klasse: "knopf gefahr", type: "button", id: "aufheben-bestaetigen", onclick: () => { $("#fenster").close(); auswahlLeeren(); zustand.aktionModus = null; app.neuLaden(); }}, "Aufheben"), abbrechen));
   abbrechen.focus();  // die sichere Wahl liegt unter dem Finger, nicht die zerstörende
   return f;
 }
@@ -198,11 +198,11 @@ export function auswahlAktualisieren({bewegt = false} = {}) {
     $("#auswahlsumme").replaceChildren(...kindZahlen());
   } else {
     const tage = (zustand.uebersicht ? zustand.uebersicht.kinder : []).filter((k) => kindAktiv(k.id)).flatMap((k) => k.tage.filter((t) => zustand.von && t.datum >= zustand.von && t.datum <= bereichBis(zustand.von) && !wochentagAus(t.datum) && tagSichtbar(t)).map((t) => (ungelesenBestellbar(t) ? "gelesen-wird" : fristVorbei(t) ? "frist" : statusEff(k.id, t))));  // Tage, die beim Bestellen gelesen werden, stehen als „?“ in den Zahlen
-    const unbekannt = tage.filter((st) => st === "unbekannt").length, gesperrt = tage.filter((st) => st === "nicht_bestellbar").length, frist = tage.filter((st) => st === "frist").length;  // frist: das Essen wird angeboten, ist aber nicht mehr änderbar
+    const unbekannt = tage.filter((st) => st === "unbekannt").length, gesperrt = tage.filter((st) => st === "nicht_bestellbar").length, laeuft = tage.filter((st) => st.startsWith("wird_")).length, frist = tage.filter((st) => st === "frist").length;  // frist: das Essen wird angeboten, ist aber nicht mehr änderbar
     z.textContent = zustand.von ? (zustand.spanne === 1 ? wochenName(zustand.von) : `${zustand.spanne} Wochen, KW ${kalenderwoche(zustand.von)}–${kalenderwoche(isoPlus(zustand.von, 7 * zustand.spanne - 7))}`) : "";
     // Die zweite Zeile ist nie leer, sonst springt die Höhe der Leiste in Wochen ohne Kita-Tage (Ferien, Schließzeit).
     if (ids.length) $("#auswahlsumme").replaceChildren(...kindZahlen(), unbekannt ? ` · ${unbekannt} unbekannt` : "", gesperrt ? el("span", {klasse: "gesperrt-zahl"}, ` · ${gesperrt} noch nicht bestellbar`) : "");
-    else $("#auswahlsumme").textContent = unbekannt ? `${unbekannt} unbekannt` : gesperrt ? "Noch nicht bestellbar" : frist ? "Frist vorbei" : (tage.length ? "Kein Angebot" : `Kein ${app.tag}`);
+    else $("#auswahlsumme").textContent = unbekannt ? `${unbekannt} unbekannt` : laeuft ? "Bestellung läuft" : gesperrt ? "Noch nicht bestellbar" : frist ? "Frist vorbei" : (tage.length ? "Kein Angebot" : `Kein ${app.tag}`);
   }
   // Der Knopf mit Pfeil: die gewählte Aktion, sonst Bestellen. Eine Wahl, die keine Tage mehr hat, gilt nicht mehr; mit Auswahl nur bestellter Tage steht
   // von selbst Abbestellen da. Ohne Auswahl wird nie von selbst abbestellt.

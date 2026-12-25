@@ -12,6 +12,7 @@ import json
 import os
 import re
 import struct
+import threading
 import unittest
 import urllib.request
 import zlib
@@ -204,13 +205,38 @@ class Uebersicht(EssenNeu):
         self.assertEqual((self.tag("anna", FREITAG)["status"], self.tag("ben", FREITAG)["status"]), ("unbekannt", "nicht_bestellt"))
         self.assertEqual(self.api("GET", "/api/essen/status")[1]["offene_buchungen"], 1)
 
+    def test_laufender_auftrag_mit_fortschritt_und_aktion_je_tag(self):
+        self.anbieter.bestellt = {("ben", FREITAG)}
+        self.stand_lesen(self.zustand.jetzt())
+        self.zustand.speicher.ausnahme_anlegen({"art": "essen_verzicht", "kind": "ben", "datum": FREITAG.isoformat()}, "verzicht-ben", self.zustand.jetzt())
+        self.zustand.daten_neu_laden()
+        with self.zustand.auftrag_laufend("anzeige-0001", [("anna", FREITAG)]), \
+                self.zustand.auftrag_laufend("anzeige-0002", [("ben", FREITAG)], "abbestellen"):
+            for keks in ("eltern", self.anmelden(test_api.FAMILIE)):
+                with self.subTest(keks=keks):
+                    status, stand = self.api("GET", "/api/essen/bestellungen", keks=keks)
+                    self.assertEqual((status, [(b["id"], b["aktion"], b["bearbeitet"], b["gesamt"]) for b in stand["laufend"]]),
+                                     (200, [("anzeige-0001", "bestellen", 0, 1), ("anzeige-0002", "abbestellen", 0, 1)]))
+                    self.assertEqual(self.api("GET", "/api/essen/status", keks=keks)[1]["bestellungen"], stand)
+            anna, ben = self.tag("anna", FREITAG), self.tag("ben", FREITAG)
+            self.assertEqual((anna["status"], anna["auftrag"]), ("unbekannt", "bestellen"))
+            self.assertEqual((ben["status"], ben["auftrag"], ben["gewaehlt"]), ("unbekannt", "abbestellen", False))
+            self.assertNotIn("Stand unbekannt", ben.get("planhinweis", ""))  # „Wird abbestellt“ steht schon da
+            tag = self.api("GET", f"/api/tag?datum={FREITAG}")[1]["tag"]
+            texte = {k["id"]: k["essen"]["text"] for k in tag["kinder"]}
+            self.assertEqual(texte, {"anna": "Wird bestellt – noch nicht bestätigt", "ben": "Wird abbestellt – noch nicht bestätigt"})
+            self.assertEqual({(h["kind"], h["text"]) for h in tag["hinweise"] if "essen" in h["text"].lower()},
+                             {("anna", "Essen wird bestellt"), ("ben", "Essen wird abbestellt")})
+        self.assertNotIn("auftrag", self.tag("anna", FREITAG))
+        self.assertEqual(self.api("GET", "/api/essen/bestellungen")[1], {"laufend": [], "fertig": []})
+
     def test_ungueltige_angaben(self):
         for abfrage in ("wochen=0", "wochen=13", "wochen=viele", "von=2026-13-01&wochen=1", "von=2099-12-31&wochen=12"):
             with self.subTest(abfrage=abfrage):
                 self.assertEqual(self.api("GET", f"/api/essen/uebersicht?{abfrage}")[0], 400)
 
     def test_ohne_anmeldung_nichts(self):
-        for pfad in ("/api/essen/uebersicht?wochen=1", "/api/essen/status"):
+        for pfad in ("/api/essen/uebersicht?wochen=1", "/api/essen/status", "/api/essen/bestellungen"):
             self.assertEqual(self.api("GET", pfad, keks=None)[0], 401)
         self.assertEqual(self.api("POST", "/api/essen/abschluesse/quittieren", {"anfrage_id": "x-0001"}, keks=None)[0], 401)
 
@@ -414,6 +440,44 @@ class OberflaecheEssenNeu(EssenNeu):
                 seite.keyboard.press("Escape")
                 self.auf_stand_warten(seite, "anna", tag, "Bestellt")
         self.assertEqual(len(self.anbieter.gesendet), 6)  # je Kind und Tag genau einmal
+
+    def test_bestellung_laeuft_nach_dem_schliessen_der_app_sichtbar_weiter(self):
+        # Rückmeldung des Nutzers vom 25.12.2026: Nach dem Schließen stand dort nur „Stand unbekannt“.
+        begonnen, weiter = threading.Event(), threading.Event()
+        self.addCleanup(weiter.set)
+
+        def klick(kind, tag):
+            begonnen.set()
+            weiter.wait(20)
+        self.anbieter.beim_klick = klick
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, f"#/organisieren/essen/{DONNERSTAG}")
+        for kind in ("anna", "ben"):
+            self.zelle(seite, kind, DONNERSTAG).click()
+        seite.locator("#aktion").click()
+        seite.locator("#fenster").get_by_role("button", name="2 Essen bestellen").click()
+        self.assertTrue(begonnen.wait(15))
+        seite.close()
+        neu = self.seite(HANDY)
+        ansicht_oeffnen(neu, f"#/organisieren/essen/{DONNERSTAG}")
+        leiste = neu.locator("#bestellung-laeuft")
+        leiste.get_by_text("von 2 bearbeitet").wait_for()
+        for kind in ("anna", "ben"):
+            self.auf_stand_warten(neu, kind, DONNERSTAG, "Wird bestellt")
+        self.assertEqual(neu.locator("#ergebnis-hinweis").count(), 0)
+        self.assertTrue(neu.locator("#banner").is_hidden())  # Review PR #89, Runde 4: kein „noch nicht von MensaMax bestätigt“ daneben
+        self.assertLessEqual(neu.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
+        leiste.get_by_role("button", name="Abbrechen").click()
+        leiste.get_by_role("button", name="Wird abgebrochen …").wait_for()
+        neu.wait_for_function("async () => (await (await fetch('/api/essen/bestellungen')).json()).laufend[0]?.abbruch")
+        weiter.set()
+        neu.locator("#ergebnis-hinweis").get_by_text("Eine Bestellung wurde abgebrochen.").wait_for()
+        leiste.wait_for(state="hidden")
+        self.auf_stand_warten(neu, "anna", DONNERSTAG, "Bestellt")
+        self.auf_stand_warten(neu, "ben", DONNERSTAG, "Nicht bestellt")
+        neu.locator("#ergebnis-hinweis").get_by_role("button", name="Ansehen").click()
+        neu.locator("#fenster").get_by_text("Danach wurde nichts mehr gesendet.").first.wait_for()
+        self.assertEqual(len(self.anbieter.gesendet), 1)
 
     def test_offene_app_laedt_sich_nach_einem_update_selbst_neu(self):
         # Rückmeldung des Nutzers vom 24.12.2026: Das alte Programm lief am Handy nach dem Update weiter.
@@ -665,6 +729,32 @@ class OberflaecheEssenNeu(EssenNeu):
         seite.get_by_role("button", name="Abbestellung prüfen, alte Auswahl aufheben").click()
         hinweis.get_by_text("nichts abzubestellen", exact=False).wait_for()
 
+    def test_pruefung_nennt_tage_mit_laufendem_auftrag(self):
+        # Review PR #89, Runde 1: Hier stand „Stand unbekannt. Bitte MensaMax abrufen“, obwohl gerade abbestellt wird.
+        self.anbieter.bestellt = {("anna", MONTAG), ("ben", MONTAG)}
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        seite = self.seite(HANDY)
+        with self.zustand.auftrag_laufend("anzeige-0001", [("anna", MONTAG), ("ben", MONTAG)], "abbestellen"):
+            ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+            seite.evaluate(f"() => essenZeitraumOeffnen('abbestellen', ['anna', 'ben'], '{MONTAG}', '{MONTAG}')")
+            hinweis = seite.locator("#essen-neu-hinweis")
+            hinweis.get_by_text("Für 2 Tage läuft noch ein Auftrag.", exact=False).wait_for()
+            self.assertNotIn("unbekannt", hinweis.inner_text())
+            self.assertNotIn("nichts abzubestellen", hinweis.inner_text())
+
+    def test_abbrechen_ohne_verbindung_behauptet_nicht_es_sei_nichts_gesendet(self):
+        # Review PR #89, Runde 1
+        seite = self.seite(HANDY)
+        with self.zustand.auftrag_laufend("anzeige-0001", [("anna", MONTAG), ("ben", MONTAG)]):
+            ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+            leiste = seite.locator("#bestellung-laeuft")
+            leiste.get_by_role("button", name="Abbrechen").wait_for()
+            seite.context.set_offline(True)
+            leiste.get_by_role("button", name="Abbrechen").evaluate("(k) => k.click()")  # auch wenn die Ansicht gerade gesperrt wird
+            leiste.get_by_text("Das Abbrechen ist nicht angekommen", exact=False).wait_for()
+            self.assertNotIn("nichts gesendet", leiste.inner_text())
+            self.assertFalse(self.zustand.bestellungen()["laufend"][0]["abbruch"])
+
     def test_ohne_geladenen_stand_nie_entwarnung(self):
         # Review PR #67: Scheitert Status oder Übersicht, ist offen, ob etwas bestellt ist, auch wenn vorher schon ein Stand geladen war.
         self.anbieter.bestellt = {("anna", MONTAG)}
@@ -705,6 +795,31 @@ class OberflaecheEssenNeu(EssenNeu):
         seite.locator("#essen-neu-hinweis").get_by_text("1 Tag ist zum Abbestellen angehakt", exact=False).wait_for()
         self.assertEqual(self.gewaehlt(seite), {f"anna|{MONTAG}"})
         self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_ruhende_haekchen_mischen_sich_nie_unter_die_pruefung_nach_einer_ausnahme(self):
+        # Kern 1.15.0: Häkchen auf Tagen in Arbeit ruhen. Erreicht der Auftrag dort nichts, dürfen sie nicht neben den Tagen der Ausnahme zurückkehren.
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        mittwoch = DIENSTAG + timedelta(days=1)
+        abgleichen = "async () => { const {ansichtAbgleichen} = await import('/bestellung/index.js'); await ansichtAbgleichen(true); }"
+        for weitere in (False, True):  # ohne weitere Auswahl gibt es keine Rückfrage
+            with self.subTest(weitere=weitere):
+                seite = self.seite()
+                ansicht_oeffnen(seite, f"#/organisieren/essen/{DIENSTAG}")
+                self.zelle(seite, "anna", DIENSTAG).click()
+                if weitere:
+                    self.zelle(seite, "ben", DIENSTAG).click()
+                with self.zustand.auftrag_laufend(f"anzeige-000{int(weitere)}", [("anna", DIENSTAG)]):
+                    seite.evaluate(abgleichen)
+                    self.auf_stand_warten(seite, "anna", DIENSTAG, "Wird bestellt")
+                    ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+                    seite.evaluate(f"() => essenZeitraumOeffnen('abbestellen', ['anna'], '{MONTAG}', '{mittwoch}')")
+                    if weitere:
+                        seite.get_by_role("button", name="Abbestellung prüfen, alte Auswahl aufheben").click()
+                    seite.locator("#essen-neu-hinweis").get_by_text("1 Tag ist zum Abbestellen angehakt", exact=False).wait_for()
+                seite.evaluate(abgleichen)
+                self.auf_stand_warten(seite, "anna", DIENSTAG, "Nicht bestellt")
+                self.assertEqual(self.gewaehlt(seite), {f"anna|{MONTAG}"})
 
     def test_offline_ist_alles_unbekannt_und_gesperrt(self):
         self.anbieter.bestellt = {("anna", MONTAG)}

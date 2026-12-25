@@ -524,9 +524,16 @@ def ausnahme_tage(ausnahme: dict) -> list[date]:
     return [ausnahme["von"] + timedelta(days=i) for i in range((ausnahme["bis"] - ausnahme["von"]).days + 1)]
 
 
-def essen_in_bearbeitung(antwort: dict, laufend: set[tuple[str, str]], unklar: set[tuple[str, str]] = frozenset()) -> dict:
+IN_ARBEIT = {"bestellen": "bestellt", "abbestellen": "abbestellt"}
+
+
+def essen_in_bearbeitung(antwort: dict, laufend: set[tuple[str, str]], unklar: set[tuple[str, str]] = frozenset(),
+                         in_arbeit: dict[tuple[str, str], str] | None = None) -> dict:
     """Kennzeichnet Essen, für die gerade ein Auftrag läuft, als "Stand unbekannt" (statt des alten Stands)
-    und ersetzt deren Essenshinweis. Erst das gespeicherte Ergebnis zeigt wieder einen bestätigten Stand."""
+    und ersetzt deren Essenshinweis. Erst das gespeicherte Ergebnis zeigt wieder einen bestätigten Stand.
+    in_arbeit (Bestellsteuerung.laufende_tage) nennt die Aktion: Dann heißt es „Wird bestellt“ bzw. „Wird abbestellt“
+    statt einer Störung (Wunsch des Nutzers vom 25.12.2026); der Status bleibt "unbekannt"."""
+    in_arbeit = in_arbeit or {}
     if not laufend and not unklar:
         return antwort
 
@@ -542,16 +549,21 @@ def essen_in_bearbeitung(antwort: dict, laufend: set[tuple[str, str]], unklar: s
                 if "essen" not in kind or (kind["id"], wert["datum"]) not in laufend | unklar:
                     continue
                 offen = (kind["id"], wert["datum"]) in unklar  # nach dem Senden nicht bestätigt (Neustart, Verbindung)
+                aktion = None if offen else in_arbeit.get((kind["id"], wert["datum"]))
+                wort = IN_ARBEIT.get(aktion)
+                hinweis = f"Essen wird {wort}" if wort else "Mittagessen prüfen"
                 kind["essen"] = {**kind["essen"], "status": regeln.UNBEKANNT,
-                                 "text": "Auftrag unklar – Stand unbekannt" if offen else "Auftrag läuft – Stand unbekannt",
-                                 "hinweis": "Mittagessen prüfen", "hinweis_art": regeln.MITTAGESSEN_PRUEFEN,
-                                 "in_bearbeitung": True}
+                                 "text": f"Wird {wort} – noch nicht bestätigt" if wort
+                                 else "Auftrag unklar – Stand unbekannt" if offen else "Auftrag läuft – Stand unbekannt",
+                                 "hinweis": hinweis, "hinweis_art": regeln.MITTAGESSEN_PRUEFEN,
+                                 "in_bearbeitung": True, **({"auftrag": aktion} if wort else {})}
                 if isinstance(wert.get("hinweise"), list):
                     wert["hinweise"] = [h for h in wert["hinweise"]
                                         if not (h.get("kind") == kind["id"] and "essen" in h.get("text", "").lower())]
-                    wert["hinweise"].append({"art": regeln.MITTAGESSEN_PRUEFEN, "kind": kind["id"], "text": "Mittagessen prüfen",
-                                             "detail": ("Eine Bestellung oder Abbestellung ist bei MensaMax nicht bestätigt – Stand unbekannt. "
-                                                        "Bitte in MensaMax prüfen; homebase liest beim nächsten Abruf nach.") if offen
+                    wert["hinweise"].append({"art": regeln.MITTAGESSEN_PRUEFEN, "kind": kind["id"], "text": hinweis,
+                                             "detail": f"Der Auftrag läuft. „{wort.capitalize()}“ steht hier, sobald MensaMax es bestätigt." if wort
+                                             else ("Eine Bestellung oder Abbestellung ist bei MensaMax nicht bestätigt – Stand unbekannt. "
+                                                   "Bitte in MensaMax prüfen; homebase liest beim nächsten Abruf nach.") if offen
                                              else "Ein Essensauftrag wird gerade verarbeitet – Stand unbekannt."})
         for x in wert.values():
             besuchen(x)
@@ -705,10 +717,11 @@ def _essen_frist_vorbei(tag_: date, aktion: str, jetzt: datetime, einst: Einstel
 
 
 def essen_uebersicht(daten: dict, von: date, wochen: int, jetzt: datetime, einst: Einstellungen, offen: set[tuple[str, str]],
-                     menues: dict[str, str], konten: dict[str, str]) -> dict:
+                     menues: dict[str, str], konten: dict[str, str], in_arbeit: dict[tuple[str, str], str] | None = None) -> dict:
     """Übersicht für die gemeinsame Bestelloberfläche (homebase/static/bestellung/README.md): je Kind und Tag der Stand bei MensaMax, ob der
     Familienplan Essen vorsieht („gewaehlt“, dieselbe Regel wie beim Bestellen: plan_haken) und der Planhinweis. offen: Tage mit laufendem oder
-    ungeklärtem Auftrag, sie gelten als „Stand unbekannt“. konten: Kennzeichen der MensaMax-Zuordnung je Kind (kein Zugangsdatum). Kinder
+    ungeklärtem Auftrag, sie gelten als „Stand unbekannt“. in_arbeit: Aktion je Tag eines laufenden Auftrags (Feld „auftrag“).
+    konten: Kennzeichen der MensaMax-Zuordnung je Kind (kein Zugangsdatum). Kinder
     ohne Essen über MensaMax fehlen wie in der bisherigen Ansicht."""
     erster = tag_montag(von)
     heute = regeln.lokal(jetzt).date()
@@ -723,6 +736,7 @@ def essen_uebersicht(daten: dict, von: date, wochen: int, jetzt: datetime, einst
         for tag_ in (erster + timedelta(days=i) for i in range(7 * wochen)):
             eintrag = eintraege.get((kind["id"], tag_)) or {}
             in_klaerung = (kind["id"], tag_.isoformat()) in offen
+            auftrag = (in_arbeit or {}).get((kind["id"], tag_.isoformat())) if in_klaerung else None
             # Status nach den Regeln des Bestellkerns, ohne Familienplan: Der steht getrennt daneben (gewaehlt, planhinweis).
             status = regeln.UNBEKANNT if in_klaerung else _kern_regeln.essensstatus(eintrag or None, jetzt, einst)
             geplant = einordnen(kind["id"], tag_) is None
@@ -731,12 +745,14 @@ def essen_uebersicht(daten: dict, von: date, wochen: int, jetzt: datetime, einst
                      "frist_bestellen_vorbei": _essen_frist_vorbei(tag_, "bestellen", jetzt, einst),
                      "frist_abbestellen_vorbei": _essen_frist_vorbei(tag_, "abbestellen", jetzt, einst),
                      "abgerufen": zeitpunkt(eintrag.get("abgerufen"))}
+            if auftrag:
+                zeile["auftrag"] = auftrag  # die Oberfläche zeigt „Wird bestellt“ bzw. „Wird abbestellt“, auch ohne geplantes Essen
             if status in (regeln.BESTELLT, regeln.NICHT_BESTELLT) or (status == regeln.KEIN_ANGEBOT and not eintrag.get("keine_ausgabe")):
                 zeile["angebote"] = eintrag.get("angebote", [])
                 zeile["bestellt_menue"] = eintrag.get("bestellt_menue")
             hinweis = planhinweis(daten, kind["id"], tag_) if tag_ >= heute else None
-            if tag_ >= heute and not geplant and status == regeln.UNBEKANNT and (in_klaerung or eintrag.get("status") == regeln.BESTELLT):
-                # Ohne geplantes Essen zeigt die Tafel den Tag nur mit Hinweis. Lag zuletzt eine Bestellung vor oder läuft ein Auftrag, darf
+            if tag_ >= heute and not geplant and not auftrag and status == regeln.UNBEKANNT and (in_klaerung or eintrag.get("status") == regeln.BESTELLT):
+                # Ohne geplantes Essen zeigt die Tafel den Tag nur mit Hinweis. Lag zuletzt eine Bestellung vor oder ist ein Auftrag ungeklärt, darf
                 # das nicht verschwinden: Der Hinweis nennt den unbekannten Stand.
                 hinweis = " · ".join(t for t in (hinweis, "Essen: Stand unbekannt") if t)
             if hinweis:

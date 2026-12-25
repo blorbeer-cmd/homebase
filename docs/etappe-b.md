@@ -97,7 +97,7 @@ Vorschau muss danach neu angezeigt werden). Die Löschbestätigung nennt Ausnahm
 Während der Wochenrhythmus gespeichert wird, sind seine Felder gesperrt.
 
 **Woher der Essensstand kommt:** Maßgeblich ist allein der Server. Er kennt jeden laufenden Auftrag und zeigt dessen
-Tage bei jedem Abruf als „Auftrag läuft – Stand unbekannt“, bis das Ergebnis gespeichert ist. Kommt im Browser keine
+Tage bei jedem Abruf als „Wird bestellt – noch nicht bestätigt“ (bzw. „Wird abbestellt …“), bis das Ergebnis gespeichert ist. Kommt im Browser keine
 lesbare Rückmeldung an, fragt homebase beim Server anhand der Auftragsnummer nach (läuft, fertig oder nie
 angekommen). Bis der Auftrag so geklärt ist und danach frische Daten für genau diese Tage geladen sind, zeigen alle
 Anzeigen – Tag, Woche, Essen, „Tag bearbeiten“ und die Essensdetails – „Stand unbekannt“. „Tag bearbeiten“ übernimmt

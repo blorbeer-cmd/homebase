@@ -190,6 +190,61 @@ class Oberflaeche(EssenNeu):
         zeile.get_by_text("frist abgelaufen", exact=False).wait_for()
         self.assertEqual(zeile.get_by_role("button", name="abbestellen", exact=False).count(), 0)
 
+    def test_laufender_auftrag_heisst_nicht_bestellstand_unbekannt(self):
+        # Review PR #89, Runde 1: Heute zeigte „Bestellstand unbekannt“, Tag und Woche dagegen „Essen wird abbestellt“.
+        with self.zustand.auftrag_laufend("anzeige-0001", [("anna", FREITAG)], "abbestellen"), \
+                self.zustand.auftrag_laufend("anzeige-0002", [("ben", FREITAG)]):
+            seite = self.seite(HANDY)
+            self.zeile(seite, "Anna · Essen wird abbestellt").wait_for()
+            self.zeile(seite, "Ben · Essen wird bestellt").wait_for()
+            self.assertEqual(self.zeile(seite, "Bestellstand unbekannt").count(), 0)
+            # Review PR #89, Runde 2: Auch der Datenstand meldet dafür keine Störung.
+            ansicht_oeffnen(seite, f"#/tag/{FREITAG}")
+            mensamax = seite.locator("#stand-liste").get_by_text("2× in Arbeit", exact=False)
+            mensamax.wait_for(state="attached")
+            self.assertIn("aktuell, 2× in Arbeit", mensamax.text_content())
+            self.assertNotIn("ohne Stand", seite.locator("#stand-liste").text_content())
+            # Review PR #89, Runde 3: Auch Liste, Essensfenster und „Tag bearbeiten“ nennen den laufenden Auftrag nicht „zu klären“
+            # (am Freitag ist außerdem nichts offen).
+            ansicht_oeffnen(seite, f"#/tag/{FREITAG}")
+            seite.locator("#inhalt").get_by_role("button", name="Anna, ", exact=False).first.click()
+            fenster = seite.locator("#essen-dialog")
+            fenster.get_by_text("Wird abbestellt", exact=False).first.wait_for()
+            self.assertNotIn("klären", fenster.inner_text())
+            seite.keyboard.press("Escape")
+            seite.get_by_role("button", name="Tag bearbeiten").first.click()
+            fenster = seite.locator("#tag-dialog")
+            fenster.get_by_text("Anna · Essen wird abbestellt").wait_for()
+            self.assertEqual(fenster.get_by_role("heading", name="Hinweise").count(), 1)
+            self.assertNotIn("zu klären", fenster.inner_text().lower())
+            seite.keyboard.press("Escape")
+            self.assertEqual(seite.locator('#inhalt [aria-label="Zu klären"]').count(), 0)
+
+            def kalender_aktuell(route):  # der Kalender der Testdaten ist veraltet und wäre selbst „unklar“
+                antwort = route.fetch()
+                daten = antwort.json()
+                for tag in daten["tage"]:
+                    for k in tag["kalender"]:
+                        k["stand"] = "aktuell"
+                route.fulfill(response=antwort, json=daten)
+            seite.route("**/api/woche*", kalender_aktuell)
+            for groesse in (PC, HANDY):
+                seite.set_viewport_size({"width": groesse[0], "height": groesse[1]})
+                ansicht_oeffnen(seite, "#/")
+                ansicht_oeffnen(seite, f"#/woche/{FREITAG}")
+                seite.locator("#inhalt").get_by_role("list", name="Tage der Woche").wait_for()
+                text = seite.locator("#inhalt").inner_text()
+                for falsch in ("unklar", "geregelt", "zu klären"):
+                    self.assertNotIn(falsch, text.lower())
+            seite.unroute("**/api/woche*")
+            ansicht_oeffnen(seite, "#/")
+            self.zeile(seite, "Anna · Essen wird abbestellt").wait_for()
+            seite.clock.set_fixed_time(self.zustand.jetzt())
+            seite.context.set_offline(True)  # ohne Verbindung ist auch das nicht mehr bekannt
+            seite.evaluate("window.dispatchEvent(new Event('offline'))")
+            self.zeile(seite, "Bestellstand unbekannt").first.wait_for()
+            self.assertEqual(self.zeile(seite, "Essen wird").count(), 0)
+
     def test_offline_wird_daraus_bestellstand_unbekannt(self):
         seite = self.seite(HANDY)
         self.zeile(seite, "Essen noch bestellt").wait_for()

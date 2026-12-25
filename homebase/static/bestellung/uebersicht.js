@@ -5,13 +5,13 @@ import {datumKnapp, datumKurz, el, euro, isoPlus, KUERZEL_TAG, kalendertage, kal
 import {kinderzeichen} from "./kinderzeichen.js";
 import {guthabenStand, kontoAuswahl} from "./guthaben.js";
 import {auswahlAktualisieren} from "./leiste.js";
-import {bestelltesMenue, fristVorbei, kindAktiv, tagAnzeige, tagSichtbar, ungelesenBestellbar, waehlbar, wochentagAus, wochentagChipAus} from "./tage.js";
+import {belegt, bestelltesMenue, fristVorbei, inAuftrag, kindAktiv, tagAnzeige, tagSichtbar, ungelesenBestellbar, waehlbar, wochentagAus, wochentagChipAus} from "./tage.js";
 import {bereichBis, gezeigteWochen, wocheSetzen} from "./zeitraum.js";
 import {app, heuteIso, wochenName, zustand} from "./zustand.js";
 
 /* Ein Quadrat je Tag und Kind in der Übersicht: Status als Symbol und Text (Tooltip), nie nur als Farbe. */
 export function quadratStatus(t) {
-  const status = !t || (!t.gewaehlt && t.status !== "bestellt") || t.status === "kein_angebot" ? "kein" : t.status;
+  const status = !t || (!t.gewaehlt && !belegt(t)) || t.status === "kein_angebot" ? "kein" : t.status;
   return [status, status === "kein" ? (t && t.status === "kein_angebot" ? "Kein Angebot" : `Kein ${app.tag}`) : STATUS_TEXT[status]];
 }
 
@@ -19,7 +19,7 @@ export function quadratStatus(t) {
    (dieselbe Regel wie in der Tafel). Quadrate, Wochenwahl, zugänglicher Name und Legende nutzen alle diese Liste. */
 export function blockTage(kinder, montag) {
   return [0, 1, 2, 3, 4, 5, 6].map((d) => isoPlus(montag, d))
-    .filter((datum, d) => d < 5 || kinder.some((k) => k.tage.some((t) => t.datum === datum && (t.gewaehlt || t.status === "bestellt"))));
+    .filter((datum, d) => d < 5 || kinder.some((k) => k.tage.some((t) => t.datum === datum && (t.gewaehlt || belegt(t)))));
 }
 
 /* Zugänglicher Name eines Wochenblocks: Woche und je Kind die Zahl der Tage je Status als Text (die Quadrate selbst sind nur Zeichen).
@@ -113,7 +113,7 @@ export function quadratSetzen(knoten, kind, t, datum) {
   }
   // Gewählt: Der Stand bleibt sichtbar, dazu kommen ein Rahmen und in der Ecke ein Haken (bestellen) oder Kreuz (abbestellen).
   const marke = zustand.auswahl.has(kind.id + "|" + datum) ? [wahlMarke(status)] : [];
-  knoten.replaceChildren(...marke, ...(status === "bestellt" ? [menue ? el("span", {klasse: "menue-kuerzel"}, menueKuerzel(menue)) : symbol("haken")] : status === "unbekannt" ? [symbol("frage")] : status === "nicht_bestellbar" ? [symbol("schloss")] : status === "kein" ? [symbol("strich")] : []));
+  knoten.replaceChildren(...marke, ...(status === "bestellt" ? [menue ? el("span", {klasse: "menue-kuerzel"}, menueKuerzel(menue)) : symbol("haken")] : status === "unbekannt" ? [symbol("frage")] : status === "nicht_bestellbar" ? [symbol("schloss")] : inAuftrag(t) ? [symbol("uhr")] : status === "kein" ? [symbol("strich")] : []));
 }
 
 /* Die Menüs, die in der Übersicht als bestellt vorkommen (für die Legende), in fester Reihenfolge: genau die Quadrate, die die Wochenblöcke zeichnen
@@ -158,7 +158,7 @@ function tagesListe(kinder, montag) {
   };
   return tage.map((datum) => {
     const alle = kinder.map((k) => [k, k.tage.find((t) => t.datum === datum)]).filter(([, t]) => t);
-    const betreut = alle.filter(([, t]) => t.gewaehlt || t.status === "bestellt");
+    const betreut = alle.filter(([, t]) => t.gewaehlt || belegt(t));
     const angaben = betreut.map(([k, t]) => {
       const a = tagAnzeige(k.id, t), status = zustand.unbekannt ? "unbekannt" : t.status;
       return [k, a.gericht || (["unbekannt", "kein_angebot", "nicht_bestellbar"].includes(status) ? STATUS_TEXT[status] : "Gericht nicht bekannt"), a.preis_cent != null ? euro(a.preis_cent) : ""];
@@ -168,6 +168,7 @@ function tagesListe(kinder, montag) {
     const hinweise = [
       ...jeKind(alle.map(([k, t]) => [k, datum >= heuteIso() ? t.planhinweis : ""]), kinder.length),
       ...(zustand.unbekannt ? [] : [...jeKind(betreut.map(([k, t]) => [k, bestelltesMenue(k, t) ? "Menü: " + bestelltesMenue(k, t) : ""]), betreut.length),
+        ...jeKind(betreut.map(([k, t]) => [k, inAuftrag(t) ? STATUS_TEXT[t.status] : ""]), betreut.length),
         ...jeKind(betreut.map(([k, t]) => [k, datum >= heuteIso() && fristVorbei(t) ? "Frist vorbei" : ""]), betreut.length)])];
     return el("li", {klasse: datum < heuteIso() ? "vorbei" : "", "data-einzelheit": datum}, el("strong", {klasse: datum === heuteIso() ? "heute" : ""}, tagKnapp(datum).join(" ") + "."),
       el("div", {}, zeilen.map(([gericht, preis]) => el("div", {klasse: "einzel-gericht" + (betreut.length ? "" : " muted")}, el("span", {}, gericht), preis ? el("span", {klasse: "muted"}, preis) : null)),
@@ -194,6 +195,10 @@ function wocheAufklappen(knopf) {
 }
 
 export function guthabenZahl(kind) { return euro(kind.guthaben_cent); }
+
+/* „Wird bestellt“ und „Wird abbestellt“ stehen nur in der Legende, solange ein Tag so heißt; Aufträge beginnen und enden bei offener Ansicht. */
+const kommtVor = (u, status) => u.kinder.some((k) => k.tage.some((t) => t.status === status));
+export function legendeAktualisieren(u) { for (const p of document.querySelectorAll("[data-legende-auftrag]")) p.hidden = !kommtVor(u, p.dataset.legendeAuftrag); }
 
 /* Überblick über zwölf Wochen: je Woche ein Block mit einem Quadrat je Kind und Tag. Bestellte Tage zeigen das Kürzel des Menüs. Der Kopf eines Blocks zeigt
    die Woche in der Detailtafel (der angezeigte Zeitraum ist hervorgehoben); ohne Detailtafel klappt er Gerichte, Preise und Hinweise der Woche auf. */
@@ -232,8 +237,9 @@ export function uebersichtLeiste(u, aktiv) {
   const legende = [
     ...menues.map((name) => el("span", {klasse: "legenden-punkt", "data-menue-legende": name}, legendenQuadrat({id: "", name: "", menue: name}, {status: "bestellt", gewaehlt: true, bestellt_menue: name}), "Bestellt: " + name)),
     ...(menues.length ? [] : [el("span", {klasse: "legenden-punkt"}, legendenQuadrat({id: "", name: ""}, {status: "bestellt", gewaehlt: true}), "Bestellt")]),
-    ...[["nicht_bestellt", "Nicht bestellt"], ["unbekannt", "Stand unbekannt"], ...(u.kinder.some((k) => k.tage.some((t) => t.status === "nicht_bestellbar")) ? [["nicht_bestellbar", "Noch nicht bestellbar"]] : []), ["kein", `Kein ${app.tag}`]].map(([status, text]) =>
-      el("span", {klasse: "legenden-punkt"}, legendenQuadrat({id: "", name: ""}, status === "kein" ? null : {status, gewaehlt: true}), text)),
+    ...[["nicht_bestellt", "Nicht bestellt"], ["unbekannt", "Stand unbekannt"], ...(u.kinder.some((k) => k.tage.some((t) => t.status === "nicht_bestellbar")) ? [["nicht_bestellbar", "Noch nicht bestellbar"]] : []),
+      ...["wird_bestellt", "wird_abbestellt"].map((s) => [s, STATUS_TEXT[s]]), ["kein", `Kein ${app.tag}`]].map(([status, text]) =>
+      el("span", {klasse: "legenden-punkt", ...(status.startsWith("wird_") ? {"data-legende-auftrag": status, hidden: !kommtVor(u, status)} : {})}, legendenQuadrat({id: "", name: ""}, status === "kein" ? null : {status, gewaehlt: true}), text)),
     el("span", {klasse: "legenden-punkt"}, el("span", {klasse: "sq gewaehlt", "aria-hidden": "true"}, wahlMarke("")), "Zum Bestellen gewählt"),
     el("span", {klasse: "legenden-punkt"}, el("span", {klasse: "sq bestellt gewaehlt", "aria-hidden": "true"}, wahlMarke("bestellt")), "Zum Abbestellen gewählt")];
   return el("section", {klasse: "ueberblick" + (app.detailtafel ? "" : " wochenliste"), "aria-labelledby": "ueberblick-titel"},

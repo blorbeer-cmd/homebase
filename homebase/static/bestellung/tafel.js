@@ -1,6 +1,6 @@
 /* Tafel des angezeigten Zeitraums: Tage als Zeilen, Kinder als Spalten. */
 import {zeilenUnbekannt} from "./ansicht.js";
-import {auswahlMerken, menueHinweisLoeschen} from "./auswahl.js";
+import {auswahlMerken, kindAbwaehlen, menueHinweisLoeschen} from "./auswahl.js";
 import {ruhig} from "./bewegung.js";
 import {fensterOeffnen} from "./fenster.js";
 import {$, dargestellt, datumKnapp, datumKurz, el, euro, isoPlus, kalenderwoche, KUERZEL_TAG, kurzname, montagVon, statusMarke, symbol, WOCHENTAGE, WOCHENTAGE_ALLE} from "./grund.js";
@@ -75,7 +75,7 @@ export function kindUmschalten(kind, aktiv) {
   else {
     if ((zustand.kinder || []).filter((k) => kindAktiv(k.id)).length <= 1) return;  // mindestens ein Kind bleibt gewählt
     zustand.kinderAus.add(kind.id);
-    zustand.auswahl = new Set([...zustand.auswahl].filter((s) => s.split("|")[0] !== kind.id));  // ein abgewähltes Kind wird nie mitbestellt
+    kindAbwaehlen(kind.id);  // ein abgewähltes Kind wird nie mitbestellt
   }
   wocheNeuZeichnen();
   document.querySelector(`[data-kind-chip="${CSS.escape(kind.id)}"]`)?.focus();
@@ -84,7 +84,7 @@ export function kindUmschalten(kind, aktiv) {
 /* Zahl der Tage je Status in einer Woche (gewählte Kinder und Wochentage) als Text für die Wochenzeile. */
 export function wochenZaehlung(kinder, m) {
   const zahl = (status) => kinder.filter((k) => kindAktiv(k.id)).flatMap((k) => k.tage.filter((t) => t.datum >= m && t.datum <= isoPlus(m, 6) && tagSichtbar(t) && !wochentagAus(t.datum) && statusEff(k.id, t) === status)).length;
-  return [[zahl("nicht_bestellt"), "offen"], [zahl("bestellt"), "bestellt"], [zahl("unbekannt"), "unbekannt"], [zahl("nicht_bestellbar"), "noch nicht bestellbar"]].filter(([n]) => n).map(([n, t]) => `${n} ${t}`).join(" · ");
+  return [[zahl("nicht_bestellt"), "offen"], [zahl("bestellt"), "bestellt"], [zahl("wird_bestellt"), "wird bestellt"], [zahl("wird_abbestellt"), "wird abbestellt"], [zahl("unbekannt"), "unbekannt"], [zahl("nicht_bestellbar"), "noch nicht bestellbar"]].filter(([n]) => n).map(([n, t]) => `${n} ${t}`).join(" · ");
 }
 
 /* Planhinweis: Text der App zu einem Tag aus ihrem eigenen Plan (Feld „planhinweis“ des Tages, etwa „Abholung klären“). Er wird nur angezeigt und

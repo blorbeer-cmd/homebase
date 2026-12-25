@@ -6,8 +6,16 @@ export function menueHinweisLoeschen(schluessel) {
   document.querySelectorAll("[data-menue-verfallen]").forEach(p => { if (p.dataset.menueVerfallen === schluessel) p.remove(); });
 }
 
+/* Alle Häkchen entfernen, auch die gerade ruhenden (zustand.ruhend). */
+export function auswahlLeeren() { zustand.auswahl.clear(); zustand.ruhend.clear(); }
+export function kindAbwaehlen(kindId) {
+  const andere = (s) => s.split("|")[0] !== kindId;
+  zustand.auswahl = new Set([...zustand.auswahl].filter(andere));
+  zustand.ruhend = new Map([...zustand.ruhend].filter(([s]) => andere(s)));
+}
+
 export function auswahlVerwerfen(kindId) {
-  zustand.auswahl = new Set([...zustand.auswahl].filter((s) => s.split("|")[0] !== kindId));
+  kindAbwaehlen(kindId);
   for (const s of [...Object.keys(zustand.menueTag), ...Object.keys(zustand.menueVerfallen)]) if (s.split("|")[0] === kindId) { delete zustand.menueTag[s]; menueHinweisLoeschen(s); }
   delete zustand.auswahlKonto[kindId];
 }
@@ -39,7 +47,7 @@ export function auswahlMerken(kind) {
 /* Nach einem Auftrag verfallen nur dessen Tage; später hinzugekommene Markierungen bleiben. */
 export function auswahlAbziehen(gewaehlt) {
   zustand.aktionModus = null;  // die Wahl im Menü gilt nur für eine Aktion
-  for (const g of gewaehlt) { zustand.auswahl.delete(g.kind + "|" + g.datum); delete zustand.menueTag[g.kind + "|" + g.datum]; menueHinweisLoeschen(g.kind + "|" + g.datum); }
+  for (const g of gewaehlt) { zustand.auswahl.delete(g.kind + "|" + g.datum); zustand.ruhend.delete(g.kind + "|" + g.datum); delete zustand.menueTag[g.kind + "|" + g.datum]; menueHinweisLoeschen(g.kind + "|" + g.datum); }
 }
 
 export function auswahlTage(fest = null) {  // fest: eine beim Start festgehaltene Auswahl (Kopie), sonst die aktuelle
