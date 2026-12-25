@@ -1,5 +1,6 @@
 /* Die Tage der Vorschau als Wochenliste: dieselben Blöcke und Quadrate wie in der Übersicht, nur mit den Tagen dieser Aktion. Dazu kommen Zahl und Kosten je
    Woche und alles, was vom Üblichen abweicht. Gerichte und Preise je Tag stehen in den Einzelheiten zum Aufklappen. */
+import {zahlenRollen} from "./bewegung.js";
 import {datumKnapp, datumKurz, el, euro, isoPlus, kalenderwoche, montagVon, symbol} from "./grund.js";
 import {kinderzeichen} from "./kinderzeichen.js";
 import {menueDe, tagAnzeige, tagZu} from "./tage.js";
@@ -134,7 +135,9 @@ export function vorschauWochen(eintraege, {aktion, id, abwahl, aussen, kasten, g
     function zeigen() {
       const rest = liste.filter((e) => e.tut && !abwahl.has(e.tag)), offen = rest.some((e) => e.preis == null);
       const betrag = preisText || (offen ? "Betrag offen" : euro(rest.reduce((s, e) => s + e.preis, 0)));
+      const alt = summe.textContent;
       summe.textContent = `${rest.length} Essen` + (rest.length && geprueft && !lesen ? " · " + betrag : "");
+      zahlenRollen(summe, alt);  // beim ersten Zeichnen ist der alte Text leer: keine Bewegung
       kopf.setAttribute("aria-label", `${kw}, ${datumKnapp(m)} bis ${datumKnapp(bis)}: ${rest.length} Essen${rest.length ? ", " + betrag : ""}. Einzelheiten`);
       if (!details.hidden) details.replaceChildren(...einzelheiten(liste, abwahl, preisText, reihenfolge.length));
     }

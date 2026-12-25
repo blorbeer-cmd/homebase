@@ -225,6 +225,15 @@ Zeitraum durch Wischen blättern (Wunsch des Nutzers vom 24.12.2026). Nur Oberfl
 - Zwei Finger, eine vergrößerte Seite und eine Tafel, die breiter als ihr Rahmen ist, blättern nicht: Dort verschiebt der Finger den Ausschnitt.
 - Neues Modul `static/bestellung/wischen.js`; eine App mit eigener Dateiliste (Service Worker) nimmt es auf. Ihr Hauptbereich braucht `overflow-x: clip`.
 
+## 1.12.1
+
+Kürzerer Guthaben-Kasten und rollende Zahlen in der Bestellvorschau (Rückmeldungen des Nutzers vom 25.12.2026). Nur Oberfläche; die Python-Module sind unverändert.
+
+- Je Kind steht eine kurze Zeile wie in der Auswahlleiste: „Anna 8 / 4 · -16,00 €“ und „danach ca. 364,00 €“. Mit nur einer Aktion steht nur deren Zahl da.
+- Die Überschrift, der Satz „Erst abbestellen …, dann bestellen …“ und die Gesamtsumme entfallen. Die Summe steht weiter im Knopf zum Bestätigen.
+- Beim An- und Abwählen rollen die Zahlen wie in der Auswahlleiste: im Knopf, in den Überschriften, im Guthaben und je Woche. „Vorschau wird aktualisiert …“
+  steht erst im Knopf, wenn die Antwort länger als 0,4 Sekunden dauert; gesperrt ist er sofort. „Bewegung reduzieren“ rollt nichts.
+
 ## 1.13.0
 
 Karussell beim Wischen (Entscheidung des Nutzers vom 25.12.2026). Nur Oberfläche; die Python-Module sind unverändert.

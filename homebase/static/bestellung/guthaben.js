@@ -41,19 +41,20 @@ export function guthabenStand(kind) {
   return stand ? "Stand " + zeit(stand) : "noch nicht abgerufen";
 }
 
+/* Eine kurze Zeile je Kind, geschrieben wie in der Auswahlleiste: „Anna 8 / 4 · -16,00 €“ und der geschätzte Rest. Mit nur einer Aktion steht nur deren Zahl da. */
 export function guthabenVorschau(kinder, ab, be) {
-  const zeilen = kinder.flatMap(k => {
+  return el("div", {klasse: "v-konten"}, kinder.flatMap(k => {
     const a = ab?.kinder.find(x => x.kind === k.id && x.abbestellen);
     const b = be?.kinder.find(x => x.kind === k.id && x.bestellen);
     if (!a && !b) return [];
     const cent = saldo(a, b), stand = k.guthaben_abgerufen ? k.guthaben_cent : null;
-    const essen = a && b ? `${b.bestellen} bestellen, ${a.abbestellen} abbestellen` : `${(a || b).bestellen || (a || b).abbestellen} Essen`;
-    const betrag = a && !b || cent == null ? saldoText(cent) : b && !a ? euro(-cent) : saldoText(cent);
-    return [el("div", {"data-konto": k.id, title: stand == null ? null : `Guthaben jetzt ${euro(stand)}, ${guthabenStand(k)}`}, el("span", {}, el("strong", {}, k.name), ` ${essen} · ${betrag}`),
-      el("span", {}, stand == null ? "Guthaben unbekannt" : cent == null ? `Guthaben ${euro(stand)}` : `danach ca. ${euro(stand + cent)}`))];
-  });
-  return el("div", {klasse: "v-konten"}, el("div", {klasse: "muted"}, "Guthaben je Kind (geschätzt)"), zeilen,
-    ab && be ? el("div", {}, `Erst abbestellen (${saldoText(saldo(ab))}), dann bestellen (${saldoText(saldo(null, be))}). Insgesamt ${saldoText(saldo(ab, be))}.`) : null);
+    const nb = b?.bestellen || 0, na = a?.abbestellen || 0;
+    const zahlen = [be ? el("span", {klasse: "zahl-bestellen"}, String(nb)) : null, ab && be ? " / " : null, ab ? el("span", {klasse: "zahl-abbestellen"}, String(na)) : null];
+    const text = [be ? `${nb} zu bestellen` : null, ab ? `${na} abzubestellen` : null].filter(Boolean).join(", ");
+    return [el("div", {"data-konto": k.id, title: stand == null ? null : `Guthaben jetzt ${euro(stand)}, ${guthabenStand(k)}`},
+      el("span", {}, el("strong", {}, k.name), " ", el("span", {"aria-hidden": "true"}, zahlen), el("span", {klasse: "nur-vorleser"}, text), " · ", el("span", {"data-betrag": ""}, saldoText(cent))),
+      el("span", {klasse: "muted", "data-betrag": ""}, stand == null ? "Guthaben unbekannt" : cent == null ? `Guthaben ${euro(stand)}` : `danach ca. ${euro(stand + cent)}`))];
+  }));
 }
 
 /* Die Vorschau ist eine Schätzung aus dem zuletzt abgerufenen Guthaben, keine Zusage von MensaMax. */

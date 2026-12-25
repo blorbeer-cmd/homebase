@@ -75,7 +75,7 @@ auf ein Foto, das noch geöffnet wird; bei `null` war es nicht lesbar, dann nich
 Zeitraum-Markierung und am Handy Fenster als Blatt von unten, das sich am Kopf wegziehen lässt. Dafür gilt:
 
 - Der neue Stand steht sofort in der Seite. Eine Bewegung liegt nur darüber, verzögert nichts und sperrt nichts.
-- Nur eine Handlung der Person löst sie aus (`auswahlAktualisieren({bewegt: true})`), nie ein Abgleich oder Abruf im Hintergrund.
+- Nur eine Handlung der Person löst sie aus (`auswahlAktualisieren({bewegt: true})`, in der Vorschau das An- und Abwählen), nie ein Abgleich oder Abruf im Hintergrund.
 - Der Knopf zeigt den Anteil bearbeiteter Tage und wird nie ganz voll. Der gezeichnete Haken steht erst im Ergebnis neben Tagen, die MensaMax bestätigt
   hat; unklare Tage tragen ein Fragezeichen.
 - „Bewegung reduzieren“ lässt nur kurzes Überblenden übrig. Kein Vibrieren, keine Bibliothek.
