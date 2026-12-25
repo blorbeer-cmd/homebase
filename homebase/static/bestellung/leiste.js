@@ -1,6 +1,6 @@
 /* Aktionsleiste: Zahlen je Kind, Knopf mit Pfeil, Auswahl aufheben. */
 import {abrufSperreAnwenden} from "./abruf.js";
-import {ausserhalbEintraege} from "./auswahl.js";
+import {anzahlAusserhalb} from "./auswahl.js";
 import {welleVorbereiten, zahlenRollen} from "./bewegung.js";
 import {fensterOeffnen} from "./fenster.js";
 import {$, el, euro, isoPlus, kalenderwoche, kurzname, symbol} from "./grund.js";
@@ -21,7 +21,7 @@ export function auswahlLeiste(kinder) {
     el("strong", {}, titel), el("span", {klasse: "muted small"}));
   return el("section", {klasse: "auswahlleiste", "aria-label": "Bestellen und abbestellen"},
     app.detailtafel ? null : heuteKnopf(),
-    el("div", {klasse: "auswahl-text"}, el("strong", {id: "auswahlzahl", role: "status"}, ""), el("span", {klasse: "muted small", id: "auswahlsumme"}, ""), el("span", {id: "auswahlliste-platz"})),
+    el("div", {klasse: "auswahl-text"}, el("span", {klasse: "auswahl-stand", role: "status"}, el("span", {klasse: "nur-vorleser", id: "auswahl-wort"}, ""), symbol("haken"), el("strong", {id: "auswahlzahl"}, ""), el("span", {klasse: "nur-vorleser", id: "auswahl-ausserhalb"}, "")), el("span", {klasse: "muted small", id: "auswahlsumme"}, "")),
     el("button", {klasse: "knopf symbolknopf kreuz", type: "button", id: "auswahl-leeren", "aria-label": "Auswahl aufheben", title: "Auswahl aufheben", "aria-haspopup": "dialog", onclick: auswahlAufhebenFragen}, symbol("schliessen")),
     el("div", {klasse: "auswahl-knoepfe"},
       el("div", {klasse: "teilknopf"},
@@ -117,9 +117,9 @@ export function auswahlAnpassen() {
   const text = leiste.querySelector(".auswahl-text");
   if (matchMedia("(max-width: 560px)").matches) {
     // Am Handy schwebt die Leiste in einer Zeile. Passt der Text nicht vollständig neben die Knöpfe, bekommt er eine eigene Zeile: Zahlen werden nie abgeschnitten.
-    const zahl = $("#auswahlzahl"), summe = $("#auswahlsumme"), hinweis = $("#auswahlliste");
+    const zahl = $("#auswahlzahl"), summe = $("#auswahlsumme");
     const abgeschnitten = (!zahl.classList.contains("zeitraum") && zahl.scrollWidth > zahl.clientWidth) || summe.scrollHeight > summe.clientHeight + 4
-      || [...summe.querySelectorAll(".je-kind"), ...(hinweis ? [hinweis] : [])].some((k) => k.getBoundingClientRect().right > text.getBoundingClientRect().right + 1);
+      || [...summe.querySelectorAll(".je-kind")].some((k) => k.getBoundingClientRect().right > text.getBoundingClientRect().right + 1);
     leiste.classList.toggle("zweizeilig", abgeschnitten);
     return;
   }
@@ -142,6 +142,12 @@ export function auswahlAktualisieren({bewegt = false} = {}) {
   const z = $("#auswahlzahl");
   if (!z) return;
   z.classList.toggle("zeitraum", !zustand.unbekannt && !zustand.auswahl.size);  // am Handy nur für den Vorleser: Der Zeitraum steht schon oben
+  // „✓ 10 (3)“: gewählte Tage, in Klammern die davon, die gerade nicht zu sehen sind; Tooltip und Vorleser sagen es ausgeschrieben.
+  const aussen = zustand.unbekannt ? 0 : anzahlAusserhalb();
+  const aussenText = aussen ? `${aussen} davon ${aussen === 1 ? "liegt" : "liegen"} außerhalb der Ansicht` : "";
+  z.parentElement.title = zustand.unbekannt || !zustand.auswahl.size ? "" : `${zustand.auswahl.size} gewählt` + (aussen ? `, ${aussenText}` : "");
+  $("#auswahl-wort").textContent = z.parentElement.title ? "Gewählt " : "";
+  $("#auswahl-ausserhalb").textContent = aussen ? `, ${aussenText}` : "";
   if (zustand.unbekannt) {  // kein gültiger Stand: keine Zahlen, keine Summe, nichts zu bestellen oder abzubestellen
     z.textContent = "Stand unbekannt";
     $("#auswahlsumme").textContent = "Bitte MensaMax neu abrufen.";
@@ -188,7 +194,7 @@ export function auswahlAktualisieren({bewegt = false} = {}) {
       el("span", {klasse: "nur-vorleser"}, text))];
   });
   if (zahl) {
-    z.textContent = `${zahl} gewählt`;
+    z.textContent = `${zahl}` + (aussen ? ` (${aussen})` : "");
     $("#auswahlsumme").replaceChildren(...kindZahlen());
   } else {
     const tage = (zustand.uebersicht ? zustand.uebersicht.kinder : []).filter((k) => kindAktiv(k.id)).flatMap((k) => k.tage.filter((t) => zustand.von && t.datum >= zustand.von && t.datum <= bereichBis(zustand.von) && !wochentagAus(t.datum) && tagSichtbar(t)).map((t) => (ungelesenBestellbar(t) ? "gelesen-wird" : fristVorbei(t) ? "frist" : statusEff(k.id, t))));  // Tage, die beim Bestellen gelesen werden, stehen als „?“ in den Zahlen
@@ -202,7 +208,7 @@ export function auswahlAktualisieren({bewegt = false} = {}) {
   // von selbst Abbestellen da. Ohne Auswahl wird nie von selbst abbestellt.
   // „Bestellen“ umfasst auch die noch nicht gelesenen Tage (nl); „Beides“ nur die sicheren: Das Abbestellen geht nie auf einen ungelesenen Stand.
   const nb = bestellen.length, na = abbestellen.length, nl = lesen.length;
-  if (!zahl && zustand.hatteAuswahl) zustand.aktionModus = null;  // die Wahl im Menü gilt für diese Auswahl: ist sie leer (Kästchen, Fenster „außerhalb“), gilt wieder Bestellen
+  if (!zahl && zustand.hatteAuswahl) zustand.aktionModus = null;  // die Wahl im Menü gilt für diese Auswahl: ist sie leer (Kästchen, Vorschau), gilt wieder Bestellen
   zustand.hatteAuswahl = zahl > 0;
   let modus = zustand.aktionModus;
   if (modus === "bestellen" && !(nb + nl) || modus === "abbestellen" && !na || modus === "beides" && !(nb && na)) modus = null;
@@ -260,22 +266,7 @@ export function auswahlAktualisieren({bewegt = false} = {}) {
   const aufgaben = document.querySelector(".aufgaben");
   if (aufgaben && zustand.uebersicht && !aufgaben.contains(document.activeElement)) aufgaben.replaceWith(aufgabenListe(zustand.uebersicht));
   abrufSperreAnwenden();  // auch nach dem Neuaufbau der Ansicht
-  const platz = $("#auswahlliste-platz");
-  const neu = auswahlHinweis(zustand.kinder || []);
-  const alt = $("#auswahlliste");
-  if (neu && alt) {  // derselbe Knopf bleibt stehen (Fokus, Rückkehr nach dem Schließen), nur Text und zugänglicher Name ändern sich
-    alt.replaceChildren(...neu.childNodes);
-    alt.setAttribute("aria-label", neu.getAttribute("aria-label"));
-  }
-  else platz.replaceChildren(...(neu ? [neu] : []));
   auswahlAnpassen();
   welle();
   for (const [knoten, alt] of rollend) zahlenRollen(knoten, alt);  // erst nach dem Messen der Breite
-}
-
-export function auswahlHinweis(kinder) {
-  const n = ausserhalbEintraege().length;
-  if (!n) return null;
-  return el("button", {klasse: "chip-knopf", type: "button", id: "auswahlliste", "aria-haspopup": "dialog", title: "Vorschau mit allen gewählten Tagen öffnen",
-    "aria-label": `${n} gewählte ${n === 1 ? "Tag" : "Tage"} nicht in der Ansicht, anzeigen`, onclick: () => aktionStarten(zustand.aktionEff)}, symbol("ausserhalb"), `${n} außerhalb`);
 }

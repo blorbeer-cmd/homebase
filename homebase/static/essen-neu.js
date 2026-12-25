@@ -292,7 +292,7 @@ export async function zeigen(inhalt, { datum, kind, zurueck, vorhaben }) {
 const zeitraum = () => zustand.eigen ? [zustand.eigen.von, zustand.eigen.bis] : [zustand.von, homebase.plusTage(zustand.von, 7 * zustand.spanne - 1)];
 
 /* Zeigt der gewählte Zeitraum den Tag schon, bleibt er. Er bleibt auch bei einem vergangenen Tag, den die Liste ohnehin nicht zeigt. Sonst beginnt die Liste mit der laufenden Woche, wenn der Tag dort hineinpasst, und erst danach mit
-   der Woche des Tages. Die Zahl der Wochen bleibt. Eine Auswahl an anderen Tagen steht in der Leiste als „außerhalb“. */
+   der Woche des Tages. Die Zahl der Wochen bleibt. Eine Auswahl an anderen Tagen steht in der Leiste in Klammern. */
 function springen(datum) {
   const start = homebase.montagVon(zustand.status.jetzt.slice(0, 10)), montag = homebase.montagVon(datum);
   zustand.spanne ||= grundspanne();

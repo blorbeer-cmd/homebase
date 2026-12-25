@@ -56,7 +56,7 @@ function grundzeile(eintraege, ueblich, preisText) {
 }
 
 /* Gleiche Hinweise einer Woche in einer Zeile: „Anna Mo 7., Di 8.; Ben Mo 7.: …“. */
-function hinweisListe(eintraege, ueblich, aussen, preisText) {
+function hinweisListe(eintraege, ueblich, preisText) {
   const zeilen = new Map();
   const merken = (text, e) => { if (!zeilen.has(text)) zeilen.set(text, []); zeilen.get(text).push(e); };
   for (const e of eintraege) {
@@ -66,10 +66,8 @@ function hinweisListe(eintraege, ueblich, aussen, preisText) {
     else if (ohnePreis) merken("Preis nicht erkennbar", e);
     else if (e.preis != null && e.preis !== sonst) merken(`${euro(e.preis)} statt sonst ${euro(sonst)}`, e);
   }
-  const fern = eintraege.filter((e) => aussen.has(e.tag));
   const wer = (liste) => [...new Set(liste.map((e) => e.name))].map((name) => name + " " + liste.filter((e) => e.name === name).map((e) => tagKnapp(e.datum).join(" ") + ".").join(", ")).join("; ");
   const punkte = [...zeilen].map(([text, liste]) => el("li", {}, `${wer(liste)}: ${text}`));
-  if (fern.length) punkte.push(el("li", {klasse: "muted"}, fern.length === eintraege.length ? "außerhalb der Ansicht" : `${wer(fern)}: außerhalb der Ansicht`));
   return punkte.length ? el("ul", {klasse: "v-hinweise small"}, punkte) : null;
 }
 
@@ -91,7 +89,7 @@ function einzelheiten(eintraege, abwahl, preisText, anzahlKinder) {
 
 /* Baut die Wochen eines Abschnitts. kasten(tage, name, eigenschaften, ...inhalt) liefert das Feld zum Abwählen, abwahl die abgewählten Tage der Vorschau.
    Rückgabe: {knoten, auffrischen}; auffrischen() zeigt nach jeder Abwahl den neuen Stand. */
-export function vorschauWochen(eintraege, {aktion, id, abwahl, aussen, kasten, geprueft = true}) {
+export function vorschauWochen(eintraege, {aktion, id, abwahl, kasten, geprueft = true}) {
   const kinder = (zustand.uebersicht || {}).kinder || [], lesen = aktion === "lesen und bestellen";
   const preisText = lesen ? "Preis laut MensaMax" : geprueft ? "" : "Noch nicht geprüft";
   const ueblich = ueblichePreise(eintraege), status = STATUS[aktion], auffrischer = [], wochen = new Map();
@@ -150,7 +148,7 @@ export function vorschauWochen(eintraege, {aktion, id, abwahl, aussen, kasten, g
     });
     return el("div", {klasse: "wochenblock", role: "group", "aria-label": `${kw} · ${aktion}`},
       el("div", {klasse: "v-kopf"}, kasten(liste.map((e) => e.tag), `${kw} · ${aktion}`, {klasse: "v-woche", title: "Ganze Woche"}), kopf),
-      el("div", {klasse: "block-zeilen"}, tagesKopf(tage), zeilen), hinweisListe(liste, ueblich, aussen, preisText), details);
+      el("div", {klasse: "block-zeilen"}, tagesKopf(tage), zeilen), hinweisListe(liste, ueblich, preisText), details);
   }
 
   // In den Zeilen steht nur das Zeichen des Kindes. Wer gemeint ist, muss vor einer Bestellung auch bei gleichem Buchstaben lesbar sein.
