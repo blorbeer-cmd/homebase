@@ -4,10 +4,11 @@ import {lesenDannBestellen, senden, sendenBeides} from "./auftrag.js";
 import {ausserhalbEintraege, auswahlPruefen, auswahlTage, auswahlVerwerfen} from "./auswahl.js";
 import {wegziehen} from "./bewegung.js";
 import {fensterAbbrechen, fensterOeffnen} from "./fenster.js";
-import {$, datumKurz, el, euro, kalenderwoche, montagVon} from "./grund.js";
+import {$, datumKurz, el, euro} from "./grund.js";
 import {guthabenHinweise, guthabenVorschau, saldo, saldoText} from "./guthaben.js";
 import {auswahlAktualisieren, MAX_TAGE_AUFTRAG} from "./leiste.js";
-import {menueDe, ungelesenLesbar} from "./tage.js";
+import {ungelesenLesbar} from "./tage.js";
+import {eintraegeAus, eintraegeOffen, vorschauWochen} from "./vorschauwochen.js";
 import {uebersichtPfad} from "./zeitraum.js";
 import {app, austauschbar, zustand} from "./zustand.js";
 
@@ -34,7 +35,7 @@ export function abwahlFragen(f, anzahl, uebernehmen) {
 
 export function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitraum = null} = {}) {
   const abwahl = new Set(), kaesten = new Map(), aussen = new Set(ausserhalbEintraege());
-  const hinweise = el("div", {}), status = el("p", {klasse: "meldung", id: "lesen-status", role: "status", hidden: true});
+  const hinweise = el("div", {klasse: "v-meldungen"}), status = el("p", {klasse: "meldung", id: "lesen-status", role: "status", hidden: true});
   const liste = el("div", {klasse: "v-liste"}, status, hinweis, hinweise);
   const ok = el("button", {klasse: "knopf haupt", type: "button", id: "bestaetigen"});
   const abbrechen = el("button", {klasse: "knopf", type: "button",
@@ -65,8 +66,9 @@ export function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitrau
     abwahlFragen(f, abwahl.size, uebernehmen);
   };
 
-  function kasten(tage, name, text, einzeln = false) {
-    const feld = el("input", {type: "checkbox", klasse: einzeln ? "gruppenkasten v-abwahl" : "gruppenkasten", checked: true,
+  const wochen = [];  // auffrischen() je Abschnitt
+  function kasten(tage, name, {einzeln = false, ...eigenschaften}, ...inhalt) {
+    const feld = el("input", {type: "checkbox", klasse: einzeln ? "v-abwahl" : "gruppenkasten", checked: true,
       "aria-label": name, onchange: () => {
         for (const tag of tage) {
           if (feld.checked) abwahl.delete(tag); else abwahl.add(tag);
@@ -76,33 +78,19 @@ export function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitrau
           k.checked = !n;
           k.indeterminate = n > 0 && n < gruppe.length;
         }
+        for (const auffrischen of wochen) auffrischen();
         if (kuerzen) grenzeAnzeigen(); else aktualisieren();
       }});
     kaesten.set(feld, tage);
-    return el("label", {klasse: "v-wahl"}, text, feld);
+    return el("label", eigenschaften, ...inhalt, feld);
   }
-  if (aussen.size) liste.append(kasten([...aussen], "Alle außerhalb", `Alle außerhalb (${aussen.size})`));
+  if (aussen.size) liste.append(kasten([...aussen], "Alle außerhalb", {klasse: "v-wahl"}, `Alle außerhalb (${aussen.size})`));
   const aktiv = new Set();
-  function tabelle(t, aktion) {
-    const tbody = t.tBodies[0], wochen = new Map();
-    for (const z of [...tbody.rows]) {
-      const s = z.dataset.tag, datum = s.split("|")[1], m = montagVon(datum);
-      aktiv.add(s);
-      if (!wochen.has(m)) wochen.set(m, []);
-      wochen.get(m).push(z);
-      const name = z.querySelector("strong").textContent;
-      if (aussen.has(s)) z.querySelector(".v-tag").append(el("div", {klasse: "muted small"}, "außerhalb"));
-      z.querySelector(".v-preis").append(kasten([s], `${name} ${datumKurz(datum)} · ${aktion}`, null, true));
-      const wirkung = z.querySelector(".v-aktion");
-      wirkung.replaceChildren(el("span", {klasse: "v-ein"}, ...wirkung.childNodes), el("span", {klasse: "v-aus"}, "Abgewählt"));
-    }
-    for (const m of [...wochen.keys()].sort()) {
-      const zeilen = wochen.get(m).sort((a, b) => a.dataset.tag.split("|")[1].localeCompare(b.dataset.tag.split("|")[1]));
-      const kw = "KW " + kalenderwoche(m);
-      const woche = kasten(zeilen.map((z) => z.dataset.tag), `${kw} · ${aktion}`, `Woche (${zeilen.length})`);
-      tbody.append(el("tr", {klasse: "v-woche"}, el("th", {colSpan: 4}, el("div", {klasse: "v-gruppe"}, kw, woche))), ...zeilen);
-    }
-    liste.append(t);
+  function anhaengen(eintraege, aktion, id) {
+    for (const e of eintraege) aktiv.add(e.tag);
+    const teil = vorschauWochen(eintraege, {aktion, id, abwahl, aussen, kasten, geprueft: !kuerzen});
+    wochen.push(teil.auffrischen);
+    liste.append(teil.knoten);
   }
   const abschnitt = (id, klasse = "") => {
     const h = el("h3", {klasse: "vorschau-teil " + klasse, id: "vorschau-" + id});
@@ -123,21 +111,14 @@ export function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitrau
       (n > grenze ? `Verkleinere die Auswahl auf ${grenze} Tage, damit alle in einen Auftrag passen.` : "Übernimm die Abwahl beim Schließen und öffne die Vorschau erneut.")));
   }
   if (kuerzen) {
-    const {tage, aktion, kinder} = kuerzen;
-    const namen = new Map(kinder.map((k) => [k.id, k.name]));
-    tabelle(el("table", {klasse: "vorschau-tabelle"}, el("tbody", {}, tage.map(({kind, datum}) =>
-      el("tr", {"data-tag": kind + "|" + datum},
-        el("td", {klasse: "v-kind"}, el("strong", {}, namen.get(kind))),
-        el("td", {klasse: "v-tag"}, datumKurz(datum)),
-        el("td", {klasse: "v-aktion"}, "Noch nicht geprüft"),
-        el("td", {klasse: "v-preis"}))))), aktion);
+    anhaengen(eintraegeOffen(kuerzen.tage, kuerzen.kinder), kuerzen.aktion, "wochen-kuerzen");
   }
   const abTitel = ab && be && abschnitt("abbestellen", "abbestellen");
-  if (ab) tabelle(vorschauTabelle(ab.v, "abbestellen", ab.trotz), "abbestellen");
+  if (ab) anhaengen(eintraegeAus(ab.v, ab.trotz), "abbestellen", "wochen-abbestellen");
   const beTitel = be?.v && (ab || be.lesen.length) && abschnitt(ab ? "bestellen" : "sicher");
-  if (be?.v) tabelle(vorschauTabelle(be.v, "bestellen", []), "bestellen");
+  if (be?.v) anhaengen(eintraegeAus(be.v, []), "bestellen", "wochen-bestellen");
   const lesenTitel = be?.v && be.lesen.length && abschnitt("lesen");
-  if (be?.lesen.length) tabelle(lesenTabelle(be.lesen), "lesen und bestellen");
+  if (be?.lesen.length) anhaengen(eintraegeOffen(be.lesen, zustand.kinder), "lesen und bestellen", "wochen-lesen");
   const weitere = [...aussen].filter((s) => !aktiv.has(s));
   if (weitere.length) {
     const namen = Object.fromEntries(zustand.kinder.map((k) => [k.id, k.name]));
@@ -145,7 +126,7 @@ export function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitrau
     for (const s of weitere) {
       const [id, datum] = s.split("|");
       const stand = ({bestellt: "bestellt", nicht_bestellt: "nicht bestellt"})[zustand.preise[s]?.status] || "Stand unbekannt";
-      liste.append(kasten([s], null, `${namen[id]} ${datumKurz(datum)} · ${stand}`));
+      liste.append(kasten([s], null, {klasse: "v-wahl"}, `${namen[id]} ${datumKurz(datum)} · ${stand}`));
     }
   }
 
@@ -290,33 +271,9 @@ export async function vorschauLaden(aktion, {leerOk = false, lesenOk = false, nu
 }
 
 /* --- Ungelesene Tage direkt bestellen ------------------------------------------------------------------------------ */
-/* Die Vorschau mit ungelesenen Tagen: Für sie steht noch kein Preis fest. Mit der Bestätigung liest der Dienst je Woche die Seite und bestellt gleich alles, was
+/* Für sie steht in der Vorschau noch kein Preis fest. Mit der Bestätigung liest der Dienst je Woche die Seite und bestellt gleich alles, was
    MensaMax anbietet, zum Preis, den MensaMax dabei zeigt (Entscheidung vom 21.12.2026, lesenDannBestellen; gemeinsamer Bestellkern: vorschau.durchgang_vorschau).
    Abweichende oder unbekannte Preise stehen danach im Ergebnis. */
-export function lesenTabelle(lesen) {
-  const namen = Object.fromEntries((zustand.kinder || []).map((k) => [k.id, k.name]));
-  return el("table", {klasse: "vorschau-tabelle", id: "lesen-tabelle"}, el("thead", {}, el("tr", {}, el("th", {scope: "col"}, "Kind"), el("th", {scope: "col"}, "Tag"), el("th", {scope: "col"}, "Aktion"), el("th", {scope: "col", klasse: "v-preis"}, "Preis"))),
-    el("tbody", {}, lesen.map((t) => el("tr", {"data-tag": t.kind + "|" + t.datum, "data-lesen": t.kind + "|" + t.datum},
-      el("td", {klasse: "v-kind"}, el("strong", {}, namen[t.kind] || t.kind)), el("td", {klasse: "v-tag"}, datumKurz(t.datum)),
-      el("td", {klasse: "v-aktion"}, "Lesen und bestellen", el("span", {klasse: "muted small"}, "bestellt, wenn MensaMax den Tag anbietet")),
-      el("td", {klasse: "v-preis"}, "Preis laut MensaMax")))));
-}
-
-/* Die Tabelle der Vorschau: je Kind und Tag, was gesendet wird. */
-export function vorschauTabelle(v, aktion, trotz) {
-  const zeilen = v.kinder.flatMap((k) => k.tage.map((t) => {
-    const menue = t.menue || menueDe(k.kind);
-    return el("tr", {"data-tag": k.kind + "|" + t.datum},
-      el("td", {klasse: "v-kind"}, el("strong", {}, k.name),
-        menue ? el("span", {klasse: "muted small", "data-vorschau-menue": k.kind}, menue) : null,
-        t.gericht ? el("span", {klasse: "muted small", "data-vorschau-gericht": k.kind}, t.gericht) : null),
-      el("td", {klasse: "v-tag"}, datumKurz(t.datum)),
-      el("td", {klasse: "v-aktion"}, t.art === aktion ? (aktion === "bestellen" ? "Bestellen" : "Abbestellen") : "Nichts tun", el("span", {klasse: "muted small"}, t.text),
-        trotz.includes(t.datum) && t.art === "abbestellen" ? el("span", {klasse: "small warnung-frist"}, "Bestellfrist vorbei, danach kein erneutes Bestellen") : null),
-      el("td", {klasse: "v-preis"}, t.art === aktion ? euro(t.preis_cent) : ""));
-  }));
-  return el("table", {klasse: "vorschau-tabelle"}, el("thead", {}, el("tr", {}, el("th", {scope: "col"}, "Kind"), el("th", {scope: "col"}, "Tag"), el("th", {scope: "col"}, "Aktion"), el("th", {scope: "col", klasse: "v-preis"}, "Preis"))), el("tbody", {}, zeilen));
-}
 
 export function vorschauHinweise(v, trotz, aktion, kinder, ab = null) {
   const hinweise = [];

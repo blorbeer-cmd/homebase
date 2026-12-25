@@ -115,6 +115,9 @@ vom 23.12.2026). Gestaltet wird sie in LunchLoop. Für homebase gilt zusätzlich
   ein Punkt daran zeigt, dass Kinder oder Wochentage ausgeblendet sind.
 - Je Woche steht ein Quadrat je Kind und Tag, darüber Wochentag und Datum; das heutige Datum ist hervorgehoben. Ein Tipp auf das Quadrat wählt den Tag,
   ein Tipp auf den Kopf der Woche klappt Gericht, Preis und Hinweise auf.
+- Die Vorschau vor dem Bestellen zeigt dieselbe Wochenliste, nur mit den gewählten Tagen, dazu Zahl und Kosten je Woche und das geschätzte Guthaben
+  danach. Ein Tipp auf ein Quadrat wählt den Tag ab. Was vom üblichen Preis abweicht oder nicht gesendet wird, steht immer unter der Woche
+  (Entscheidung des Nutzers vom 24.12.2026).
 - Die Aktionsleiste schwebt am unteren Rand, am Handy über der Navigation, dort nur mit den Zahlen je Kind und den Knöpfen. Der Hinweis auf einen fertigen Auftrag bleibt beim Scrollen oben sichtbar.
 - Die Liste zeigt zuerst vier Wochen ab der laufenden. Kalender, Pfeile und „1 bis 12 Wochen“ ändern den Zeitraum, er bleibt bis zum nächsten Laden der
   Seite. Ohne Haken gelten alle offenen Tage der gezeigten Wochen, Kinder und Wochentage (Rückmeldung des Nutzers vom 23.12.2026). „Heute“ schwebt über

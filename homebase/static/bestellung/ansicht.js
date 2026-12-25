@@ -102,7 +102,7 @@ export async function statusZeilenAktualisieren() {
   if (document.querySelector(".ueberblick") && r.daten.kinder.some((k) => !(zustand.kinder || []).some((x) => x.id === k.id))) abweichung = true;  // neues Kind (Vergleich mit den gezeigten Kindern, nicht mit der Tabelle: ein leerer Filter hat keinen Kopf)
   if ([...document.querySelectorAll("[data-montag]")].map((b) => b.dataset.montag).join() !== gezeigteWochen(r.daten).join()) abweichung = true;  // anderes Fenster
   if ([...document.querySelectorAll("[data-montag]")].some((b) => b.dataset.tage !== blockTage(r.daten.kinder, b.dataset.montag).join("|"))) abweichung = true;  // ein Betreuungstag am Wochenende kam dazu oder fiel weg, auch außerhalb des angezeigten Zeitraums
-  { const leiste = document.querySelector(".wochenbloecke"); if (leiste && leiste.dataset.menues !== uebersichtMenues(r.daten).join("|")) abweichung = true;  // ein neues bestelltes Menü braucht einen Eintrag in der Legende
+  { const leiste = document.querySelector(".ueberblick .wochenbloecke"); if (leiste && leiste.dataset.menues !== uebersichtMenues(r.daten).join("|")) abweichung = true;  // ein neues bestelltes Menü braucht einen Eintrag in der Legende
     if (leiste && leiste.dataset.heute !== heuteIso()) abweichung = true; }  // nach Mitternacht ist ein anderes Datum hervorgehoben
   preiseMerken(r.daten.kinder);
   const wocheBis = zustand.von ? bereichBis(zustand.von) : null;
