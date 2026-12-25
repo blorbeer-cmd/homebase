@@ -465,6 +465,7 @@ class OberflaecheEssenNeu(EssenNeu):
         for kind in ("anna", "ben"):
             self.auf_stand_warten(neu, kind, DONNERSTAG, "Wird bestellt")
         self.assertEqual(neu.locator("#ergebnis-hinweis").count(), 0)
+        self.assertTrue(neu.locator("#banner").is_hidden())  # Review PR #89, Runde 4: kein „noch nicht von MensaMax bestätigt“ daneben
         self.assertLessEqual(neu.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
         leiste.get_by_role("button", name="Abbrechen").click()
         leiste.get_by_role("button", name="Wird abgebrochen …").wait_for()

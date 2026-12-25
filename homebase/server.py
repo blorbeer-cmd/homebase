@@ -1047,7 +1047,7 @@ class Zustand(steuerung.Bestellsteuerung):
         letzter = ansicht.tag_montag(regeln.lokal(jetzt).date()) + timedelta(weeks=abruf_modul.MENSAMAX_MAX_WOCHEN_VORAUS)
         return {"jetzt": regeln.lokal(jetzt).isoformat(timespec="seconds"), "max_essen": MAX_ESSEN, "abrufbar_bis": letzter.isoformat(),
                 "abruf": self.essen_abrufstand(jetzt), "abschluesse": self.abschluesse(), "bestellungen": self.bestellungen(), "buchen": self.buchen,
-                "seitencheck": self.speicher.seitencheck_laden(), "offene_buchungen": len(self.speicher.buchungen(nur_offen=True))}
+                "seitencheck": self.speicher.seitencheck_laden(), "offene_buchungen": len(self.unklare_paare())}  # ohne laufende Aufträge
 
     def essen_abrufstand(self, jetzt: datetime) -> dict:
         """Abrufstand für die Essen-Ansicht: der letzte Abruf aus der App oder, wenn er jünger ist, der letzte gespeicherte.
