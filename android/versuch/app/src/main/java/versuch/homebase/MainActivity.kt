@@ -130,7 +130,7 @@ class MainActivity : Activity() {
             if (code == null) {
                 val art = daten.getQueryParameter("error").orEmpty().filter { it in 'a'..'z' || it == '_' }.take(40)
                 return@starten melden("Cloudflare meldet beim Anmelden: ${art.ifEmpty { "Fehler ohne Angabe" }}" +
-                    if (probe == PROBE_OHNE) ". Ohne PKCE abgelehnt, wie gewünscht." else "")
+                    if (probe != PROBE_KEINE) ". ${Anmeldung.probeAnmeldeseite(probe, art)}" else "")
             }
             melden("Zurück in der App: ja")
             val ziel = zielLesen(offen.getJSONObject("ziel"))
@@ -144,7 +144,7 @@ class MainActivity : Activity() {
                     anmeldung.einloesen(ziel, offen.getString("kennung"), code, geheimnis)
                     melden("AUFFÄLLIG: Cloudflare gibt trotzdem einen Zugang heraus ($probe). Er wird verworfen.")
                 } catch (fehler: Abgelehnt) {
-                    melden("Wie gewünscht abgelehnt ($probe). ${fehler.message}")
+                    melden("${Anmeldung.probeEinloesen(probe, fehler.art)} ${fehler.message}")
                 }
                 return@starten
             }
@@ -178,8 +178,7 @@ class MainActivity : Activity() {
         val stand = ablage.stand
         val zugang = zugangLesen(stand) ?: return melden("Nicht angemeldet.")
         for (pfad in listOf("/api/tag", "/api/sitzung", "/")) {
-            val status = anmeldung.ausserhalb(stand.getString("host"), pfad, zugang)
-            melden("$pfad mit dem Zugang der App: HTTP $status, ${if (status in 200..299) "AUFFÄLLIG: offen" else "gesperrt"}")
+            melden("$pfad mit dem Zugang der App: ${anmeldung.ausserhalb(stand.getString("host"), pfad, zugang)}")
         }
     }
 
@@ -191,7 +190,7 @@ class MainActivity : Activity() {
                 anmeldung.registrieren(ziel, fremd)
                 melden("AUFFÄLLIG: $fremd wird angenommen")
             } catch (fehler: Abgelehnt) {
-                melden("$fremd: ${fehler.message}")
+                melden("$fremd: ${Anmeldung.probeRueckleitung(fehler.art)} ${fehler.message}")
             }
         }
     }
@@ -258,7 +257,7 @@ class MainActivity : Activity() {
 
     private companion object {
         const val PROBE_KEINE = "keine"
-        const val PROBE_OHNE = "Probe ohne PKCE"
-        const val PROBE_FALSCH = "Probe mit falschem PKCE-Wert"
+        const val PROBE_OHNE = Anmeldung.PROBE_OHNE
+        const val PROBE_FALSCH = Anmeldung.PROBE_FALSCH
     }
 }

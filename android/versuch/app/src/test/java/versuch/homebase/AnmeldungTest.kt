@@ -123,6 +123,49 @@ class AnmeldungTest {
     }
 
     @Test
+    fun status403GiltNurMitKlarerAbsageAlsAblehnung() {
+        gegenstelle.erneuern = { Antwort(403, emptyMap(), """{"error":"access_denied"}""") }
+        assertThrows(Abgelehnt::class.java) { abrufen(Zugang("alt", "erneuern-1", 0)) }
+        gegenstelle.erneuern = { Antwort(403, emptyMap(), "<html>") }
+        assertThrows(Stoerung::class.java) { abrufen(Zugang("alt", "erneuern-1", 0)) }
+        gegenstelle.stand = { Antwort(403, emptyMap(), """{"error":"access_denied"}""") }
+        assertThrows(Abgelehnt::class.java) { abrufen(Zugang("zugang-1", "erneuern-1", 0)) }
+        gegenstelle.stand = { Antwort(403, emptyMap(), "") }
+        assertThrows(Stoerung::class.java) { abrufen(Zugang("zugang-1", "erneuern-1", 0)) }
+    }
+
+    @Test
+    fun probenSindNurBeiPassendemFehlerBestanden() {
+        val ohne = Anmeldung.PROBE_OHNE
+        val falsch = Anmeldung.PROBE_FALSCH
+        for (text in listOf(Anmeldung.probeAnmeldeseite(ohne, "invalid_request"), Anmeldung.probeEinloesen(ohne, "invalid_request"),
+            Anmeldung.probeEinloesen(falsch, "invalid_grant"), Anmeldung.probeRueckleitung("invalid_redirect_uri"))) {
+            assertTrue(text, text.startsWith("Wie gewünscht abgelehnt"))
+        }
+        for (text in listOf(Anmeldung.probeAnmeldeseite(ohne, "access_denied"), Anmeldung.probeAnmeldeseite(ohne, "server_error"),
+            Anmeldung.probeAnmeldeseite(ohne, ""), Anmeldung.probeAnmeldeseite(falsch, "invalid_request"),
+            Anmeldung.probeEinloesen(falsch, "invalid_client"), Anmeldung.probeEinloesen(ohne, "access_denied"),
+            Anmeldung.probeRueckleitung("ohne Angabe"))) {
+            assertTrue(text, text.startsWith("UNKLAR"))
+        }
+        gegenstelle.erneuern = { Antwort(400, emptyMap(), """{"error":"invalid_grant"}""") }
+        assertEquals("invalid_grant", assertThrows(Abgelehnt::class.java) { anmeldung.einloesen(ziel, "app-1", "code", "falsch") }.art)
+    }
+
+    @Test
+    fun andereBereicheSindNurBeiAblehnungOderAnmeldeseiteGesperrt() {
+        fun ergebnis(status: Int, ort: String? = null): String {
+            val antwort = Antwort(status, if (ort == null) emptyMap() else mapOf("location" to ort), "")
+            return Anmeldung({ _, _, _, _ -> antwort }, meldungen::add).ausserhalb(HOST, "/api/tag", Zugang("zugang-1", null, 0))
+        }
+        for (text in listOf(ergebnis(401), ergebnis(403), ergebnis(302, "$TEAM/cdn-cgi/access/login"))) assertTrue(text, text.endsWith("gesperrt"))
+        assertTrue(ergebnis(200).contains("AUFFÄLLIG"))
+        for (text in listOf(ergebnis(502), ergebnis(530), ergebnis(404), ergebnis(302), ergebnis(302, "https://fremd.example/"))) {
+            assertTrue(text, text.contains("UNKLAR"))
+        }
+    }
+
+    @Test
     fun meldungenEnthaltenKeineSchluesselUndKeineAdresse() {
         anmeldung.entdecken(HOST)
         abrufen(Zugang("alt", "erneuern-1", 0))

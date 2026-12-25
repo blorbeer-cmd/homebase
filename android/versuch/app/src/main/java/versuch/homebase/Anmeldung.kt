@@ -17,8 +17,8 @@ fun interface Netz {
     fun senden(methode: String, url: String, kopf: Map<String, String>, koerper: String?): Antwort
 }
 
-/** Endgültige Ablehnung: Der gespeicherte Zugang gilt nicht mehr. */
-class Abgelehnt(meldung: String) : Exception(meldung)
+/** Endgültige Ablehnung: Der gespeicherte Zugang gilt nicht mehr. art ist die feste Fehlerart, soweit genannt. */
+class Abgelehnt(meldung: String, val art: String = "") : Exception(meldung)
 
 /** Keine Verbindung, Serverfehler oder unklare Antwort: Der gespeicherte Zugang bleibt erhalten. */
 class Stoerung(meldung: String) : Exception(meldung)
@@ -45,7 +45,31 @@ class Anmeldung(private val netz: Netz, private val melden: (String) -> Unit) {
     companion object {
         const val RUECKLEITUNG = "homebase-versuch://anmeldung"
         const val PFAD_APP = "/api/app/versuch"
+        const val PROBE_OHNE = "Probe ohne PKCE"
+        const val PROBE_FALSCH = "Probe mit falschem PKCE-Wert"
         private const val TEAM_ENDUNG = ".cloudflareaccess.com"
+        private val ABSAGEN = setOf("invalid_grant", "invalid_client", "access_denied", "invalid_request")
+
+        /** Fehlerarten, die belegen, dass genau die Probe abgelehnt wurde. Alles andere sagt nichts über sie aus. */
+        private val PROBE_BESTANDEN = mapOf(
+            PROBE_OHNE to setOf("invalid_request", "invalid_grant"),
+            PROBE_FALSCH to setOf("invalid_grant"),
+        )
+        private val RUECKLEITUNG_ABGELEHNT = setOf("invalid_redirect_uri", "invalid_client_metadata", "invalid_request")
+
+        /** Ergebnis einer PKCE-Probe, wenn die Anmeldeseite einen Fehler zurückgibt. Einen falschen Wert prüft erst das Einlösen. */
+        fun probeAnmeldeseite(probe: String, art: String): String =
+            if (probe == PROBE_OHNE && art == "invalid_request") "Wie gewünscht abgelehnt ($probe)." else unklar(probe)
+
+        /** Ergebnis einer PKCE-Probe, wenn Cloudflare das Einlösen ablehnt. */
+        fun probeEinloesen(probe: String, art: String): String =
+            if (art in PROBE_BESTANDEN[probe].orEmpty()) "Wie gewünscht abgelehnt ($probe)." else unklar(probe)
+
+        /** Ergebnis der Probe mit fremder Rückleitung, wenn Cloudflare die Registrierung ablehnt. */
+        fun probeRueckleitung(art: String): String =
+            if (art in RUECKLEITUNG_ABGELEHNT) "Wie gewünscht abgelehnt." else unklar("fremde Rückleitung")
+
+        private fun unklar(probe: String) = "UNKLAR ($probe): Dieser Fehler sagt nichts über die Probe aus, bitte wiederholen."
 
         /** Nur der Name, z. B. homebase-test.example.org; ohne Pfad, Port oder Zugangsdaten. */
         fun adressePruefen(eingabe: String): String? {
@@ -97,7 +121,7 @@ class Anmeldung(private val netz: Netz, private val melden: (String) -> Unit) {
             .put("response_types", org.json.JSONArray().put("code"))
             .put("token_endpoint_auth_method", "none")
         val antwort = anfragen("POST", ziel.registrieren, mapOf("Content-Type" to "application/json"), koerper.toString())
-        if (antwort.status in 400..403) throw Abgelehnt("Registrierung abgelehnt: ${kurz(antwort)}")
+        if (antwort.status in 400..403) throw Abgelehnt("Registrierung abgelehnt: ${kurz(antwort)}", fehlerart(antwort))
         if (antwort.status !in 200..201) throw Stoerung("Registrierung nicht möglich: ${kurz(antwort)}")
         return json(antwort)?.optString("client_id")?.ifEmpty { null } ?: throw Stoerung("Registrierung ohne Kennung")
     }
@@ -147,8 +171,8 @@ class Anmeldung(private val netz: Netz, private val melden: (String) -> Unit) {
             return Zugang(schluessel, neu ?: bisher, daten.optLong("expires_in"))
         }
         // Nur eine eindeutige Absage beendet die Anmeldung; alles andere (5xx, 429, unklar) ist eine Störung.
-        if (antwort.status in 400..401 && fehlerart(antwort) in setOf("invalid_grant", "invalid_client", "access_denied", "invalid_request")) {
-            throw Abgelehnt("Cloudflare lehnt ab: ${kurz(antwort)}")
+        if (antwort.status in setOf(400, 401, 403) && fehlerart(antwort) in ABSAGEN) {
+            throw Abgelehnt("Cloudflare lehnt ab: ${kurz(antwort)}", fehlerart(antwort))
         }
         throw Stoerung("Keine klare Antwort von Cloudflare: ${kurz(antwort)}")
     }
@@ -174,12 +198,26 @@ class Anmeldung(private val netz: Netz, private val melden: (String) -> Unit) {
             antwort = mitZugang("https://$host$PFAD_APP", aktuell)
         }
         if (antwort.status == 401) throw Abgelehnt("Auch mit frischem Zugang abgelehnt (${herkunft(antwort)})")
+        if (antwort.status == 403 && fehlerart(antwort) in ABSAGEN) throw Abgelehnt("Abruf abgelehnt: ${kurz(antwort)}", fehlerart(antwort))
         if (antwort.status != 200) throw Stoerung("Abruf nicht möglich: HTTP ${antwort.status}")
         return json(antwort) ?: throw Stoerung("Antwort nicht lesbar")
     }
 
-    /** Status einer Adresse außerhalb des App-Bereichs mit dem Zugang der App; erwartet wird nie 200. */
-    fun ausserhalb(host: String, pfad: String, zugang: Zugang): Int = mitZugang("https://$host$pfad", zugang).status
+    /** Fragt eine Adresse außerhalb des App-Bereichs mit dem Zugang der App an. „gesperrt“ nur bei einer Ablehnung oder der Anmeldeseite. */
+    fun ausserhalb(host: String, pfad: String, zugang: Zugang): String {
+        val antwort = mitZugang("https://$host$pfad", zugang)
+        val zurAnmeldung = antwort.status in 300..399 && try {
+            URI(antwort.kopf["location"].orEmpty()).host?.endsWith(TEAM_ENDUNG) == true
+        } catch (_: Exception) {
+            false
+        }
+        val ergebnis = when {
+            antwort.status in 200..299 -> "AUFFÄLLIG: offen"
+            antwort.status in setOf(401, 403) || zurAnmeldung -> "gesperrt"
+            else -> "UNKLAR: weder offen noch gesperrt, bitte wiederholen"
+        }
+        return "HTTP ${antwort.status}, $ergebnis"
+    }
 
     private fun mitZugang(url: String, zugang: Zugang) = anfragen("GET", url, mapOf("Authorization" to "Bearer ${zugang.schluessel}"))
 
