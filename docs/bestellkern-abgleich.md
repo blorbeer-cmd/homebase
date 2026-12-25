@@ -365,6 +365,7 @@ Entscheidung des Nutzers vom 24.12.2026: Die Aktionsleiste nahm am Handy zu viel
 | Zeitraum durch Wischen blättern (Kern 1.12.0) | Wochenliste bzw. Tafel folgt dem Finger und gleitet hinaus, Schrittweite wie die Pfeile; in beiden Apps | Wunsch des Nutzers vom 24.12.2026; Tag und Woche in homebase lassen sich schon so blättern. |
 | Guthaben-Kasten und rollende Zahlen der Vorschau (Kern 1.12.1) | je Kind eine kurze Zeile wie in der Auswahlleiste, ohne Reihenfolge und Gesamtsumme; Zahlen rollen beim Abwählen; in beiden Apps | Rückmeldung des Nutzers vom 25.12.2026. |
 | Karussell beim Wischen (Kern 1.13.0) | Der Nachbar-Zeitraum dreht sich schon beim Ziehen wie auf einem Würfel mit herein; in beiden Apps | Entscheidung des Nutzers vom 25.12.2026; in homebase folgen Tag, Woche und Monat. |
+| Vorschau ohne „außerhalb“, kürzere Leiste (Kern 1.14.0) | Alle gewählten Tage stehen gleich da, egal welche Woche zu sehen ist; die Leiste nennt gewählte Tage außerhalb der Ansicht in Klammern („✓ 10 (3)“); in beiden Apps | Rückmeldung des Nutzers vom 25.12.2026: In der Vorschau soll nicht unterschieden werden, der Hinweis in der Leiste war missverständlich. |
 | Größen | homebase setzt am Handy kleinere Werte für `--touch`, `--knopf`, Schrift und Abstände; LunchLoop behält seine | Der Wunsch betrifft homebase; die gemeinsame Oberfläche folgt den Werten der App. |
 
 ### 5.16 Stand nach Paket 6 (Freigeben, Doppeltes entfernen)

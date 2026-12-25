@@ -46,8 +46,9 @@ export function auswahlTage(fest = null) {  // fest: eine beim Start festgehalte
   return [...(fest ? fest.auswahl : zustand.auswahl)].map((s) => { const [kind, datum] = s.split("|"); return {kind, datum}; });
 }
 
-export function ausserhalbEintraege() {
+/* Wie viele gewählte Tage gerade nicht zu sehen sind (andere Woche, ausgeblendeter Wochentag). */
+export function anzahlAusserhalb() {
   const sichtbar = new Set(app.detailtafel ? [...document.querySelectorAll("#wochenkarte [data-zeile]")].map((z) => z.dataset.zeile)
     : [...document.querySelectorAll("[data-quadrat]")].map((q) => q.dataset.quadrat));
-  return [...zustand.auswahl].filter((s) => !sichtbar.has(s)).sort((a, b) => a.split("|")[1].localeCompare(b.split("|")[1]) || a.localeCompare(b));
+  return [...zustand.auswahl].filter((s) => !sichtbar.has(s)).length;
 }

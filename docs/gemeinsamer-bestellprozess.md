@@ -67,7 +67,7 @@ Nächste 12 Wochen  ■ ■ □ ? · ■ ■ ■ □ □ …
 
 Am PC und Tablet stehen Kinder nebeneinander, darunter die Übersicht über zwölf Wochen. Am Handy erhält jeder Tag einen eigenen Block. Anzahl, Betrag und Aktion bleiben erreichbar. Status und Menükürzel sind auch als Text zugänglich.
 
-Der Pfeil öffnet die Wahl zwischen „Bestellen“, „Abbestellen“ und „Bestellen und abbestellen“. Die Wahl sendet nichts. „3 außerhalb“ öffnet dieselbe Vorschau wie der Hauptknopf und markiert die drei ausgewählten Tage außerhalb der Ansicht. Nach der Bestätigung zeigt die App je Kind und Tag das Ergebnis mit Grund, einschließlich nicht gesendeter und ungeklärter Tage.
+Der Pfeil öffnet die Wahl zwischen „Bestellen“, „Abbestellen“ und „Bestellen und abbestellen“. Die Wahl sendet nichts. Die Vorschau zeigt alle ausgewählten Tage gleich, auch wenn ihre Woche gerade nicht zu sehen ist (Entscheidung vom 25.12.2026). Nach der Bestätigung zeigt die App je Kind und Tag das Ergebnis mit Grund, einschließlich nicht gesendeter und ungeklärter Tage.
 
 ## Gemeinsamer Code und getrennte Verantwortung
 
