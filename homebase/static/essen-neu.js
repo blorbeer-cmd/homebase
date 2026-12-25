@@ -9,6 +9,7 @@ import { grundspanne } from "./bestellung/zeitraum.js";
 
 const ABGLEICH_MS = 30 * 1000;
 const WOCHEN = 12;  // so viele Wochen kann die Liste zeigen
+const WAHL_SCHLUESSEL = "homebase-essen-wahl";  // auch in app.js (sitzungAusblenden) und sw.js (LOESCHSEITE)
 const RUECKSPRUNG = { heute: "Zurück zu Heute", tag: "Zurück zum Tag", woche: "Zurück zur Woche" };
 
 let homebase = null;       // Anbindung an app.js: api, Datumshilfen und Meldungen (starten)
@@ -24,12 +25,17 @@ let gemeldet = null;       // zuletzt gemeldeter Zeitraum für das gemeinsame Da
 let geblaettert = false;   // seit dem Öffnen selbst einen anderen Zeitraum gewählt
 let offen = null;          // Tag und Herkunft, mit denen geöffnet wurde, solange niemand eine andere Adresse öffnet: Fehlt die Ansicht trotzdem, hat eine Störung sie ausgeblendet (Fernzugang)
 let nachholen = null;      // Ausnahme, deren Prüfung noch kein Ergebnis hat, falls die Ansicht mittendrin ausgeblendet wird
+let wahlAdresse = null;    // Adresse, auf der die gemerkte Wahl vor dem Neuladen galt, bis jemand eine andere öffnet (wahlLaden)
 let vorherigeWahl = null;  // Zeitraum und Filter vor einer Prüfung nach einer Ausnahme (wahlMerken)
 
 /* Einmal je Seitenaufruf. */
 export function starten(anbindung) {
   homebase = anbindung;
   anfang = structuredClone(zustand);
+  wahlLaden();
+  // Beim Neuladen und bevor das Handy die Seite im Hintergrund verwirft
+  window.addEventListener("pagehide", wahlSpeichern);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) wahlSpeichern(); });
   einrichten({
     name: "homebase", tag: "Betreuungstag", fristVon: "der Betreuung", menuewahl: false, detailtafel: false,
     leer: "Noch kein Kind mit Essen über MensaMax. Einrichten geht unter Profil → Familie.",
@@ -56,6 +62,29 @@ function ergebnisHoeheFolgen() {
   neu();
 }
 const ergebnisHoehe = () => $("#ergebnis-hinweis")?.offsetHeight || 0;
+
+/* Zeitraum und Filter überstehen das Neuladen der Seite (Rückmeldung des Nutzers vom 25.12.2026), nur in diesem Tab und nur für dieselbe Anmeldung.
+   Während einer Prüfung nach einer Ausnahme zählen die Werte davor (wahlMerken). Angehakte Tage gehören nicht dazu. */
+function wahlSpeichern() {
+  const wer = homebase.wer();
+  if (!wer) return;
+  const { von, laufendeWoche, spanne, eigen, kinderAus, wochentageAus } = vorherigeWahl || zustand;
+  try {
+    if (!von) sessionStorage.removeItem(WAHL_SCHLUESSEL);
+    else sessionStorage.setItem(WAHL_SCHLUESSEL, JSON.stringify({ wer, adresse: location.hash, von, laufendeWoche, spanne, eigen, kinderAus: [...kinderAus], wochentageAus: [...wochentageAus] }));
+  } catch { /* ohne Browserspeicher gilt die Wahl bis zum Neuladen */ }
+}
+function wahlLaden() {
+  let wahl = null;
+  try { wahl = JSON.parse(sessionStorage.getItem(WAHL_SCHLUESSEL) || "null"); } catch { /* nicht lesbar: Vorgabe */ }
+  const tag = (wert) => typeof wert === "string" && /^\d{4}-\d{2}-\d{2}$/.test(wert) && !Number.isNaN(Date.parse(wert));
+  if (!wahl || wahl.wer !== homebase.wer() || !tag(wahl.von) || !Number.isInteger(wahl.spanne) || wahl.spanne < 1 || wahl.spanne > WOCHEN) return;
+  if (!Array.isArray(wahl.kinderAus) || !Array.isArray(wahl.wochentageAus)) return;
+  const { von, laufendeWoche, spanne, eigen } = wahl;
+  if (eigen && !(tag(eigen.von) && tag(eigen.bis) && eigen.von <= eigen.bis)) return;
+  Object.assign(zustand, { von, laufendeWoche, spanne, eigen: eigen || null, kinderAus: new Set(wahl.kinderAus), wochentageAus: new Set(wahl.wochentageAus) });
+  if (homebase.adresseVomLaden()) wahlAdresse = wahl.adresse;  // sonst ist es ein neuer Aufruf, auch bei gleicher Adresse
+}
 
 const aufgebaut = () => homebase.sichtbar() && Boolean($("#essen-neu")) && ansichtAufgebaut();
 
@@ -279,7 +308,7 @@ export async function zeigen(inhalt, { datum, kind, zurueck, vorhaben }) {
   unfertig = null;
   nachholen = vorhaben || null;
   if (!vorhaben) springen(datum || zustand.status.jetzt.slice(0, 10));
-  if (herkunft && !vorhaben) { zustand.offeneWochen.add(homebase.montagVon(datum)); einblenden(kind, datum); }
+  if (herkunft && !vorhaben) { zustand.offeneWochen.add(homebase.montagVon(datum)); if (location.hash !== wahlAdresse) einblenden(kind, datum); }
   await neuLaden(true);
   if (!aktuell()) return;
   if (!vorhaben && !ansichtAufgebaut()) return offenLassen({ datum, kind, zurueck });
@@ -304,7 +333,7 @@ function springen(datum) {
 }
 
 /* Der Tag und das Kind, von denen aus die Ansicht geöffnet wurde, sind immer wählbar, auch wenn ihr Wochentag oder das Kind vorher abgewählt war. Andere
-   Filter bleiben. */
+   Filter bleiben. Nach dem Neuladen derselben Adresse gilt dagegen, was dort zuletzt eingestellt war (wahlAdresse). */
 function einblenden(kind, datum) {
   zustand.wochentageAus.delete(KUERZEL_TAG[new Date(datum + "T12:00:00").getDay()]);
   if (kind) zustand.kinderAus.delete(kind);
@@ -499,7 +528,7 @@ function auswahlZeigen(block) {
 }
 
 /* Wer eine andere Adresse öffnet, setzt nichts Unterbrochenes fort (zeigen). */
-export function adresseGewechselt() { offen = null; }
+export function adresseGewechselt() { offen = null; wahlAdresse = null; }
 
 /* Ob die App die Seite nach einem Update neu laden darf: Auswahl, Prüfung nach einer Ausnahme, offene Fenster, ein noch nicht gelesenes Ergebnis und
    Unterbrochenes stehen nur im Speicher dieser Seite. Prüfung und Unterbrochenes zählen nur, solange die Ansicht noch offen ist (auch ausgeblendet durch
@@ -528,6 +557,7 @@ export function zuruecksetzen() {
   offen = null;
   nachholen = null;
   vorherigeWahl = null;
+  wahlAdresse = null;
   document.body.classList.remove("ohneverbindung");
   $("#ergebnis-hinweis")?.remove();
   // Erst schließen (innere Rückfragen zuerst), dann leeren: Ein leerer, noch offener Dialog würde die ganze Seite sperren.

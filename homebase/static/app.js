@@ -450,6 +450,7 @@ function sitzungAusblenden() {
   essenVorhaben = null;
   ruecksprungStelle = null;
   essenNeuModul?.zuruecksetzen();
+  try { sessionStorage.removeItem("homebase-essen-wahl"); } catch { /* ohne Browserspeicher ist nichts gemerkt */ }
   document.getElementById("appbar").hidden = true;
   document.body.classList.remove("persoenlicher-zugang", "geraetezugang");
   handyNav.hidden = true;
@@ -1055,7 +1056,9 @@ function zeigeLetztenStand({ serverfehler = false } = {}) {
   kalenderFokusZurueck(fokusMerker);
 }
 
+let adresseVomLaden = true;  // seit dem Laden der Seite wurde keine andere Adresse geöffnet (essen-neu.js)
 window.addEventListener("hashchange", () => {
+  adresseVomLaden = false;
   zustand.handyMonatOffen = null;
   if (wischEinflug && wischEinflug.ziel !== location.hash) wischEinflug = null;  // anderes Ziel als das gewischte
   const fokusAmHandyUmschalter = document.activeElement?.matches(".handy-umschalter input");
@@ -5589,6 +5592,8 @@ async function essenNeuLaden() {
   if (!essenNeuModul) {
     modul.starten({
       api: apiAntwort, plusTage, montagVon, sichtbar: essenNeuSichtbar, banner: bannerSetzen,
+      wer: () => zustand.rolle && `${zustand.rolle}|${zustand.person?.id ?? ""}`,
+      adresseVomLaden: () => adresseVomLaden,
       nichtAngemeldet: (fehler) => fehler instanceof NichtAngemeldet,
       anmelden: () => zeigeAnmeldung("Bitte erneut anmelden."),
       stoerung: (serverfehler) => zeigeLetztenStand({ serverfehler }),

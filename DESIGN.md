@@ -130,8 +130,9 @@ vom 23.12.2026). Gestaltet wird sie in LunchLoop. Für homebase gilt zusätzlich
   „Bestellt“ steht erst da, wenn MensaMax es bestätigt (Entscheidung des Nutzers vom 25.12.2026).
 - Wischen über die Liste blättert den Zeitraum wie die Pfeile: nach links weiter, nach rechts zurück. Der Nachbar-Zeitraum
   dreht sich beim Ziehen mit herein (Karussell wie in Tag und Woche; Wünsche des Nutzers vom 24. und 25.12.2026).
-- Die Liste zeigt zuerst vier Wochen ab der laufenden. Kalender, Pfeile und „1 bis 12 Wochen“ ändern den Zeitraum, er bleibt bis zum nächsten Laden der
-  Seite. Ohne Haken gelten alle offenen Tage der gezeigten Wochen, Kinder und Wochentage (Rückmeldung des Nutzers vom 23.12.2026). „Heute“ schwebt über
+- Die Liste zeigt zuerst vier Wochen ab der laufenden. Kalender, Pfeile und „1 bis 12 Wochen“ ändern den Zeitraum. Er bleibt
+  wie die Filter für Kinder und Wochentage auch beim Neuladen der Seite, bis der Tab geschlossen wird oder man sich abmeldet (Rückmeldung des Nutzers
+  vom 25.12.2026). Ohne Haken gelten alle offenen Tage der gezeigten Wochen, Kinder und Wochentage (Rückmeldung des Nutzers vom 23.12.2026). „Heute“ schwebt über
   der Aktionsleiste, sobald die laufende Woche nicht zu sehen ist, auch bei ausgeschaltetem Buchen.
 - Gehört das gemeinsame Datum zu einer Woche des Zeitraums, ist diese beim Öffnen in Sicht. Liegt es dahinter, beginnt die Liste mit seiner Woche. Ein
   vergangenes Datum zeigt die Liste nicht; Übersicht und Ausnahmen machen trotzdem dort weiter.

@@ -953,6 +953,7 @@ class FernzugangBrowser(unittest.TestCase):
         # des Service Workers läuft vor der Umleitung zur Anmeldung).
         self.oeffnen()
         self.offline_einschalten()
+        self.seite.evaluate("sessionStorage.setItem('homebase-essen-wahl', '{}')")  # gemerkte Filter in Essen (Review PR #88)
         self.cf.angemeldet = False
         with self.seite.expect_event("requestfailed", lambda r: r.url.startswith("http://127.0.0.1:9/")):
             try:
@@ -961,6 +962,7 @@ class FernzugangBrowser(unittest.TestCase):
                 pass
         self.seite.goto(self.cf.adresse + "__leer")  # dieselbe Herkunft, ohne app.js
         self.assertIsNone(self.stand())
+        self.assertIsNone(self.seite.evaluate("sessionStorage.getItem('homebase-essen-wahl')"))
         self.assertEqual(self.seite.evaluate("localStorage.getItem('homebase-offline-erlaubt')"), "1")  # Gerät bleibt freigegeben
 
     def test_wiederverbinden_prueft_die_anmeldung_auch_im_profil(self):

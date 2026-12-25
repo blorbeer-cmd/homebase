@@ -2,6 +2,12 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Filter in Essen beim Neuladen behalten, erledigt (PR #88)
+
+**25.12.2026** · Rückmeldung des Nutzers: Beim Aktualisieren der Seite verliert Essen die eingestellten Filter. Zeitraum, Kinder und Wochentage bleiben
+jetzt erhalten, bis der Tab geschlossen wird oder man sich abmeldet (`homebase/static/essen-neu.js`). Angehakte Tage gehören nicht dazu. Der gemeinsame
+Bestellkern bleibt unverändert. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+
 ## Vorschau ohne „außerhalb“, kürzere Leiste (Bestellkern 1.14.0), erledigt (PR #87)
 
 **25.12.2026** · Rückmeldung des Nutzers am Handy: Die Bestellvorschau soll nicht unterscheiden, ob gewählte Tage gerade zu sehen sind, und der Hinweis
