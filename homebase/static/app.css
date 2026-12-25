@@ -223,6 +223,7 @@ main { overflow-x: clip; }
 :is(main, .handy-monat, .zeitraum-monat, .handy-tagauswahl):has(> .wisch-nachbar) { position: relative; overflow-x: clip; }
 .wisch-nachbar { position: absolute; pointer-events: none; }
 .wisch-laedt { position: absolute; right: var(--space-4); z-index: 1; margin: var(--space-1) 0 0; font-size: 0.875rem; padding: var(--space-1) var(--space-3); border: 1px solid var(--edge); border-radius: var(--radius-m); background: var(--sheet); white-space: nowrap; }
+.wisch-nachbar:has(.nachbar-laedt) + .wisch-laedt { display: none; }
 .nachbar-laedt { padding: var(--space-5) var(--space-3); text-align: center; }
 .state { padding: var(--space-5); text-align: center; color: var(--muted-ink); }
 .state.fehler { color: var(--alert); background: var(--apricot); border-radius: var(--radius-m); }
@@ -514,8 +515,8 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   .handy-achse .t-quelle.farbe-2 { background: var(--pale-denim); color: var(--denim-ink); }
   .handy-achse .t-quelle.farbe-3 { background: var(--stone); color: var(--stone-ink); }
   .handy-achse .t-quelle.farbe-4 { background: var(--edge); color: var(--ink); }
-  .handy-tag #ablauf-titel { margin: 0; }
-  .handy-tag [aria-labelledby="ablauf-titel"] > button { margin-top: var(--space-2); }
+  .handy-tag .tagesablauf-kopf > h2 { margin: 0; }
+  .handy-tag .tagesablauf-kopf ~ button { margin-top: var(--space-2); }
 }
 
 /* Hinweise */

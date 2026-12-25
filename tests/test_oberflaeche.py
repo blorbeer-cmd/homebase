@@ -442,9 +442,14 @@ class OberflaecheA6(unittest.TestCase):
                                  [True, "true", 0])
                 self.assertLessEqual(seite.evaluate("document.documentElement.scrollWidth - innerWidth"), 0, f"beim Ziehen {ziel}")
                 bild = nachbar.locator(erwartet).first.inner_text()
+                # Review PR #86, Runde 3: Ohne die Kennungen fehlten dem Bild Abstände, „Tag bearbeiten“ sprang nach dem Wechsel.
+                masse = "f => [...f.querySelectorAll('.tagesablauf-kopf, .tagesablauf-kopf ~ *')].map((e) => [e.offsetTop, e.offsetHeight])"
+                bild_masse = nachbar.evaluate(masse)
                 cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
                 self.warte_bis(seite, lambda: seite.evaluate("location.hash") != ziel and nachbar.count() == 0, "neue Ansicht steht")
                 self.assertEqual(seite.locator(f".handy-wischflaeche {erwartet}").first.inner_text(), bild)
+                versatz = lambda werte: [[oben - werte[0][0], hoehe] for oben, hoehe in werte]  # noqa: E731
+                self.assertEqual(versatz(seite.locator(".handy-wischflaeche").evaluate(masse)), versatz(bild_masse))
                 neu = seite.locator(".handy-wischflaeche").bounding_box()
                 self.assertEqual((round(neu["x"]), round(neu["width"])), ruhend)
         # Der Monatskalender: Nachbarmonat daneben, danach genau ein Raster an seinem Platz.
@@ -522,6 +527,44 @@ class OberflaecheA6(unittest.TestCase):
                 for route in wartend:
                     route.continue_()
                 self.warte_bis(seite, lambda: meldung.count() == 0 and seite.locator(".wisch-nachbar").count() == 0, "neue Ansicht steht")
+
+    def test_hinweis_kommt_auch_wenn_das_bild_erst_nach_dem_einrasten_da_ist(self):
+        # Review PR #86, Runde 3: Lud beim Einrasten noch irgendein Nachbar, fehlte der Hinweis für immer, und der neue Tag stand unter dem alten Datum.
+        seite = self.persoenliche_handyseite(breite=360)
+        meldung, bild = seite.locator(".wisch-laedt"), seite.locator("main > .wisch-nachbar")
+        with self.subTest("Bild antwortet vor der Ansicht"):
+            ansicht_oeffnen(seite, "#/tag/2026-12-03")
+            self.nachbarn_vorgeladen(seite)
+            seite.evaluate("nachbarDaten.clear()")
+            wartend = []
+            seite.route("**/api/tag?datum=2026-12-04", lambda route: wartend.append(route))
+            self.wischgeste(seite, seite.locator(".handy-wischflaeche"), -150)
+            meldung.wait_for(state="attached")
+            self.assertTrue(bild.get_by_text("wird geladen").is_visible())
+            self.assertFalse(meldung.is_visible(), "zwei Hinweise übereinander")
+            self.warte_bis(seite, lambda: len(wartend) == 2, "Bild und Ansicht laden")
+            wartend[0].continue_()
+            bild.locator(".panel").first.wait_for()
+            self.assertTrue(meldung.is_visible(), "neuer Tag unter altem Datum ohne Hinweis")
+            wartend[1].continue_()
+            self.warte_bis(seite, lambda: meldung.count() == 0 and bild.count() == 0, "neue Ansicht steht")
+            seite.unroute("**/api/tag?datum=2026-12-04")
+        with self.subTest("Richtungswechsel, der andere Nachbar lädt noch"):
+            ansicht_oeffnen(seite, "#/tag/2026-12-10")
+            self.warte_bis(seite, lambda: seite.evaluate("['2026-12-09', '2026-12-11'].every((d) => nachbarDaten.get(nachbarPfad(d, false))?.daten)"), "Nachbarn vorgeladen")
+            seite.evaluate("nachbarDaten.delete(nachbarPfad('2026-12-09', false))")
+            wartend = []
+            seite.route("**/api/tag?*", lambda route: wartend.append(route))
+            cdp = self.wischgeste(seite, seite.locator(".handy-wischflaeche"), 60, loslassen=False)
+            bild.get_by_text("wird geladen").wait_for()
+            box = seite.locator("main").bounding_box()
+            y = box["y"] + 60
+            for x in (180, 100, 40):
+                cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x, "y": y}]})
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            meldung.get_by_text("Fr., 11. Dez. wird aktualisiert").wait_for()
+            for route in wartend:
+                route.continue_()
 
     def test_nachbar_ist_nie_aelter_als_die_gezeigte_ansicht(self):
         # Review PR #86: Eine Änderung von einem anderen Gerät kam in der Ansicht an, der vorgeladene Nachbar blieb bis zu zwei Minuten alt.

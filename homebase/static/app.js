@@ -2119,11 +2119,13 @@ function karussell(flaeche, bauen, oben = () => 0) {
       return Promise.allSettled([[0, flaeche], ...nachbarn].map(([richtung, teil]) =>
         teil.animate(schritte.map(({ anteil, ...rest }) => ({ ...lage(anteil + richtung), ...rest })), angaben).finished));
     },
-    // Steht der Nachbar vorn und der Abruf dauert, liegt diese Zeile über ihm (nicht, wenn er selbst schon „wird geladen“ sagt).
-    melden(text) {
-      if (meldung || !nachbarn.size || [...nachbarn.values()].some((n) => n.querySelector(".nachbar-laedt"))) return;
+    // Steht der Nachbar vorn und der Abruf dauert, liegt diese Zeile über ihm. Solange er selbst „wird geladen“ sagt, blendet app.css sie aus;
+    // kommt sein Inhalt vor der neuen Ansicht an, ist sie da.
+    melden(richtung, text) {
+      const vorn = nachbarn.get(richtung);
+      if (meldung || !vorn) return;
       meldung = el("p", { class: "wisch-laedt", role: "status" }, text);
-      flaeche.after(meldung);
+      vorn.after(meldung);
       meldung.style.top = `${flaeche.offsetTop + oben()}px`;
     },
     weg() {
@@ -2308,7 +2310,7 @@ function handyWischen(flaeche, weiter, { nurHandy = false, moeglich = () => true
           verlassen = true;
           wischEinflug = { richtung, ziel: location.hash };
           // Dauert der Abruf, sagt eine Zeile, was da steht und dass es noch lädt: Der Kopf nennt bis dahin das alte Datum.
-          if (laedt) setTimeout(() => { if (flaeche.isConnected) reihe.melden(laedt(richtung)); }, 400);
+          if (laedt) setTimeout(() => { if (flaeche.isConnected) reihe.melden(richtung, laedt(richtung)); }, 400);
           return;
         }
         reihe.weg();
