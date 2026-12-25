@@ -75,6 +75,10 @@ schnell antworten. Häkchen auf Tagen in Arbeit ruhen (`zustand.ruhend`) und keh
 nimmt die App deshalb `auswahlLeeren()`. In der Übersicht liefert die App an jedem Tag aus `laufende_tage()` zusätzlich `auftrag` („bestellen“ oder „abbestellen“) und lässt
 `status` auf „unbekannt“. Damit fertige Aufträge gemeldet werden, ruft der Server nach jedem Bestellen `abschluss_merken()` auf. Fehlen die Angaben, bleibt die Leiste leer.
 
+**Eingereihte Bestellungen:** Wartet ein Auftrag (`wartet`), zeigt die Leiste ihn ohne Balken. `kinder`, `von` und `bis` unterscheiden mehrere Bestellungen. Steht dort `angehalten`, erscheint der Text mit „Fortsetzen“
+(`POST bestellen/fortsetzen` mit `anfrage_id`, Antwort `{"fortgesetzt": …}`, dieselben Rechte wie Bestellen). Je Kind der Übersicht zieht die Oberfläche
+`vorgemerkt_cent` vom Guthaben ab (`eingereihte()` vor und `vorgemerkte_kosten()` in der Transaktion lesen, in der auch das Guthaben gelesen wird). Jede wartende Bestellung hält ihre Anfrage offen; Zeitlimits des Servers und davor (Proxy) dürfen sie abbrechen, dann liest die Oberfläche nach.
+
 ## Bewegungen
 
 `bewegung.js` und `bestellung.css` enthalten kurze Bewegungen: Häkchen-Welle, rollende Zahlen, Fortschritt im Knopf, Menü aus dem Pfeil, gleitende
@@ -95,7 +99,7 @@ mit zwei Fingern, auf einer vergrößerten Seite und auf einer Tafel, die breite
 ## Pfade der API
 
 `GET uebersicht`, `POST vorschau`, `POST bestellen`, `POST bestellen/beides`, `POST bestellen/abbrechen`, `GET auftrag/<Kennung>`,
-`GET fortschritt/<Kennung>`, `GET bestellungen`, `GET abruf`, `POST abruf`, `POST abschluesse/quittieren`. Ein- und Ausgaben entsprechen dem Bestellkern
+`GET fortschritt/<Kennung>`, `GET bestellungen`, `POST bestellen/fortsetzen`, `GET abruf`, `POST abruf`, `POST abschluesse/quittieren`. Ein- und Ausgaben entsprechen dem Bestellkern
 (`steuerung.Bestellsteuerung`). Heißen die Pfade in einer App anders, übersetzt ihre `api`-Funktion.
 
 Aus dem Status liest die Oberfläche `jetzt`, `abrufbar_bis`, `max_essen`, `abruf`, `abschluesse` und `bestellungen`.

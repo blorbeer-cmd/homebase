@@ -202,7 +202,7 @@ export function auswahlAktualisieren({bewegt = false} = {}) {
     z.textContent = zustand.von ? (zustand.spanne === 1 ? wochenName(zustand.von) : `${zustand.spanne} Wochen, KW ${kalenderwoche(zustand.von)}–${kalenderwoche(isoPlus(zustand.von, 7 * zustand.spanne - 7))}`) : "";
     // Die zweite Zeile ist nie leer, sonst springt die Höhe der Leiste in Wochen ohne Kita-Tage (Ferien, Schließzeit).
     if (ids.length) $("#auswahlsumme").replaceChildren(...kindZahlen(), unbekannt ? ` · ${unbekannt} unbekannt` : "", gesperrt ? el("span", {klasse: "gesperrt-zahl"}, ` · ${gesperrt} noch nicht bestellbar`) : "");
-    else $("#auswahlsumme").textContent = unbekannt ? `${unbekannt} unbekannt` : laeuft ? "Bestellung läuft" : gesperrt ? "Noch nicht bestellbar" : frist ? "Frist vorbei" : (tage.length ? "Kein Angebot" : `Kein ${app.tag}`);
+    else $("#auswahlsumme").textContent = unbekannt ? `${unbekannt} unbekannt` : laeuft ? "Bestellung in Arbeit" : gesperrt ? "Noch nicht bestellbar" : frist ? "Frist vorbei" : (tage.length ? "Kein Angebot" : `Kein ${app.tag}`);
   }
   // Der Knopf mit Pfeil: die gewählte Aktion, sonst Bestellen. Eine Wahl, die keine Tage mehr hat, gilt nicht mehr; mit Auswahl nur bestellter Tage steht
   // von selbst Abbestellen da. Ohne Auswahl wird nie von selbst abbestellt.

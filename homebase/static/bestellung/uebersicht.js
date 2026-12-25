@@ -3,7 +3,7 @@ import {abrufen, abrufGesperrt} from "./abruf.js";
 import {auswahlMerken, menueHinweisLoeschen} from "./auswahl.js";
 import {datumKnapp, datumKurz, el, euro, isoPlus, KUERZEL_TAG, kalendertage, kalenderwoche, montagVon, STATUS_TEXT, symbol, WOCHENTAGE_ALLE} from "./grund.js";
 import {kinderzeichen} from "./kinderzeichen.js";
-import {guthabenStand, kontoAuswahl} from "./guthaben.js";
+import {guthabenStand, kontoAuswahl, vorgemerkt} from "./guthaben.js";
 import {auswahlAktualisieren} from "./leiste.js";
 import {belegt, bestelltesMenue, fristVorbei, inAuftrag, kindAktiv, tagAnzeige, tagSichtbar, ungelesenBestellbar, waehlbar, wochentagAus, wochentagChipAus} from "./tage.js";
 import {bereichBis, gezeigteWochen, wocheSetzen} from "./zeitraum.js";
@@ -281,7 +281,7 @@ export function aufgabenListe(u) {
     if (zustand.aktionEff === "abbestellen") continue;
     const auswahl = kontoAuswahl([...zustand.auswahl].filter(s => s.startsWith(k.id + "|")), zustand.aktionEff);
     if (k.guthaben_cent == null || !auswahl.bestellungen || auswahl.erstattung == null) continue;
-    const verfuegbar = k.guthaben_cent + auswahl.erstattung;
+    const verfuegbar = k.guthaben_cent - vorgemerkt(k) + auswahl.erstattung;
     if (verfuegbar < auswahl.kosten) {
       const zusatz = auswahl.erstattung ? "Nach Abbestellung voraussichtlich " : "";
       zeilen.push(zeile("hinweis", `Guthaben von ${k.name} reicht nicht für die Auswahl`, `${zusatz}${euro(verfuegbar)} für ${auswahl.cent == null ? "mindestens " : ""}${euro(auswahl.kosten)} · Aufladen geht nur in MensaMax`));
