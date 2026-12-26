@@ -529,9 +529,28 @@ function angemeldet({ rolle, lesebetrieb, buchen, person }) {
   zustand.buchen = Boolean(lesebetrieb && buchen);
   document.getElementById("appbar").hidden = false;
   ansichtsartSetzen();
+  if (pushMoeglich()) pushLaden().then((push) => push.abgleichen()).catch(() => {});  // den Ausgang zeigt Profil → Zugang
   if (!location.hash || location.hash === "#") location.hash = "#/heute";
   else route();
 }
+
+// ---------- Pushnachrichten (push.js) ----------
+const pushMoeglich = () => zustand.rolle === "eltern" && zustand.lesebetrieb;
+let pushModul = null;
+async function pushLaden() {
+  if (!pushModul) {
+    const modul = await import("/push.js");
+    modul.starten({ api, el, mitInfo, zeitText: standText, nichtAngemeldet: (fehler) => fehler instanceof NichtAngemeldet,
+      anmelden: () => zeigeAnmeldung("Bitte erneut anmelden.") });
+    pushModul = modul;
+  }
+  return pushModul;
+}
+// Eine Nachricht wurde angetippt, während homebase offen ist. Ein offenes Fenster (z. B. eine Bestellvorschau) bleibt stehen.
+navigator.serviceWorker?.addEventListener("message", (ereignis) => {
+  if (ereignis.data?.art !== "homebase-oeffnen" || document.querySelector("dialog[open]")) return;
+  if (/^#\/[a-z0-9/-]*$/.test(ereignis.data.ziel)) location.hash = ereignis.data.ziel;
+});
 
 function ansichtsartSetzen() {
   const dashboard = dashboardAktiv();
@@ -644,6 +663,8 @@ async function abmelden() {
     return;
   }
   abmeldungMerken(false);
+  // Keine Nachrichten mehr an ein abgemeldetes Gerät. Höchstens kurz warten: Die Abmeldung selbst ist schon bestätigt.
+  await Promise.race([pushLaden().then((push) => push.geraetAbmelden()).catch(() => {}), new Promise((fertig) => { setTimeout(fertig, 3000); })]);
   if (FERNZUGANG) {
     offlineErlauben(false);  // ein anderes Gerät oder eine andere Person beginnt wieder mit „aus“
     location.assign(weiter && weiter.startsWith("/cdn-cgi/access/logout") ? weiter : "/cdn-cgi/access/logout");
@@ -3907,6 +3928,10 @@ function zeichneZugang() {
 
   inhalt.replaceChildren(...profilKopf("zugang", "Profil", null),
     el("div", { class: "profil-raster zugang-raster" }, konto, darstellung, zugang));
+  if (pushMoeglich()) {
+    const raster = inhalt.querySelector(".zugang-raster");
+    pushLaden().then((push) => { if (raster.isConnected) raster.append(push.karte()); }).catch(() => {});  // ohne Netz fehlt nur diese Karte
+  }
 }
 
 // Fernzugang: Offline-Stand nur auf eigenen Geräten, pro Browser eingeschaltet. Zugangscodes gibt es hier nicht.
@@ -3979,6 +4004,7 @@ function zugangKarte() {
       form.reset();
       infoSetzen(antwort);
       status.textContent = antwort.meldung;
+      if (pushMoeglich()) pushLaden().then((push) => push.abgleichen()).catch(() => {});  // der Server hat alle Geräte dieses Zugangs abgemeldet
     } catch (fehler) {
       if (sitzung !== zustand.sitzung) return;
       if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");

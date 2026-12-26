@@ -25,7 +25,7 @@ const MARKE = "/__vollstaendig";
 const HUELLE = ["/", "/index.html", "/app.css", "/app.js", "/icon.svg", "/manifest.webmanifest",
   "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/apple-touch-icon.png",
   // Essen für mehrere Tage und Wochen (nur mit echten Daten)
-  "/essen-neu.js", "/essen-neu.css", "/bestellung/abruf.js", "/bestellung/ansicht.js", "/bestellung/auftrag.js",
+  "/essen-neu.js", "/essen-neu.css", "/push.js", "/bestellung/abruf.js", "/bestellung/ansicht.js", "/bestellung/auftrag.js",
   "/bestellung/auswahl.js", "/bestellung/bestellung.css", "/bestellung/bewegung.js", "/bestellung/ergebnis.js", "/bestellung/fenster.js",
   "/bestellung/grund.js", "/bestellung/guthaben.js", "/bestellung/heute.js", "/bestellung/index.js", "/bestellung/kinderzeichen.js", "/bestellung/laufend.js", "/bestellung/leiste.js",
   "/bestellung/tafel.js", "/bestellung/tage.js", "/bestellung/uebersicht.js", "/bestellung/vorschau.js", "/bestellung/vorschauwochen.js",
@@ -255,4 +255,34 @@ async function mitStartFehlerSkript(ereignis, pfad) {
 self.addEventListener("fetch", (ereignis) => {
   const pfad = hullenPfad(ereignis.request);
   if (pfad) ereignis.respondWith(mitStartFehlerSkript(ereignis, pfad));
+});
+
+// ---------- Pushnachrichten (docs/push.md) ----------
+// Der Inhalt kommt verschlüsselt vom homebase-Server und nennt nie Namen, Gerichte oder Beträge. Jede Nachricht wird sofort angezeigt: Safari
+// entzieht sonst die Erlaubnis.
+const PUSH_ERSATZ = { titel: "homebase", text: "Ein Familienpunkt braucht deine Aufmerksamkeit.", ziel: "#/heute" };
+const pushZiel = (ziel) => (typeof ziel === "string" && /^#\/[a-z0-9/-]*$/.test(ziel) ? ziel : PUSH_ERSATZ.ziel);
+
+self.addEventListener("push", (ereignis) => {
+  let n = null;
+  try { n = ereignis.data.json(); } catch { /* nicht lesbar: neutraler Text */ }
+  if (!n || typeof n.titel !== "string" || typeof n.text !== "string") n = PUSH_ERSATZ;
+  ereignis.waitUntil(self.registration.showNotification(n.titel, {
+    body: n.text, lang: "de", icon: "/icon-192.png", tag: n.kennung || "homebase", renotify: true,
+    timestamp: n.zeit || Date.now(), data: { ziel: pushZiel(n.ziel) },
+  }));
+});
+
+// Antippen: ein offenes homebase nach vorn holen und dorthin wechseln (die App entscheidet, ob gerade etwas offen ist), sonst öffnen.
+self.addEventListener("notificationclick", (ereignis) => {
+  ereignis.notification.close();
+  const ziel = pushZiel(ereignis.notification.data?.ziel);
+  ereignis.waitUntil((async () => {
+    const fenster = (await self.clients.matchAll({ type: "window", includeUncontrolled: true }))
+      .filter((f) => ["/", "/index.html"].includes(new URL(f.url).pathname));
+    const offen = fenster.find((f) => f.focused) || fenster.find((f) => f.visibilityState === "visible") || fenster[0];
+    if (!offen) return self.clients.openWindow(`/${ziel}`);
+    offen.postMessage({ art: "homebase-oeffnen", ziel });
+    return offen.focus();
+  })());
 });

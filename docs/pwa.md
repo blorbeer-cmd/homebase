@@ -79,4 +79,4 @@ daraus erzeugt: `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-
 3. Flugmodus aus, „Erneut versuchen“: normale Ansicht.
 4. Küchentablet: wie 1 bis 3. Nach „Abmelden“ ist der letzte Stand gelöscht (Flugmodus: nur Anmeldeseite).
 
-Nicht enthalten: Push-Benachrichtigungen (spätere Etappe, eigener Auftrag).
+Pushnachrichten empfängt derselbe Service Worker: [`docs/push.md`](push.md).

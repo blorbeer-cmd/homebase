@@ -446,7 +446,7 @@ gleichzeitig verhindert homebase. Ein Abruf mit Fehler endet mit einem Rückgabe
 
 - Kein Server-Betrieb, kein Zugriff von unterwegs, kein Backup durch das Home-Lab. Das Backup des
   Datenordners liegt beim Nutzer.
-- Kein Push. Aktionen bei echten Diensten nur mit eingeschaltetem Buchen (MensaMax); Google bleibt
+- Pushnachrichten nur zu Bestellungen und nur nach dem Einschalten je Gerät (`docs/push.md`). Aktionen bei echten Diensten nur mit eingeschaltetem Buchen (MensaMax); Google bleibt
   nur lesend.
 - Getestet wurde nur gegen Simulatoren und eine lokale Testseite. Ein Lauf gegen das echte Google
   und das echte MensaMax hat noch nicht stattgefunden; er ist der erste Prüfschritt des Nutzers.

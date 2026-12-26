@@ -54,6 +54,8 @@ nachts und auf Knopfdruck (`DEVELOPMENT_GUIDELINES.md`, Abschnitt 4).
   standardmäßig aus)
 - `homebase/static/sw.js`, `manifest.webmanifest`, `docs/pwa.md`: Installation als App und Start ohne Netz (Oberfläche
   im Service Worker, letzter Stand im Browserspeicher)
+- `homebase/push.py`, `homebase/static/push.js`, `docs/push.md`: Pushnachrichten an die Geräte der Eltern (Web Push, je Gerät einzuschalten; auf dem
+  Sperrbildschirm nie Namen, Beträge oder Gründe)
 - `docs/windows-prototyp.md`: Bedienung des Prototyps (nur für Betriebsaufträge)
 - `docs/manual-pr-review.md`: Ablauf für Review und Merge
 - `seite/`, `docs/google-produktion.md`: öffentliche Startseite und Datenschutzerklärung für die Google-App
