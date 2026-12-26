@@ -71,7 +71,7 @@ jobs:
           CI: "true"
 
   browser:
-    # Drei parallele Teile (tests/teilen.py): jeder Test läuft in genau einem Teil, zusammen alle Tests.
+    # Drei parallele Teile (tests/teilen.py) mit je drei Prozessen: jeder Test läuft in genau einem Teil, zusammen alle Tests.
     name: Browsertests (Linux, Teil ${{ matrix.teil }}/3)
     needs: qa
     if: >-
@@ -95,7 +95,7 @@ jobs:
         # pywin32 gibt es nur unter Windows; die Web-App braucht es nicht.
         run: grep -v '^pywin32' requirements.txt > /tmp/anforderungen.txt && python -m pip install -r /tmp/anforderungen.txt
       - name: homebase tests, Teil ${{ matrix.teil }}/3 (rules, API, browser with Microsoft Edge)
-        run: python -m tests.teilen "${{ matrix.teil }}" 3
+        run: python -m tests.teilen "${{ matrix.teil }}" 3 3
         env:
           HOMEBASE_UI_PFLICHT: "1"
 
@@ -150,10 +150,21 @@ jobs:
           # Wie im Betrieb: ohne Root, schreibgeschützt, nur /tmp beschreibbar. Tests nur hineingereicht, nicht im Image.
           # Ohne Netz (--network none): Das Testportal läuft im Container auf 127.0.0.1, ein echter Anbieter ist unerreichbar.
           # Kein FFmpeg im Image (nur für Videoaufnahmen nötig, siehe docs/server-browser.md).
-          docker run --rm --network none --read-only --tmpfs /tmp:size=256m --cap-drop ALL \
-            --security-opt no-new-privileges:true -v "$PWD/tests:/app/tests:ro" -e HOMEBASE_UI_PFLICHT=1 homebase:ci \
-            sh -c 'test "$(id -u)" = 65534 && ! ls -d /ms-playwright/ffmpeg* 2>/dev/null \
-              && python -m unittest tests.test_mensamax_testportal -v'
+          # Drei Container gleichzeitig, jeder mit denselben Grenzen wie im Betrieb und einem Drittel der Tests.
+          pruefen() {
+            docker run --rm --network none --read-only --tmpfs /tmp:size=256m --cap-drop ALL \
+              --security-opt no-new-privileges:true -v "$PWD/tests:/app/tests:ro" -e HOMEBASE_UI_PFLICHT=1 homebase:ci \
+              sh -c 'test "$(id -u)" = 65534 && ! ls -d /ms-playwright/ffmpeg* 2>/dev/null \
+                && python -m tests.teilen "$1" 3 1 tests.kern.test_testportal' sh "$1"
+          }
+          pids=()
+          for teil in 1 2 3; do pruefen "$teil" >"/tmp/testportal-$teil.log" 2>&1 & pids+=("$!"); done
+          ergebnis=0
+          for teil in 1 2 3; do
+            wait "${pids[$((teil - 1))]}" || ergebnis=1
+            cat "/tmp/testportal-$teil.log"
+          done
+          exit "$ergebnis"
       - name: Start container and check access rules
         run: |
           docker run -d --name homebase -p 127.0.0.1:8080:8080 --read-only --cap-drop ALL \

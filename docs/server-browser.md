@@ -51,14 +51,14 @@ wird er beendet. Das passt zur VM `apps` (Home-Lab-Repo, ADR 0004).
 
 ## Prüfung
 
-- `tests/test_mensamax_testportal.py`: Der Lesedienst startet den Browser selbst und arbeitet gegen ein frei erfundenes,
+- `tests/kern/test_testportal.py` (gemeinsamer Kern): Der Lesedienst startet den Browser selbst und arbeitet gegen ein frei erfundenes,
   lokales Portal (Anmeldung, Rahmen, Wochenseite): zwei Kinder lesen, falsches Kennwort betrifft nur ein Kind,
   bestellen, abbestellen und wiederholtes Bestellen ohne zweiten Klick. Keine echten Konten, kein Netz nach außen: Der
   Test-Browser schickt jede Verbindung außer zum Testportal an einen Proxy, der nichts annimmt (gilt auch nach
   Weiterleitungen und für andere lokale Ports); zusätzlich bricht eine Route jede fremde Anfrage ab und lässt den Test
   scheitern (alle Läufe), im CI-Job „Docker“ kommt `--network none` dazu. Gegenproben: eine erfundene Adresse und eine
   Weiterleitung des Testportals zu einem zweiten lokalen Server werden nie erreicht.
-- CI-Job „Docker“: dieselben Tests **im gebauten Image**, mit `--network none`, `--read-only`, `--tmpfs /tmp`,
+- CI-Job „Docker“: dieselben Tests **im gebauten Image**, verteilt auf drei gleichzeitige Container, jeder mit `--network none`, `--read-only`, `--tmpfs /tmp`,
   `--cap-drop ALL`, `no-new-privileges` und als Benutzer 65534.
 - Lokal ohne Docker: `HOMEBASE_TEST_BROWSER=<Pfad zu chrome-headless-shell>` erlaubt einen Ersatz-Browser, wenn kein
   Edge installiert ist.
