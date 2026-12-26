@@ -3820,6 +3820,9 @@ class OberflaecheA6(unittest.TestCase):
                     self.assertEqual(seite.evaluate("getComputedStyle(document.documentElement).fontSize"), "32px")
                     seite.wait_for_timeout(100)
                     self.pruefe_ohne_ueberlauf(seite, f"200 % Schrift {breite} px {ziel}")
+                    if "ausnahmen" in ziel:  # auch mit breiterer Schrift als auf diesem Rechner
+                        seite.evaluate("document.body.style.letterSpacing = '0.1em'")
+                        self.pruefe_ohne_ueberlauf(seite, f"200 % breite Schrift {breite} px {ziel}")
 
     def test_neue_bestellung_nach_gegenaktion_bekommt_neue_kennung(self):
         seite, dialog = self.tagesdialog_11()

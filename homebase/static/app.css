@@ -1215,7 +1215,7 @@ input.zeitfeld { font-variant-numeric: tabular-nums; }
 .rhythmus-tag > .rhythmus-gruppe { grid-column: 1 / -1; margin: var(--space-2) 0 0; font-size: var(--text-m, 1rem); color: var(--muted-ink); }
 
 /* Ausnahmen (Entscheidung des Nutzers vom 26.12.2026): Liste zuerst, Eintragen und Löschen in Fenstern, Aussehen wie Essen */
-.ausnahmen-seite { display: grid; gap: var(--space-3); min-width: 0; }
+.ausnahmen-seite { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; }
 .ausnahmen-seite > :is(p, .ok-text) { margin: 0; min-height: 0; }
 .ausnahmen-seite > .ok-text:empty { display: none; }
 .ausnahmen-seite > .ausnahme-folgen { margin: 0; }
@@ -1235,6 +1235,7 @@ input.zeitfeld { font-variant-numeric: tabular-nums; }
 .person-zeichen.mini > :is(.kuerzel, .familie-zeichen) { width: 22px; height: 22px; font-size: 0.6875rem; }
 /* Filter: am PC und Küchentablet eine Karte über der Liste, am Handy hinter dem Zeichen im Kopf */
 .ausnahmen-filter { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); padding: var(--space-3) var(--space-4); border: 1px solid var(--edge); border-radius: var(--radius-m); background: var(--sheet); }
+.ausnahmen-filter :is(.filter, .chip) { min-width: 0; overflow-wrap: anywhere; }  /* mit großer oder breiter Schrift bricht die Wahl um */
 .ausnahmen-filter button.chip { background: transparent; color: var(--ink); }
 .ausnahmen-filter button.chip::before { content: none; }
 .ausnahmen-filter button.chip[aria-pressed="true"] { background: var(--lilac); border-color: var(--plum); color: var(--plum); }
@@ -1284,7 +1285,7 @@ input.zeitfeld { font-variant-numeric: tabular-nums; }
 .ausnahmen-im-zeitraum li > .t-meta { display: block; }
 @media (max-width: 759px) {
   .persoenlicher-zugang .ausnahmen-filter:not(.offen) { display: none; }
-  .persoenlicher-zugang .ausnahmen-filter { display: grid; gap: var(--space-3); padding: var(--space-3); }
+  .persoenlicher-zugang .ausnahmen-filter { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding: var(--space-3); }
   .persoenlicher-zugang .ausnahmen-filter-fuss { margin: 0; }
   .persoenlicher-zugang #f-zeitraum > .chip { flex: 1 1 8rem; }
   .ausnahmen-filterknopf { position: relative; margin-inline-start: auto; }
