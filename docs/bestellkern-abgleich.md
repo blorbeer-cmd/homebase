@@ -261,7 +261,7 @@ prüft in jeder QA die Prüfsummen gegen `scripts/kern_stand.json` (übernommene
 | Wöchentlicher Lauf meldet neuere Tags | Ablauf „Neuere Kernversion“ in homebase (`.github/workflows/kern-neuere.yml`, montags und auf Knopfdruck, ab dem Merge von homebase PR #65) mit `kern_abgleich.py --neuere --quelle <LunchLoop-Checkout>`. Ein Fund ist rot mit der Warnung „Neuere Kernversion“ und der Meldung „Neuere Kern-Stände in LunchLoop“ (Exitcode 3); rot mit „Prüfung ausgefallen“ oder „FEHLER: …“ (Exitcode 1) heißt nur, dass der Vergleich nicht lief | Eigener kleiner PR nach Paket 3. Der Ablauf liest nur das öffentliche Repo LunchLoop und ändert nichts. |
 
 In homebase ändert sich für die Familie: Ein anderes Menü der Einrichtung zählt als „bestellt“ (Release-Notiz). Ein nicht gesendeter Tag
-ohne lesbaren Stand heißt „Stand unbekannt“ statt „nicht gebucht“. Eine belegte Browser-Sperre verwirft die Kennung; ein neuer Versuch
+ohne lesbaren Stand heißt „Stand unbekannt“ statt „nicht gebucht“. Eine belegte Browser-Sperre verwirft die Kennung (seit Kern 1.16.0 nur, wenn die Bestellung nicht schon in der Reihe gewartet hat, Abschnitt 5.15); ein neuer Versuch
 braucht eine neue Kennung (die Oberfläche erzeugt sie mit jeder neuen Vorschau). Neue Server-Wege `POST /api/essen/bestellen` mit `lesen`,
 `POST /api/essen/beides` und `POST /api/essen/abbrechen` nutzt die Oberfläche erst ab Paket 5. Abschlüsse ohne Meldung
 (`abschluesse`) bleiben LunchLoop vorbehalten; homebase zeigt Ergebnisse wie bisher über die Auftragskennung. Rückweg der ersten
@@ -367,6 +367,7 @@ Entscheidung des Nutzers vom 24.12.2026: Die Aktionsleiste nahm am Handy zu viel
 | Karussell beim Wischen (Kern 1.13.0) | Der Nachbar-Zeitraum dreht sich schon beim Ziehen wie auf einem Würfel mit herein; in beiden Apps | Entscheidung des Nutzers vom 25.12.2026; in homebase folgen Tag, Woche und Monat. |
 | Vorschau ohne „außerhalb“, kürzere Leiste (Kern 1.14.0) | Alle gewählten Tage stehen gleich da, egal welche Woche zu sehen ist; die Leiste nennt gewählte Tage außerhalb der Ansicht in Klammern („✓ 10 (3)“); in beiden Apps | Rückmeldung des Nutzers vom 25.12.2026: In der Vorschau soll nicht unterschieden werden, der Hinweis in der Leiste war missverständlich. |
 | Fortschritt und Abbrechen bei geschlossenem Fenster (Kern 1.15.0) | Leiste „Bestellung läuft“ über der Ansicht, Tage in Arbeit heißen „Wird bestellt“ oder „Wird abbestellt“; in beiden Apps | Entscheidung des Nutzers vom 25.12.2026: Bisher stand dort „Stand unbekannt“, obwohl der Auftrag weiterlief. |
+| Weitere Bestellungen einreihen (Kern 1.16.0) | Bestellungen von Hand laufen nacheinander, höchstens drei warten; geprüft wird erst, wenn eine an der Reihe ist; nach einer fehlenden Bestätigung hält die Reihe bis „Fortsetzen“ an, nach einem Neustart wird nichts nachgeholt; in beiden Apps (homebase nach Übernahme des Kerns) | Entscheidung des Nutzers vom 25.12.2026: Bisher lehnte der Dienst eine zweite Bestellung ab. |
 | Größen | homebase setzt am Handy kleinere Werte für `--touch`, `--knopf`, Schrift und Abstände; LunchLoop behält seine | Der Wunsch betrifft homebase; die gemeinsame Oberfläche folgt den Werten der App. |
 
 ### 5.16 Stand nach Paket 6 (Freigeben, Doppeltes entfernen)

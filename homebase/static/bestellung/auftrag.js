@@ -5,8 +5,8 @@ import {fortschrittZeigen} from "./bewegung.js";
 import {ergebnisAnzeigen, ergebnisListe, ergebnisZeigen, hinweisEntfernen, quittieren} from "./ergebnis.js";
 import {fensterOeffnen} from "./fenster.js";
 import {$, el, kennung, montagVon} from "./grund.js";
-import {auftragLesen, planen} from "./laufend.js";
-import {preiseMerken, tagZu} from "./tage.js";
+import {auftragLesen, imFenster, nichtImFenster, planen} from "./laufend.js";
+import {preiseMerken, tagZu, uebersichtNormalisieren} from "./tage.js";
 import {vorschauFenster} from "./vorschau.js";
 import {app, zustand} from "./zustand.js";
 
@@ -22,7 +22,7 @@ export function bestaetigung(v, gewaehlt) {
 /* Solange ein Auftrag läuft, steht im Fenster „Bestellung abbrechen“ statt „Abbrechen“ (Entscheidung vom 20.12.2026): Schon gesendete Tage bleiben, danach
    wird nichts mehr bestellt oder abbestellt, und das Ergebnis zeigt den Bericht. Schließen des Fensters bricht nichts ab; das Ergebnis kommt dann als Hinweis.
    Rückgabe: Funktion, die den gewohnten Knopf zurückbringt. */
-export function abbruchAnbieten(knopf, id) {
+export function abbruchAnbieten(knopf, id, status = null) {
   const zeile = knopf.closest(".v-aktionen");
   if (!zeile) return () => {};
   const andere = [...zeile.querySelectorAll("button")].filter((b) => b !== knopf && !b.hidden);
@@ -36,7 +36,8 @@ export function abbruchAnbieten(knopf, id) {
     else if (!r.daten.abgebrochen) stopp.textContent = "Schon fertig";  // das Ergebnis erscheint gleich
   }}, "Bestellung abbrechen");
   zeile.append(stopp);
-  return () => { stopp.remove(); for (const b of andere) b.hidden = false; };
+  imFenster(id, knopf, status);
+  return () => { nichtImFenster(id); stopp.remove(); for (const b of andere) b.hidden = false; };
 }
 
 /* Hinweis über dem Ergebnis, wenn die Familie den Auftrag abgebrochen hat. Er bestätigt nur, dass danach nichts mehr gesendet wurde: Schon gesendete Tage
@@ -93,7 +94,7 @@ export function lesenGrund(t) {
 export async function tageNachladen(montage) {
   for (const montag of [...new Set(montage)].sort()) {
     const r = await app.api("GET", `uebersicht?wochen=1&von=${montag}`);
-    if (r.ok) preiseMerken(r.daten.kinder);
+    if (r.ok) preiseMerken(uebersichtNormalisieren(r.daten).kinder);
   }
 }
 
@@ -111,15 +112,15 @@ export async function lesenDannBestellen(erst, knopf, status) {
   melden("MensaMax wird je Woche gelesen und gleich bestellt …", false);
   const id = kennung();  // vor dem Senden festgehalten: bei unklarem Ausgang wird damit nachgelesen, nie neu gesendet
   const ctx = {marke, id};
-  const zurueck = abbruchAnbieten(knopf, id);
-  zustand.abrufLokal = true;  // solange der Dienst liest, startet dieses Fenster keinen zweiten Abruf
+  const zurueck = abbruchAnbieten(knopf, id, status);
+  zustand.leseAuftraege.add(id);  // solange der Dienst dafür liest, startet dieses Fenster keinen zweiten Abruf
   abrufSperreAnwenden();
   const ende = lesenFortschritt(id, melden, knopf);
   zustand.wartet.add(id);
   planen(ERSTE_NACHFRAGE_MS);
   const r = await app.api("POST", "bestellen", {anfrage_id: id, aktion: "bestellen", lesen: erst.lesen, konten: erst.konten,
     ...(erst.gewaehlt.length ? {tage: erst.gewaehlt.map(({kind, datum, menue}) => ({kind, datum, ...(menue ? {menue} : {})})), bestaetigt: bestaetigung(erst.v, erst.gewaehlt)} : {})})
-    .finally(() => { ende(); zurueck(); zustand.abrufLokal = false; abrufSperreAnwenden(); });
+    .finally(() => { ende(); zurueck(); zustand.leseAuftraege.delete(id); abrufSperreAnwenden(); });
   // Der Dienst hält den Ausgang vor, bis er hier wirklich gezeigt ist (quittieren beim Zeigen, Review PR #38): Wird das App-Fenster vorher
   // geschlossen, erscheint er beim nächsten Öffnen. Bis zum Ende dieser Funktion zeigt statusLaden ihn nicht zusätzlich als Hinweis.
   try {
@@ -215,7 +216,7 @@ async function ausgangAbwarten(ctx, lesen) {
         if (s.status === "ohne") {
           ergebnisAnzeigen(vorlaeufig, () => fensterOeffnen("Ausgang unklar", el("p", {klasse: "meldung"}, `${app.name} hat keine Antwort bekommen, die Bestellung kann trotzdem bei MensaMax angekommen sein. Es wird nachgelesen. Bitte nicht erneut bestellen.`)), UNKLAR);
         } else if ($("#fenster").open && zustand.dialogNr === ctx.marke) {
-          ergebnisAnzeigen(vorlaeufig, () => fensterOeffnen("Bestellung läuft noch", el("p", {klasse: "meldung", id: "laeuft-weiter"}, `Die Verbindung war kurz unterbrochen. ${app.name} arbeitet weiter an der Bestellung. Den Fortschritt zeigt die Essen-Ansicht.`), schliessenKnopf()));
+          ergebnisAnzeigen(vorlaeufig, () => fensterOeffnen("Bestellung noch nicht fertig", el("p", {klasse: "meldung", id: "laeuft-weiter"}, `Die Verbindung war kurz unterbrochen. Die Bestellung ist bei ${app.name} angekommen und läuft oder wartet noch. Den Stand zeigt die Essen-Ansicht.`), schliessenKnopf()));
         } else hinweisEntfernen(ctx.id);  // den Fortschritt nennt schon die Leiste
         ctx.marke = vorlaeufig.marke;
       }
