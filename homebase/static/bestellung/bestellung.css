@@ -561,6 +561,7 @@
       bottom: min(100% + var(--space-3), 100dvh - var(--leiste-oben, 0px) - var(--leiste-unten) - var(--zeile-hoehe, 0px) - 2 * var(--space-2) - 3 * var(--space-1) - min(6.5rem, 100dvh - var(--leiste-oben, 0px) - var(--leiste-unten) - 2 * var(--space-2)));
       max-height: max(min(60vh, 100dvh - var(--leiste-oben, 0px) - var(--leiste-unten) - var(--zeile-hoehe, 0px) - 100% - 2 * var(--space-2) - 3 * var(--space-1) - var(--space-3)), min(6.5rem, 100dvh - var(--leiste-oben, 0px) - var(--leiste-unten) - 2 * var(--space-2)));
     }
+    .wochenansicht .aktionen.unten .aktionsmenue button { scroll-margin: 0; }  /* das Menü scrollt in sich: Der Abstand der Wochenliste schöbe den gewählten Eintrag aus dem Bild */
   }
 
   @media (max-width: 22.5rem) {
