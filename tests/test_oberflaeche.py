@@ -1948,7 +1948,8 @@ class OberflaecheA6(unittest.TestCase):
                 ansicht_oeffnen(seite, "#/organisieren/ausnahmen?art=krank&kind=jonas&datum=2026-12-08")
                 seite.locator("#ausnahme-titel").wait_for()  # aus einem Hinweis öffnet sich das Fenster selbst
                 ausnahme_schliessen(seite)
-                self.assertNotIn("?", seite.url)
+                # Die Vorgaben verschwinden erst mit dem close-Ereignis aus der Adresse, kurz nachdem das Fenster zu ist (CI vom 26.12.2026).
+                seite.wait_for_function("() => !location.hash.includes('?')")
                 ausnahme_formular(seite)
                 self.assertEqual((ausnahme_kinder(seite), seite.locator("#a-notiz").input_value()), ("mila", ""))
                 seite.locator("#a-art").select_option("krank")
