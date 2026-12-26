@@ -30,7 +30,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from . import ansicht, daten as daten_modul, regeln, speicher as speicher_modul, zugang
-from . import abruf as abruf_modul, einrichten, familie as familie_modul, geheim as geheim_modul
+from . import abruf as abruf_modul, einrichten, familie as familie_modul, geheim as geheim_modul, push as push_modul
 from .bestellkern import ablauf as kern_ablauf, automatik as automatik_modul, buchungen as buchen_modul, kinderzeichen, mensamax, sim as mensamax_sim, steuerung
 from .quellen import google_kalender, konfiguration
 from .ansicht import ELTERN, FAMILIE
@@ -169,6 +169,8 @@ class Zustand(steuerung.Bestellsteuerung):
         self._mensamax_abbruch = threading.Event()
         self._letzter_mensamax: float | None = None  # zeit.monotonic() des letzten Starts
         self._nachlesen_zeit: float | None = None  # zeit.monotonic() des letzten Nachlesens offener Buchungen
+        # Pushnachrichten an die Geräte der Eltern (push.py): nur mit echten Daten; ohne eingeschaltetes Gerät geschieht nichts
+        self.push = push_modul.Push(self.speicher, self.geheim, self.jetzt, self._push_konto_gilt) if echt else None
         self._hintergrund: threading.Thread | None = None  # regelmäßige Klärung offener Buchungen (hintergrund_starten)
         self._ende = threading.Event()
 
@@ -370,6 +372,29 @@ class Zustand(steuerung.Bestellsteuerung):
             raise geheim_modul.GeheimFehler("Ohne Datenordner lassen sich keine Zugänge speichern.")
         return geheim_modul.fuer_datenordner(self.speicher, self.geheim_fabrik())
 
+    def _push_konto_gilt(self, konto: str) -> bool:
+        """Ein Gerät bekommt nur Nachrichten, solange sein Konto zu einem Elternteil gehört."""
+        person = self.person(konto)
+        if person is None:
+            return konto == ELTERN and ELTERN in self.pruefer
+        return (self.daten["personen"].get(person) or {}).get("art") == "elternteil"
+
+    def push_automatik(self, kennung: str, ziel: date) -> None:
+        """Nach einem abgeschlossenen Lauf der Automatik. Scheitert die Nachricht, bleibt der Lauf trotzdem abgeschlossen."""
+        try:
+            self.push.senden(push_modul.automatik_nachricht(self.speicher.bestellanfrage_laden(kennung), ziel), kennung)
+        except Exception as fehler:  # noqa: BLE001
+            print(f"Pushnachricht nicht verschickt: {type(fehler).__name__}", file=sys.stderr, flush=True)
+
+    def push_bestellung(self, eingabe, status: HTTPStatus, ergebnis: dict, dauer: float) -> None:
+        """Nach einem Auftrag von Hand. Scheitert die Nachricht, geht das Ergebnis trotzdem unverändert an die Oberfläche."""
+        if not isinstance(eingabe, dict):
+            return
+        try:
+            self.push.senden(push_modul.bestell_nachricht(eingabe, status, ergebnis, dauer), str(eingabe.get("anfrage_id")))
+        except Exception as fehler:  # noqa: BLE001
+            print(f"Pushnachricht nicht verschickt: {type(fehler).__name__}", file=sys.stderr, flush=True)
+
     def auffrischen(self) -> None:
         """Lesebetrieb: Hat ein Abruf (python -m homebase.abruf) neue Stände gespeichert, Daten neu laden."""
         if not self.echt:
@@ -560,6 +585,7 @@ class Zustand(steuerung.Bestellsteuerung):
                         or self.auftrag_laeuft(kennung)):
                     continue
                 self._automatik_nachbereiten(kennung, letzter=True)
+                self.push_automatik(kennung, date.fromisoformat(min(b["datum"] for b in zeilen)))
         finally:
             with self._auto_sperre:
                 self._auto["laeuft"] = False
@@ -589,6 +615,8 @@ class Zustand(steuerung.Bestellsteuerung):
                 self._auto["naechster_versuch"] = None
                 self._auto["versuche"].pop(ziel, None)
                 self._automatik_wartet_speichern()
+            if abgeschlossen:
+                self.push_automatik(kennung, ziel)
             return "fertig"
 
         def aufgeben(text: str) -> str:
@@ -914,6 +942,8 @@ class Zustand(steuerung.Bestellsteuerung):
                 self.gespeichert[konto] = eintrag
                 self.pruefer[konto] = zugang.Pruefer(eintrag=eintrag)
                 self.sitzungen = {t: s for t, s in self.sitzungen.items() if s[0] != konto or t == token}
+            if self.push is not None:  # auch keine Nachrichten mehr an abgemeldete Geräte; dieses hier meldet sich selbst wieder an
+                self.speicher.push_konto_loeschen(konto)
         betroffene = "mit Eltern-Zugang" if konto == ELTERN else "mit diesem Zugang"
         return HTTPStatus.OK, f"Gespeichert. Andere Geräte {betroffene} sind abgemeldet."
 
@@ -1611,6 +1641,9 @@ class Anfrage(BaseHTTPRequestHandler):
                 return None
             return self._ausnahme(speichern=pfad == "/api/ausnahmen", person=self.zustand.person(konto),
                                   rolle=self.zustand._rolle(konto))
+        if pfad.startswith("/api/push/"):
+            konto = self._eltern_pruefen()
+            return None if konto is None else self._push(pfad.removeprefix("/api/push/"), konto)
         if pfad == "/api/quellen/google/verbinden":
             if self._eltern_pruefen() is None:
                 return None
@@ -1696,6 +1729,34 @@ class Anfrage(BaseHTTPRequestHandler):
             self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen das ändern.")
             return None
         return konto
+
+    def _push(self, aktion: str, konto: str):
+        """Pushnachrichten für das anfragende Gerät (nur Eltern): Schlüssel holen, einschalten, ausschalten, Testnachricht. Die Adresse des
+        Geräts steht nur im Körper der Anfrage, nie in der URL und nie in einer Antwort."""
+        z = self.zustand
+        if z.push is None:
+            return self._fehler(HTTPStatus.CONFLICT, "Nachrichten gibt es nur mit echten Daten.")
+        try:
+            eingabe = self._koerper()
+            if aktion == "schluessel":
+                return self._json(HTTPStatus.OK, {"schluessel": z.push.oeffentlicher_schluessel()})
+            if aktion == "ein":
+                return self._json(HTTPStatus.OK, z.push.anmelden(konto, eingabe))
+            if aktion not in ("aus", "test"):
+                return self._fehler(HTTPStatus.NOT_FOUND, "Nicht gefunden.")
+            if not isinstance(eingabe, dict) or set(eingabe) != {"endpunkt"} or not isinstance(eingabe["endpunkt"], str):
+                raise ValueError("Ungültige Angaben zum Gerät.")
+            if aktion == "aus":
+                z.speicher.push_geraet_loeschen(eingabe["endpunkt"], konto)
+                return self._json(HTTPStatus.OK, {"ein": False})
+            problem = z.push.test(konto, eingabe["endpunkt"])
+            if problem is not None:
+                return self._fehler(HTTPStatus.CONFLICT, problem)
+            return self._json(HTTPStatus.OK, z.push.stand(konto, eingabe["endpunkt"]))
+        except ValueError as fehler:
+            return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+        except push_modul.PushFehler as fehler:
+            return self._fehler(HTTPStatus.CONFLICT, str(fehler))
 
     def _alltag_pruefen(self) -> str | None:
         """Liefert das angemeldete Konto oder sendet eine Fehlerantwort. Im Alltag (Ausnahmen, Planen, Essen, Termine,
@@ -1865,9 +1926,11 @@ class Anfrage(BaseHTTPRequestHandler):
             except ValueError as fehler:
                 return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
             # Die Kontozuordnung braucht nur der Durchgang mit ungelesenen Tagen („lesen“), wie die Vorschau
+            beginn = zeit.monotonic()
             status, ergebnis = z.bestellen(z.bestell_konten(eingabe) if isinstance(eingabe, dict) and eingabe.get("lesen") else eingabe)
             z.daten_neu_laden()
             z.abschluss_merken(eingabe.get("anfrage_id") if isinstance(eingabe, dict) else None, status, ergebnis)
+            z.push_bestellung(eingabe, status, ergebnis, zeit.monotonic() - beginn)
             return self._json(status, ergebnis)
         try:
             anfrage_id = eingabe.get("anfrage_id") if isinstance(eingabe, dict) else None
@@ -1907,9 +1970,11 @@ class Anfrage(BaseHTTPRequestHandler):
                                          for aktion in ("abbestellen", "bestellen") if isinstance(teil := eingabe.get(aktion), dict)}}
         except ValueError as fehler:
             return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+        beginn = zeit.monotonic()
         status, ergebnis = z.beides(eingabe)
         z.daten_neu_laden()
         z.abschluss_merken(eingabe.get("anfrage_id") if isinstance(eingabe, dict) else None, status, ergebnis)
+        z.push_bestellung(eingabe, status, ergebnis, zeit.monotonic() - beginn)
         return self._json(status, ergebnis)
 
     def _abschluss_quittieren(self):

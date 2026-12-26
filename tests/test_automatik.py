@@ -630,6 +630,8 @@ class Lauf(AutomatikBasis):
     def test_kontowechsel_nach_dem_senden_heisst_stand_unbekannt(self):
         self.einschalten()
         self.anbieter.nach_senden_defekt = {("anna", ZIEL)}  # Folgeabruf nach dem Senden scheitert
+        # Kein Nachlesen im Hintergrund während der Prüfung: Es würde den Tag manchmal vor dem Kontowechsel bestätigen.
+        self.zustand._nachlesen_zeit = time.monotonic()
         self.zustand.automatik_pruefen()
         kennung = automatik.anfrage_id(ZIEL)
         sp = self.zustand.speicher
