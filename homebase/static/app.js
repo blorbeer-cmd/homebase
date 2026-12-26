@@ -471,12 +471,16 @@ function sitzungAusblenden() {
   document.getElementById("essen-titel").textContent = "Essen";
 }
 
+// Schmuck über dem Namen, deshalb ohne Alternativtext
+const anmeldeLogo = () => el("img", { class: "login-logo", src: "icon.svg", alt: "", width: "64", height: "64" });
+
 function zeigeAnmeldung(meldung = "") {
   sitzungAusblenden();
   if (FERNZUGANG) return zeigeCloudflareAnmeldung();
   const feld = el("input", { id: "code", type: "password", autocomplete: "current-password", required: true });
   const fehler = el("p", { class: "form-meldung", role: "alert" }, meldung);
   const form = el("form", { class: "panel", novalidate: true },
+    anmeldeLogo(),
     el("h1", {}, "homebase"),
     el("p", { class: "muted" }, "Am Handy mit dem persönlichen Code anmelden. Für das Küchentablet den Gerätecode verwenden."),
     el("label", { for: "code" }, "Zugangscode"),
@@ -512,6 +516,7 @@ function zeigeAnmeldung(meldung = "") {
 // Am Fernzugang gibt es keine Code-Anmeldung: Neu laden führt zur Anmeldeseite von Cloudflare.
 function zeigeCloudflareAnmeldung() {
   inhalt.replaceChildren(el("div", { class: "login" }, el("section", { class: "panel" },
+    anmeldeLogo(),
     el("h1", {}, "homebase"),
     el("p", { role: "alert" }, "Anmeldung abgelaufen oder beendet. Bitte neu anmelden."),
     el("p", { class: "muted" }, "Die Anmeldung läuft über Cloudflare (Google-Konto oder Code per E-Mail)."),

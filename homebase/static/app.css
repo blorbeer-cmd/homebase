@@ -231,6 +231,7 @@ main { overflow-x: clip; }
 /* Anmeldung und Formulare */
 .login { max-width: 420px; margin: 8vh auto 0; display: grid; gap: var(--space-3); }
 .login .panel { display: grid; gap: var(--space-3); }
+.login-logo { display: block; width: 64px; height: 64px; }
 label { font-weight: 600; }
 input[type="password"], input[type="number"], input.zeitfeld, input[type="date"] {
   width: 100%; min-height: var(--touch); padding: 0 var(--space-3);
@@ -334,6 +335,7 @@ input.datum-wahl { width: auto; background: var(--sheet); }
     --space-2: 7px; --space-3: 9px; --space-4: 12px; --space-5: 16px;
     --handy-kopf-hoehe: 40px;
     --handy-titel: 1rem;
+    --handy-logo: 26px;
     --handy-nav-hoehe: var(--handy-nav-gemessen, calc(46px + env(safe-area-inset-bottom, 0px)));  /* gemessen in app.js, mit großer Schrift ist sie höher */
   }
   html:has(.handy-nav:not([hidden])) { scroll-padding-bottom: 96px; }
@@ -1085,6 +1087,11 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
   .persoenlicher-zugang main > .unter-reiter .umschalter-option { flex: 1 1 auto; padding-inline: var(--space-2); }
   .persoenlicher-zugang main > .handy-kopf:has(+ .unter-reiter) { margin-bottom: 0; }
   .handy-seitentitel { flex: 1; margin: 0; font-size: var(--handy-titel); letter-spacing: normal; }
+  /* Logo links neben dem Titel (Wunsch des Nutzers vom 26.12.2026). Auf Unterseiten steht dort der Pfeil zurück. Essen: Größe und Lage stehen in essen-neu.css. */
+  .handy-kopf > .handy-seitentitel:first-child { display: flex; align-items: center; }
+  .handy-kopf > .handy-seitentitel:first-child::before, .persoenlicher-zugang main:not(:has(#essen-zurueck)) #essen-neu .seitenkopf h1::before {
+    content: ""; flex: none; width: var(--handy-logo); height: var(--handy-logo); margin-inline-end: var(--space-2); background: url("icon.svg") center / contain no-repeat;
+  }
   .profil-kopf .handy-seitentitel { min-width: 0; overflow-wrap: anywhere; }  /* getrennt wird nur, wenn das Wort neben dem Pfeil nicht passt */
   .handy-woche .handy-wochentag > span:last-child { display: grid; }
   .handy-woche .handy-wochentag > span:last-child small { color: var(--muted-ink); font-size: 0.75rem; }
