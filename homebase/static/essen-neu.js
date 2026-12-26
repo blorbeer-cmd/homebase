@@ -5,6 +5,7 @@ import { $, ansicht, ansichtAbgleichen, ansichtAufgebaut, auswahlLeeren, datumKu
 import { abrufText } from "./bestellung/abruf.js";
 import { KUERZEL_TAG } from "./bestellung/grund.js";
 import { waehlbar } from "./bestellung/tage.js";
+import { uebersichtPfad } from "./bestellung/zeitraum.js";
 
 const ABGLEICH_MS = 30 * 1000;
 const WOCHEN = 12;  // so viele Wochen kann die Liste zeigen, und so viele zeigt sie zuerst (Wunsch des Nutzers vom 26.12.2026)
@@ -25,6 +26,7 @@ let geblaettert = false;   // seit dem Öffnen selbst einen anderen Zeitraum gew
 let offen = null;          // Tag und Herkunft, mit denen geöffnet wurde, solange niemand eine andere Adresse öffnet: Fehlt die Ansicht trotzdem, hat eine Störung sie ausgeblendet (Fernzugang)
 let nachholen = null;      // Ausnahme, deren Prüfung noch kein Ergebnis hat, falls die Ansicht mittendrin ausgeblendet wird
 let wahlAdresse = null;    // Adresse, auf der die gemerkte Wahl vor dem Neuladen galt, bis jemand eine andere öffnet (wahlLaden)
+let vorab = null;          // beim Öffnen: {benutzt}, solange Antworten aus dem Vorrat von app.js genügen, damit die Liste sofort steht (zeigen)
 let vorherigeWahl = null;  // Zeitraum und Filter vor einer Prüfung nach einer Ausnahme (wahlMerken)
 
 /* Einmal je Seitenaufruf. */
@@ -112,6 +114,11 @@ function pfadFuer(methode, pfad) {
    (wie bei api() in app.js); zuruecksetzen() beginnt dann eine neue Ladekette. */
 async function api(methode, pfad, inhalt) {
   const ziel = pfadFuer(methode, pfad);
+  if (vorab && methode === "GET") {
+    const daten = homebase.vorrat(ziel);
+    if (daten && (pfad !== "status" || ruhigerStand(daten))) { vorab.benutzt = true; return { ok: true, status: 200, daten }; }
+    vorab = null;  // ab hier zählt nur noch der Server
+  }
   if (methode === "POST" && navigator.onLine === false) {  // gar nicht erst senden: Der Ausgang ist dann eindeutig
     return { ok: false, status: 409, daten: { fehler: `Keine Verbindung zum homebase-Server. ${OFFLINE[pfad] || "Es wurde nichts gesendet."}` } };
   }
@@ -129,6 +136,22 @@ async function api(methode, pfad, inhalt) {
     return { ok: false, status: 0, daten: { fehler: "Die Antwort von homebase kam unvollständig an." } };
   }
   return { ok: true, status: antwort.status, daten: antwort.daten };
+}
+
+/* Der Stand aus dem Vorrat zählt nur, wenn gerade nichts läuft und nichts zu melden ist: Sonst käme ein erledigter Auftrag für einen Moment zurück. */
+function ruhigerStand(status) {
+  return !status.bestellungen.laufend.length && !status.bestellungen.fertig.length && !status.abschluesse.length
+    && !zustand.bestellungen.laufend.length && !zustand.wartet.size && !$("#ergebnis-hinweis");
+}
+
+/* Welche Übersicht die Ansicht beim nächsten Öffnen liest (app.js lädt sie vor). Am Zustand ändert sich nichts. */
+export function uebersichtZiel(datum, status) {
+  const { von, eigen, fensterVon, wochen, spanne, status: bisher } = zustand;
+  try {
+    zustand.status = status;
+    springen(datum || status.jetzt.slice(0, 10));
+    return pfadFuer("GET", uebersichtPfad());
+  } finally { Object.assign(zustand, { von, eigen, fensterVon, wochen, spanne, status: bisher }); }
 }
 
 /* --- Stand der App ------------------------------------------------------------------------------------------------- */
@@ -279,10 +302,13 @@ export async function zeigen(inhalt, { datum, kind, zurueck, vorhaben }) {
   offen = { datum, kind, zurueck };
   if (wieder) vorhaben = unfertig ? unfertig.ziel.vorhaben : nachholen;
   const weiter = wieder && !vorhaben && !unfertig;  // Zeitraum, Filter und laufende Prüfung bleiben
+  // Ein gewöhnliches Öffnen zeigt die Liste sofort aus dem Vorrat und gleicht sie danach mit dem Server ab. Prüfungen nach einer Ausnahme und alles
+  // Unterbrochene warten auf den Server.
+  const sofort = vorab = !vorhaben && !wieder && !$("#essen-neu") ? { benutzt: false } : null;
   if (!$("#essen-neu")) {
     inhalt.replaceChildren(homebase.reiter(), el("div", { klasse: "essen-neu-kopf" }),
       el("p", { klasse: "small muted", id: "essen-neu-lesen", hidden: true }, "homebase liest MensaMax hier nur. Bestellen und Abbestellen sind auf dem Server ausgeschaltet."),
-      el("div", { klasse: "bestellung", id: "essen-neu" }, el("p", { klasse: "state", role: "status" }, "Lädt …")));
+      el("div", { klasse: "bestellung", id: "essen-neu" }, el("p", { klasse: "state laedt", role: "status" }, "Lädt …")));
     new MutationObserver(() => { nurAnzeigen(); standEinordnen(); pruefungZeigen(); }).observe($("#essen-neu"), { childList: true, subtree: true });
     window.scrollTo(0, 0);
   }
@@ -316,11 +342,13 @@ export async function zeigen(inhalt, { datum, kind, zurueck, vorhaben }) {
   if (!vorhaben) springen(datum || zustand.status.jetzt.slice(0, 10));
   if (herkunft && !vorhaben) { zustand.offeneWochen.add(homebase.montagVon(datum)); if (location.hash !== wahlAdresse) einblenden(kind, datum); }
   await neuLaden(true);
+  if (vorab === sofort) vorab = null;
   if (!aktuell()) return;
   if (!vorhaben && !ansichtAufgebaut()) return offenLassen({ datum, kind, zurueck });
   if (vorhaben) await vorhabenPruefen(vorhaben, aktuell);
   else if (herkunft) tagZeigen(kind, datum);
   else if (datum) wocheZeigen(datum);
+  if (sofort?.benutzt) await abgleichen();
 }
 
 /* Erster und letzter Tag des gewählten Zeitraums; ein eigener beginnt nicht immer an einem Montag. */
@@ -554,6 +582,7 @@ export function zuruecksetzen() {
   const { dialogNr, zeilenNr } = zustand;
   Object.assign(zustand, structuredClone(anfang), { dialogNr: dialogNr + 1, zeilenNr: zeilenNr + 1 });
   kette = Promise.resolve();
+  vorab = null;
   statusNr++;
   statusLauf = new Promise(() => {});  // wer noch auf den alten Stand wartet, bekommt ihn nicht mehr
   zeigenNr++;

@@ -1,0 +1,148 @@
+"""Wechsel zwischen Übersicht, Essen und Ausnahmen ohne Ladepause (Wunsch des Nutzers vom 26.12.2026).
+
+Die Ansicht steht sofort aus dem Vorrat da (homebase/static/app.js) und folgt danach dem Server. Geprüft wird auch, dass der Vorrat nie einen
+überholten Stand als gültig zeigt. Nur Simulator und erfundene Daten für zwei Kinder.
+"""
+
+from __future__ import annotations
+
+import re
+import unittest
+
+from . import test_essen_neu
+from .hilfen import ansicht_oeffnen
+from .test_buchen import FREITAG, HANDY, MONTAG, PC, PFLICHT, sync_playwright
+
+ESSEN, AUSNAHMEN, HEUTE = "#/organisieren/essen", "#/organisieren/ausnahmen", "#/heute"
+FERTIG = {ESSEN: "#essen-neu .wochenbloecke", AUSNAHMEN: ".ausnahmen-seite", HEUTE: ".uebersicht-kopf, .handy-kopf"}
+
+
+@unittest.skipIf(sync_playwright is None and not PFLICHT, "Playwright nicht installiert")
+class Bereichswechsel(test_essen_neu.EssenNeu):
+    setUpClass = classmethod(test_essen_neu.OberflaecheEssenNeu.setUpClass.__func__)
+    tearDownClass = classmethod(test_essen_neu.OberflaecheEssenNeu.tearDownClass.__func__)
+    seite = test_essen_neu.OberflaecheEssenNeu.seite
+    browser_anmelden = test_essen_neu.OberflaecheEssenNeu.browser_anmelden
+    zelle = test_essen_neu.OberflaecheEssenNeu.zelle
+
+    def vorgeladen(self, seite):
+        """Wartet, bis alle drei Bereiche im Vorrat liegen."""
+        seite.wait_for_function("""() => ['/api/tag', '/api/planung', '/api/essen/status', '/api/essen/uebersicht']
+            .every((p) => [...vorrat.keys()].some((k) => k.startsWith(p)))""")
+
+    def anhalten(self, seite, muster=r"/api/"):
+        """Hält alle Antworten zurück; ``weiter()`` gibt sie frei."""
+        gehalten, offen = [], []
+        seite.route(re.compile(muster), lambda anfrage: anfrage.fallback() if offen else gehalten.append(anfrage))
+
+        def weiter():
+            offen.append(True)
+            for anfrage in gehalten:
+                anfrage.fallback()
+        return weiter
+
+    def wechseln(self, seite, ziel):
+        """Wechselt den Bereich und liefert, ob die Ansicht im selben Schritt dasteht, ohne „Lädt …“."""
+        return seite.evaluate("""async ([ziel, fertig]) => {
+            location.hash = ziel;
+            await new Promise((f) => addEventListener('hashchange', () => setTimeout(f, 50), { once: true }));
+            return Boolean(document.querySelector(`#inhalt :is(${fertig})`)) && !document.querySelector('#inhalt .laedt');
+        }""", [ziel, FERTIG[ziel]])
+
+    def test_jeder_bereich_steht_da_bevor_der_server_antwortet(self):
+        for groesse in (HANDY, PC):
+            with self.subTest(groesse=groesse):
+                seite = self.seite(groesse, person="mama")
+                self.vorgeladen(seite)
+                weiter = self.anhalten(seite)
+                for ziel in (ESSEN, AUSNAHMEN, HEUTE, ESSEN):
+                    self.assertTrue(self.wechseln(seite, ziel), ziel)
+                    self.assertEqual(seite.evaluate("window.scrollY"), 0)
+                self.assertIn("Nicht bestellt", self.zelle(seite, "anna", FREITAG).get_attribute("title"))
+                weiter()
+                seite.locator(f"#inhalt[data-route='{ESSEN}']").wait_for()
+
+    def test_die_ansicht_folgt_danach_dem_server(self):
+        seite = self.seite(HANDY)
+        self.vorgeladen(seite)
+        # Inzwischen auf einem anderen Gerät: Ben hat am Freitag Essen, Anna ist am Montag krank.
+        self.anbieter.bestellt = {("ben", FREITAG)}
+        self.stand_lesen(self.zustand.jetzt())
+        self.ausnahme(art="krank", kind="anna", datum=MONTAG.isoformat())
+        weiter = self.anhalten(seite)
+        self.assertTrue(self.wechseln(seite, ESSEN))
+        weiter()
+        seite.locator(f'#essen-neu [data-quadrat="ben|{FREITAG}"][title*="Bestellt"]').wait_for()
+        self.assertIn("Nicht bestellt", self.zelle(seite, "anna", FREITAG).get_attribute("title"))
+        weiter = self.anhalten(seite)
+        self.assertTrue(self.wechseln(seite, AUSNAHMEN))
+        self.assertEqual(seite.locator("#inhalt .ausnahmen li").count(), 0)
+        weiter()
+        seite.locator("#inhalt .ausnahmen li", has_text="Anna").wait_for()
+
+    def test_nach_einer_aenderung_nie_der_stand_davor(self):
+        seite = self.seite(HANDY)
+        self.vorgeladen(seite)
+        seite.evaluate("""(datum) => api('/api/ausnahmen/vorschau', { method: 'POST',
+            body: JSON.stringify({ ausnahme: { art: 'essen_verzicht', kind: 'anna', datum } }) }).catch(() => {})""", MONTAG.isoformat())
+        self.assertEqual(seite.evaluate("vorrat.size"), 0)
+        weiter = self.anhalten(seite)
+        self.assertFalse(self.wechseln(seite, AUSNAHMEN))
+        weiter()
+        seite.locator(".ausnahmen-seite").wait_for()
+
+    def test_antwort_von_vor_einer_aenderung_kommt_nicht_in_den_vorrat(self):
+        seite = self.seite(HANDY)
+        self.vorgeladen(seite)
+        weiter = self.anhalten(seite, r"/api/planung")
+        seite.evaluate("() => { window.alt = api('/api/planung'); vorratLeeren(); }")
+        weiter()
+        seite.evaluate("() => window.alt")
+        self.assertFalse(seite.evaluate("vorrat.has('/api/planung')"))
+
+    def test_ohne_verbindung_gilt_der_vorrat_nicht(self):
+        seite = self.seite(HANDY)
+        self.vorgeladen(seite)
+        seite.route(re.compile("/api/"), lambda r: r.abort())
+        self.wechseln(seite, ESSEN)
+        seite.locator("#banner", has_text="Stand unbekannt").wait_for()
+        self.assertEqual(self.zelle(seite, "anna", FREITAG).get_attribute("title"), "Stand unbekannt")
+        self.assertEqual(seite.evaluate("vorrat.size"), 0)
+        self.wechseln(seite, AUSNAHMEN)
+        seite.get_by_text("Keine Verbindung. Planen ist gerade nicht möglich.").wait_for()
+
+    def test_laufende_bestellung_kommt_nie_aus_dem_vorrat(self):
+        seite = self.seite(HANDY)
+        with self.zustand.auftrag_laufend("anzeige-0001", [("anna", FREITAG)]):
+            seite.evaluate("() => { vorratLeeren(); return vorratLaden(); }")
+            self.vorgeladen(seite)
+        weiter = self.anhalten(seite)
+        self.assertFalse(self.wechseln(seite, ESSEN))
+        weiter()
+        self.zelle(seite, "anna", FREITAG).wait_for()
+        self.assertEqual(seite.locator("#essen-neu .lauf").count(), 0)
+
+    def test_begonnene_ausnahme_bleibt_wenn_der_stand_nachkommt(self):
+        seite = self.seite(HANDY, person="mama")
+        self.vorgeladen(seite)
+        self.ausnahme(art="krank", kind="ben", datum=MONTAG.isoformat())
+        weiter = self.anhalten(seite)
+        self.assertTrue(self.wechseln(seite, AUSNAHMEN))
+        seite.locator("#ausnahme-neu").click()
+        seite.locator("#a-notiz").fill("Entwurf")
+        weiter()
+        seite.locator("#inhalt .ausnahmen li", has_text="Ben").wait_for(state="attached")
+        self.assertTrue(seite.locator("#ausnahme-dialog").evaluate("d => d.open"))
+        self.assertEqual(seite.locator("#a-notiz").input_value(), "Entwurf")
+
+    def test_abmelden_leert_den_vorrat(self):
+        seite = self.seite(HANDY)
+        self.vorgeladen(seite)
+        ansicht_oeffnen(seite, "#/profil")
+        seite.get_by_role("button", name="Abmelden").click()
+        seite.get_by_label("Zugangscode").wait_for()
+        self.assertEqual(seite.evaluate("vorrat.size"), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

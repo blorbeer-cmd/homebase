@@ -2,6 +2,13 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Datumszeile der Übersicht wie in Essen, zwei Kästen in Essen, erledigt (PR #95)
+
+**26.12.2026** · Rückmeldung des Nutzers vom Handy, Entwurf bestätigt („Passt so“): (1) Die Datumszeile der Übersicht sieht aus wie der Zeitraum in Essen, gleich hoch und an
+derselben Stelle; auch der Abrufknopf oben ist derselbe. (2) In Essen sind Zeitraum und Auswahl zwei getrennte Kästen: ganz unten der Zeitraum, knapp darüber die
+Auswahl. Umgesetzt im gemeinsamen Kern (LunchLoop PR #67, `kern-v1.18.0`), homebase übernimmt ihn als byte-gleiche Kopie. Nur Simulator und erfundene
+Daten, kein Merge durch Claude.
+
 ## Nächtliche Windows-Tests reparieren, erledigt (PR #93)
 
 **26.12.2026** · Freigabe des Nutzers („Ja“) auf die Frage, ob die Ursache der roten Windows-Nachtläufe vom 25. und 26.12. gesucht und behoben werden soll. Drei Ursachen: Beim Speichern
