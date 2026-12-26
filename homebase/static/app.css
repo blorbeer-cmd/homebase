@@ -341,13 +341,13 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   }
   html:has(.handy-nav:not([hidden])) { scroll-padding-bottom: 96px; }
   /* Auf html gelten nur die dort gesetzten, gemessenen Höhen, nicht die Maße des persönlichen Zugangs. */
-  html:has(.handy-nav:not([hidden])):has(.handy-datumskarte) { scroll-padding-bottom: calc(var(--handy-nav-gemessen, 60px) + var(--handy-karte, 46px) + 20px); }
+  html:has(.handy-nav:not([hidden])):has(.handy-datumskarte) { scroll-padding-bottom: calc(var(--handy-nav-gemessen, 60px) + var(--handy-karte, 38px) + 20px); }
   .persoenlicher-zugang .appbar { display: block; padding-block: 0; }
   .persoenlicher-zugang .appbar:not(:has(.stand-wrap:not([hidden]))) { display: none; }
   .persoenlicher-zugang .appbar :is(.brand, nav, .profil-link, .dashboard-knopf) { display: none; }
   .persoenlicher-zugang main { padding-bottom: calc(var(--handy-nav-hoehe) + var(--space-3)); }
   .persoenlicher-zugang main:has(> .handy-kopf) { padding: 0 var(--space-3) calc(var(--handy-nav-hoehe) + var(--space-3)); }
-  .persoenlicher-zugang main:has(> .handy-datumskarte) { padding-bottom: calc(var(--handy-nav-hoehe) + var(--handy-karte, 46px) + 3 * var(--space-2)); }
+  .persoenlicher-zugang main:has(> .handy-datumskarte) { padding-bottom: calc(var(--handy-nav-hoehe) + var(--handy-karte, 38px) + 3 * var(--space-2)); }
   .handy-nav {
     position: fixed; z-index: 15; inset: auto 0 0;
     display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-1);
@@ -371,18 +371,23 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   /* Datumskarte: schwebt wie die Bestellleiste in Essen über der Fußleiste. Der Kalender klappt darin nach oben auf, die Zeile bleibt unten stehen. */
   .handy-datumskarte { position: fixed; z-index: 14; inset: auto var(--space-2) calc(var(--handy-nav-hoehe) + var(--space-2)); }
   .handy-karte { border: 1px solid var(--field-edge); border-radius: var(--radius-m); background: var(--sheet); box-shadow: 0 4px 18px var(--schatten); }
-  .handy-datumszeile { display: flex; align-items: center; padding: 3px; }
-  .handy-datumszeile > .handy-pfeil { flex: none; width: calc(var(--touch) + 4px); min-height: calc(var(--touch) + 4px); }
-  .handy-datumwahl { flex: 1 1 0; display: flex; align-items: center; justify-content: center; gap: var(--space-2); min-width: 0; min-height: calc(var(--touch) + 4px); }
-  .handy-datumwahl > span { display: grid; min-width: 0; line-height: 1.2; text-align: center; }
-  .handy-datumwahl strong { font-size: var(--text-m); }
+  /* Dieselbe flache Zeile wie der Zeitraum in Essen (bestellung.css): gleiche Höhe, durchgehende Felder mit feinen Trennlinien, Datum und Zusatz nebeneinander.
+     Wo beides nicht nebeneinander passt, steht der Zusatz darunter; die Zeile bleibt dabei gleich hoch. */
+  .handy-datumszeile { display: flex; align-items: stretch; }
+  .handy-datumszeile > .handy-pfeil { flex: none; width: var(--touch); border-radius: 0; color: var(--ink); }
+  .handy-datumszeile > .handy-pfeil:first-child { border-radius: var(--radius-m) 0 0 var(--radius-m); }
+  .handy-datumwahl { flex: 1 1 0; display: flex; align-items: center; justify-content: center; gap: var(--space-1); min-width: 0; padding: 0 var(--space-1); border-inline: 1px solid var(--edge); border-radius: 0; }
+  .handy-datumwahl > span { display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; justify-content: center; gap: 0 var(--space-2); min-width: 0; line-height: 1.1; text-align: center; }
+  .handy-datumwahl strong { font-size: var(--text-m); font-weight: 700; }
+  @media (max-width: 22.5rem) { .handy-datumwahl strong { font-size: var(--text-s); } }  /* wie in Essen */
   .handy-datumwahl small { color: var(--muted-ink); font-size: 0.75rem; font-weight: 400; font-variant-numeric: tabular-nums; }
   .handy-datumwahl .icon { flex: none; width: 14px; height: 14px; color: var(--plum); transform: rotate(180deg); }  /* zeigt dorthin, wo der Kalender aufgeht */
   .handy-datumwahl[aria-expanded="true"] .icon { transform: none; }
   .handy-ansicht {
-    flex: none; display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--touch); margin-inline: var(--space-1) 1px; padding: 0 var(--space-2);
-    border: 1px solid var(--plum); border-radius: var(--radius-s); background: var(--lilac); color: var(--plum); font-size: var(--text-s); font-weight: 650;
+    flex: none; display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--touch); padding: 0 var(--space-2);
+    border: 0; border-inline-start: 1px solid var(--edge); border-radius: 0 var(--radius-m) var(--radius-m) 0; background: none; cursor: pointer; color: var(--plum); font-size: var(--text-s); font-weight: 650;
   }
+  .handy-ansicht:hover { background: var(--lilac); }
   .handy-ansicht .icon { width: 14px; height: 14px; }
   .ansicht-worte { display: grid; justify-items: center; }
   .ansicht-worte > span { grid-area: 1 / 1; }
@@ -394,8 +399,10 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   }
   .handy-heute .icon { width: 14px; height: 14px; }
   .handy-kopf .stand-info { inset-inline: 0; }
+  .handy-kopf #stand-neu { border-color: transparent; background: none; }  /* wie der Abrufknopf in Essen */
+  .handy-kopf #stand-neu .icon { width: 18px; height: 18px; }
   .handy-monat:not(.fest) {
-    max-height: calc(100dvh - var(--handy-nav-hoehe) - var(--handy-zeile, 46px) - var(--handy-kopf-hoehe) - 4 * var(--space-3)); overflow-y: auto; overscroll-behavior: contain;
+    max-height: calc(100dvh - var(--handy-nav-hoehe) - var(--handy-zeile, 38px) - var(--handy-kopf-hoehe) - 4 * var(--space-3)); overflow-y: auto; overscroll-behavior: contain;
     padding: var(--space-2); border-bottom: 1px solid var(--edge);
   }
   :is(.handy-monatstage, .handy-wischflaeche) { touch-action: pan-y pinch-zoom; }

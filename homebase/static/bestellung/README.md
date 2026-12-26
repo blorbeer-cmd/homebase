@@ -113,8 +113,8 @@ Farben für hell und dunkel, Schriftgrößen, Abstände und Maße kommen aus der
 - Hauptfarbe: `--plum`, `--on-plum`, `--lilac`
 - Zustände: `--mint`, `--pine`, `--apricot`, `--alert`, `--rose`, `--berry`, `--stone`, `--stone-ink`, `--sq-rand`
 - Schrift und Maße: `--text-s`, `--text-m`, `--text-l`, `--text-xl`, `--space-1` bis `--space-5`, `--radius-s`, `--radius-m`, `--touch`, `--knopf`
-- Handy: `--leiste-unten`, die Höhe einer festen Leiste der App am unteren Rand (sonst `0px`); darüber schweben die Aktionsleiste und in der
-  Wochenliste darauf die Zeile mit dem Zeitraum; `--leiste-oben` ebenso am oberen Rand (sonst `0px`): Darunter beginnt die Liste nach dem Blättern.
+- Handy: `--leiste-unten`, die Höhe einer festen Leiste der App am unteren Rand (sonst `0px`); darüber schwebt in der Wochenliste
+  die Zeile mit dem Zeitraum und über ihr als eigener Kasten die Aktionsleiste; `--leiste-oben` ebenso am oberen Rand (sonst `0px`): Darunter beginnt die Liste nach dem Blättern.
   Die Höhen der beiden schwebenden Teile (`--leiste-hoehe`, `--zeile-hoehe`) misst die Oberfläche selbst, die App liefert sie nicht
 - `#ergebnis-hinweis` (Hinweis auf einen fertigen Auftrag, direkt nach `#banner`): Die App gestaltet ihn und hält ihn beim Scrollen sichtbar (`position: sticky`).
 

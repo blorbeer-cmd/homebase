@@ -16,8 +16,8 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
   rechts die Knöpfe. Darüber stehen nie Reiter. Unterseiten haben links davor einen Pfeil zurück.
 - **Übersicht am Handy** (Entscheidung des Nutzers vom 26.12.2026): Oben steht nur „Übersicht“ und rechts **„Stand 06:40“** mit dem Abrufknopf, wie in Essen.
   Eigene Aufgaben und Tagesablauf stehen in getrennten Flächen.
-- **Datumskarte:** schwebt am Handy in Daumennähe über der Fußleiste, in Tag und Woche gleich: ‹, Datum in zwei Zeilen („Heute“ über „Do., 3. Dez.“, sonst
-  „Mi., 9. Dez.“ über „in 6 Tagen“, in der Woche „KW 49“ über „30.11. bis 06.12.“), › und **ein** Knopf für die Ansicht. Er zeigt die gewählte Ansicht („Tag“ oder
+- **Datumskarte:** schwebt am Handy in Daumennähe über der Fußleiste, in Tag und Woche gleich, so flach und an derselben Stelle wie der Zeitraum in Essen: ‹, Datum mit Zusatz („Heute“ mit „Do., 3. Dez.“, sonst
+  „Mi., 9. Dez.“ mit „in 6 Tagen“, in der Woche „KW 49“ mit „30.11. bis 06.12.“; auf schmalen Handys untereinander, ohne dass die Zeile höher wird), › und **ein** Knopf für die Ansicht. Er zeigt die gewählte Ansicht („Tag“ oder
   „Woche“) mit Wechselzeichen, ein Tipp wechselt. Er ist immer gleich breit; beim Umschalten verschiebt sich nichts in der Zeile. **Heute** schwebt darüber und erscheint nur,
   wenn ein anderer Tag bzw. eine andere Woche zu sehen ist; der Pfeil zeigt, in welcher Richtung heute liegt.
 - Ein Tipp auf das Datum klappt in derselben Karte den **Monatskalender** nach oben auf. Er bleibt offen, auch nach der Wahl eines Tages, beim Blättern, beim Wechsel zwischen
@@ -113,8 +113,8 @@ vom 23.12.2026). Gestaltet wird sie in LunchLoop. Für homebase gilt zusätzlich
 
 - Am Handy (persönlicher Zugang) steht oben die Kopfzeile wie überall: „Essen“, der kurze Abrufstand („Stand 06:56“, Antippen zeigt den ganzen Text,
   Fehler stehen immer ausgeschrieben da) und der Abrufknopf. Ein ausgeschriebener Text steht unter dieser Zeile, sie selbst bleibt gleich hoch. Auch
-  Hinweise folgen erst danach. Der Zeitraum steht nur in der flachen Zeile unten, die mit der Aktionsleiste als eine Karte in Daumennähe schwebt
-  (Entscheidung des Nutzers vom 26.12.2026). Ihr Symbol öffnet die Filter nach oben, ein Punkt daran zeigt, dass Kinder oder Wochentage ausgeblendet sind.
+  Hinweise folgen erst danach. Der Zeitraum steht nur in der flachen Zeile ganz unten, in Daumennähe und auf derselben Höhe wie die Datumszeile der Übersicht. Die
+  Aktionsleiste schwebt als eigener Kasten knapp darüber (Entscheidungen des Nutzers vom 26.12.2026). Das Symbol am Zeitraum öffnet die Filter über beiden Kästen, ein Punkt daran zeigt, dass Kinder oder Wochentage ausgeblendet sind.
 - Je Woche steht ein Quadrat je Kind und Tag, darüber Wochentag und Datum; das heutige Datum ist hervorgehoben. Ein Tipp auf das Quadrat wählt den Tag,
   ein Tipp auf den Kopf der Woche klappt Gericht, Preis und Hinweise auf.
 - Die Vorschau vor dem Bestellen zeigt dieselbe Wochenliste, nur mit den gewählten Tagen, dazu Zahl und Kosten je Woche und das geschätzte Guthaben

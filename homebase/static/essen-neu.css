@@ -28,11 +28,6 @@
 /* Ohne eingeschaltetes Buchen gibt es nichts anzuhaken und keine Aktion (der Server lehnt sie ohnehin ab). */
 #essen-neu.nur-lesen :is(.auswahlleiste > :not(.heute-sprung), .aufgabe-knoepfe) { display: none; }
 #essen-neu.nur-lesen .auswahlleiste { min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; }  /* von der Leiste bleibt „Heute“ */
-@media (max-width: 560px) {  /* die Zeile mit dem Zeitraum schwebt dann allein und ist auch unten abgerundet */
-  #essen-neu.nur-lesen .wochenansicht > .woche.karte { border-bottom: 1px solid var(--field-edge); border-radius: var(--radius-m); }
-  #essen-neu.nur-lesen .wochenansicht .woche-kopf .wochenwahl { border-radius: var(--radius-m) 0 0 var(--radius-m); }
-  #essen-neu.nur-lesen .wochenansicht .filterknopf { border-radius: 0 var(--radius-m) var(--radius-m) 0; }
-}
 
 /* Der Tag, von dem aus die Ansicht geöffnet wurde: kurz hervorgehoben, nur mit Farbe, ohne Bewegung. */
 #essen-neu :is(.sq, [data-einzelheit]) { transition: background-color 0.6s; }
