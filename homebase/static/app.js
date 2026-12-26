@@ -1015,7 +1015,7 @@ function essenSignatur(daten) {
     if (!wert || typeof wert !== "object") return;
     if (typeof wert.datum === "string" && Array.isArray(wert.kinder)) {
       tage.push([wert.datum, wert.kinder.map((k) => [k.id, k.essen?.status, k.essen?.veraltet, k.essen?.abruf_fehler,
-        k.essen?.preis_cent, k.essen?.hinweis_art, k.essen?.in_bearbeitung, k.essen?.auftrag])]);
+        k.essen?.preis_cent, k.essen?.hinweis_art, k.essen?.in_bearbeitung, k.essen?.auftrag, k.essen?.wartet])]);
     }
     Object.values(wert).forEach(besuchen);
   };
@@ -1863,9 +1863,11 @@ function kalenderstandUnklar(tag) {
 function tagStandUnklar(tag) {
   return kalenderstandUnklar(tag) || tag.kinder.some((k) => !k.plan_bekannt || (k.essen.status === "unbekannt" && !k.essen.auftrag));
 }
-// Ein laufender Auftrag ist kein unklarer Stand und nichts zu klären, aber auch noch nicht „geregelt“.
+// Ein laufender Auftrag ist kein unklarer Stand und nichts zu klären, aber auch noch nicht „geregelt“. Steht die Reihe der eingereihten
+// Bestellungen, muss jemand in „Essen“ fortsetzen oder abbrechen: Das ist zu klären.
+const laeuftVonSelbst = (essen) => Boolean(essen?.auftrag) && essen.wartet !== "angehalten";
 const tagInArbeit = (tag) => tag.kinder.some((k) => k.essen.auftrag);
-const zuKlaeren = (tag) => tag.hinweise.filter((h) => h.art !== "mittagessen_pruefen" || !tag.kinder.find((k) => k.id === h.kind)?.essen.auftrag);
+const zuKlaeren = (tag) => tag.hinweise.filter((h) => h.art !== "mittagessen_pruefen" || !laeuftVonSelbst(tag.kinder.find((k) => k.id === h.kind)?.essen));
 const hinweisTitel = (tag) => (zuKlaeren(tag).length || !tagInArbeit(tag) ? "Zu klären" : "Hinweise");
 
 // anzeige: Text statt des Datums im Feld (Wochenansicht: Zeitraum „30.11. – 6.12.“). Das Datumsfeld bleibt darunter bedienbar.
@@ -3205,6 +3207,30 @@ function einzelRueckmeldung(e, aktion) {
       : e.uebersprungen?.length ? `– Übersprungen: ${e.uebersprungen[0].grund}` : `✕ ${nein}: ${e.nicht_gebucht[0]?.grund || "–"}`;
 }
 
+// Warum diese Bestellung auf dem Server noch nicht läuft, sonst null.
+function warteGrund(laufend, anfrageId) {
+  return !laufend.find((b) => b.id === anfrageId)?.wartet ? null
+    : laufend.some((b) => b.angehalten) ? "Wartet. Die Reihe ist angehalten: Bitte unter „Essen“ fortsetzen oder abbrechen."
+      : "Wartet, bis die vorige Bestellung fertig ist, und startet dann von selbst.";
+}
+
+// Eine Bestellung kann auf dem Server warten, bis die vorigen fertig sind (Warteschlange im Bestellkern). `zeigen` bekommt dann den Grund, sonst null.
+// Rückgabe: beendet das Nachfragen.
+function wartenVerfolgen(anfrageId, zeigen) {
+  const sitzung = zustand.sitzung;
+  let zeitgeber = null;
+  let ende = false;
+  const fragen = async () => {
+    let laufend = null;
+    try { ({ laufend } = await api("/api/essen/bestellungen")); } catch { /* nur Anzeige: die Antwort auf die Bestellung zählt */ }
+    if (ende || sitzung !== zustand.sitzung) return;
+    if (laufend) zeigen(warteGrund(laufend, anfrageId));
+    zeitgeber = setTimeout(fragen, 2000);
+  };
+  zeitgeber = setTimeout(fragen, 1000);
+  return () => { ende = true; clearTimeout(zeitgeber); };
+}
+
 function essenAuftragBeenden(auftrag) {
   if (!auftrag || zustand.essenAuftragLaeuft !== auftrag) return;
   zustand.essenAuftragLaeuft = false;
@@ -3269,6 +3295,7 @@ let tagDialogNummer = 0;
 function essenAktion(kind) {
   const e = kind.essen;
   if (!alltagErlaubt() || (zustand.lesebetrieb && !zustand.buchen)) return { aktion: null, grund: null };
+  if (e.wartet) return { aktion: null, grund: e.wartet === "angehalten" ? "Eine Bestellung für diesen Tag ist angehalten. Bitte unter „Essen“ fortsetzen oder abbrechen." : "Für diesen Tag wartet schon eine Bestellung." };
   if (e.auftrag) return { aktion: null, grund: e.auftrag === "abbestellen" ? "Dieses Essen wird gerade abbestellt." : "Dieses Essen wird gerade bestellt." };
   if (e.in_bearbeitung) return { aktion: null, grund: "Ein Auftrag für dieses Essen wird gerade geklärt." };
   if (e.status === "bestellt") return { aktion: "abbestellen", grund: null };
@@ -3334,7 +3361,8 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
   const essenEinstieg = {};  // je Kind: Knopf der Essensaktion (für den Einstieg am Hinweis "Essen fehlt")
   const essenZeilen = essenKinder(tag).map((k) => {
     const laeuft = tagDialogLaufend?.datum === tag.datum && tagDialogLaufend.kind === k.id;
-    const titel = el("span", { class: "t-titel" }, `${k.name}: ${laeuft ? "Wird gesendet …" : k.essen.text}`);
+    const titel = el("span", { class: "t-titel" }, `${k.name}: ${laeuft ? tagDialogLaufend.text : k.essen.text}`);
+    if (laeuft) titel.dataset.laufend = "";
     const rueckmeldung = el("span", { class: "small", role: "status", tabindex: "-1", "data-fokus": `rueckmeldung-${k.id}` });
     if (nachricht?.kind === k.id) { rueckmeldung.textContent = nachricht.text; fokusNachher = rueckmeldung; }
     const { aktion, grund: ohneAktion } = essenAktion(k);
@@ -3358,15 +3386,17 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
           ? "Keine Verbindung – ob gesendet wurde, ist unklar. Erneut tippen führt nichts doppelt aus." : fehler.message;
       };
       // Nach der Rückmeldung: Die aktuelle Öffnung des Dialogs (auch nach Schließen und Wiederöffnen) zeigt die
-      // Rückmeldung sofort; danach laden Hauptansicht und Dialog den Stand des Servers neu.
+      // Rückmeldung sofort; danach laden Hauptansicht und Dialog den Stand des Servers neu. Gibt zurück, ob sie zu sehen ist.
       const nachRueckmeldung = (vorlaeufig, text, offenerAuftrag = null) => {
-        if (dialog.open && sitzung === zustand.sitzung && tagDialogAnsicht?.datum === tag.datum) {
+        const gezeigt = dialog.open && sitzung === zustand.sitzung && tagDialogAnsicht?.datum === tag.datum;
+        if (gezeigt) {
           // Bei verlorener Antwort die Auftragskennung merken: Das beim Server nachgelesene Ergebnis ersetzt den Text.
           const nachricht = { kind: k.id, text, ...(offenerAuftrag && { auftrag: offenerAuftrag, aktion }) };
           tagBearbeiten(vorlaeufig ?? tagDialogAnsicht.tag, nachricht, tagDialogAnsicht.ausloeser, tagDialogNummer);
         }
         route();  // Hauptansicht und (über deren Daten oder einen eigenen Abruf) der Dialog
         if (!DATENANSICHTEN.has(aktuelleRoute().ansicht)) tagDialogAuffrischen();
+        return gezeigt;
       };
       const senden = async (v, ja, anfrageId) => {
         const auftrag = essenAuftragBeginnen();
@@ -3374,8 +3404,14 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
           rueck().textContent = "Es wird gerade ein anderer Essensauftrag gesendet. Bitte die Rückmeldung abwarten.";
           return;
         }
-        tagDialogLaufend = { datum: tag.datum, kind: k.id };
-        titel.textContent = `${k.name}: Wird gesendet …`;
+        const laufend = tagDialogLaufend = { datum: tag.datum, kind: k.id, text: "Wird gesendet …" };
+        titel.textContent = `${k.name}: ${laufend.text}`;
+        titel.dataset.laufend = "";
+        const wartenEnde = echtGebucht(v) ? wartenVerfolgen(anfrageId, (grund) => {
+          laufend.text = grund || "Wird gesendet …";
+          const zeile = dialog.querySelector("[data-laufend]");  // der Dialog kann inzwischen neu gezeichnet sein
+          if (tagDialogLaufend === laufend && zeile) zeile.textContent = `${k.name}: ${laufend.text}`;
+        }) : () => {};
         auftragOffen(anfrageId, paar);  // bis zur lesbaren Rückmeldung: Stand unbekannt
         let e;
         try {
@@ -3383,7 +3419,9 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
             body: JSON.stringify({ ...anfrage, anfrage_id: anfrageId, bestaetigt: bestaetigungAus(v),
               ...(fristTrotz(v).length ? { trotz_frist: fristTrotz(v) } : {}) }) });
           if (!bestellantwortLesbar(e)) throw new Verbindungsfehler("Rückmeldung nicht lesbar.");
+          wartenEnde();
         } catch (fehler) {
+          wartenEnde();
           if (sitzung !== zustand.sitzung) return;  // erst die Sitzung prüfen, dann die eigene Sperre freigeben
           tagDialogLaufend = null;
           essenAuftragBeenden(auftrag);
@@ -3391,7 +3429,7 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
             // Klare Ablehnung (z. B. Stand geändert): nichts gesendet.
             auftragGeklaert(anfrageId);
             if (fehler instanceof NichtAngemeldet) { fehlerZeigen(fehler); return; }
-            nachRueckmeldung(null, `✕ ${fehler.message}`);
+            if (nachRueckmeldung(null, `✕ ${fehler.message}`)) ausgangGezeigt(anfrageId);
             return;
           }
           // Antwort verloren oder unlesbar: Der Auftrag bleibt offen ("Stand unbekannt"), bis der Server ihn per
@@ -3409,8 +3447,9 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
         if (unklarBleibtOffen) auftragOhneRueckmeldung(anfrageId);
         else auftragGeklaert(anfrageId);  // lesbare Rückmeldung: der Server-Stand gilt
         const text = einzelRueckmeldung(e, aktion);
-        nachRueckmeldung(tagNachAktion(tagDialogAnsicht?.datum === tag.datum ? tagDialogAnsicht.tag : tag, k.id, e, aktion), text,
+        const gezeigt = nachRueckmeldung(tagNachAktion(tagDialogAnsicht?.datum === tag.datum ? tagDialogAnsicht.tag : tag, k.id, e, aktion), text,
           unklarBleibtOffen ? anfrageId : null);
+        if (gezeigt && !unklarBleibtOffen) ausgangGezeigt(anfrageId);
         if (unklarBleibtOffen) offeneAuftraegeKlaeren();
       };
       knopf.addEventListener("click", async () => {
@@ -5290,7 +5329,11 @@ function auftragOhneRueckmeldung(anfrageId) {
 function auftragGeklaert(anfrageId) {
   const auftrag = zustand.offeneAuftraege.get(anfrageId);
   if (auftrag && auftrag.geklaertUm === null) auftrag.geklaertUm = Date.now();
-  // Dieser Ausgang ist hier gezeigt: Die Essen-Ansicht meldet ihn nicht noch einmal.
+}
+
+// Dieser Ausgang steht hier in einem offenen Fenster: Die Essen-Ansicht meldet ihn nicht noch einmal. War das Fenster schon
+// geschlossen, bleibt er beim Server vorgemerkt, und „Essen“ zeigt ihn (Review PR #90, Runde 2).
+function ausgangGezeigt(anfrageId) {
   if (essenNeuAktiv()) api("/api/essen/abschluesse/quittieren", { method: "POST", body: JSON.stringify({ anfrage_id: anfrageId }) }).catch(() => {});
 }
 
@@ -5321,7 +5364,7 @@ async function offeneAuftraegeKlaeren() {
   if (!ungeklaert.length) return;
   klaerungLaeuft = true;
   const sitzung = zustand.sitzung;
-  let geklaert = false;
+  let geklaert = false, neuZeichnen = false;
   try {
     for (const id of ungeklaert) {
       try {
@@ -5330,18 +5373,36 @@ async function offeneAuftraegeKlaeren() {
         // "fertig" (Ergebnis gespeichert) oder "unbekannt" (nie angekommen): geklärt; "läuft": weiter offen.
         // Echtes MensaMax: "fertig" mit noch unklaren Tagen heißt, der Ausgang ist weiter offen (der Tag bleibt "Stand unbekannt").
         const nochUnklar = Boolean(stand && stand.status === "fertig" && echtGebucht(stand.ergebnis) && stand.ergebnis?.unklar?.length);
+        // "unbekannt": nie angekommen oder angenommen und dann abgelehnt (etwa erst, als die Bestellung an der Reihe war). Den Grund kennt der Server.
+        const abgelehnt = stand?.status === "unbekannt" && essenNeuAktiv()
+          ? (await api("/api/essen/status")).abschluesse.find((a) => a.id === id)?.text : null;
+        if (sitzung !== zustand.sitzung) return;
+        let gezeigt = false;
         if (stand && stand.status !== "laeuft" && !nochUnklar && zustand.offeneAuftraege.has(id)) { auftragGeklaert(id); geklaert = true; }
         // Offenes Schnell-Ergebnis: das nachgelesene Ergebnis des Servers übernehmen (Essenssymbol → Bestätigung).
         const schnell = essenSchnellErgebnis;
         if (stand && schnell?.id === id) {
-          if (stand.status === "fertig" && bestellantwortLesbar(stand.ergebnis)) schnell.zeichnen(stand.ergebnis, true);
+          if (stand.status === "fertig" && bestellantwortLesbar(stand.ergebnis)) gezeigt = schnell.zeichnen(stand.ergebnis, true) && !nochUnklar;
           else if (stand.status === "unbekannt") {
-            schnell.zeichnen({ gebucht: schnell.gebucht, unklar: [], nicht_gebucht: [...schnell.nicht_gebucht,
-              ...schnell.unklar.map((z) => ({ ...z, grund: "Nicht angekommen – es wurde nichts gesendet" }))] }, true);
+            gezeigt = schnell.zeichnen({ gebucht: schnell.gebucht, unklar: [], nicht_gebucht: [...schnell.nicht_gebucht,
+              ...schnell.unklar.map((z) => ({ ...z, grund: abgelehnt ? `Nicht gesendet: ${abgelehnt}` : "Nicht angekommen – es wurde nichts gesendet" }))] }, true);
           }
         }
         // Dasselbe für die Rückmeldung in "Tag bearbeiten" (gleiche Auftragskennung).
         const dialogNachricht = tagDialogAnsicht?.nachricht;
+        const dialogOffen = Boolean(document.getElementById("tag-dialog")?.open);
+        if (stand?.status === "laeuft" && (schnell?.id === id || dialogNachricht?.auftrag === id)) {
+          const { laufend } = await api("/api/essen/bestellungen");
+          if (sitzung !== zustand.sitzung) return;
+          const grund = laufend.some((b) => b.id === id) ? `Angekommen. ${warteGrund(laufend, id) || "Die Bestellung läuft noch."}` : null;
+          if (grund && schnell?.id === id && essenSchnellErgebnis === schnell && schnell.unklar.some((z) => z.grund !== grund)) {
+            schnell.zeichnen({ gebucht: schnell.gebucht, nicht_gebucht: schnell.nicht_gebucht, unklar: schnell.unklar.map((z) => ({ ...z, grund })) }, true);
+          }
+          if (grund && dialogNachricht?.auftrag === id && tagDialogAnsicht?.nachricht === dialogNachricht && dialogNachricht.text !== `… ${grund}`) {
+            tagDialogAnsicht.nachricht = { ...dialogNachricht, text: `… ${grund}` };
+            neuZeichnen = true;
+          }
+        }
         if (stand && stand.status === "fertig" && bestellantwortLesbar(stand.ergebnis) && dialogNachricht?.auftrag === id) {
           const text = `${einzelRueckmeldung(stand.ergebnis, dialogNachricht.aktion)} · beim Server nachgelesen`;
           if (text !== dialogNachricht.text) {  // nur bei neuem Ausgang neu zeichnen
@@ -5349,20 +5410,24 @@ async function offeneAuftraegeKlaeren() {
               ...(nochUnklar && { auftrag: id, aktion: dialogNachricht.aktion }) };  // bis zum endgültigen Ausgang weiter verfolgen
             geklaert = true;
           }
+          gezeigt ||= dialogOffen && !nochUnklar;
         }
         if (stand && stand.status === "unbekannt" && dialogNachricht?.auftrag === id) {
-          // Der Auftrag kam nie beim Server an: geklärt, nichts gesendet. Neu senden ist der nächste Schritt.
+          // Der Auftrag kam nie beim Server an oder wurde abgelehnt: geklärt, nichts gesendet. Neu senden ist der nächste Schritt.
           const knopfWort = dialogNachricht.aktion === "abbestellen" ? "Abbestellen" : "Bestellen";
           tagDialogAnsicht.nachricht = { kind: dialogNachricht.kind,
-            text: `✕ Nicht angekommen – es wurde nichts gesendet (beim Server nachgelesen). Bei Bedarf erneut „${knopfWort}“ tippen.` };
+            text: abgelehnt ? `✕ ${abgelehnt} · beim Server nachgelesen`
+              : `✕ Nicht angekommen – es wurde nichts gesendet (beim Server nachgelesen). Bei Bedarf erneut „${knopfWort}“ tippen.` };
           geklaert = true;
+          gezeigt ||= dialogOffen;
         }
+        if (gezeigt) ausgangGezeigt(id);
       } catch { /* bleibt offen, nächster Versuch beim nächsten Laden */ }
     }
   } finally {
     klaerungLaeuft = false;
   }
-  if (geklaert && sitzung === zustand.sitzung) {
+  if ((geklaert || neuZeichnen) && sitzung === zustand.sitzung) {
     route();  // lädt Ansicht und (über deren Daten) den Tagesdialog neu
     if (!DATENANSICHTEN.has(aktuelleRoute().ansicht)) tagDialogAuffrischen();
   }
@@ -5386,10 +5451,11 @@ function mitOffenenAuftraegen(daten) {
     if (typeof wert.datum === "string" && Array.isArray(wert.kinder)) {
       for (const k of wert.kinder) {
         if (!k.essen || !offen.has(`${k.id}|${wert.datum}`)) continue;
-        if (k.essen.auftrag && unterwegs.has(`${k.id}|${wert.datum}`)) continue;  // der Server arbeitet daran und sagt es schon genauer
+        if (k.essen.auftrag && (k.essen.wartet || unterwegs.has(`${k.id}|${wert.datum}`))) continue;  // der Server arbeitet daran oder reiht ihn noch ein und sagt es schon genauer
         Object.assign(k.essen, { status: "unbekannt", text: "Stand unbekannt – wird geklärt", hinweis: "Mittagessen prüfen",
           hinweis_art: "mittagessen_pruefen", abruf_fehler: true });
         delete k.essen.auftrag;  // der Ausgang ist offen, nicht mehr „wird bestellt“
+        delete k.essen.wartet;
         if (Array.isArray(wert.hinweise)) {
           wert.hinweise = wert.hinweise.filter((h) => !(h.kind === k.id && /essen/i.test(h.text)));
           wert.hinweise.push({ art: "mittagessen_pruefen", kind: k.id, text: "Mittagessen prüfen",
@@ -5447,6 +5513,7 @@ function essenOhneBeleg(daten) {
           hinweis_art: "mittagessen_pruefen", abruf_fehler: true });
         delete k.essen.preis_cent;
         delete k.essen.auftrag;
+        delete k.essen.wartet;
       }
       if (Array.isArray(wert.hinweise)) wert.hinweise = wert.hinweise.map((h) => h.art === "essen_fehlt" || (h.art === "mittagessen_pruefen" && bekannt.has(h.kind))
         ? { art: "mittagessen_pruefen", kind: h.kind, text: "Mittagessen prüfen", detail: "Der Stand ist nicht aktuell – Stand unbekannt." } : h);
@@ -5594,7 +5661,7 @@ function essenDetailsInhalt(kind, tag) {
     ["Status", e.text],
     ["Gericht", e.gericht || "nicht bekannt"],
   ];
-  if (e.hinweis && !e.auftrag) zeilen.push(["Zu klären", e.hinweis]);
+  if (e.hinweis && !laeuftVonSelbst(e)) zeilen.push(["Zu klären", e.hinweis]);
   if (e.preis_cent !== undefined) zeilen.push(["Preis", euro(e.preis_cent)]);
   zeilen.push(["Quelle", e.quelle]);
   zeilen.push(["Abgerufen", `${standText(e.abgerufen)}${e.veraltet ? " · zu alt" : ""}${e.abruf_fehler ? " · Abruf fehlgeschlagen" : ""}`]);
@@ -5887,6 +5954,13 @@ async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, 
   abbrechen.disabled = true;
   status.closest(".essen-schnell")?.removeAttribute("data-bestaetigung");  // gesendet: keine offene Bestätigung mehr
   auftragOffen(anfrageId, paare);
+  const wartet = el("span", { class: "muted", "data-wartet": "" });
+  status.append(wartet);
+  const wartenEnde = echtGebucht(v) ? wartenVerfolgen(anfrageId, (grund) => {
+    const text = grund ? ` ${grund}` : "";
+    if (wartet.textContent !== text) wartet.textContent = text;
+    ja.textContent = grund ? "Eingereiht" : "Wird gesendet …";
+  }) : () => {};
   let e;
   let gelesen = false;
   try {
@@ -5894,7 +5968,9 @@ async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, 
       body: JSON.stringify({ ...anfrage, anfrage_id: anfrageId, bestaetigt: bestaetigungAus(v), ...(trotz.length ? { trotz_frist: trotz } : {}) }) });
     if (!bestellantwortLesbar(e)) throw new Verbindungsfehler("Rückmeldung nicht lesbar.");
     gelesen = true;
+    wartenEnde();
   } catch (fehler) {
+    wartenEnde();
     if (sitzung !== zustand.sitzung) return;
     essenAuftragBeenden(auftrag);
     if (fehler instanceof NichtAngemeldet) { auftragGeklaert(anfrageId); dialog.close(); return zeigeAnmeldung("Bitte erneut anmelden."); }
@@ -5922,7 +5998,7 @@ async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, 
   // Ergebnis zeichnen; auch später mit dem beim Server nachgelesenen Ausgang (offeneAuftraegeKlaeren, docs/mensamax-buchen.md
   // Abschnitt 2), solange dieses Fenster offen ist.
   const zeichnen = (e, nachgelesen = false) => {
-    if (!aktuell()) { if (essenSchnellErgebnis?.id === anfrageId) essenSchnellErgebnis = null; return; }
+    if (!aktuell()) { if (essenSchnellErgebnis?.id === anfrageId) essenSchnellErgebnis = null; return false; }
     const zusatz = nachgelesen ? " · beim Server nachgelesen" : "";
     const zeilen = [
       ...e.gebucht.map((z) => el("li", { class: "ok" }, `✓ ${z.name}: ${ok}${e.simulation === false ? "" : e.simulation ? " (Simulation)" : ""}${zusatz}`)),
@@ -5949,8 +6025,9 @@ async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, 
     if (!nachgelesen) abbrechen.focus({ preventScroll: true });
     // Weiter verfolgen, solange Tage unklar sind; sonst ist der Ausgang endgültig.
     essenSchnellErgebnis = e.unklar.length ? { id: anfrageId, zeichnen, unklar: e.unklar, gebucht: e.gebucht, nicht_gebucht: e.nicht_gebucht } : (essenSchnellErgebnis?.id === anfrageId ? null : essenSchnellErgebnis);
+    return true;
   };
-  zeichnen(e);
+  if (zeichnen(e) && !e.unklar.length) ausgangGezeigt(anfrageId);
   await auffrischen;
 }
 

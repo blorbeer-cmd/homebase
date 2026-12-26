@@ -910,6 +910,50 @@ class Hintergrund(AutomatikBasis):
         self.assertEqual(len(self.anbieter.gesendet), 10)
 
 
+class NebenDerReihe(AutomatikBasis):
+    def test_wartet_auf_eingereihte_tage_der_zielwoche_und_laesst_keinen_aus(self):
+        # Review PR #90, Runde 1: Die Automatik ließ Bens wartenden Tag aus und schloss die Woche ab; nach dem Abbruch bestellte ihn niemand mehr.
+        self.einschalten()
+        with patch.object(self.zustand, "wartende_tage", lambda: {("ben", ZIEL.isoformat()): "angehalten"}):
+            self.assertEqual(self.zustand.automatik_pruefen(), "spaeter")
+            self.assertEqual((self.anbieter.gesendet, self.anbieter.lesen_aufrufe), ([], []))
+            self.assertIn("eingereihte Bestellung", self.zustand._auto["meldung"])
+            self.assertEqual(self.zustand._auto["versuche"], {})  # zählt nicht als Fehlversuch
+        self.spaeter(5)
+        self.assertEqual(self.zustand.automatik_pruefen(), "fertig")
+        self.assertEqual(self.gesendet(), sorted((k, t) for k in ("anna", "ben") for t in WOCHE))
+
+    def test_andere_wochen_halten_sie_nicht_auf(self):
+        self.einschalten()
+        with patch.object(self.zustand, "wartende_tage", lambda: {("ben", (ZIEL - timedelta(days=3)).isoformat()): "wartet"}):
+            self.assertEqual(self.zustand.automatik_pruefen(), "fertig")
+
+    def test_vergessene_bestellung_kostet_keinen_anderen_tag_die_frist(self):
+        # Review PR #90, Runde 2: Bei einer Woche Vorlauf wartete die Automatik bis Sonntag, und für Montag und Dienstag war die Bestellfrist vorbei.
+        self.assertEqual(self.api("PUT", "/api/einstellungen", {"bestellen_tage_vorher": 3, "bestellen_bis": "12:00"})[0], 200)
+        self.einschalten(wochen_voraus=1)
+        ziel = date(2026, 12, 14)
+        montag = JETZT.replace(day=7, hour=6, minute=31)
+        with patch.object(self.zustand, "wartende_tage", lambda: {("ben", (ziel + timedelta(days=4)).isoformat()): "angehalten"}):
+            for tag, stunde in ((7, 7), (10, 20), (11, 8)):  # die erste Frist (für Montag) endet am Freitag, 11.12., um 12 Uhr
+                self.zustand.jetzt_fest = montag.replace(day=tag, hour=stunde)
+                self.assertEqual(self.zustand.automatik_pruefen(), "spaeter")
+            self.assertEqual(self.anbieter.gesendet, [])
+            self.zustand.jetzt_fest = montag.replace(day=11, hour=9)
+            self.assertEqual(self.zustand.automatik_pruefen(), "fertig")
+        self.assertIn(("ben", ziel), self.gesendet())
+        self.assertEqual(len([1 for kind, _ in self.gesendet() if kind == "anna"]), 5)
+
+    def test_ohne_hinterlegte_frist_wartet_sie_nur_bei_genug_abstand(self):
+        # ein Vorlauf von einer Woche lässt keine Luft; bei vier Wochen wartet sie (Test oben)
+        with patch.object(self.zustand, "wartende_tage", lambda: {("ben", "2026-12-14"): "wartet", ("ben", "2026-12-21"): "wartet"}):
+            montag = JETZT.replace(day=7)
+            self.assertFalse(self.zustand._automatik_wartet_auf(date(2026, 12, 14), montag))
+            self.assertTrue(self.zustand._automatik_wartet_auf(date(2026, 12, 21), montag))
+            self.assertFalse(self.zustand._automatik_wartet_auf(date(2026, 12, 21), JETZT.replace(day=13)))  # Sonntag
+
+
+
 class OhneBuchen(AutomatikBasis):
     BUCHEN = False
 

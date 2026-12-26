@@ -6,7 +6,7 @@ import {app, heuteIso, zustand} from "./zustand.js";
 
 /* Der sichtbare Abrufstand folgt dem Dienst, auch wenn ein anderes Fenster den Abruf gestartet hat (das startende Fenster schreibt ihn selbst). */
 export function abrufstandZeigen(abruf) {
-  if (!zustand.abrufLokal) standSchreiben(abrufstandText(abruf), abrufstandKurz(abruf));
+  if (!zustand.abrufLokal && !bestellungLiest()) standSchreiben(abrufstandText(abruf), abrufstandKurz(abruf));
   abrufSperreAnwenden();
 }
 
@@ -50,7 +50,11 @@ export function standKurzKnopf(abruf) {
 
 /* Läuft ein Abruf (in diesem oder einem anderen Fenster, auch vom gekoppelten Handy), sind alle Wege zum Abruf gesperrt: der Knopf oben, „12 Wochen abrufen“
    und „Jetzt nachsehen“. Der Dienst lehnt einen zweiten Abruf sonst mit HTTP 409 ab. Gilt auch nach dem Neuaufbau der Ansicht. */
-export function abrufLaeuft() { return !!zustand.abrufLokal || !!(zustand.status && zustand.status.abruf && zustand.status.abruf.zustand === "laeuft"); }
+/* Eine Bestellung mit ungelesenen Tagen aus diesem Fenster liest gerade selbst. Wartet sie noch in der Reihe, sperrt sie nichts (Review PR #65). */
+function bestellungLiest() {
+  return [...zustand.leseAuftraege].some((id) => !zustand.bestellungen.laufend.find((b) => b.id === id)?.wartet);
+}
+export function abrufLaeuft() { return !!zustand.abrufLokal || bestellungLiest() || !!(zustand.status && zustand.status.abruf && zustand.status.abruf.zustand === "laeuft"); }
 
 /* Gesperrt sind die Abrufknöpfe auch, solange der gewählte Zeitraum noch lädt: Ansicht und Knopf zeigen sonst verschiedene Wochen. */
 export function abrufGesperrt() { return abrufLaeuft() || !!zustand.laedt; }
@@ -70,7 +74,7 @@ export function abrufText(a) {
 export async function abrufen(alle = false) {
   const sperren = (an) => { for (const k of document.querySelectorAll("#abrufen, #abrufen-alle, [data-abrufen]")) k.disabled = an || abrufGesperrt(); };
   if (zustand.laedt) return;  // der Zeitraum wechselt gerade: gelesen wird erst, wenn der angezeigte Zeitraum feststeht
-  if (zustand.abrufLokal) return;  // dieses Fenster startet oder liest schon: nie ein zweiter Start
+  if (zustand.abrufLokal || bestellungLiest()) return;  // dieses Fenster startet oder liest schon: nie ein zweiter Start
   zustand.abrufLokal = true;  // gilt ab hier, auch vor der Antwort auf den Start: eine Statusabfrage dazwischen gibt die Knöpfe nicht frei
   zustand.abrufAbgelehnt = null;  // ein neuer Start ersetzt den Grund einer früheren Ablehnung
   sperren(true);

@@ -133,7 +133,13 @@ Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, sti
   je Kind und Tag erneut geprüft; ein inzwischen abgelaufener Tag wird mit Grund übersprungen.
 - Ändert sich nach dem Senden ein nicht gewählter Tag, gilt nichts als bestätigt (alles `unklar`, mit Warnung). Ein
   späterer Abruf schließt den Eintrag als `nicht_gebucht` mit dieser Warnung, nie als `bestaetigt`.
-- Die MensaMax-Zuordnung eines Kindes lässt sich nicht ändern, solange ein Bestellauftrag läuft (409).
+- Die MensaMax-Zuordnung eines Kindes lässt sich nicht ändern, solange ein Bestellauftrag läuft oder wartet (409).
+- Bestellungen von Hand laufen nacheinander (Kern 1.16.0): Höchstens drei warten auf dem Server, auch auf eine laufende Automatik oder einen
+  Abruf, der dazwischenkommt. Stand, Preis und Konto werden erst geprüft, wenn eine Bestellung an der Reihe ist; passt etwas nicht mehr, wird sie
+  mit Grund abgelehnt und nichts gesendet. Jede wartende lässt sich einzeln abbrechen (`POST /api/essen/abbrechen`).
+- Bleibt nach einer Bestellung ein gesendeter Tag ohne Bestätigung, hält die Reihe an, bis jemand sie fortsetzt
+  (`POST /api/essen/fortsetzen`, gleiche Rechte wie Bestellen). Eingereihte Bestellungen von Hand laufen nach einem
+  unklaren Ausgang also nie von selbst weiter (Entscheidung des Nutzers vom 26.12.2026). Die Automatik ist davon unabhängig (Abschnitt 7).
 
 ## 4. Zustände im Aktionsprotokoll
 
@@ -160,6 +166,8 @@ Auftrag läuft, sonst als „Stand unbekannt“, nie als „bestellt“ oder „
 | Antwort an den Browser geht verloren, Fenster oder App geschlossen | Auftrag läuft weiter; Essen zeigt „Bestellung läuft“ mit Fortschritt und „Abbrechen“, danach einen Hinweis auf das Ergebnis |
 | Seite nach dem Senden nicht lesbar | `unklar`, kein „bestellt“ |
 | Neustart nach `gesendet` | ein Hintergrundlauf liest nach dem Start sofort und danach regelmäßig nach, auch ohne geöffnete App (nie blind wiederholen) |
+| Neustart, während eine Bestellung noch wartet | nichts gesendet und nichts nachgeholt; Essen meldet „Eine Bestellung wurde nicht gesendet“, bis es jemand gesehen hat |
+| Vorige Bestellung ohne Bestätigung | wartende Bestellungen bleiben stehen, bis jemand „Fortsetzen“ oder „Abbrechen“ tippt |
 | Neustart nach `geplant` | `nicht_gebucht` (nie gesendet) |
 
 Eine unklare Aktion löst homebase selbst: ein neuer Abruf der betroffenen Woche setzt `unklar` und
@@ -201,6 +209,10 @@ Voraus“ (1 bis 12 Wochen, Standard 4) und die Preisgrenze je Essen (Pflicht zu
    der Versuch bleibt wiederholbar. Jede Zielwoche wird nur einmal bestellt.
    Kennung `auto-JJJJ-MM-TT`, weitere Versuche `…-v2` bis `…-v12` (höchstens vier Fehlversuche; Wiederholungen nach geändertem
    Vorlauf oder Neustart zählen nicht dazu). Aufträge von Hand dürfen keine Kennung mit `auto-` verwenden.
+   Enthält eine eingereihte Bestellung von Hand Tage der Zielwoche, wartet der Lauf, bis sie fertig oder abgebrochen ist; das Profil
+   nennt den Grund. Sonst fiele ein Tag aus beiden Wegen heraus. Er wartet höchstens bis drei Stunden vor der nächsten Bestellfrist der
+   Zielwoche, ohne hinterlegte Frist nur bei mehr als sieben Tagen Abstand und nie am Sonntag, dem letzten fälligen Tag. Dann läuft
+   er trotzdem und lässt nur die eingereihten Tage aus („Stand unbekannt“). So kostet eine vergessene Bestellung keinen anderen Tag.
 3. Unter der Sperre `abruf.allein` wird zuerst die Zielwoche bei MensaMax gelesen (der geplante Abruf liest nur die
    laufende und nächste Woche).
 4. Bestellt wird nur, was die normale Vorschau als „bestellen“ zeigt: Kita mit Essen laut Wochenrhythmus, keine Ausnahme

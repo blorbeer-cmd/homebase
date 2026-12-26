@@ -91,8 +91,13 @@ const aufgebaut = () => homebase.sichtbar() && Boolean($("#essen-neu")) && ansic
 /* --- API ----------------------------------------------------------------------------------------------------------- */
 const PFADE = {
   "POST vorschau": "/api/essen/vorschau", "POST bestellen": "/api/essen/bestellen", "POST bestellen/beides": "/api/essen/beides",
-  "POST bestellen/abbrechen": "/api/essen/abbrechen", "POST abschluesse/quittieren": "/api/essen/abschluesse/quittieren",
+  "POST bestellen/abbrechen": "/api/essen/abbrechen", "POST bestellen/fortsetzen": "/api/essen/fortsetzen",
+  "POST abschluesse/quittieren": "/api/essen/abschluesse/quittieren",
   "GET abruf": "/api/quellen/mensamax/abruf", "POST abruf": "/api/quellen/mensamax/abrufen", "GET status": "/api/essen/status", "GET bestellungen": "/api/essen/bestellungen",
+};
+const OFFLINE = {  // über Bestellungen, die schon auf dem Server sind, sagt „nichts gesendet“ nichts
+  "bestellen/abbrechen": "Das Abbrechen ist nicht angekommen, die Bestellung kann weiterlaufen.",
+  "bestellen/fortsetzen": "Das Fortsetzen ist nicht angekommen.",
 };
 function pfadFuer(methode, pfad) {
   const fest = PFADE[`${methode} ${pfad}`];
@@ -108,9 +113,7 @@ function pfadFuer(methode, pfad) {
 async function api(methode, pfad, inhalt) {
   const ziel = pfadFuer(methode, pfad);
   if (methode === "POST" && navigator.onLine === false) {  // gar nicht erst senden: Der Ausgang ist dann eindeutig
-    return { ok: false, status: 409, daten: { fehler: pfad === "bestellen/abbrechen"  // über die laufende Bestellung sagt das nichts
-      ? "Keine Verbindung zum homebase-Server. Das Abbrechen ist nicht angekommen, die Bestellung kann weiterlaufen."
-      : "Keine Verbindung zum homebase-Server. Es wurde nichts gesendet." } };
+    return { ok: false, status: 409, daten: { fehler: `Keine Verbindung zum homebase-Server. ${OFFLINE[pfad] || "Es wurde nichts gesendet."}` } };
   }
   const koerper = ziel === PFADE["POST abruf"] ? { woche: inhalt.datum, anzahl: inhalt.wochen } : inhalt;
   let antwort;

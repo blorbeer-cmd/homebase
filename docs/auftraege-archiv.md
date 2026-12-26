@@ -2,6 +2,13 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Weitere Bestellungen einreihen (Bestellkern 1.16.0), erledigt (PR #90)
+
+**25.12.2026** · Auftrag des Nutzers („Starte auch das einreihen“): Während eine Bestellung läuft, lassen sich weitere abschicken. Sie warten auf dem Server,
+starten von selbst nacheinander und werden vor dem Senden neu geprüft. Jede ist einzeln abbrechbar; nach einer fehlenden Bestätigung hält die Reihe an, nach
+einem Neustart wird nichts nachgeholt. Umgesetzt ist das im gemeinsamen Bestellkern (LunchLoop PR #65, `kern-v1.16.0`), homebase übernimmt ihn als
+byte-gleiche Kopie und bindet ihn an (Rechte, Familie, „Tag bearbeiten“, Essenssymbol). Nur Simulator und erfundene Daten, kein Merge durch Claude.
+
 ## Fortschritt der Bestellung auch bei geschlossenem Fenster (Bestellkern 1.15.0), erledigt (PR #89)
 
 **25.12.2026** · Rückmeldung des Nutzers: Wer Fenster oder App während einer größeren Bestellung schließt, sieht nur „Stand unbekannt“. Künftig zeigt Essen
