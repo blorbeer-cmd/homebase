@@ -180,6 +180,12 @@ Eine neue Ansicht steht sofort an ihrem Platz und ist bedienbar, die Bewegung li
 den Fokus und reagieren auf Escape. Fehlt einem Browser eine Funktion für Bewegungen, entfällt nur die Bewegung. Automatisches Aktualisieren bewegt nichts. „Bewegung reduzieren“ lässt höchstens
 Überblenden übrig. Vibriert wird nie. Die Bewegungen beim Bestellen (Häkchen, Beträge, Fortschritt) kommen mit dem Bestellkern aus LunchLoop.
 
+## Logo
+
+„Licht an“ (Entscheidung des Nutzers vom 26.12.2026): ein weißes h als Haus, in dessen Tür Licht brennt und nach vorn fällt, auf einem Verlauf
+in Pflaume. Es sieht hell und dunkel gleich aus und steht in der Kopfzeile neben dem Namen, im Browser-Tab und als App-Symbol. Vorlagen:
+`homebase/static/icon.svg` und `icon-maskable.svg` (Vollfläche); die PNG-Dateien werden daraus erzeugt ([`docs/pwa.md`](docs/pwa.md), „Symbole“).
+
 ## Gestaltungswerte
 
 Verbindliche Werte für die Web-App (`homebase/static/app.css`). Farben sind als Paar „hell / dunkel“

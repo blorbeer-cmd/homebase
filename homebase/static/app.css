@@ -91,10 +91,7 @@ a { color: var(--plum); }
 /* Der Name bricht nie um: Bei breiter Systemschrift (z. B. Linux, Android) und langem Datenstand-Text würde die
    Kopfzeile sonst höher und die Navigation darunter springen. Notfalls wird er mit „…“ gekürzt. */
 .brand > span:last-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.brand-icon {
-  display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px;
-  background: var(--plum); color: var(--on-plum); font-weight: 700;
-}
+.brand-icon { display: block; flex: none; width: 34px; height: 34px; }
 .appbar nav { display: flex; gap: var(--space-1); grid-column: 1 / -1; grid-row: 2; }
 .appbar nav a, .profil-link {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);

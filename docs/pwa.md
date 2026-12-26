@@ -67,6 +67,7 @@ Version lädt sich die App höchstens einmal selbst neu.
 
 ## Symbole
 
+Das Logo heißt „Licht an“: ein weißes h als Haus, in dessen Tür Licht brennt ([`DESIGN.md`](../DESIGN.md), Abschnitt „Logo“).
 `icon.svg` (Vorlage), `icon-maskable.svg` (Vollfläche für runde/abgerundete Symbole von Android),
 daraus erzeugt: `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`.
 Ändert sich das Symbol, die PNG-Dateien neu aus den SVGs rendern (gleiche Größen beibehalten; der Test
