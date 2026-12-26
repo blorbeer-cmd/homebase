@@ -1040,10 +1040,17 @@ class Zustand(steuerung.Bestellsteuerung):
                 for k, paare in je_kennung if k in wartend for paar in paare if paar not in laufend}
 
     def _automatik_wartet_auf(self, ziel: date, jetzt: datetime) -> bool:
-        """Ob eine eingereihte Bestellung Tage der Zielwoche enthält. Die Automatik ließe sie sonst aus und schlösse die Woche ab, auch wenn
-        die Bestellung danach abgebrochen wird. Am Sonntag läuft sie trotzdem: Es ist der letzte Tag, an dem sie fällig ist."""
-        return regeln.lokal(jetzt).weekday() < 6 and any(
-            ziel <= date.fromisoformat(tag) < ziel + timedelta(weeks=1) for _, tag in self.wartende_tage())
+        """Ob die Automatik eine eingereihte Bestellung mit Tagen der Zielwoche abwartet. Sie ließe sie sonst aus und schlösse die Woche ab,
+        auch wenn die Bestellung danach abgebrochen wird. Eine vergessene Bestellung darf die übrigen Tage aber nie die Frist kosten:
+        Gewartet wird nur bis AUTOMATIK_VOR_FRIST vor der nächsten Bestellfrist der Woche und nie am Sonntag, dem letzten fälligen Tag."""
+        heute = regeln.lokal(jetzt).date()
+        tage = [ziel + timedelta(days=i) for i in range(7)]
+        if heute.weekday() == 6 or not any(date.fromisoformat(tag) in tage for _, tag in self.wartende_tage()):
+            return False
+        fristen = [regeln.frist(tag, self.einstellungen.bestellen_tage_vorher, self.einstellungen.bestellen_bis) for tag in tage]
+        if None in fristen:  # keine Frist hinterlegt: vorsichtshalber nur warten, wenn die Woche noch mehr als sieben Tage entfernt ist
+            return ziel - heute > timedelta(days=7)
+        return not any(regeln.frist_abgelaufen(jetzt + AUTOMATIK_VOR_FRIST, f) and not regeln.frist_abgelaufen(jetzt, f) for f in fristen)
 
     def unklare_paare(self) -> set[tuple[str, str]]:
         """Tage, deren Auftrag nicht mehr läuft, aber nicht geklärt ist (gesendet oder unklar im Aktionsprotokoll)."""
@@ -1155,6 +1162,7 @@ def einstellungen_als_json(einst: Einstellungen) -> dict:
     }
 
 
+AUTOMATIK_VOR_FRIST = timedelta(hours=3)  # Luft für das Lesen und bis zu vier Versuche im Abstand von 30 Minuten
 FRIST_TAGE = ("bestellen_tage_vorher", "abbestellen_tage_vorher")
 FRIST_ZEIT = ("bestellen_bis", "abbestellen_bis")
 

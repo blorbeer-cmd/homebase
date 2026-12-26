@@ -833,6 +833,60 @@ class OberflaecheEssenNeu(EssenNeu):
                             self.zustand.bestellung_abbrechen(b["id"])
         self.assertEqual(self.anbieter.gesendet, [])
 
+    def test_spaeter_abgelehnte_bestellung_nennt_den_grund_und_bleibt_sonst_in_essen_stehen(self):
+        # Review PR #90, Runde 2: Lehnt homebase eine wartende Bestellung erst ab, wenn sie an der Reihe ist, stand da „Nicht angekommen“. Bei
+        # geschlossenem Fenster galt der Hinweis als gezeigt, obwohl ihn niemand gesehen hatte.
+        grund = "Die Reihe wurde für den Test beendet."
+
+        def bestellen(route):
+            anfrage = json.loads(route.request.post_data)["anfrage_id"]
+            if antwort == "verloren":
+                self.zustand.abschluss_merken(anfrage, server.HTTPStatus.CONFLICT, {"fehler": grund})
+                route.fulfill(status=524, content_type="text/html", body="Zeitlimit")
+            else:  # die Ablehnung kommt an, aber das Fenster ist schon zu
+                gehalten.append((route, anfrage))
+        for ort in ("tag", "schnell"):
+            for antwort, offen in (("verloren", True), ("verloren", False), ("spaet", False)):
+                with self.subTest(ort=ort, antwort=antwort, offen=offen):
+                    self.zustand._abschluesse.clear()
+                    gehalten = []
+                    seite = self.seite(HANDY)
+                    seite.route("**/api/essen/bestellen", bestellen)
+                    fragen = []  # ohne offenes Fenster: das Nachfragen erst nach dem Schließen durchlassen
+                    seite.route("**/api/essen/auftrag?*", lambda r: r.continue_() if offen or fragen else r.abort())
+                    ansicht_oeffnen(seite, f"#/tag/{FREITAG}")
+                    seite.get_by_role("button", name="Tag bearbeiten").wait_for()
+                    if ort == "tag":
+                        seite.get_by_role("button", name="Tag bearbeiten").click()
+                        fenster = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 4. Dezember")
+                        fenster.locator(".schnell > li", has_text="Anna: Nicht bestellt").get_by_role("button", name="Bestellen", exact=True).click()
+                        fenster.get_by_role("button", name="Jetzt bestellen").click()
+                    else:
+                        seite.evaluate("""() => essenSchnell(essenTagSuchen("2026-12-04"), ["ben"], "bestellen", document.body)""")
+                        fenster = seite.get_by_role("dialog", name="Bestellen · Freitag, 4. Dezember")
+                        fenster.get_by_role("button", name="Bestellen", exact=True).click()
+                    if offen:
+                        fenster.get_by_text(grund, exact=False).wait_for()
+                        self.assertEqual(fenster.get_by_text("Nicht angekommen", exact=False).count(), 0)
+                        seite.wait_for_function("async () => !(await api('/api/essen/status')).abschluesse.length")  # gezeigt, also erledigt
+                        continue
+                    if antwort == "verloren":
+                        fenster.get_by_text("Keine lesbare Rückmeldung", exact=False).wait_for()
+                    else:
+                        seite.wait_for_function("() => zustand.offeneAuftraege.size === 1")
+                    seite.evaluate("() => document.querySelector('dialog[open]').close()")
+                    fragen.append(1)
+                    if gehalten:
+                        route, anfrage = gehalten[0]
+                        self.zustand.abschluss_merken(anfrage, server.HTTPStatus.CONFLICT, {"fehler": grund})
+                        route.fulfill(status=409, content_type="application/json", body=json.dumps({"fehler": grund}))
+                    seite.wait_for_function("""async () => { await offeneAuftraegeKlaeren();
+                      return [...zustand.offeneAuftraege.values()].every((a) => a.geklaertUm !== null); }""")
+                    self.assertEqual([a["text"] for a in self.zustand.abschluesse()], [grund])
+                    ansicht_oeffnen(seite, f"#/organisieren/essen/{FREITAG}")
+                    seite.get_by_text("Eine Bestellung wurde nicht gesendet.", exact=False).or_(seite.locator("#abschluss-text")).first.wait_for()
+        self.assertEqual(self.anbieter.gesendet, [])
+
     def test_schnellbestellung_am_essenssymbol_nennt_das_warten(self):
         with self.zustand.auftrag_laufend("auto-2026-12-07", [("ben", MONTAG)]):
             seite = self.seite(HANDY)

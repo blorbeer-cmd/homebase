@@ -210,8 +210,9 @@ Voraus“ (1 bis 12 Wochen, Standard 4) und die Preisgrenze je Essen (Pflicht zu
    Kennung `auto-JJJJ-MM-TT`, weitere Versuche `…-v2` bis `…-v12` (höchstens vier Fehlversuche; Wiederholungen nach geändertem
    Vorlauf oder Neustart zählen nicht dazu). Aufträge von Hand dürfen keine Kennung mit `auto-` verwenden.
    Enthält eine eingereihte Bestellung von Hand Tage der Zielwoche, wartet der Lauf, bis sie fertig oder abgebrochen ist; das Profil
-   nennt den Grund. Sonst fiele ein Tag aus beiden Wegen heraus. Am Sonntag, dem letzten fälligen Tag, läuft er trotzdem und lässt nur
-   diese Tage aus („Stand unbekannt“).
+   nennt den Grund. Sonst fiele ein Tag aus beiden Wegen heraus. Er wartet höchstens bis drei Stunden vor der nächsten Bestellfrist der
+   Zielwoche, ohne hinterlegte Frist nur bei mehr als sieben Tagen Abstand und nie am Sonntag, dem letzten fälligen Tag. Dann läuft
+   er trotzdem und lässt nur die eingereihten Tage aus („Stand unbekannt“). So kostet eine vergessene Bestellung keinen anderen Tag.
 3. Unter der Sperre `abruf.allein` wird zuerst die Zielwoche bei MensaMax gelesen (der geplante Abruf liest nur die
    laufende und nächste Woche).
 4. Bestellt wird nur, was die normale Vorschau als „bestellen“ zeigt: Kita mit Essen laut Wochenrhythmus, keine Ausnahme
