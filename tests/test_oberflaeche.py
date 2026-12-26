@@ -1251,6 +1251,53 @@ class OberflaecheA6(unittest.TestCase):
             seite.wait_for_function("() => !window.altesProgramm")
         monat.wait_for()
 
+    def test_offener_handykalender_verdeckt_den_tastaturfokus_nicht(self):
+        # Review PR #92 (Runde 2): Die Knöpfe der Kinder bekamen den Fokus hinter dem offenen Kalender.
+        seite = self.persoenliche_handyseite(breite=375, hoehe=740)
+        seite.locator(".handy-datumwahl").tap()
+        seite.evaluate("() => { document.activeElement.blur(); scrollTo(0, 0); }")
+        besucht, verdeckt = 0, []
+        for _ in range(40):
+            seite.keyboard.press("Tab")
+            feld = seite.evaluate("""() => { const f = document.activeElement; if (!f.closest("main") || f.closest(".handy-datumskarte")) return null;
+                return [f.getAttribute("aria-label") || f.textContent, f.getBoundingClientRect().bottom <= document.querySelector(".handy-karte").getBoundingClientRect().top + 1]; }""")
+            if feld:
+                besucht += 1
+                if not feld[1]:
+                    verdeckt.append(feld[0])
+        self.assertGreater(besucht, 4)
+        self.assertEqual(verdeckt, [])
+
+    def test_datumskarte_passt_mit_doppelter_schrift_ins_bild(self):
+        # Review PR #92 (Runde 2): Monatspfeile und „Heute“ lagen über dem Bildrand, die Fußleiste verdeckte die Datumszeile.
+        for breite, hoehe in ((320, 568), (320, 640), (390, 844)):
+            with self.subTest(breite=breite, hoehe=hoehe):
+                seite = self.persoenliche_handyseite(breite=breite, hoehe=hoehe)
+                ansicht_oeffnen(seite, "#/tag/2026-12-09")
+                seite.locator(".handy-datumwahl").tap()
+                seite.evaluate("document.documentElement.style.setProperty('font-size', '200%', 'important')")
+                lage = """() => { const o = (w) => document.querySelector(w).getBoundingClientRect();
+                    return [o('.handy-heute').top, o('.handy-monatskopf').top, o('.handy-nav').top - o('.handy-datumszeile').bottom]; }"""
+                self.warte_bis(seite, lambda: min(seite.evaluate(lage)) >= 0, f"Karte ganz im Bild: {seite.evaluate(lage)}")
+                ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+                seite.reload()  # auch als erste Ansicht nach dem Start
+                seite.locator("#ausnahme-neu").wait_for()
+                seite.evaluate("document.documentElement.style.setProperty('font-size', '200%', 'important')")
+                self.warte_bis(seite, lambda: seite.evaluate("""() => document.querySelector('.ausnahmen-leiste').getBoundingClientRect().bottom
+                    <= document.querySelector('.handy-nav').getBoundingClientRect().top"""), "Leiste über der Fußleiste")
+
+    def test_offener_handykalender_behaelt_beim_aktualisieren_seine_scrollstellung(self):
+        seite = self.persoenliche_handyseite(breite=667, hoehe=375)
+        seite.locator(".handy-datumwahl").tap()
+        monat = seite.locator("#handy-monat")
+        monat.evaluate("e => { e.scrollTop = 60; }")
+        stand = monat.evaluate("e => e.scrollTop")
+        self.assertGreater(stand, 20)
+        alt = monat.element_handle()
+        seite.evaluate("() => aktualisierenMitVersion()")
+        self.warte_bis(seite, lambda: not alt.evaluate("e => e.isConnected"), "neu gezeichnet")
+        self.assertEqual(monat.evaluate("e => e.scrollTop"), stand)
+
     def test_filter_der_ausnahmen_bleibt_nach_dem_drehen_mit_entwurf_erreichbar(self):
         # Review PR #92 (Runde 1): Mit begonnenem Entwurf wird beim Drehen nicht neu gezeichnet; am Handy fehlte dann der Filter samt Zeichen.
         self.planen_einrichten()
@@ -1950,6 +1997,50 @@ class OberflaecheA6(unittest.TestCase):
                 fenster.get_by_text("Löschen ging nicht.").wait_for()
                 fenster.get_by_role("button", name="Behalten").click()
                 self.assertEqual(gruppe("Später").locator("li").count(), 1)
+
+    def test_loeschen_mit_verlorener_antwort_nennt_den_offenen_ausgang_und_laedt_die_liste_neu(self):
+        # Review PR #92 (Runde 2): Der Server hatte gelöscht, die Liste zeigte die Ausnahme weiter, ein zweiter Versuch meldete nur einen Fehler.
+        self.planen_einrichten()
+        z = self.zustand
+        for wiederholen in (True, False):
+            with self.subTest(wiederholen=wiederholen):
+                z.speicher.ausnahme_anlegen({"art": "krank", "kind": "mila", "von": "2026-12-14", "bis": "2026-12-14"}, f"verloren-{wiederholen}-01", z.jetzt())
+                z.daten = z.speicher.daten()
+                seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+                ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+                eintrag = seite.locator(".ausnahmen > li", has_text="Mo 14.12.")
+                verloren = []
+
+                def antwort_verlieren(route):
+                    if not verloren:
+                        verloren.append(route.fetch().status)
+                        route.abort()
+                    else:
+                        route.continue_()
+                seite.route("**/api/ausnahmen/*", antwort_verlieren)
+                ausnahme_loeschen(seite, eintrag)
+                fenster = seite.get_by_role("dialog", name="Ausnahme löschen?")
+                fenster.get_by_text("Ob gelöscht wurde, ist offen.").wait_for()
+                self.assertEqual(verloren, [200])
+                fenster.get_by_role("button", name="Löschen" if wiederholen else "Behalten", exact=True).click()
+                seite.get_by_text("Ausnahme gelöscht." if wiederholen else "Liste neu geladen.").wait_for()
+                self.assertEqual(eintrag.count(), 0)
+                fenster.wait_for(state="hidden")
+
+    def test_eigener_zeitraum_wirkt_auch_wenn_dabei_gedreht_wird(self):
+        # Review PR #92 (Runde 2): Die Liste dahinter war neu gezeichnet; der Zeitraum wirkte erst beim nächsten Filter.
+        seite = self.persoenliche_handyseite(breite=390, hoehe=844)
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        seite.locator("#ausnahmen-filterknopf").tap()
+        seite.get_by_role("button", name="Eigener Zeitraum …").tap()
+        self.breite_setzen(seite, 844, 390)
+        fenster = seite.get_by_role("dialog", name="Eigener Zeitraum")
+        fenster.get_by_role("button", name="Nächster Monat").click()
+        fenster.locator("button[data-datum='2026-12-30']").click()
+        fenster.locator("button[data-datum='2026-12-31']").click()
+        fenster.get_by_role("button", name="Übernehmen").click()
+        seite.locator("#f-zeitraum", has_text="30.12.").wait_for()
+        seite.get_by_text("Keine Ausnahme passt zu diesem Filter.").wait_for()
 
     def test_ausnahmen_kalender_beginnt_mit_frueherem_tag_neu_und_behaelt_den_fokus(self):
         seite = self.persoenliche_handyseite()

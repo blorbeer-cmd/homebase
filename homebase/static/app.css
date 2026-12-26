@@ -337,10 +337,11 @@ input.datum-wahl { width: auto; background: var(--sheet); }
     --space-2: 7px; --space-3: 9px; --space-4: 12px; --space-5: 16px;
     --handy-kopf-hoehe: 40px;
     --handy-titel: 1rem;
-    --handy-nav-hoehe: calc(46px + env(safe-area-inset-bottom, 0px));
+    --handy-nav-hoehe: var(--handy-nav-gemessen, calc(46px + env(safe-area-inset-bottom, 0px)));  /* gemessen in app.js, mit großer Schrift ist sie höher */
   }
   html:has(.handy-nav:not([hidden])) { scroll-padding-bottom: 96px; }
-  html:has(.handy-datumskarte) { scroll-padding-bottom: calc(var(--handy-nav-hoehe) + var(--handy-karte, 46px) + 2 * var(--space-3)); }
+  /* Auf html gelten nur die dort gesetzten, gemessenen Höhen, nicht die Maße des persönlichen Zugangs. */
+  html:has(.handy-nav:not([hidden])):has(.handy-datumskarte) { scroll-padding-bottom: calc(var(--handy-nav-gemessen, 60px) + var(--handy-karte, 46px) + 20px); }
   .persoenlicher-zugang .appbar { display: block; padding-block: 0; }
   .persoenlicher-zugang .appbar:not(:has(.stand-wrap:not([hidden]))) { display: none; }
   .persoenlicher-zugang .appbar :is(.brand, nav, .profil-link, .dashboard-knopf) { display: none; }
@@ -350,7 +351,7 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   .handy-nav {
     position: fixed; z-index: 15; inset: auto 0 0;
     display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-1);
-    min-height: var(--handy-nav-hoehe); padding: var(--space-1) var(--space-2) calc(var(--space-1) + env(safe-area-inset-bottom, 0px));
+    min-height: calc(46px + env(safe-area-inset-bottom, 0px)); padding: var(--space-1) var(--space-2) calc(var(--space-1) + env(safe-area-inset-bottom, 0px));
     background: var(--sheet); border-top: 1px solid var(--edge);
   }
   .handy-nav a {
@@ -394,7 +395,7 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   .handy-heute .icon { width: 14px; height: 14px; }
   .handy-kopf .stand-info { inset-inline: 0; }
   .handy-monat:not(.fest) {
-    max-height: calc(100dvh - var(--handy-nav-hoehe) - var(--handy-kopf-hoehe) - var(--touch) - 5 * var(--space-3)); overflow-y: auto; overscroll-behavior: contain;
+    max-height: calc(100dvh - var(--handy-nav-hoehe) - var(--handy-zeile, 46px) - var(--handy-kopf-hoehe) - 4 * var(--space-3)); overflow-y: auto; overscroll-behavior: contain;
     padding: var(--space-2); border-bottom: 1px solid var(--edge);
   }
   :is(.handy-monatstage, .handy-wischflaeche) { touch-action: pan-y pinch-zoom; }

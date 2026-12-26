@@ -2647,13 +2647,24 @@ function handyDatum(datum, heute, woche, offline, { fest = false } = {}) {
   });
   klappen(zustand.monatOffen);
   kartenHoehe.disconnect();
-  kartenHoehe.observe(karte);
+  for (const teil of [karte, karte.querySelector(".handy-datumszeile")]) kartenHoehe.observe(teil);
+  // In niedrigen Fenstern scrollt der Kalender in sich; das Aktualisieren im Hintergrund lässt ihn stehen.
+  const alt = document.querySelector("#handy-monat:not([hidden], .fest)");
+  const gescrollt = alt && alt.dataset.monat === monat.dataset.monat ? alt.scrollTop : 0;
+  if (gescrollt) queueMicrotask(() => { monat.scrollTop = gescrollt; });
   return { karte };
 }
-// Der Inhalt endet über der Karte, auch wenn der Kalender offen oder die Schrift größer ist (--handy-karte in app.css).
-const kartenHoehe = new ResizeObserver(([eintrag]) => {
-  if (eintrag.target.isConnected) document.documentElement.style.setProperty("--handy-karte", `${Math.ceil(eintrag.target.getBoundingClientRect().height)}px`);
-});
+// Karte, Datumszeile und Fußleiste werden mit großer Schrift höher. app.css rechnet mit den gemessenen Höhen: Der Inhalt endet über der Karte, der
+// Tastaturfokus bleibt davor sichtbar, und der offene Kalender passt samt „Heute“ ins Bild.
+const HOEHEN = [[".handy-datumskarte", "--handy-karte"], [".handy-datumszeile", "--handy-zeile"], [".handy-nav", "--handy-nav-gemessen"]];
+const hoehenMerken = (eintraege) => {
+  for (const { target } of eintraege) {
+    const hoehe = Math.ceil(target.getBoundingClientRect().height);
+    if (target.isConnected && hoehe) document.documentElement.style.setProperty(HOEHEN.find(([wahl]) => target.matches(wahl))[1], `${hoehe}px`);
+  }
+};
+const kartenHoehe = new ResizeObserver(hoehenMerken);
+new ResizeObserver(hoehenMerken).observe(handyNav);  // in jeder Ansicht
 try { zustand.monatOffen = sessionStorage.getItem(KALENDER_OFFEN) === "1"; } catch { /* ohne Browserspeicher beginnt er zugeklappt */ }
 
 // Eine Tageszeile der Woche: Datum und Änderungen als Link zum Tag, daneben die Essenskürzel (eigene Knöpfe).
@@ -6743,29 +6754,43 @@ function ausnahmeLoeschen(a, planung, namen) {
   const meldung = el("p", { class: "form-meldung", role: "alert" });
   const behalten = el("button", { type: "button", class: "ghost", onclick: () => dialog.close() }, "Behalten");
   const loeschen = el("button", { type: "button", class: "ghost abbestellen" }, "Löschen");
-  let laeuft = false;
+  let laeuft = false, offen = false;  // offen: Die Antwort ging verloren, vielleicht ist schon gelöscht
   dialog.oncancel = (e) => { if (laeuft) e.preventDefault(); };
+  dialog.onclose = () => {
+    if (!offen || !dialog.isConnected) return;  // beim Ende der Sitzung ist das Fenster entfernt
+    offen = false;
+    ausnahmenListeAktualisieren("Liste neu geladen.").catch((e) => {
+      if (e instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
+      ausnahmenRueckmeldung("Ob die Ausnahme gelöscht wurde, ist offen. Die Liste ist noch alt.");
+    });
+  };
   loeschen.addEventListener("click", async () => {
     const sitzung = zustand.sitzung;
     const sperren = (an) => { laeuft = an; loeschen.disabled = behalten.disabled = an; };
     sperren(true);
     meldung.textContent = "";
+    let text = "Ausnahme gelöscht.";
     try {
       await api(`/api/ausnahmen/${encodeURIComponent(a.id)}`, { method: "DELETE" });
     } catch (e) {
       if (e instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
-      sperren(false);
-      meldung.textContent = e.message;
-      return;
+      if (e.status !== 404) {
+        sperren(false);
+        const unklar = e instanceof Verbindungsfehler || [502, 503, 504].includes(e.status);
+        offen ||= unklar;
+        meldung.textContent = unklar ? "Keine Verbindung. Ob gelöscht wurde, ist offen. Sie können es gefahrlos noch einmal versuchen." : e.message;
+        return;
+      }
+      if (!offen) text = "Diese Ausnahme war schon gelöscht.";
     }
-    laeuft = false;
+    laeuft = offen = false;
     if (sitzung !== zustand.sitzung) return;
     if (loeschen.isConnected) dialog.close();  // sonst zeigt das Fenster schon eine andere Ausnahme
     try {
-      await ausnahmenListeAktualisieren("Ausnahme gelöscht.", ausnahmeFolgenNachLoeschen(a, planung));
+      await ausnahmenListeAktualisieren(text, ausnahmeFolgenNachLoeschen(a, planung));
     } catch (e) {
       if (e instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
-      ausnahmenRueckmeldung(`Ausnahme gelöscht. Die Liste ist noch alt: ${e.message}`);
+      ausnahmenRueckmeldung(`${text} Die Liste ist noch alt: ${e.message}`);
     }
   });
   dialog.replaceChildren(
@@ -6832,7 +6857,8 @@ function ausnahmenListe(planung, namen) {
   } }, "Filter zurücksetzen");
   function zeitraumSetzen(von, bis) {
     Object.assign(filter, { von, bis });
-    zeigen();
+    if (gruppen.isConnected) zeigen();
+    else if (aktuelleRoute().ansicht === "planen") zeichnePlanen();  // hinter dem Fenster neu gezeichnet, z. B. beim Drehen
   }
   const titel = (text) => [el("legend", { class: "visually-hidden" }, text), el("span", { class: "chips-titel", "aria-hidden": "true" }, text)];
   function felderZeigen() {
