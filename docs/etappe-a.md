@@ -86,10 +86,9 @@ Termin-Menü beschreibt [`etappe-b.md`](etappe-b.md) (Abschnitt „Bedienung“)
   für Eltern zusätzlich Ausnahmen), **Profil** oben rechts. Am Handy mit persönlichem Zugang stehen Übersicht, Essen, Ausnahmen und Profil unten.
 - Im Kopf jeder Ansicht wechseln Pfeile zum vorherigen oder nächsten Tag bzw. zur Woche; die
   Datumsauswahl springt direkt zu einem Tag oder zur Woche, die diesen Tag enthält.
-- **Datenstand:** Das kleine Uhr-Symbol oben rechts zeigt beim Überfahren, Antippen oder per
-  Tastatur, wann Kalender und Essen zuletzt gelesen wurden. Ein amberfarbenes Warnzeichen
-  (ohne Text daneben) heißt: Mindestens eine Angabe ist zu alt oder fehlt; „Veraltet“ bzw.
-  „Stand unklar“ steht dann im Fenster und im Namen des Knopfs.
+- **Datenstand:** Rechts im Kopf der Übersicht steht „Stand 06:40“, die Zeit des ältesten Abrufs hinter dem Gezeigten.
+  Beim Überfahren, Antippen oder per Tastatur steht dort, wann Kalender und Essen zuletzt gelesen wurden. „Veraltet: …“
+  oder „Stand unklar“ mit amberfarbenem Warnzeichen heißt: Mindestens eine Angabe ist zu alt oder fehlt.
 - **Profil:** Farbschema (gilt für dieses Gerät), Abmelden und für Eltern „Eltern-Code ändern“
   und die Einstellungen.
 - **Organisieren → Essen:** mehrere Tage und Wochen, nur mit echten Daten. Einzelne Essen gehen über das Essenskürzel und „Tag bearbeiten“: Nach der

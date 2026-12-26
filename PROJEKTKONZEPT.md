@@ -45,7 +45,7 @@ die dafür freigegebenen Angaben aus. [Persönliche Zugänge](docs/persoenliche-
 
 | Ansicht | Was auf den ersten Blick erkennbar sein soll |
 |---|---|
-| **Heute** | Oben steht eine offene Entscheidung oder eine wichtige Änderung, sofern es eine gibt. Danach folgen Termine und Abholung. Kleine Kürzel am Datum zeigen den Essensstatus pro Kind. Gericht und Abrufstand stehen in den Details. Die Bringzeit erscheint, wenn sie vom Plan abweicht. |
+| **Heute** | Oben steht eine offene Entscheidung oder eine wichtige Änderung, sofern es eine gibt. Danach folgen Termine und Abholung. Ein kleines Zeichen je Kind zeigt den Essensstatus. Gericht und Abrufstand stehen in den Details. Die Bringzeit erscheint, wenn sie vom Plan abweicht. |
 | **Woche** | Montag bis Sonntag. Jeder Tag bündelt Google-Termine, zuständige Abholperson und Essenskürzel direkt am Datum. Offene Punkte wie „12 Uhr · Abholung offen“ oder „Essen fehlt“ bleiben deutlich sichtbar. Das Antippen des Datums öffnet den Tag. Beim Zurückgehen bleibt die gewählte Woche erhalten. |
 
 **Organisieren** hat einen eigenen Einstieg neben der Familienübersicht. Dort liegen „Essen verwalten“, „Einkaufsliste“ und „To-dos“. Heute und Woche zeigen weiterhin, ob Essen bestellt ist und ob etwas für den Tag geklärt werden muss. Die Speisebestellung, das Guthaben und die Bearbeitung von Listen liegen in ihren eigenen Ansichten. Änderungen im Alltag gehen mit dem Zugang der Eltern und am Küchentablet (Entscheidung vom 07.12.2026); Einstellungen, Quellen und Wochenrhythmus nur mit Eltern-Zugang. Welche weiteren Daten auf dem Küchentablet erscheinen dürfen, entscheidet die Familie je Dienst.

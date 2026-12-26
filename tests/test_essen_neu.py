@@ -22,7 +22,7 @@ from unittest.mock import patch
 from homebase import abruf, server
 
 from . import test_api
-from .hilfen import ansicht_oeffnen, ausnahme_kinder_waehlen, ausnahme_tage_waehlen, HANDY_TIPP
+from .hilfen import ansicht_oeffnen, ausnahme_formular, ausnahme_kinder_waehlen, ausnahme_loeschen, ausnahme_tage_waehlen, HANDY_TIPP
 from .test_bestellkern_server import UNGELESEN, KernServer
 from .test_buchen import DIENSTAG, FREITAG, HANDY, MONTAG, PC, PFLICHT, browser_starten, sync_playwright
 from .test_quellen import MO
@@ -682,10 +682,11 @@ class OberflaecheEssenNeu(EssenNeu):
         self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
         seite = self.seite(HANDY)
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        ausnahme_formular(seite)
         seite.locator("#a-art").select_option("krank")
         ausnahme_kinder_waehlen(seite, "anna")
         ausnahme_tage_waehlen(seite, MONTAG.isoformat(), DIENSTAG.isoformat())
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         seite.get_by_role("button", name="Speichern", exact=True).click()
         seite.get_by_role("button", name="Abbestellung prüfen: Anna").click()
         seite.locator("#essen-neu-hinweis").get_by_text("2 Tage sind zum Abbestellen angehakt", exact=False).wait_for()
@@ -699,8 +700,7 @@ class OberflaecheEssenNeu(EssenNeu):
         self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
         seite = self.seite(HANDY)
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
-        seite.once("dialog", lambda d: d.accept())
-        seite.locator("ul.ausnahmen > li", has_text="Krank").get_by_role("button", name="Löschen", exact=False).first.click()
+        ausnahme_loeschen(seite, seite.locator("ul.ausnahmen > li", has_text="Krank").first)
         seite.get_by_role("button", name="Essen wieder bestellen: Anna").click()
         self.zelle(seite, "anna", MONTAG).wait_for()
         seite.locator("#essen-neu-hinweis").get_by_text("2 Tage sind zum Bestellen angehakt", exact=False).wait_for()  # nicht schon „werden geladen …“
@@ -762,7 +762,7 @@ class OberflaecheEssenNeu(EssenNeu):
         ansicht_oeffnen(tag, f"#/tag/{FREITAG}")
         tag.get_by_role("button", name="Tag bearbeiten").click()
         dialog = tag.get_by_role("dialog", name="Tag bearbeiten · Freitag, 4. Dezember")
-        dialog.locator(".schnell > li", has_text="Anna: Nicht bestellt").get_by_role("button", name="Bestellen", exact=True).click()
+        dialog.locator(".schnell > li", has_text=re.compile("Anna: (Nicht bestellt|Essen fehlt)")).get_by_role("button", name="Bestellen", exact=True).click()
         dialog.get_by_role("button", name="Jetzt bestellen").click()
         dialog.get_by_text("Anna: Wartet, bis die vorige Bestellung fertig ist").wait_for()
         seite = self.seite(HANDY)
@@ -814,7 +814,7 @@ class OberflaecheEssenNeu(EssenNeu):
                     if ort == "tag":
                         seite.get_by_role("button", name="Tag bearbeiten").click()
                         fenster = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 4. Dezember")
-                        fenster.locator(".schnell > li", has_text="Anna: Nicht bestellt").get_by_role("button", name="Bestellen", exact=True).click()
+                        fenster.locator(".schnell > li", has_text=re.compile("Anna: (Nicht bestellt|Essen fehlt)")).get_by_role("button", name="Bestellen", exact=True).click()
                         fenster.get_by_role("button", name="Jetzt bestellen").click()
                     else:
                         seite.evaluate("""() => essenSchnell(essenTagSuchen("2026-12-04"), ["ben"], "bestellen", document.body)""")
@@ -859,7 +859,7 @@ class OberflaecheEssenNeu(EssenNeu):
                     if ort == "tag":
                         seite.get_by_role("button", name="Tag bearbeiten").click()
                         fenster = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 4. Dezember")
-                        fenster.locator(".schnell > li", has_text="Anna: Nicht bestellt").get_by_role("button", name="Bestellen", exact=True).click()
+                        fenster.locator(".schnell > li", has_text=re.compile("Anna: (Nicht bestellt|Essen fehlt)")).get_by_role("button", name="Bestellen", exact=True).click()
                         fenster.get_by_role("button", name="Jetzt bestellen").click()
                     else:
                         seite.evaluate("""() => essenSchnell(essenTagSuchen("2026-12-04"), ["ben"], "bestellen", document.body)""")
@@ -999,20 +999,29 @@ class OberflaecheEssenNeu(EssenNeu):
         self.assertFalse(seite.evaluate(gesperrt))
         # Review PR #77: Wer ohne Verbindung blättert, sieht nur die Meldung. Mit der Verbindung kommt die Liste von selbst zurück, im gewählten Zeitraum.
         seite.context.set_offline(True)
-        seite.get_by_role("button", name="4 Wochen weiter").click()
+        seite.get_by_role("button", name="12 Wochen weiter").click()
         seite.locator("#essen-neu").get_by_role("button", name="Erneut laden").wait_for()
         seite.context.set_offline(False)
         seite.evaluate("() => route({ hintergrund: true })")
-        self.zelle(seite, "anna", MONTAG + timedelta(weeks=4)).wait_for()
+        self.zelle(seite, "anna", MONTAG + timedelta(weeks=12)).wait_for()
 
     def test_ohne_buchen_nur_ansehen(self):
         self.zustand.buchen = False
-        seite = self.seite(HANDY)
+        seite = self.seite(HANDY, person="mama")
         ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
         self.zelle(seite, "anna", MONTAG).wait_for()
         self.assertTrue(seite.locator("#essen-neu-lesen").is_visible())
         self.assertGreater(self.aufklappen(seite, MONTAG).locator("li").count(), 4)  # Gerichte lassen sich weiter ansehen
         self.assertFalse(seite.locator("#aktion").is_visible())
+        # Ohne Aktionsleiste schwebt die Zeile mit dem Zeitraum allein über der Navigation, rundum abgerundet, und lässt sich bedienen.
+        zeile = seite.locator("#wochenkarte")
+        abstand = zeile.evaluate("(z) => document.querySelector('.handy-nav').getBoundingClientRect().top - z.getBoundingClientRect().bottom")
+        self.assertTrue(4 <= abstand <= 16, abstand)
+        ecken = zeile.evaluate("(z) => { const s = getComputedStyle(z); return [s.borderTopLeftRadius, s.borderBottomLeftRadius, s.borderBottomWidth]; }")
+        self.assertEqual(ecken[0], ecken[1])
+        self.assertEqual(ecken[2], "1px")
+        seite.locator("#essen-neu .filterknopf").click()
+        seite.locator("#essen-neu .filterfeld").wait_for()
 
     def test_ohne_buchen_ist_die_uebersicht_nur_anzeige(self):
         # Review PR #67: Tagesquadrate und Wochenwahl ließen sich im Lesemodus anwählen.
@@ -1301,7 +1310,7 @@ class OberflaecheEssenNeu(EssenNeu):
                 cdp.send("Emulation.setTouchEmulationEnabled", {"enabled": True})
                 erste = seite.locator("#essen-neu [data-montag]").first
                 expect(erste).to_have_attribute("data-montag", MO.isoformat())
-                for dx, montag in ((-200, MO + timedelta(weeks=4)), (200, MO)):
+                for dx, montag in ((-200, MO + timedelta(weeks=12)), (200, MO)):
                     kasten = seite.locator(".wochenliste").bounding_box()
                     x, y = kasten["x"] + kasten["width"] / 2, kasten["y"] + 120
                     cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
@@ -1394,16 +1403,16 @@ class OberflaecheEssenNeu(EssenNeu):
                 ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
                 self.zelle(seite, "ben", MONTAG).wait_for()
                 self.assertNotIn("abbestellen", seite.locator("#aktion").inner_text())
-                self.assertEqual(seite.locator("#essen-neu [data-montag]").count(), 4)  # Zeitraum wie vor der Prüfung
+                self.assertEqual(seite.locator("#essen-neu [data-montag]").count(), 12)  # Zeitraum wie vor der Prüfung
 
     def test_offene_tage_des_zeitraums_ohne_einzelne_haken(self):
         # Rückmeldung des Nutzers vom 23.12.2026: Mehrere Wochen waren nur Tag für Tag wählbar. Ohne Haken gelten alle offenen Tage der gezeigten Wochen.
         seite = self.seite(HANDY)
-        ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+        ansicht_oeffnen(seite, "#/organisieren/essen")
         self.zelle(seite, "anna", MONTAG).wait_for()
         def bestellbar():
             return int(re.search(r"\d+", seite.locator("#aktion").inner_text()).group())
-        vier = bestellbar()
+        alle = bestellbar()
         seite.locator("#filter-umschalten").click()
         # Das Feld liegt über der Liste und bleibt über Navigation und Leiste bedienbar.
         self.assertTrue(seite.evaluate("""() => { const r = document.querySelector('#zeitraum-wahl').getBoundingClientRect();
@@ -1411,7 +1420,7 @@ class OberflaecheEssenNeu(EssenNeu):
         seite.locator('#zeitraum-wahl .chip:has(input[value="2"])').click()
         seite.wait_for_function("() => document.querySelectorAll('#essen-neu [data-montag]').length === 2")
         self.assertGreater(bestellbar(), 0)
-        self.assertLess(bestellbar(), vier)
+        self.assertLess(bestellbar(), alle)
         # Der gewählte Zeitraum bleibt beim nächsten Öffnen.
         ansicht_oeffnen(seite, f"#/woche/{MONTAG}")
         ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
@@ -1437,7 +1446,7 @@ class OberflaecheEssenNeu(EssenNeu):
             with self.subTest(bereich=bereich):
                 if bereich == "Ausnahmen":
                     seite.locator(".unter-reiter").get_by_text(bereich).click()
-                    seite.locator("#a-art").wait_for()
+                    seite.locator("#ausnahme-neu").wait_for()
                     seite.locator(".unter-reiter").get_by_text("Essen").click()
                 else:
                     seite.locator(bereich).first.click()
@@ -1528,7 +1537,7 @@ class OberflaecheEssenNeu(EssenNeu):
         seite.locator("#essen-neu-hinweis").get_by_text("zum Bestellen angehakt", exact=False).wait_for()
         seite.reload()
         self.zelle(seite, "anna", MONTAG).wait_for()
-        self.assertEqual(self.filterstand(seite), [MO.isoformat(), 2, None, ["ben"], ["fr"]])
+        self.assertEqual(self.filterstand(seite), [MONTAG.isoformat(), 2, None, ["ben"], ["fr"]])
 
     def test_gemerkte_filter_gelten_nur_fuer_dieselbe_anmeldung(self):
         seite = self.seite(PC)
@@ -1542,7 +1551,7 @@ class OberflaecheEssenNeu(EssenNeu):
         seite.evaluate("() => abmelden()")
         seite.get_by_label("Zugangscode").wait_for()
         self.assertIsNone(seite.evaluate("() => sessionStorage.getItem('homebase-essen-wahl')"))
-        vorgabe = [MO.isoformat(), 4, None, [], []]
+        vorgabe = [MONTAG.isoformat(), 12, None, [], []]
         # Fremde oder unbrauchbare Angaben im Speicher ändern nichts und stören nicht.
         for nr, wert in enumerate((gemerkt, "kaputt", json.dumps({"wer": "familie|", "von": "morgen", "spanne": 99}))):
             with self.subTest(wert=wert):
@@ -1571,7 +1580,7 @@ class OberflaecheEssenNeu(EssenNeu):
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
         seite.evaluate("() => essenZeitraumOeffnen('abbestellen', ['ben'], '2026-11-02', '2026-11-02')")
         seite.locator("#essen-neu-hinweis").get_by_text("liegt in der Vergangenheit", exact=False).wait_for()
-        self.assertEqual(seite.locator("#essen-neu [data-montag]").count(), 4)
+        self.assertEqual(seite.locator("#essen-neu [data-montag]").count(), 12)
         self.assertIn("Anna, Ben", seite.locator("#filter-umschalten").get_attribute("aria-label"))
         # Beginnt während einer Prüfung eine neue Woche, beginnt die Liste danach mit ihr.
         ansicht_oeffnen(seite, f"#/organisieren/essen/{DONNERSTAG}")
@@ -1597,8 +1606,8 @@ class OberflaecheEssenNeu(EssenNeu):
         ansicht_oeffnen(seite, "#/organisieren/essen")
         self.zelle(seite, "anna", MONTAG).wait_for()
         ziel = "() => document.querySelector('.unter-reiter a[href^=\"#/organisieren/ausnahmen\"]').getAttribute('href')"
-        seite.get_by_role("button", name="4 Wochen zurück").click()
-        seite.wait_for_function(f"() => ({ziel})().endsWith('2026-11-02')")
+        seite.get_by_role("button", name="12 Wochen zurück").click()
+        seite.wait_for_function(f"() => ({ziel})().endsWith('2026-09-07')")
         seite.locator("#heute-sprung").click()
         seite.wait_for_function(f"() => ({ziel})() === '#/organisieren/ausnahmen'")
         # Review PR #77: Als Datum gilt heute, nicht der Montag der Liste; eine neue Ausnahme begänne sonst in der Vergangenheit.
@@ -1686,7 +1695,7 @@ class OberflaecheEssenNeu(EssenNeu):
         # Review PR #77: Nach jedem Abgleich (etwa beim Entsperren des Handys) galt wieder das Datum der Adresse, und der Bereichswechsel verwarf den Zeitraum.
         seite = self.seite(HANDY)
         seite.clock.set_fixed_time(self.zustand.jetzt())
-        spaeter = MONTAG + timedelta(weeks=3)
+        spaeter = MONTAG + timedelta(weeks=11)
         reiter = lambda name: seite.locator(".unter-reiter").get_by_role("link", name=name)
         for weg in ("übersicht", "browser", "reiter"):
             with self.subTest(weg=weg):
@@ -1694,7 +1703,7 @@ class OberflaecheEssenNeu(EssenNeu):
                 ansicht_oeffnen(seite, "#/organisieren")
                 self.zelle(seite, "anna", MONTAG).wait_for()
                 verlauf = seite.evaluate("history.length")
-                seite.get_by_role("button", name="4 Wochen weiter").click()
+                seite.get_by_role("button", name="12 Wochen weiter").click()
                 self.zelle(seite, "anna", spaeter).wait_for()
                 seite.wait_for_function(f"() => location.hash.endsWith('{spaeter}')")
                 self.assertEqual(seite.evaluate("history.length"), verlauf)  # Blättern füllt den Verlauf nicht
@@ -1758,8 +1767,8 @@ class OberflaecheEssenNeu(EssenNeu):
 
                 ansicht_oeffnen(seite, "#/organisieren/essen")
                 self.zelle(seite, "anna", MONTAG).wait_for()
-                seite.get_by_role("button", name="4 Wochen weiter").click()
-                spaeter = MONTAG + timedelta(weeks=3)
+                seite.get_by_role("button", name="12 Wochen weiter").click()
+                spaeter = MONTAG + timedelta(weeks=11)
                 self.zelle(seite, "anna", spaeter).wait_for()
                 stoeren()
                 zurueck()
@@ -2020,9 +2029,9 @@ class OberflaecheEssenNeu(EssenNeu):
                     seite.evaluate("() => window.scrollBy(0, 400)")
                     seite.wait_for_function("""() => { const [a, b] = ['#ergebnis-hinweis', '#essen-neu-hinweis'].map((w) => document.querySelector(w).getBoundingClientRect());
                         return Math.round(a.top) === 0 && Math.abs(b.top - a.bottom) <= 1; }""")
-                    if groesse == HANDY:  # die Zeile mit dem Zeitraum steht darunter
-                        seite.wait_for_function("""() => { const [b, c] = ['#essen-neu-hinweis', '#wochenkarte'].map((w) => document.querySelector(w).getBoundingClientRect());
-                            return c.top >= b.bottom && c.top <= b.bottom + 8; }""")
+                    if groesse == HANDY:  # die Zeile mit dem Zeitraum liegt unten, bündig auf der Aktionsleiste
+                        seite.wait_for_function("""() => { const [b, c, d] = ['#essen-neu-hinweis', '#wochenkarte', '#essen-neu .auswahlleiste'].map((w) => document.querySelector(w).getBoundingClientRect());
+                            return c.top > b.bottom && Math.abs(c.bottom - d.top) <= 1; }""")
                     seite.locator("#ergebnis-hinweis").get_by_role("button", name="Ansehen").click()
                     seite.wait_for_function("() => Math.round(document.querySelector('#essen-neu-hinweis').getBoundingClientRect().top) === 0")
                 elif vorher:
@@ -2079,9 +2088,9 @@ class OberflaecheEssenNeu(EssenNeu):
 
     def test_gemeinsames_datum_fuehrt_zur_gewaehlten_woche(self):
         # Review PR #74: Tag öffnen, dann „Essen“ in der Fußleiste: Die Liste begann oben, die Woche des Datums lag weit darunter.
-        # Seit Kern 1.8.0 zeigt die Liste vier Wochen; eine spätere Woche steht dann oben.
-        seite, fern = self.seite(HANDY, person="mama"), MONTAG + timedelta(weeks=6)
-        for datum, oben in ((MONTAG + timedelta(weeks=2), False), (fern, True), (DONNERSTAG - timedelta(weeks=1), True)):
+        # Beim ersten Öffnen und außerhalb des Zeitraums beginnt die Liste mit der Woche des Datums, sonst kommt diese in Sicht.
+        seite, zwei = self.seite(HANDY, person="mama"), MONTAG + timedelta(weeks=2)
+        for datum, oben in ((zwei, True), (zwei + timedelta(weeks=6), False), (DONNERSTAG - timedelta(weeks=1), True)):
             with self.subTest(datum=datum):
                 ansicht_oeffnen(seite, f"#/tag/{datum}")
                 seite.locator("#handy-nav [data-nav=essen]").click()
@@ -2099,6 +2108,22 @@ class OberflaecheEssenNeu(EssenNeu):
         self.zelle(seite, "anna", MONTAG).wait_for()
         seite.locator("[data-nav=uebersicht]:visible").first.click()
         seite.wait_for_function("(ziel) => location.hash === ziel && document.getElementById('inhalt').dataset.route === ziel", arg=f"#/tag/{frueher}", timeout=5000)
+
+    def test_essen_beginnt_mit_zwoelf_wochen_ab_der_woche_der_uebersicht(self):
+        # Wunsch des Nutzers vom 26.12.2026: beim ersten Öffnen dieselbe Woche wie in der Übersicht, ohne Wahl die laufende, und zwölf Wochen.
+        spaeter = MONTAG + timedelta(weeks=2)
+        for groesse in (HANDY, PC):
+            for adresse, montag in (("#/heute", MO), ("#/woche", MO), (f"#/woche/{spaeter}", spaeter), (f"#/tag/{spaeter + timedelta(days=2)}", spaeter),
+                                    ("#/tag/2026-11-20", MO)):
+                with self.subTest(groesse=groesse, adresse=adresse):
+                    seite = self.seite(groesse, person="mama")
+                    seite.clock.set_fixed_time(self.zustand.jetzt())
+                    ansicht_oeffnen(seite, adresse)
+                    seite.locator("[data-nav=essen]:visible, [data-nav=organisieren]:visible").first.click()
+                    self.zelle(seite, "anna", montag + timedelta(days=3)).wait_for()
+                    self.assertEqual(self.filterstand(seite), [montag.isoformat(), 12, None, [], []])
+                    self.assertEqual(seite.locator("#essen-neu [data-montag]").count(), 12)
+                    seite.context.close()
 
     def test_ruecksprung_vom_wochenende_zeigt_dessen_woche(self):
         # Review PR #74 (Runde 4): Ein Samstag ohne Betreuung hat kein Quadrat, seine aufgeklappte Woche lag außerhalb des Bildes.

@@ -22,7 +22,7 @@ from homebase import daten, server, speicher, zugang
 from homebase.ansicht import ELTERN, FAMILIE
 from homebase.bestellkern import sim as mensamax_sim
 
-from .hilfen import ansicht_oeffnen, ausnahme_kinder, ausnahme_kinder_waehlen, ausnahme_tage_waehlen, beruehrhoehe, HANDY_TIPP
+from .hilfen import ansicht_oeffnen, ausnahme_formular, ausnahme_kinder, ausnahme_kinder_waehlen, ausnahme_loeschen, ausnahme_schliessen, ausnahme_tage_waehlen, beruehrhoehe, HANDY_TIPP
 
 try:
     from playwright.sync_api import sync_playwright
@@ -33,6 +33,16 @@ CODES = {ELTERN: "ui-test-eltern-01", FAMILIE: "ui-test-familie-01"}
 GROESSEN = {"handy": (375, 812), "tablet": (1100, 900), "pc": (1366, 900)}
 PFLICHT = os.environ.get("HOMEBASE_UI_PFLICHT") == "1"
 FOTOS = os.environ.get("HOMEBASE_SCREENSHOTS")
+
+
+def nicht_bestellt(name):
+    """Essenszeile eines Kindes in „Tag bearbeiten“ ohne Bestellung; fehlt das Essen an einem Betreuungstag, heißt sie „Essen fehlt“."""
+    return re.compile(f"{name}: (Nicht bestellt|Essen fehlt)")
+
+
+def dialogtext(dialog):
+    """Text von „Tag bearbeiten“ mit „Name: Status“ in einer Zeile (der Name steht für Vorleser davor, sichtbar darunter)."""
+    return re.sub(r"(\w+):\n+", r"\1: ", dialog.inner_text()).replace(": Essen fehlt", ": Nicht bestellt (Essen fehlt)")
 
 
 @unittest.skipIf(sync_playwright is None and not PFLICHT, "Playwright nicht installiert")
@@ -114,7 +124,7 @@ class OberflaecheA6(unittest.TestCase):
                 seite.goto(basis)
                 seite.get_by_label("Zugangscode").fill(code)
                 seite.get_by_role("button", name="Anmelden").tap()
-                seite.get_by_role("heading", name=titel, exact=True, level=1).wait_for()
+                seite.get_by_role("heading", name=titel, level=1).wait_for()  # am Handy „Übersicht · Mein Tag“
                 persoenlich = titel == "Mein Tag"
                 mobil = persoenlich and breite < 760
                 aufgaben = "Deine Aufgaben" if mobil else "Meine Aufgaben"
@@ -165,7 +175,7 @@ class OberflaecheA6(unittest.TestCase):
         seite.goto(f"http://127.0.0.1:{sv.server_address[1]}/")
         seite.get_by_label("Zugangscode").fill(codes["mama"])
         seite.get_by_role("button", name="Anmelden").tap()
-        seite.get_by_role("heading", name="Mein Tag", exact=True, level=1).wait_for()
+        seite.get_by_role("heading", name="Mein Tag", level=1).wait_for()  # am Handy „Übersicht · Mein Tag“
         return seite
 
     def test_uebersicht_zeigt_offene_punkte_einmal_und_beide_kinder_zusammen(self):
@@ -206,9 +216,13 @@ class OberflaecheA6(unittest.TestCase):
         seite.evaluate("location.hash = '#/tag/2026-12-01'")
         link = seite.locator(".mein-tag").get_by_role("link", name="Wer übernimmt?")
         self.assertIn("person=mama", link.get_attribute("href"))
+        link.click(modifiers=["ControlOrMeta"])  # ein neuer Tab bekommt das volle Formular unter „Ausnahmen“
+        self.assertEqual(seite.locator("#wer-dialog[open]").count(), 0)
         link.click()
-        seite.locator("#a-holt").wait_for()
-        self.assertEqual(seite.locator("#a-holt").input_value(), "mama")  # Mama ist eingetragen und kann es ändern
+        dialog = seite.get_by_role("dialog", name="Wer holt Mila & Jonas ab?")
+        dialog.wait_for()
+        self.assertTrue(dialog.get_by_role("radio", name="Mama").is_checked())  # Mama ist eingetragen und kann es ändern
+        self.assertEqual(seite.evaluate("location.hash"), "#/tag/2026-12-01")  # die Übersicht bleibt stehen
 
     def test_essen_mit_beispieldaten_verweist_auf_die_uebersicht(self):
         # Mehrere Tage bestellt nur die gemeinsame Bestelloberfläche, und die gibt es nur mit echten Daten.
@@ -246,18 +260,21 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("heading", name="Mehrere Tage bestellen").wait_for()
         self.assertEqual(seite.locator("#handy-nav a[data-nav=essen]").get_attribute("href"), "#/organisieren/essen/2026-12-16")
 
-    def test_pc_tag_einzeilige_kopfzeile_kalenderspalte_und_etiketten(self):
+    def test_pc_tag_kopf_wie_essen_kalenderspalte_und_etiketten(self):
         seite = self.persoenliche_handyseite(breite=1366, hoehe=900)
         seite.get_by_role("heading", name="Mein Tag", exact=True, level=1).wait_for()
-        # Einzeilige Kopfzeile: Tag/Woche, Datum und Titel auf einer Höhe.
+        # Kopf wie in Essen: oben die Reiter, darunter Titel links und Datumszeile rechts.
         titel = seite.get_by_role("heading", name="Mein Tag", exact=True, level=1).bounding_box()
         umschalter = seite.get_by_role("navigation", name="Tag oder Woche").bounding_box()
-        self.assertLess(abs((titel["y"] + titel["height"] / 2) - (umschalter["y"] + umschalter["height"] / 2)), 40)
+        zeile = seite.locator(".datum-nav").bounding_box()
+        self.assertGreater(titel["y"], umschalter["y"] + umschalter["height"])
+        self.assertAlmostEqual(titel["y"] + titel["height"] / 2, zeile["y"] + zeile["height"] / 2, delta=4)
+        self.assertGreater(zeile["x"], titel["x"] + titel["width"])
         # Fester Monatskalender in einer Spalte links, immer offen; Tippen auf einen Tag wechselt den Tag.
         spalte = seite.get_by_role("complementary", name="Monatskalender")
         spalte.wait_for()
         self.assertEqual(spalte.locator(".handy-datumwahl").count(), 0)
-        self.assertEqual(seite.locator(".handy-datumsleiste").count(), 0)
+        self.assertEqual(seite.locator(".handy-datumskarte").count(), 0)
         tagesablauf = seite.get_by_role("region", name="Tagesablauf")
         # Kalender als Etikett und Endzeit unter der Startzeit, wie am Handy.
         termin = tagesablauf.locator("li.termin").filter(has_text="Bibliothek")
@@ -370,7 +387,7 @@ class OberflaecheA6(unittest.TestCase):
         # Wunsch des Nutzers vom 07.12.2026: Gewischt wird überall, wo Daten stehen könnten, nicht nur auf den vorhandenen Einträgen.
         seite = self.persoenliche_handyseite(breite=360, hoehe=740)
         datum = seite.locator(".handy-datumwahl")
-        for ziel, unten, hoehe in (("#/tag/2026-12-05", ".handy-datumsleiste", 740), ("#/woche/2026-11-30", "#handy-nav", 900)):
+        for ziel, unten, hoehe in (("#/tag/2026-12-05", ".handy-datumskarte", 740), ("#/woche/2026-11-30", ".handy-datumskarte", 900)):
             with self.subTest(ziel=ziel):
                 seite.set_viewport_size({"width": 360, "height": hoehe})
                 ansicht_oeffnen(seite, ziel)
@@ -496,14 +513,15 @@ class OberflaecheA6(unittest.TestCase):
         self.warte_bis(seite, lambda: seite.evaluate("[...nachbarDaten.values()].filter((e) => e.daten).length") >= 2, "Nachbarn vorgeladen")
 
     def test_zwei_flaechen_kurz_nacheinander_lassen_den_tag_nicht_haengen(self):
-        # Review PR #86: Wer während des Einrastens auf der Tagesleiste wischte, sah danach dauerhaft nur das Bild des Nachbartages.
+        # Review PR #86: Wer während des Einrastens auf einer zweiten Fläche (damals die Tagesleiste, heute der Monatskalender) wischte, sah danach dauerhaft nur das Bild des Nachbartages.
         seite = self.persoenliche_handyseite(breite=360)
         ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        seite.locator(".handy-datumwahl").click()
         self.nachbarn_vorgeladen(seite)
         seite.evaluate("""() => { const alt = Element.prototype.animate; Element.prototype.animate = function (s, o) {
             return alt.call(this, s, o?.duration === 320 ? { ...o, duration: 4000 } : o); }; }""")  # die zweite Geste beginnt sicher mitten im Einrasten
         self.wischgeste(seite, seite.locator(".handy-wischflaeche"), -150)
-        self.wischgeste(seite, seite.locator(".handy-streifentage").first, -150)
+        self.wischgeste(seite, seite.locator("#handy-monat .handy-monatstage").first, -150)
         self.warte_bis(seite, lambda: seite.evaluate("location.hash") == "#/tag/2026-12-04", "der erste Schritt gilt")
         self.warte_bis(seite, lambda: "4. Dez." in seite.locator(".handy-datumwahl").inner_text(), "neuer Tag gezeichnet")
         self.warte_bis(seite, lambda: seite.locator("main > .wisch-nachbar").count() == 0, "kein Nachbar bleibt stehen")
@@ -660,6 +678,7 @@ class OberflaecheA6(unittest.TestCase):
         for pfad, wurzel in (("#/organisieren/ausnahmen/neu", "form .zeitraum-monat"),):
             with self.subTest(pfad=pfad):
                 ansicht_oeffnen(seite, pfad)  # erst messen, wenn die Ansicht steht: Die vorige hat auch einen Kalender
+                ausnahme_formular(seite)
                 tag = seite.locator(f"{wurzel} .handy-datum").first
                 tag.wait_for()
                 box = tag.bounding_box()
@@ -667,44 +686,35 @@ class OberflaecheA6(unittest.TestCase):
                 self.assertGreaterEqual(box["height"], HANDY_TIPP)
                 self.pruefe_ohne_ueberlauf(seite, f"Formularkalender {pfad}")
 
-    def test_kopfzeile_bricht_in_allen_ansichten_am_selben_punkt_um(self):
-        seite = self.persoenliche_handyseite(breite=1366, hoehe=900)
-        pfade = ("#/heute", "#/woche")
-        for breite, einzeilig in ((1000, False), (1279, False), (1359, False), (1360, True), (1440, True)):
-            self.breite_setzen(seite, breite, 900)
-            for pfad in pfade:
-                with self.subTest(breite=breite, pfad=pfad):
-                    ansicht_oeffnen(seite, pfad)  # erst messen, wenn genau diese Ansicht gezeichnet ist
-                    seite.locator(".kopfzeile h1").wait_for()
-                    lage = seite.evaluate("""() => { const k = document.querySelector('.kopfzeile');
-                        const reiter = k.querySelector('.unter-reiter').getBoundingClientRect();
-                        return { nav: k.querySelector('.view-nav').getBoundingClientRect().y, h1: k.querySelector('h1').getBoundingClientRect().y,
-                                 reiterMitte: reiter.y + reiter.height / 2,
-                                 reiterUnten: reiter.y + reiter.height, hoehe: k.getBoundingClientRect().height }; }""")
-                    for reiter in seite.locator(".kopfzeile .umschalter-option").all():
-                        self.assertEqual(reiter.evaluate("""e => {
-                            const text = document.createRange();
-                            text.selectNodeContents(e);
-                            return text.getClientRects().length;
-                        }"""), 1, "Reiterbeschriftung bleibt in einer Zeile")
-                    if einzeilig:
-                        self.assertLess(lage["hoehe"], 80)
-                        self.assertAlmostEqual(lage["reiterMitte"], lage["nav"] + 22, delta=1)
-                        self.assertLess(abs(lage["nav"] + 22 - (lage["h1"] + 13)), 6)  # Datumsleiste und Titel in einer Zeile
-                    else:
-                        self.assertGreater(lage["h1"], lage["nav"] + 40, "Titel unter der Datumsleiste")
-                        self.assertLessEqual(lage["reiterUnten"], lage["nav"] + 1, "Reiter über der Datumsleiste")
-        # Küchentablet: Wochenkopf ebenfalls einheitlich.
-        tablet = self.seite(FAMILIE, 1100, 900, "light")
-        ansicht_oeffnen(tablet, "#/woche")
-        tablet.locator(".kopfzeile h1").wait_for()
-        self.assertGreater(tablet.locator(".kopfzeile h1").bounding_box()["y"], tablet.locator(".kopfzeile .view-nav").bounding_box()["y"] + 40)
+    def test_kopf_von_tag_und_woche_steht_gleich_und_bleibt_beim_wechsel_stehen(self):
+        # Entscheidung des Nutzers vom 26.12.2026: Kopf wie in Essen. Reiter oben, darunter Titel links, Datenstand und Datumszeile rechts.
+        for code, breiten in ((None, (800, 1000, 1366, 1440)), (FAMILIE, (1100,))):
+            seite = self.seite(code, 1100, 900, "light") if code else self.persoenliche_handyseite(breite=1366, hoehe=900)
+            for breite in breiten:
+                self.breite_setzen(seite, breite, 900)
+                lagen = []
+                for pfad in ("#/heute", "#/woche"):
+                    with self.subTest(breite=breite, pfad=pfad):
+                        ansicht_oeffnen(seite, pfad)  # erst messen, wenn genau diese Ansicht gezeichnet ist
+                        lage = seite.evaluate("""() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
+                            const [reiter, titel, zeile, stand] = ['.kopfzeile .unter-reiter', '.uebersicht-kopf h1', '.kopf-rechts .datum-nav', '#stand-knopf'].map(r);
+                            return { reiterUnten: reiter.bottom, titel: titel.y, mitte: titel.y + titel.height / 2, zeile: zeile.y + zeile.height / 2, rechts: zeile.right, stand: stand.right, links: zeile.x }; }""")
+                        self.assertLessEqual(lage["reiterUnten"], lage["titel"])
+                        self.assertAlmostEqual(lage["mitte"], lage["zeile"], delta=8)
+                        self.assertLess(lage["stand"], lage["links"])
+                        lagen.append((round(lage["zeile"]), round(lage["rechts"])))
+                        self.assertEqual(seite.locator("[data-fokus='heute-link']").count(), 0)  # heute ist schon zu sehen
+                        self.pruefe_ohne_ueberlauf(seite, f"Kopf {pfad} bei {breite} px")
+                self.assertEqual(lagen[0], lagen[1], "die Datumszeile springt beim Wechsel")
+            ansicht_oeffnen(seite, "#/tag/2026-12-09")
+            self.assertEqual(seite.locator("[data-fokus='heute-link']").get_attribute("href"), "#/heute")
 
     def test_zeitraumkalender_verlaesst_den_erlaubten_bereich_weder_per_pfeil_noch_per_wischen(self):
         seite = self.persoenliche_handyseite()
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen/neu")
+        ausnahme_formular(seite)
         seite.locator("#a-art").select_option("krank")
-        zeitraum = seite.get_by_role("group", name="Zeitraum", exact=True)
+        zeitraum = seite.get_by_role("group", name="Wann?", exact=True)
         zeitraum.wait_for()
         weiter = zeitraum.get_by_role("button", name="Nächster Monat")
         seite.evaluate("() => { const k = () => document.querySelector('.zeitraum-monat [aria-label=\"Nächster Monat\"]');"
@@ -728,36 +738,91 @@ class OberflaecheA6(unittest.TestCase):
             seite.locator("#a-art").wait_for()
             self.assertEqual((seite.locator("#a-art").input_value(), seite.locator("#a-datum").input_value()), ("krank", "2026-12-09"))
 
-    def test_heute_steht_rechts_und_springt_beim_blaettern_nicht(self):
-        # Wunsch des Nutzers vom 07.12.2026: Das Datum behält seine natürliche Breite; „Heute“ steht rechts neben Tag/Woche
-        # und bleibt beim Blättern und beim Wechsel Tag/Woche an seinem Platz. Seit 24.12.2026 fehlt es, wenn heute schon zu sehen ist.
+    def test_datumskarte_ein_knopf_in_fester_breite_und_nichts_springt(self):
+        # Entscheidung des Nutzers vom 26.12.2026: ein Knopf für Tag oder Woche, immer gleich breit; beim Umschalten und Blättern bleibt die Zeile stehen.
+        messen = """() => ['.handy-ansicht', '.handy-datumwahl', '.handy-datumszeile > .handy-pfeil:first-child', '.handy-datumwahl + .handy-pfeil', '.handy-datumszeile']
+            .map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map((w) => Math.round(w * 10) / 10); })"""
         for breite in (320, 375, 412):
             with self.subTest(breite=breite):
                 seite = self.persoenliche_handyseite(breite=breite, hoehe=800)
-                datum = seite.locator(".handy-datumwahl")
-                lagen, breiten, umschalter_lagen = set(), set(), set()
-                for ziel, text in (("#/tag/2026-12-01", "Di., 1. Dez."), ("#/tag/2026-09-30", "Mi., 30. Sept."),
-                                   ("#/woche/2026-11-30", "30.11. – 6.12."), ("#/woche/2026-12-28", "28.12. – 3.1.")):
-                    seite.evaluate("(z) => { location.hash = z; }", ziel)
-                    self.warte_bis(seite, lambda t=text: datum.inner_text().strip() == t, f"{ziel} im Kopf")
-                    # Die Wochenpfeile blendet ein ResizeObserver erst im nächsten Frame aus: Lage erst danach messen.
-                    seite.evaluate("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
-                    knopf = seite.locator(".handy-datumkopf").get_by_role("button", name="Heute", exact=True)
-                    umschalter = seite.locator(".handy-umschalter").bounding_box()
-                    umschalter_lagen.add(round(umschalter["x"]))
-                    if ziel == "#/woche/2026-11-30":  # die laufende Woche; Tag heute: test_am_handy_zu_heute_springen
-                        self.assertEqual(knopf.count(), 0, ziel)
-                        continue
-                    heute = knopf.bounding_box()
-                    lagen.add(round(heute["x"]))
-                    breiten.add(round(datum.bounding_box()["width"]))
-                    self.assertLessEqual(heute["x"] + heute["width"], umschalter["x"] + 1, ziel)  # direkt links neben Tag/Woche
-                    self.assertLessEqual(umschalter["x"] - (heute["x"] + heute["width"]), 12, ziel)
-                    self.assertTrue(datum.evaluate("b => b.scrollWidth <= b.clientWidth + 1"), ziel)
-                self.assertEqual(len(lagen), 1, lagen)
-                self.assertEqual(len(umschalter_lagen), 1, umschalter_lagen)
-                if breite >= 375:
-                    self.assertGreater(len(breiten), 1, "Das Datum behält seine natürliche Breite")
+                datum, knopf = seite.locator(".handy-datumwahl"), seite.locator(".handy-ansicht")
+                lagen = []
+                for ziel, zeilen, heute in (("#/heute", ["Heute", "Mo., 30. Nov."], None), ("#/tag/2026-12-01", ["Di., 1. Dez.", "morgen"], "links"),
+                                            ("#/tag/2026-09-30", ["Mi., 30. Sept.", "vor 61 Tagen"], "rechts"), ("#/woche/2026-11-30", ["KW 49", "30.11. bis 06.12."], None),
+                                            ("#/woche/2026-12-28", ["KW 53", "28.12. bis 03.01."], "links"), ("#/woche/2027-01-04", ["KW 1", "04.01. bis 10.01."], "links")):
+                    ansicht_oeffnen(seite, ziel)
+                    self.assertEqual(datum.locator("strong, small").all_inner_texts(), zeilen)
+                    self.assertTrue(datum.evaluate("b => [b, ...b.querySelectorAll('strong, small')].every((e) => e.scrollWidth <= e.clientWidth + 1 || getComputedStyle(e).display === 'inline')"), ziel)
+                    lagen.append(seite.evaluate(messen))
+                    # „Heute“ schwebt darüber, nur wenn etwas anderes zu sehen ist; der Pfeil zeigt die Richtung.
+                    sprung = seite.locator(".handy-heute")
+                    self.assertEqual(sprung.count(), int(heute is not None), ziel)
+                    if heute:
+                        self.assertLessEqual(sprung.bounding_box()["y"] + sprung.bounding_box()["height"], seite.locator(".handy-karte").bounding_box()["y"])
+                    self.pruefe_ohne_ueberlauf(seite, f"Datumskarte {ziel}")
+                self.assertEqual([lage for lage in lagen if lage != lagen[0]], [])
+                # Umschalten mit dem Knopf selbst: Er nennt die gewählte Ansicht und behält den Fokus.
+                ansicht_oeffnen(seite, "#/tag/2026-12-09")
+                self.assertEqual((knopf.inner_text().strip(), knopf.get_attribute("aria-label")), ("Tag", "Tag, zur Woche wechseln"))
+                knopf.focus()
+                seite.keyboard.press("Enter")
+                seite.locator("main[data-route='#/woche/2026-12-09']").wait_for()
+                self.assertEqual((knopf.inner_text().strip(), knopf.get_attribute("aria-label")), ("Woche", "Woche, zum Tag wechseln"))
+                self.assertTrue(knopf.evaluate("e => e === document.activeElement"))
+                self.assertEqual(seite.evaluate(messen), lagen[0])
+                seite.keyboard.press("Enter")
+                seite.locator("main[data-route='#/tag/2026-12-09']").wait_for()
+                self.assertGreaterEqual(min(knopf.bounding_box()["width"], knopf.bounding_box()["height"]), HANDY_TIPP)
+
+    def test_monatskalender_bleibt_offen_bis_man_ihn_zuklappt(self):
+        # Wunsch des Nutzers vom 26.12.2026: auch nach der Wahl eines Tages, beim Blättern, beim Wechsel Tag/Woche und beim Neuladen.
+        seite = self.persoenliche_handyseite(breite=375, hoehe=800)
+        monat, datum = seite.locator("#handy-monat"), seite.locator(".handy-datumwahl")
+        self.assertFalse(monat.is_visible())
+        unten = datum.bounding_box()
+        datum.tap()
+        self.assertEqual(datum.get_attribute("aria-expanded"), "true")
+        self.assertEqual(datum.bounding_box(), unten)  # klappt nach oben auf, die Zeile bleibt stehen
+        monat.get_by_role("button", name="Nächster Monat").tap()
+        monat.locator("[data-datum='2026-12-09']").tap()
+        seite.locator("main[data-route='#/tag/2026-12-09']").wait_for()
+        self.assertTrue(monat.is_visible())
+        self.assertEqual(monat.locator("[data-ausgewaehlt]").get_attribute("data-datum"), "2026-12-09")
+        seite.get_by_role("link", name="Nächster Tag").tap()
+        seite.locator("main[data-route='#/tag/2026-12-10']").wait_for()
+        self.assertTrue(monat.is_visible())
+        seite.locator(".handy-ansicht").tap()
+        seite.locator("main[data-route='#/woche/2026-12-10']").wait_for()
+        # Die Woche steht als Band: Anfang und Ende gefüllt, dazwischen hell.
+        self.assertEqual(monat.locator("[data-ausgewaehlt]").evaluate_all("l => l.map((e) => e.dataset.datum)"), ["2026-12-07", "2026-12-13"])
+        self.assertEqual(monat.locator("[data-im-zeitraum]").count(), 5)
+        seite.reload()
+        seite.locator("main[data-route='#/woche/2026-12-10']").wait_for()
+        self.assertTrue(monat.is_visible())
+        self.assertEqual(seite.locator("#handy-monat-titel").inner_text(), "Dezember 2026")
+        # Ein anderer Monat folgt dem Datum, auch wenn zuletzt weitergeblättert wurde.
+        monat.get_by_role("button", name="Nächster Monat").tap()
+        seite.locator(".handy-heute").tap()
+        self.warte_bis(seite, lambda: seite.locator("#handy-monat-titel").inner_text() == "November 2026", "Monat folgt dem Datum")
+        self.assertTrue(monat.is_visible())
+        # Escape oder ein Tipp auf das Datum klappt zu, und das gilt dann ebenso weiter.
+        monat.locator("[data-datum='2026-11-30']").focus()
+        seite.keyboard.press("Escape")
+        self.assertFalse(monat.is_visible())
+        self.assertTrue(datum.evaluate("e => e === document.activeElement"))
+        seite.reload()
+        seite.locator(".handy-datumwahl").wait_for()
+        self.assertFalse(monat.is_visible())
+        # Auch auf einem niedrigen Bildschirm bleibt der ganze Kalender erreichbar, und unter der Karte verschwindet nichts.
+        self.breite_setzen(seite, 667, 330)
+        datum.tap()
+        self.assertGreaterEqual(monat.bounding_box()["y"], 0)
+        letzter = monat.locator("[data-datum]").last
+        letzter.scroll_into_view_if_needed()
+        self.assertLessEqual(letzter.bounding_box()["y"] + letzter.bounding_box()["height"], datum.bounding_box()["y"] + 1)
+        seite.evaluate("scrollTo(0, 1e6)")
+        ende = seite.locator(".handy-woche").bounding_box()
+        self.assertLessEqual(ende["y"] + ende["height"], seite.locator(".handy-karte").bounding_box()["y"])
 
     def test_handy_woche_zeigt_alle_ausnahmen_und_termine_je_tag(self):
         # Wunsch des Nutzers vom 07.12.2026: mehr Angaben zu den Ausnahmen in der Wochenübersicht.
@@ -796,14 +861,14 @@ class OberflaecheA6(unittest.TestCase):
             self.assertLessEqual(essen["x"] + essen["width"], link["x"] + 1, i)
             self.assertGreaterEqual(min(essen["width"], essen["height"]), HANDY_TIPP, i)
         donnerstag = zeilen.nth(3).get_by_role("button", name="Essen am Donnerstag, 3. Dezember: Mila Bestellt, Jonas Nicht bestellt. Details öffnen")
-        self.assertEqual(donnerstag.locator(".marke").all_text_contents(), ["M✓", "J✕"])
+        self.assertEqual(donnerstag.locator(".marke").all_text_contents(), ["M✓", "J!"])
         # Der Knopf zeigt den ausgeschriebenen Status je Kind (auch neutrale Zustände unterscheidbar) und führt zu den Details.
         montag = zeilen.nth(0).locator(".kuerzel-mini")
         montag.tap()
         dialog = seite.get_by_role("dialog", name="Essen · Montag, 30. November")
         dialog.wait_for()
-        self.assertIn("Mila: Abbestellt", dialog.inner_text())
-        self.assertIn("Jonas: Bestellt", dialog.inner_text())
+        self.assertIn("Mila: Abbestellt", dialogtext(dialog))
+        self.assertIn("Jonas: Bestellt", dialogtext(dialog))
         # Statt „Schließen“ ein kleines Kreuz in Berührungsgröße; ein Tipp neben das Fenster schließt es, einer hinein nicht.
         kreuz = dialog.get_by_role("button", name="Schließen")
         self.assertEqual(kreuz.inner_text().strip(), "")
@@ -845,7 +910,7 @@ class OberflaecheA6(unittest.TestCase):
         dialog.get_by_role("button", name="Details zu Jonas").focus()
         seite.context.set_offline(True)
         self.addCleanup(lambda: seite.context.set_offline(False))
-        self.warte_bis(seite, lambda: "Stand unbekannt" in dialog.inner_text(), "Dialog zeigt den Offline-Stand")
+        self.warte_bis(seite, lambda: "Stand unbekannt" in dialogtext(dialog), "Dialog zeigt den Offline-Stand")
         self.assertEqual(seite.evaluate("document.activeElement?.dataset.fokus"), "essen-kind-jonas")
         self.assertFalse(alter_knopf.evaluate("e => e.isConnected"), "Die Woche wurde neu gezeichnet")
         seite.keyboard.press("Escape")
@@ -921,8 +986,8 @@ class OberflaecheA6(unittest.TestCase):
     def test_neue_version_laedt_auch_nach_tipp_auf_tag_oder_woche_neu(self):
         # Review PR #83: Der angetippte Umschalter behielt den Fokus, die neue Version wurde nicht einmal erkannt.
         seite = self.persoenliche_handyseite()
-        seite.locator(".handy-umschalter").get_by_text("Woche").tap()
-        seite.wait_for_function("() => location.hash.startsWith('#/woche') && document.activeElement.matches('.handy-umschalter input')")
+        seite.locator(".handy-ansicht").tap()
+        seite.wait_for_function("() => location.hash.startsWith('#/woche') && document.activeElement.matches('.handy-ansicht')")
         seite.evaluate("() => { window.altesProgramm = true; }")
         with mock.patch.object(server, "oberflaeche_version", return_value="neu-1"):
             seite.evaluate("() => { aktualisierenMitVersion(); }")
@@ -937,13 +1002,13 @@ class OberflaecheA6(unittest.TestCase):
           const tor = new Promise((r) => { frei = r; });
           window.fetch = async (pfad, ...rest) => {
             const antwort = await echt(pfad, ...rest);
-            if (pfad.startsWith("/api/woche")) { window.alteAntwort = true; await tor; }
-            if (pfad === "/api/sitzung") frei();
+            // Nur die erste Wochenantwort (alter Stand) hängt; sie kommt direkt nach der nächsten Antwort an, die schon die neue Version nennt.
+            if (pfad.startsWith("/api/woche") && !window.alteAntwort) { window.alteAntwort = true; await tor; } else if (window.altesProgramm) frei();
             return antwort;
           };
         }""")
-        seite.locator(".handy-umschalter").get_by_text("Woche").tap()
-        seite.wait_for_function("() => window.alteAntwort && document.activeElement.matches('.handy-umschalter input')")
+        seite.locator(".handy-ansicht").tap()
+        seite.wait_for_function("() => window.alteAntwort && document.activeElement.matches('.handy-ansicht')")
         seite.evaluate("() => { window.altesProgramm = true; }")
         with mock.patch.object(server, "oberflaeche_version", return_value="neu-1"):
             seite.evaluate("() => { aktualisierenMitVersion(); }")
@@ -960,7 +1025,7 @@ class OberflaecheA6(unittest.TestCase):
 
     def test_wochenpfeile_bleiben_bei_320_px_fuer_tastatur_erreichbar(self):
         seite = self.persoenliche_handyseite()
-        seite.locator(".handy-umschalter").get_by_text("Woche").tap()
+        seite.locator(".handy-ansicht").tap()
         weiter = seite.get_by_role("link", name="Nächste Woche")
         weiter.wait_for(state="attached")
         self.assertNotEqual(weiter.evaluate("e => getComputedStyle(e).display"), "none")
@@ -1066,7 +1131,12 @@ class OberflaecheA6(unittest.TestCase):
         self.planen_einrichten()
         seite = self.seite(ELTERN, 1366, 900, "light")
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
-        for name in ("Vorschau anzeigen", "Zurücksetzen", "Speichern"):
+        ausnahme_formular(seite)
+        seite.locator("#a-art").select_option("krank")  # „Zurücksetzen“ gibt es erst mit einem Entwurf
+        for name in ("Weiter zur Vorschau", "Zurücksetzen", "Zurück", "Speichern"):
+            if name == "Zurück":
+                seite.get_by_role("button", name="Weiter zur Vorschau").click()
+                seite.locator("#ausnahme-vorschau-titel").wait_for()
             knopf = seite.get_by_role("button", name=name, exact=True)
             self.assertEqual(knopf.bounding_box()["height"], 40, name)
             self.assertGreaterEqual(beruehrhoehe(seite, knopf), 44, name)
@@ -1140,7 +1210,7 @@ class OberflaecheA6(unittest.TestCase):
                 self.warte_bis(seite, lambda: jetzt.is_disabled(), "offline gesperrt")
                 seite.context.set_offline(False)
                 seite.evaluate("() => window.dispatchEvent(new Event('online'))")
-                self.warte_bis(seite, lambda: jetzt.count() == 0 and "Nicht bestellt" in dialog.inner_text(), "frischer Stand, Vorschau verworfen")
+                self.warte_bis(seite, lambda: jetzt.count() == 0 and "Essen fehlt" in dialog.inner_text(), "frischer Stand, Vorschau verworfen")
                 self.assertTrue(knopf.is_visible())
 
     def test_offener_handykalender_behaelt_monat_und_fokus_bei_jedem_neuzeichnen(self):
@@ -1155,6 +1225,116 @@ class OberflaecheA6(unittest.TestCase):
         self.warte_bis(seite, lambda: seite.locator("#handy-monat:not([hidden])").count() == 1, "Kalender bleibt offen")
         self.assertEqual(seite.locator("#handy-monat-titel").inner_text(), titel)
         self.assertEqual(seite.evaluate("() => document.activeElement?.getAttribute('aria-label')"), "Nächster Monat")
+
+    def test_offener_handykalender_haelt_die_uebersicht_nicht_an(self):
+        # Review PR #92 (Runde 1): Der Kalender bleibt oft offen. Der Takt las dann nichts mehr, Essensstand und „Heute“ veralteten ohne Hinweis.
+        seite = self.persoenliche_handyseite(breite=375, hoehe=800, uhr=True)
+        seite.locator(".handy-datumwahl").tap()
+        monat = seite.locator("#handy-monat")
+        monat.get_by_role("button", name="Nächster Monat").tap()
+        titel = monat.locator("#handy-monat-titel").inner_text()
+        alt = seite.locator(".handy-datumskarte").element_handle()
+        with seite.expect_response(re.compile(r"/api/tag")):
+            seite.clock.run_for(5 * 60 * 1000 + 1000)
+        self.warte_bis(seite, lambda: not alt.evaluate("e => e.isConnected"), "Übersicht im Takt neu gezeichnet")
+        self.assertTrue(monat.is_visible())
+        self.assertEqual(monat.locator("#handy-monat-titel").inner_text(), titel)
+        # Eine neue Version wartet nur, solange gerade durchgeblättert wird, und lädt sonst auch bei offenem Kalender.
+        seite.evaluate("() => { window.altesProgramm = true; }")
+        with mock.patch.object(server, "oberflaeche_version", return_value="neu-1"):
+            seite.evaluate("() => aktualisierenMitVersion()")
+            self.assertTrue(seite.evaluate("() => window.altesProgramm"))
+            monat.get_by_role("button", name="Voriger Monat").tap()
+            monat.locator("[data-datum='2026-12-02']").tap()
+            seite.locator("main[data-route='#/tag/2026-12-02']").wait_for()
+            seite.evaluate("() => { aktualisierenMitVersion(); }")
+            seite.wait_for_function("() => !window.altesProgramm")
+        monat.wait_for()
+
+    def test_offener_handykalender_verdeckt_den_tastaturfokus_nicht(self):
+        # Review PR #92 (Runde 2): Die Knöpfe der Kinder bekamen den Fokus hinter dem offenen Kalender.
+        seite = self.persoenliche_handyseite(breite=375, hoehe=740)
+        seite.locator(".handy-datumwahl").tap()
+        seite.evaluate("() => { document.activeElement.blur(); scrollTo(0, 0); }")
+        besucht, verdeckt = 0, []
+        for _ in range(40):
+            seite.keyboard.press("Tab")
+            feld = seite.evaluate("""() => { const f = document.activeElement; if (!f.closest("main") || f.closest(".handy-datumskarte")) return null;
+                return [f.getAttribute("aria-label") || f.textContent, f.getBoundingClientRect().bottom <= document.querySelector(".handy-karte").getBoundingClientRect().top + 1]; }""")
+            if feld:
+                besucht += 1
+                if not feld[1]:
+                    verdeckt.append(feld[0])
+        self.assertGreater(besucht, 4)
+        self.assertEqual(verdeckt, [])
+
+    def test_datumskarte_passt_mit_doppelter_schrift_ins_bild(self):
+        # Review PR #92 (Runde 2): Monatspfeile und „Heute“ lagen über dem Bildrand, die Fußleiste verdeckte die Datumszeile.
+        for breite, hoehe in ((320, 568), (320, 640), (390, 844)):
+            with self.subTest(breite=breite, hoehe=hoehe):
+                seite = self.persoenliche_handyseite(breite=breite, hoehe=hoehe)
+                ansicht_oeffnen(seite, "#/tag/2026-12-09")
+                seite.locator(".handy-datumwahl").tap()
+                seite.evaluate("document.documentElement.style.setProperty('font-size', '200%', 'important')")
+                lage = """() => { const o = (w) => document.querySelector(w).getBoundingClientRect();
+                    return [o('.handy-heute').top, o('.handy-monatskopf').top, o('.handy-nav').top - o('.handy-datumszeile').bottom]; }"""
+                self.warte_bis(seite, lambda: min(seite.evaluate(lage)) >= 0, f"Karte ganz im Bild: {seite.evaluate(lage)}")
+                ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+                seite.reload()  # auch als erste Ansicht nach dem Start
+                seite.locator("#ausnahme-neu").wait_for()
+                seite.evaluate("document.documentElement.style.setProperty('font-size', '200%', 'important')")
+                self.warte_bis(seite, lambda: seite.evaluate("""() => document.querySelector('.ausnahmen-leiste').getBoundingClientRect().bottom
+                    <= document.querySelector('.handy-nav').getBoundingClientRect().top"""), "Leiste über der Fußleiste")
+
+    def test_offener_handykalender_behaelt_beim_aktualisieren_seine_scrollstellung(self):
+        seite = self.persoenliche_handyseite(breite=667, hoehe=375)
+        seite.locator(".handy-datumwahl").tap()
+        monat = seite.locator("#handy-monat")
+        monat.evaluate("e => { e.scrollTop = 60; }")
+        stand = monat.evaluate("e => e.scrollTop")
+        self.assertGreater(stand, 20)
+        alt = monat.element_handle()
+        seite.evaluate("() => aktualisierenMitVersion()")
+        self.warte_bis(seite, lambda: not alt.evaluate("e => e.isConnected"), "neu gezeichnet")
+        self.assertEqual(monat.evaluate("e => e.scrollTop"), stand)
+
+    def test_filter_der_ausnahmen_bleibt_nach_dem_drehen_mit_entwurf_erreichbar(self):
+        # Review PR #92 (Runde 1): Mit begonnenem Entwurf wird beim Drehen nicht neu gezeichnet; am Handy fehlte dann der Filter samt Zeichen.
+        self.planen_einrichten()
+        seite = self.persoenliche_handyseite(breite=844, hoehe=390)
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        ausnahme_formular(seite)
+        seite.locator("#a-notiz").fill("Oma ist da")
+        ausnahme_schliessen(seite)
+        self.breite_setzen(seite, 390, 844)
+        self.assertTrue(seite.locator("#ausnahmen-filter").is_visible())
+        ausnahme_formular(seite)
+        self.assertEqual(seite.locator("#a-notiz").input_value(), "Oma ist da")
+
+    def test_filter_der_ausnahmen_text_bleibt_in_seinem_knopf(self):
+        # Review PR #92 (Runde 1): „Bringen und Abholen“ ragte am Handy über Knopf und Nachbarn.
+        for breite in (320, 390, 1366):
+            with self.subTest(breite=breite):
+                seite = self.persoenliche_handyseite(breite=breite, hoehe=800)
+                ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+                if breite < 760:
+                    seite.locator("#ausnahmen-filterknopf").tap()
+                seite.locator("#f-grund .chip").first.wait_for()
+                zu_breit = seite.evaluate("""() => [...document.querySelectorAll("#ausnahmen-filter .chip")].filter((c) => {
+                    const r = document.createRange(); r.selectNodeContents(c); const t = r.getBoundingClientRect(), k = c.getBoundingClientRect();
+                    return t.left < k.left - 1 || t.right > k.right + 1 || t.bottom > k.bottom + 1; }).map((c) => c.textContent)""")
+                self.assertEqual(zu_breit, [])
+
+    def test_heute_marke_der_handywoche_verdeckt_den_text_daneben_nicht(self):
+        seite = self.persoenliche_handyseite()
+        seite.evaluate("location.hash = '#/woche/2026-11-30'")
+        marke = seite.locator(".uebersicht-zeile .heute-marke")
+        marke.wait_for()
+        self.assertIn("30.11.", marke.inner_text())
+        text = seite.locator(".uebersicht-zeile", has=seite.locator(".heute-marke")).locator(".handy-wochen-inhalt")
+        for abstand, schrift in (("0", "16px"), ("0.1em", "16px"), ("0.1em", "32px")):  # auch mit größerer und breiterer Schrift als auf diesem Rechner
+            seite.evaluate("([a, s]) => { document.body.style.letterSpacing = a; document.documentElement.style.setProperty('font-size', s, 'important'); }", [abstand, schrift])
+            self.assertLessEqual(marke.evaluate("e => e.getBoundingClientRect().right"), text.evaluate("e => e.getBoundingClientRect().left"), (abstand, schrift))
 
     def test_serverfehler_beim_nachladen_wird_nicht_offline_genannt(self):
         seite = self.persoenliche_handyseite(breite=1366, hoehe=900)
@@ -1244,11 +1424,10 @@ class OberflaecheA6(unittest.TestCase):
         seite = self.seite(FAMILIE, 1100, 900, "light")
         titel = seite.get_by_role("heading", name="Heute", exact=True, level=1).bounding_box()
         umschalter = seite.get_by_role("navigation", name="Tag oder Woche").bounding_box()
-        # Unter 1360 px stehen Reiter, Datumsleiste und Titel untereinander (wie am persönlichen PC).
+        # Reiter oben, darunter Titel und Datumszeile, in jeder Breite gleich.
         self.assertLess(umschalter["y"] + umschalter["height"] - 1, titel["y"])
         seite.set_viewport_size({"width": 1440, "height": 900})
-        self.warte_bis(seite, lambda: seite.get_by_role("heading", name="Heute", exact=True, level=1).bounding_box()["y"]
-                       < seite.get_by_role("navigation", name="Tag oder Woche").bounding_box()["y"] + 40, "einzeilig ab 1360 px")
+        self.assertAlmostEqual(seite.locator(".datum-nav").bounding_box()["y"], titel["y"], delta=16)
         # Gemeinsames Gerät: kein Monatskalender mit Änderungsmarken für eine Person.
         self.assertEqual(seite.get_by_role("complementary", name="Monatskalender").count(), 0)
         self.assertEqual(seite.locator("[data-aenderung]").count(), 0)
@@ -1259,7 +1438,7 @@ class OberflaecheA6(unittest.TestCase):
         seite = self.persoenliche_handyseite()
         # Ausnahme, per Adresse vollständig vorausgefüllt: Vorschau ohne weitere Eingabe, danach Drehen.
         seite.evaluate("location.hash = '#/organisieren/ausnahmen?art=krank&kind=mila&datum=2026-12-08'")
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         speichern = seite.get_by_role("button", name="Speichern", exact=True)
         self.warte_bis(seite, lambda: not speichern.is_disabled(), "Vorschau da")
         seite.set_viewport_size({"width": 800, "height": 500})
@@ -1298,12 +1477,12 @@ class OberflaecheA6(unittest.TestCase):
         ansicht_oeffnen(seite, "#/tag/2026-12-03")
         seite.get_by_role("button", name="Tag bearbeiten").click()
         dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Donnerstag, 3. Dezember")
-        self.assertIn("Nicht bestellt", dialog.inner_text())
+        self.assertIn("Essen fehlt", dialog.inner_text())
         seite.context.set_offline(True)
         seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
-        self.warte_bis(seite, lambda: "Nicht bestellt" not in dialog.inner_text(), "Dialog ohne alten Essensstand")
+        self.warte_bis(seite, lambda: "Essen fehlt" not in dialog.inner_text(), "Dialog ohne alten Essensstand")
         self.assertIn("Stand unbekannt", dialog.inner_text())
-        self.assertNotIn("Essen fehlt", dialog.inner_text())
+        self.assertNotIn("Nicht bestellt", dialog.inner_text())
         self.assertEqual(dialog.get_by_role("button", name="Bestellen", exact=True).count(), 0)
         seite.context.set_offline(False)
 
@@ -1427,18 +1606,16 @@ class OberflaecheA6(unittest.TestCase):
         seite.context.set_offline(False)
 
     def test_fokus_auf_heute_und_feste_spalte_ueberlebt_neuzeichnen_und_breitenwechsel(self):
-        # Skill-Review PR #10 (P2): „Heute“ im Kalender behält den Fokus; der Fokus der festen Spalte zieht in den Handykalender um.
+        # Skill-Review PR #10 (P2): „Heute“ behält den Fokus; der Fokus der festen Spalte zieht in den Handykalender um.
         for breite in (320, 1200):
             with self.subTest(breite=breite):
                 seite = self.persoenliche_handyseite(breite=breite, hoehe=900)
-                if breite == 320:
-                    seite.locator(".handy-datumwahl").tap()
-                heute = seite.locator("#handy-monat .handy-monat-heute")
-                heute.focus()
+                ansicht_oeffnen(seite, "#/tag/2026-12-09")
+                seite.locator("[data-fokus='heute-link']").focus()
                 seite.context.set_offline(True)
                 seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
                 self.warte_bis(seite, lambda: seite.locator("#banner").is_visible(), "Offline-Hinweis")
-                self.assertEqual(seite.evaluate("() => document.activeElement?.dataset.merker"), "heute")
+                self.assertEqual(seite.evaluate("() => document.activeElement?.dataset.fokus"), "heute-link")
                 seite.context.set_offline(False)
         seite = self.persoenliche_handyseite(breite=1200, hoehe=900)
         spalte = seite.get_by_role("complementary", name="Monatskalender")
@@ -1622,7 +1799,7 @@ class OberflaecheA6(unittest.TestCase):
     def test_offener_handykalender_haelt_das_wiederverbinden_nicht_auf(self):
         # Skill-Review PR #10 Runde 2 (P2): Nach dem Wiederverbinden wird geprüft, Kalender und Monat bleiben offen.
         seite = self.persoenliche_handyseite()
-        seite.locator(".handy-umschalter").get_by_text("Woche").tap()
+        seite.locator(".handy-ansicht").tap()
         seite.get_by_role("list", name="Tage der Woche").wait_for()
         seite.locator(".handy-datumwahl").click()
         monat = seite.locator("#handy-monat")
@@ -1655,22 +1832,22 @@ class OberflaecheA6(unittest.TestCase):
         seite.evaluate("location.hash = '#/organisieren/ausnahmen/neu?art=krank&datum=2019-12-30'")
         seite.locator("#a-art").wait_for()
         self.assertNotEqual(seite.locator("#a-datum").input_value(), "2019-12-30")
-        self.assertNotIn("2019", seite.get_by_role("group", name="Zeitraum", exact=True).locator("h3").inner_text())
+        self.assertNotIn("2019", seite.get_by_role("group", name="Wann?", exact=True).locator("h3").inner_text())
 
-    def test_ausnahmen_am_handy_kalender_formular_und_liste_untereinander(self):
+    def test_ausnahmen_am_handy_liste_zuerst_und_eintragen_im_fenster(self):
         for schema in ("light", "dark"):
             with self.subTest(schema=schema):
                 seite = self.persoenliche_handyseite(schema=schema)
                 seite.evaluate("location.hash = '#/organisieren/ausnahmen'")
                 seite.get_by_role("heading", name="Ausnahmen", level=1).wait_for()
-                # Eine Seite wie am PC, nur untereinander: Kalender und Formular zuerst, darunter die Liste mit Filter.
-                seite.locator("#a-art").wait_for()
+                # Zuerst die Liste, das Formular öffnet sich erst auf Wunsch (Entscheidung des Nutzers vom 26.12.2026).
+                seite.locator("ul.ausnahmen > li").first.wait_for()
+                self.assertFalse(seite.locator("#a-art").is_visible())
+                self.assertFalse(seite.locator("#ausnahmen-filter").is_visible(), "Filter am Handy hinter dem Symbol")
                 self.assertEqual(seite.get_by_role("link", name="Ausnahmen", exact=True).first.get_attribute("aria-current"), "page")
-                kalender = seite.locator("form .zeitraum-monat").bounding_box()
-                liste = seite.locator("section[aria-labelledby='ausnahmen-titel']").bounding_box()
-                self.assertLess(kalender["y"], liste["y"], "Kalender steht über der Liste")
                 self.pruefe_ohne_ueberlauf(seite, f"Ausnahmen am Handy {schema}")
                 vorher = seite.locator("section[aria-labelledby='ausnahmen-titel'] ul.ausnahmen > li").count()
+                ausnahme_formular(seite)
                 # Datum nur über den Monatskalender; Einzeltag, nach Artwechsel Zeitraum.
                 seite.locator("#a-art").select_option("spaeter_bringen")
                 self.assertFalse(seite.locator("#a-datum").is_visible())
@@ -1683,72 +1860,192 @@ class OberflaecheA6(unittest.TestCase):
                                  ("2026-12-09", "2026-12-11"))
                 self.pruefe_ohne_ueberlauf(seite, f"Ausnahme-Formular am Handy {schema}")
                 # Vorschau vor dem Speichern, danach bleibt die Seite stehen und die Liste hat den neuen Eintrag.
-                seite.get_by_role("button", name="Vorschau anzeigen").click()
+                seite.get_by_role("button", name="Weiter zur Vorschau").click()
                 speichern = seite.get_by_role("button", name="Speichern", exact=True)
                 self.warte_bis(seite, lambda: not speichern.is_disabled(), "Vorschau da")
-                self.assertIn("das ändert sich", seite.locator(".vorschau-box").inner_text())
+                self.assertIn("Mi 9.12. bis Fr 11.12.", seite.locator(".vorschau-box").inner_text())
                 speichern.click()
                 seite.get_by_text("Gespeichert.", exact=False).first.wait_for()
-                liste = seite.locator("section[aria-labelledby='ausnahmen-titel'] ul.ausnahmen")
-                self.assertEqual(liste.locator("> li").count(), vorher + 1)
-                self.assertIn("9.12.–11.12. · Mila · Krank", liste.inner_text().replace("\n", " "))
+                liste = seite.locator("section[aria-labelledby='ausnahmen-titel'] ul.ausnahmen > li")
+                self.assertEqual(liste.count(), vorher + 1)
+                neu = liste.filter(has_text="Mi 9.12. bis Fr 11.12.")
+                self.assertIn("Krank", neu.inner_text())
+                self.assertIn("Mila", neu.get_by_role("button").get_attribute("aria-label"))
+                self.assertFalse(seite.locator("#ausnahme-dialog").evaluate("d => d.open"))
 
     def test_ausnahmen_liste_laesst_sich_nach_grund_person_und_zeitraum_filtern(self):
-        seite = self.persoenliche_handyseite(breite=1200, hoehe=900)
+        for breite, hoehe in ((1200, 900), (320, 640)):
+            with self.subTest(breite=breite):
+                self._filter_pruefen(self.persoenliche_handyseite(breite=breite, hoehe=hoehe), breite)
+
+    def _filter_pruefen(self, seite, breite):
         seite.evaluate("location.hash = '#/organisieren/ausnahmen'")
-        seite.locator("#f-art").wait_for()
         liste = seite.locator("section[aria-labelledby='ausnahmen-titel'] ul.ausnahmen > li")
+        liste.first.wait_for()
+        if breite == 320:
+            seite.locator("#ausnahmen-filterknopf").click()
+        wer, grund, tage = seite.locator("#f-wer"), seite.locator("#f-grund"), seite.locator("#f-zeitraum")
+        zurueck = seite.get_by_role("button", name="Filter zurücksetzen")
         gesamt = liste.count()
         self.assertGreaterEqual(gesamt, 2)
-        self.assertEqual(seite.get_by_role("button", name="Filter zurücksetzen").count(), 0 if not seite.get_by_role("button", name="Filter zurücksetzen").is_visible() else 1)
-        seite.locator("#f-art").select_option("krank")
+        self.assertFalse(zurueck.is_visible())
+        grund.get_by_label("Krank").check()
         self.assertLess(liste.count(), gesamt)
         self.assertEqual(seite.get_by_text(f"{liste.count()} von {gesamt} Ausnahmen").count(), 1)
         self.assertTrue(all("Krank" in t for t in liste.all_inner_texts()))
-        seite.get_by_role("button", name="Filter zurücksetzen").click()
+        zurueck.click()
         self.assertEqual(liste.count(), gesamt)
-        seite.locator("#f-wer").select_option("jonas")
-        self.assertTrue(all("Jonas" in t for t in liste.all_inner_texts()))
-        seite.get_by_role("button", name="Filter zurücksetzen").click()
+        # Personen: abgewählte Kinder fehlen in der Liste.
+        wer.get_by_label("Mila").uncheck()
+        namen = lambda: [k.get_attribute("aria-label") for k in liste.get_by_role("button").all()]  # noqa: E731
+        self.assertTrue(namen() and all("Jonas" in n for n in namen()), namen())
+        zurueck.click()
         # Zeitraum: nur was an diesen Tagen gilt.
-        seite.locator("#f-von").fill("2026-12-02")
-        seite.locator("#f-bis").fill("2026-12-02")
-        seite.locator("#f-bis").dispatch_event("change")
+        tage.get_by_role("button", name="Eigener Zeitraum", exact=False).click()
+        fenster = seite.get_by_role("dialog", name="Eigener Zeitraum")
+        tag = fenster.locator("[data-datum='2026-12-02']:not([data-nachbarmonat])")
+        if not tag.count():
+            fenster.get_by_role("button", name="Nächster Monat").click()
+        tag.click()
+        fenster.get_by_role("button", name="Übernehmen").click()
         self.assertEqual(liste.count(), 1)
-        self.assertIn("2.12. · Jonas", liste.first.inner_text())
-        seite.get_by_role("button", name="Filter zurücksetzen").click()
-        # Ein Ende vor dem Beginn ist kein Zeitraum (Review PR #44): Meldung an den Feldern, Tage werden nicht gefiltert.
-        seite.locator("#f-von").fill("2026-12-10")
-        seite.locator("#f-bis").fill("2026-12-03")
-        seite.locator("#f-bis").dispatch_event("change")
-        seite.get_by_text("Das Ende liegt vor dem Beginn.", exact=False).wait_for()
-        self.assertEqual(seite.locator("#f-bis").get_attribute("aria-invalid"), "true")
-        self.assertEqual(liste.count(), gesamt)
-        seite.locator("#f-bis").fill("2026-12-12")
-        seite.locator("#f-bis").dispatch_event("change")
-        self.assertEqual(seite.locator("#f-zeitraum-fehler").inner_text(), "")
-        self.assertIsNone(seite.locator("#f-bis").get_attribute("aria-invalid"))
-        seite.get_by_role("button", name="Filter zurücksetzen").click()
-        # Die gewählte Person bleibt im Feld, auch wenn ihre letzte Ausnahme gelöscht wird (Codex-Review PR #44).
-        seite.locator("#f-wer").select_option("jonas")
-        seite.once("dialog", lambda d: d.accept())
-        liste.first.get_by_role("button", name="Löschen", exact=False).click()
-        seite.get_by_text("Ausnahme gelöscht.").wait_for()
-        self.assertEqual(seite.locator("#f-wer").input_value(), "jonas")
-        self.assertEqual(liste.count(), 0)
-        seite.get_by_role("button", name="Filter zurücksetzen").click()
-        self.assertGreaterEqual(liste.count(), 1)
-        seite.locator("#f-von").fill("2026-12-02")
-        seite.locator("#f-bis").fill("2026-12-02")
-        seite.locator("#f-bis").dispatch_event("change")
-        # Kein Treffer: Text statt leerer Fläche; der Filter bleibt nach Neuzeichnen (Löschen etc.) bestehen.
-        seite.locator("#f-art").select_option("krank")
+        self.assertIn("Mi 2.12.", liste.first.inner_text())
+        self.assertIn("Jonas", namen()[0])
+        self.assertEqual(tage.get_by_role("button", name="Mi 2.12.", exact=True).get_attribute("aria-pressed"), "true")
+        # Kein Treffer: Text statt leerer Fläche.
+        grund.get_by_label("Krank").check()
         seite.get_by_text("Keine Ausnahme passt zu diesem Filter.").wait_for()
         self.pruefe_ohne_ueberlauf(seite, "Ausnahmen-Filter")
+        zurueck.click()
+        # Die Auswahl bleibt beim Neuzeichnen, auch wenn die letzte passende Ausnahme gelöscht wird (Codex-Review PR #44).
+        wer.get_by_label("Mila").uncheck()
+        vorher = liste.count()
+        for _ in range(vorher):
+            ausnahme_loeschen(seite, liste.first)
+            seite.get_by_text("Ausnahme gelöscht.").wait_for()
+        self.assertFalse(wer.get_by_label("Mila").is_checked())
+        self.assertEqual(liste.count(), 0)
+        zurueck.click()
+        self.assertEqual(liste.count(), gesamt - vorher)
+
+    def test_ausnahmen_fenster_behaelt_den_entwurf_und_verwirft_unveraenderte_vorgaben(self):
+        for breite, hoehe in ((1200, 900), (320, 640)):
+            with self.subTest(breite=breite):
+                seite = self.persoenliche_handyseite(breite=breite, hoehe=hoehe)
+                ansicht_oeffnen(seite, "#/organisieren/ausnahmen?art=krank&kind=jonas&datum=2026-12-08")
+                seite.locator("#ausnahme-titel").wait_for()  # aus einem Hinweis öffnet sich das Fenster selbst
+                ausnahme_schliessen(seite)
+                self.assertNotIn("?", seite.url)
+                ausnahme_formular(seite)
+                self.assertEqual((ausnahme_kinder(seite), seite.locator("#a-notiz").input_value()), ("mila", ""))
+                seite.locator("#a-art").select_option("krank")
+                seite.locator("#a-notiz").fill("Notiz (erfunden)")
+                seite.get_by_role("button", name="Weiter zur Vorschau").click()
+                seite.locator("#ausnahme-vorschau-titel").wait_for()
+                seite.get_by_role("button", name="Zurück", exact=True).click()
+                self.assertEqual(seite.locator("#a-notiz").input_value(), "Notiz (erfunden)")
+                seite.keyboard.press("Escape")
+                seite.wait_for_function("() => !document.querySelector('#ausnahme-dialog').open")
+                ausnahme_formular(seite)
+                self.assertEqual(seite.locator("#a-notiz").input_value(), "Notiz (erfunden)")
+                self.pruefe_ohne_ueberlauf(seite, "Ausnahme-Fenster")
+
+    def test_ausnahmen_fenster_bleibt_beim_speichern_offen_und_nennt_fehler(self):
+        seite = self.persoenliche_handyseite()
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen?art=krank&kind=mila&datum=2026-12-08")
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
+        angehalten = []
+        seite.route("**/api/ausnahmen", lambda route: angehalten.append(route))
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        self.warte_bis(seite, lambda: bool(angehalten), "Speichern unterwegs")
+        seite.keyboard.press("Escape")  # die Antwort gehört noch in dieses Fenster
+        self.assertTrue(seite.locator("#ausnahme-dialog").evaluate("d => d.open"))
+        angehalten[0].abort()
+        seite.get_by_text("Ob gespeichert wurde, ist unklar", exact=False).wait_for()
+        self.assertEqual(seite.get_by_text("Gespeichert.", exact=False).count(), 0)
+        self.assertTrue(seite.get_by_role("button", name="Speichern", exact=True).is_enabled())
+        seite.unroute("**/api/ausnahmen")
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("✓ Gespeichert.", exact=False).wait_for()
+
+    def test_ausnahmen_liste_nach_naehe_gruppiert_mit_farbe_je_kind_und_fehler_beim_loeschen(self):
+        self.planen_einrichten()
+        z = self.zustand
+        z.speicher.kinderzeichen_setzen("mila", {"farbe": "pink"})
+        for nummer, (kind, von, bis) in enumerate((("mila", "2026-11-30", "2026-11-30"), ("jonas", "2026-12-13", "2026-12-14"),
+                                                   ("mila", "2026-12-14", "2026-12-15"))):
+            z.speicher.ausnahme_anlegen({"art": "essen_verzicht", "kind": kind, "von": von, "bis": bis}, f"gruppe-{nummer}-0001", z.jetzt())
+        z.daten = z.speicher.daten()
+        for groesse in ("handy", "pc"):
+            with self.subTest(groesse=groesse):
+                seite = self.seite(ELTERN, *GROESSEN[groesse], "light")
+                ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+                gruppe = lambda name: seite.get_by_role("list", name=name, exact=True)  # noqa: E731
+                gruppe("Heute").locator("li", has_text="Isst nicht mit").get_by_text("Mo 30.11.", exact=True).wait_for()  # ein einzelner Tag steht nur einmal da
+                # Die Grenze ist der Sonntag der nächsten Woche.
+                self.assertEqual(gruppe("Diese und nächste Woche").get_by_text("So 13.12. bis Mo 14.12.").count(), 1)
+                self.assertEqual(gruppe("Später").get_by_text("Mo 14.12. bis Di 15.12.").count(), 1)
+                farbe = "e => getComputedStyle(e.closest('li').querySelector('.person-zeichen .kuerzel')).backgroundColor"
+                mila = gruppe("Später").get_by_text("Mo 14.12. bis Di 15.12.").evaluate(farbe)
+                jonas = gruppe("Diese und nächste Woche").get_by_text("So 13.12. bis Mo 14.12.").evaluate(farbe)
+                self.assertNotEqual(mila, jonas)
+                # Schlägt das Löschen fehl, bleibt das Fenster offen und die Ausnahme steht weiter da.
+                seite.route("**/api/ausnahmen/*", lambda route: route.fulfill(status=500, content_type="application/json",
+                                                                              body=json.dumps({"fehler": "Löschen ging nicht."})))
+                ausnahme_loeschen(seite, gruppe("Später").locator("li").first)
+                fenster = seite.get_by_role("dialog", name="Ausnahme löschen?")
+                fenster.get_by_text("Löschen ging nicht.").wait_for()
+                fenster.get_by_role("button", name="Behalten").click()
+                self.assertEqual(gruppe("Später").locator("li").count(), 1)
+
+    def test_loeschen_mit_verlorener_antwort_nennt_den_offenen_ausgang_und_laedt_die_liste_neu(self):
+        # Review PR #92 (Runde 2): Der Server hatte gelöscht, die Liste zeigte die Ausnahme weiter, ein zweiter Versuch meldete nur einen Fehler.
+        self.planen_einrichten()
+        z = self.zustand
+        for wiederholen in (True, False):
+            with self.subTest(wiederholen=wiederholen):
+                z.speicher.ausnahme_anlegen({"art": "krank", "kind": "mila", "von": "2026-12-14", "bis": "2026-12-14"}, f"verloren-{wiederholen}-01", z.jetzt())
+                z.daten = z.speicher.daten()
+                seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+                ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+                eintrag = seite.locator(".ausnahmen > li", has_text="Mo 14.12.")
+                verloren = []
+
+                def antwort_verlieren(route):
+                    if not verloren:
+                        verloren.append(route.fetch().status)
+                        route.abort()
+                    else:
+                        route.continue_()
+                seite.route("**/api/ausnahmen/*", antwort_verlieren)
+                ausnahme_loeschen(seite, eintrag)
+                fenster = seite.get_by_role("dialog", name="Ausnahme löschen?")
+                fenster.get_by_text("Ob gelöscht wurde, ist offen.").wait_for()
+                self.assertEqual(verloren, [200])
+                fenster.get_by_role("button", name="Löschen" if wiederholen else "Behalten", exact=True).click()
+                seite.get_by_text("Ausnahme gelöscht." if wiederholen else "Liste neu geladen.").wait_for()
+                self.assertEqual(eintrag.count(), 0)
+                fenster.wait_for(state="hidden")
+
+    def test_eigener_zeitraum_wirkt_auch_wenn_dabei_gedreht_wird(self):
+        # Review PR #92 (Runde 2): Die Liste dahinter war neu gezeichnet; der Zeitraum wirkte erst beim nächsten Filter.
+        seite = self.persoenliche_handyseite(breite=390, hoehe=844)
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        seite.locator("#ausnahmen-filterknopf").tap()
+        seite.get_by_role("button", name="Eigener Zeitraum …").tap()
+        self.breite_setzen(seite, 844, 390)
+        fenster = seite.get_by_role("dialog", name="Eigener Zeitraum")
+        fenster.get_by_role("button", name="Nächster Monat").click()
+        fenster.locator("button[data-datum='2026-12-30']").click()
+        fenster.locator("button[data-datum='2026-12-31']").click()
+        fenster.get_by_role("button", name="Übernehmen").click()
+        seite.locator("#f-zeitraum", has_text="30.12.").wait_for()
+        seite.get_by_text("Keine Ausnahme passt zu diesem Filter.").wait_for()
 
     def test_ausnahmen_kalender_beginnt_mit_frueherem_tag_neu_und_behaelt_den_fokus(self):
         seite = self.persoenliche_handyseite()
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen/neu")
+        ausnahme_formular(seite)
         seite.locator("#a-art").select_option("krank")
         kalender = seite.locator("form .zeitraum-monat")
         ausnahme_tage_waehlen(seite, "2026-12-08")
@@ -1769,6 +2066,7 @@ class OberflaecheA6(unittest.TestCase):
     def test_ausnahmen_kalender_markiert_tage_und_zeigt_die_ausnahmen_der_gewaehlten_tage(self):
         seite = self.persoenliche_handyseite(breite=1200, hoehe=900)
         seite.evaluate("location.hash = '#/organisieren/ausnahmen'")
+        ausnahme_formular(seite)
         seite.locator("#a-art").wait_for()
         kalender = seite.locator("form .zeitraum-monat")
         kalender.get_by_role("button", name="Nächster Monat").click()
@@ -1780,24 +2078,25 @@ class OberflaecheA6(unittest.TestCase):
         seite.locator("#a-art").select_option("spaeter_bringen")  # Einzeltag: jeder Tipp wählt genau einen Tag
         ausnahme_tage_waehlen(seite, "2026-12-02")
         im_zeitraum = seite.locator(".ausnahmen-im-zeitraum")
-        im_zeitraum.get_by_role("heading", name="Ausnahmen am 2.12.").wait_for()
+        im_zeitraum.get_by_role("heading", name="Schon eingetragen: Mi 2.12.").wait_for()
         self.assertIn("Jonas", im_zeitraum.inner_text())
         self.assertEqual(im_zeitraum.get_by_role("button", name="Löschen", exact=False).count(), 0)  # nur Anzeige, Löschen steht rechts
         ausnahme_tage_waehlen(seite, "2026-12-04")
-        im_zeitraum.get_by_text("Keine Ausnahme in diesen Tagen.").wait_for()
+        im_zeitraum.wait_for(state="hidden")  # ohne Treffer kein leerer Kasten
         # Zeitraum: die Ausnahmen aller Tage darin.
         seite.locator("#a-art").select_option("krank")
         ausnahme_tage_waehlen(seite, "2026-12-01", "2026-12-03")
-        im_zeitraum.get_by_role("heading", name="Ausnahmen vom 1.12. bis 3.12.").wait_for()
+        im_zeitraum.get_by_role("heading", name="Schon eingetragen: Di 1.12. bis Do 3.12.").wait_for()
         self.assertIn("Jonas", im_zeitraum.inner_text())
 
     def _krank_speichern(self, seite, wer="mila", von="2026-12-09", bis="2026-12-10"):
         seite.evaluate("location.hash = '#/organisieren/ausnahmen'")
+        ausnahme_formular(seite)
         seite.locator("#a-art").wait_for()
         seite.locator("#a-art").select_option("krank")
         ausnahme_kinder_waehlen(seite, wer)
         ausnahme_tage_waehlen(seite, von, bis)
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         speichern = seite.get_by_role("button", name="Speichern", exact=True)
         self.warte_bis(seite, lambda: not speichern.is_disabled(), "Vorschau da")
         speichern.click()
@@ -1824,6 +2123,7 @@ class OberflaecheA6(unittest.TestCase):
                 abrufe = []
                 seite.on("request", lambda r: abrufe.append(r) if r.method == "POST" and "/api/ausnahmen" in r.url else None)
                 seite.evaluate("location.hash = '#/organisieren/ausnahmen'")
+                ausnahme_formular(seite)
                 seite.locator("#a-art").wait_for()
                 seite.locator("#a-art").select_option("krank")
                 wer = seite.get_by_role("group", name="Wer?")
@@ -1833,10 +2133,11 @@ class OberflaecheA6(unittest.TestCase):
                 self.assertEqual(ausnahme_kinder(seite), "mila,jonas")
                 self.assertEqual(seite.locator("label[for='a-notiz']").inner_text(), "Notiz zu den Kindern (freiwillig)")
                 ausnahme_tage_waehlen(seite, "2026-12-09", "2026-12-10")
-                seite.get_by_role("button", name="Vorschau anzeigen").click()
+                seite.get_by_role("button", name="Weiter zur Vorschau").click()
                 vorschau = seite.locator(".vorschau-box")
-                vorschau.get_by_text("Mila: Krank", exact=False).first.wait_for()
-                self.assertIn("Jonas: Krank", vorschau.inner_text())
+                vorschau.get_by_text("Mila & Jonas · Krank").wait_for()
+                tag = vorschau.locator(".vorschau-tage > li").first.locator("li").all_inner_texts()
+                self.assertTrue(all(any(name in z and "Krank" in z for z in tag) for name in ("Mila", "Jonas")), tag)
                 speichern = seite.get_by_role("button", name="Speichern", exact=True)
                 self.warte_bis(seite, lambda: not speichern.is_disabled(), "Vorschau da")
                 speichern.click()
@@ -1844,19 +2145,19 @@ class OberflaecheA6(unittest.TestCase):
                 # Eine Anfrage mit beiden Kindern, nicht je Kind ein eigener Speichervorgang.
                 gesendet = [json.loads(r.post_data)["ausnahme"] for r in abrufe if r.url.endswith("/api/ausnahmen")]
                 self.assertEqual([a.get("kinder") for a in gesendet], [["mila", "jonas"]])
-                liste = seite.locator("section[aria-labelledby='ausnahmen-titel']").inner_text().replace("\n", " ")
-                self.assertIn("Mila · Krank", liste)
-                self.assertIn("Jonas · Krank", liste)
+                liste = seite.locator("section[aria-labelledby='ausnahmen-titel']").locator("li", has_text="Mi 9.12. bis Do 10.12.")
+                self.assertEqual(liste.filter(has_text="Krank").count(), 2)
                 self.assertEqual(seite.get_by_role("link", name="Dieselbe Ausnahme für", exact=False).count(), 0)
 
     def test_ausnahme_ohne_angekreuztes_kind_wird_nicht_vorgeschaut(self):
         seite = self.persoenliche_handyseite(breite=320, hoehe=640)
         seite.evaluate("location.hash = '#/organisieren/ausnahmen'")
+        ausnahme_formular(seite)
         seite.locator("#a-art").wait_for()
         ausnahme_kinder_waehlen(seite)
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         seite.get_by_text("Bitte mindestens ein Kind wählen.").wait_for()
-        self.assertTrue(seite.get_by_role("button", name="Speichern", exact=True).is_disabled())
+        self.assertEqual(seite.get_by_role("button", name="Speichern", exact=True).count(), 0)
         # Zurücksetzen wählt wieder das erste Kind vor.
         seite.get_by_role("button", name="Zurücksetzen").click()
         self.warte_bis(seite, lambda: ausnahme_kinder(seite) == "mila", "erstes Kind vorgewählt")
@@ -1865,11 +2166,12 @@ class OberflaecheA6(unittest.TestCase):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        ausnahme_formular(seite)
         seite.locator("#a-art").select_option("frueher_abholen")
         ausnahme_kinder_waehlen(seite, "jonas")
         ausnahme_tage_waehlen(seite, "2026-12-03")
         seite.locator("#a-uhrzeit").fill("12:00")
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         vorschau = seite.locator(".vorschau-box")
         vorschau.get_by_text("Neu zu klären", exact=False).first.wait_for()
         speichern = seite.get_by_role("button", name="Speichern", exact=True)
@@ -1896,20 +2198,21 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("group", name="Nächste Schritte").get_by_role("link", name="Dieselbe Ausnahme für Jonas").click()
         seite.get_by_text("Wie die eben gespeicherte Ausnahme", exact=False).wait_for()
         im_zeitraum = seite.locator(".ausnahmen-im-zeitraum")
-        im_zeitraum.get_by_role("heading", name="Ausnahmen vom 9.12. bis 10.12.").wait_for()
-        self.assertIn("10.12. · Jonas · Krank", im_zeitraum.inner_text().replace("\n", " "))
+        im_zeitraum.get_by_role("heading", name="Schon eingetragen: Mi 9.12. bis Do 10.12.").wait_for()
+        self.assertIn("Jonas · Krank · Do 10.12.", im_zeitraum.inner_text().replace("\n", " "))
         self.assertEqual((seite.locator("#a-art").input_value(), ausnahme_kinder(seite)), ("krank", "jonas"))
         self.assertEqual((seite.locator("#a-datum").input_value(), seite.locator("#a-bis").input_value()), ("2026-12-09", "2026-12-10"))
         self.assertIn("Wie die eben gespeicherte Ausnahme", seite.locator("form[aria-labelledby='ausnahme-titel'] .ok-text").inner_text())
-        self.assertTrue(seite.get_by_role("button", name="Speichern", exact=True).is_disabled())  # erst die Vorschau
+        self.assertEqual(seite.get_by_role("button", name="Speichern", exact=True).count(), 0)  # erst die Vorschau
 
     def test_spaeter_bringen_schlaegt_kein_abbestellen_vor_und_uebernimmt_die_uhrzeit(self):
         seite = self.persoenliche_handyseite(breite=1200, hoehe=900)
         seite.evaluate("location.hash = '#/organisieren/ausnahmen'")
+        ausnahme_formular(seite)
         seite.locator("#a-art").select_option("spaeter_bringen")
         ausnahme_tage_waehlen(seite, "2026-12-09")
         seite.locator("#a-uhrzeit").fill("9:15")
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         speichern = seite.get_by_role("button", name="Speichern", exact=True)
         self.warte_bis(seite, lambda: not speichern.is_disabled(), "Vorschau da")
         speichern.click()
@@ -1929,8 +2232,12 @@ class OberflaecheA6(unittest.TestCase):
                 liste = seite.locator("section[aria-labelledby='ausnahmen-titel'] ul.ausnahmen > li")
                 liste.first.wait_for()
                 seite.evaluate("() => { zustand.buchen = true; }")  # den Vorschlag gibt es nur, wenn homebase bestellen darf
-                seite.once("dialog", lambda d: d.accept())
-                liste.filter(has_text="Mila · Krank").get_by_role("button", name="Löschen", exact=False).focus()
+                liste.filter(has_text="Krank").get_by_role("button", name="Löschen", exact=False).focus()
+                seite.keyboard.press("Enter")
+                fenster = seite.get_by_role("dialog", name="Ausnahme löschen?")
+                fenster.wait_for()
+                self.assertEqual(seite.evaluate("document.activeElement.textContent"), "Behalten")  # Enter löscht nicht aus Versehen
+                fenster.get_by_role("button", name="Löschen", exact=True).focus()
                 seite.keyboard.press("Enter")
                 seite.get_by_text("Ausnahme gelöscht.").wait_for()
                 self.assertEqual(seite.evaluate("document.activeElement.textContent"), "Ausnahme gelöscht.")
@@ -1944,12 +2251,12 @@ class OberflaecheA6(unittest.TestCase):
         seite = self.persoenliche_handyseite()
         seite.evaluate("location.hash = '#/organisieren/ausnahmen?art=krank&kind=mila&datum=2026-12-08'")
         seite.locator("#a-art").wait_for()
-        zeitraum = seite.get_by_role("group", name="Zeitraum", exact=True)
+        zeitraum = seite.get_by_role("group", name="Wann?", exact=True)
         # Auswahl und Monat folgen der Vorgabe (Codex-Review PR #7): 8.12. im Dezember, nicht „heute“ im November.
         self.assertEqual(zeitraum.locator("h3").inner_text(), "Dezember 2026")
         self.assertEqual(zeitraum.locator("[data-ausgewaehlt]").get_attribute("data-datum"), "2026-12-08")
-        self.assertIn("8. Dez.", zeitraum.get_by_role("status").inner_text())
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        self.assertIn("Di 8.12.", zeitraum.get_by_role("status").inner_text())
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         speichern = seite.get_by_role("button", name="Speichern", exact=True)
         self.warte_bis(seite, lambda: not speichern.is_disabled(), "Vorschau da")
         speichern.click()
@@ -1960,7 +2267,8 @@ class OberflaecheA6(unittest.TestCase):
     def test_ausnahme_am_handy_zuruecksetzen_beginnt_neu(self):
         seite = self.persoenliche_handyseite()
         seite.evaluate("location.hash = '#/organisieren/ausnahmen/neu'")
-        zeitraum = seite.get_by_role("group", name="Zeitraum", exact=True)
+        ausnahme_formular(seite)
+        zeitraum = seite.get_by_role("group", name="Wann?", exact=True)
         zeitraum.get_by_role("button", name="Nächster Monat").click()
         zeitraum.locator("[data-datum='2026-12-08']").click()
         self.assertIn("Ende antippen", zeitraum.get_by_role("status").inner_text())
@@ -1976,6 +2284,7 @@ class OberflaecheA6(unittest.TestCase):
     def test_ausnahme_entwurf_ueberlebt_breitenwechsel(self):
         seite = self.persoenliche_handyseite()
         seite.evaluate("location.hash = '#/organisieren/ausnahmen/neu'")
+        ausnahme_formular(seite)
         seite.locator("#a-notiz").fill("Notiz (erfunden)")
         # Codex-Review PR #7: Drehen ins Querformat verwirft keine Eingaben.
         self.breite_setzen(seite, 800, 400)
@@ -1989,16 +2298,17 @@ class OberflaecheA6(unittest.TestCase):
             with self.subTest(start_schmal=start_schmal):
                 seite = self.persoenliche_handyseite(breite=320 if start_schmal else 1000, hoehe=640 if start_schmal else 800)
                 seite.evaluate("location.hash = '#/organisieren/ausnahmen'")
+                ausnahme_formular(seite)
                 seite.locator("#a-art").wait_for()
                 ausnahme_tage_waehlen(seite, "2026-11-30" if start_schmal else "2026-12-08")
                 seite.locator("#a-notiz").fill("Notiz (erfunden)")
-                seite.get_by_role("button", name="Vorschau anzeigen").click()
+                seite.get_by_role("button", name="Weiter zur Vorschau").click()
                 speichern = seite.get_by_role("button", name="Speichern", exact=True)
                 self.warte_bis(seite, lambda: not speichern.is_disabled(), "Vorschau da")
                 self.breite_setzen(seite, *((1000, 800) if start_schmal else (320, 640)))
                 speichern.click()
                 seite.get_by_text("Gespeichert.", exact=False).wait_for()
-                self.assertTrue(seite.locator("section[aria-labelledby='ausnahmen-titel'] ul.ausnahmen").is_visible())
+                self.assertTrue(seite.locator("section[aria-labelledby='ausnahmen-titel'] ul.ausnahmen").first.is_visible())
 
     def pruefe_persoenliche_handyansicht(self, seite, ist_mama):
         self.assertEqual(seite.locator("#morgen-titel").count(), 0)
@@ -2042,7 +2352,6 @@ class OberflaecheA6(unittest.TestCase):
         datumswahl.tap()
         monat = seite.get_by_role("region", name="November 2026")
         monat.wait_for()
-        self.assertFalse(seite.get_by_role("navigation", name="Datumsleiste").is_visible())
         monat.locator("[data-datum='2026-11-30'][data-aenderung]").wait_for()
         self.assertGreaterEqual(monat.locator("[data-datum='2026-11-30']").bounding_box()["width"], HANDY_TIPP)
         self.pruefe_ohne_ueberlauf(seite, "Monatsraster")
@@ -2056,35 +2365,29 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(unbekannt.evaluate("e => getComputedStyle(e, '::before').content"), '"?"')
         dezember.get_by_text("? Änderungsstand unbekannt", exact=True).wait_for()
         dezember.locator("[data-datum='2026-12-01']").tap()
-        dezember.wait_for(state="hidden")
-        self.warte_bis(seite, lambda: "1. Dez." in datumswahl.inner_text(), "gewählter Tag im Kopf")
+        self.warte_bis(seite, lambda: "1. Dez." in datumswahl.inner_text(), "gewählter Tag in der Zeile")
+        self.assertTrue(dezember.is_visible())  # bleibt offen
+        datumswahl.tap()
         ganztags = ablauf.get_by_role("list", name="Ganztägig")
         self.assertEqual(ganztags.locator(".t-ende").count(), 0)
 
-        seite.get_by_role("radio", name="Tag").focus()
-        seite.keyboard.press("ArrowRight")
+        ansicht = seite.locator(".handy-ansicht")
+        ansicht.focus()
+        seite.keyboard.press("Enter")
         woche = seite.get_by_role("list", name="Tage der Woche")
         woche.wait_for()
         self.assertEqual(woche.get_by_role("link").count(), 7)
-        self.assertTrue(seite.get_by_role("radio", name="Woche").evaluate("e => e === document.activeElement"))
+        self.assertTrue(ansicht.evaluate("e => e === document.activeElement"))
         datumswahl.tap()
         dezember.locator("[data-datum='2026-12-08']").tap()
-        self.assertTrue(seite.get_by_role("radio", name="Woche").is_checked())
-        self.warte_bis(seite, lambda: "7.12." in datumswahl.inner_text(), "gewählte Woche im Kopf")
+        self.warte_bis(seite, lambda: "07.12." in datumswahl.inner_text(), "gewählte Woche in der Zeile")
+        self.assertEqual(ansicht.inner_text().strip(), "Woche")
+        datumswahl.tap()
         woche.get_by_role("link").nth(1).tap()
         self.warte_bis(seite, lambda: "8. Dez." in datumswahl.inner_text(), "gewählter Tag im Kopf")
 
-        # Wischen verschiebt die Leiste. Erst ein Tipp auf einen Tag ändert die Ansicht.
-        streifen = seite.locator(".handy-streifentage")
-        self.wischen(seite, streifen, -84)
-        streifen.locator("[data-datum='2026-12-11']").wait_for()
-        self.assertIn("8. Dez.", datumswahl.inner_text())
-        seite.get_by_role("button", name="Frühere Tage").click()
-        streifen.locator("[data-datum='2026-12-08']").wait_for()
-
         # Woche am Handy (nach den Berührungen oben mit Klick weiter).
-        seite.get_by_role("radio", name="Tag").focus()
-        seite.keyboard.press("ArrowRight")
+        ansicht.click()
         seite.get_by_role("list", name="Tage der Woche").wait_for()
         # Jede Tageszeile zeigt die Essenskürzel; der unklare Stand steht einmal über der Liste, nicht in jeder Zeile.
         self.assertEqual(seite.get_by_role("list", name="Tage der Woche").locator(".kuerzel-mini .marke").count(), 14)
@@ -2092,43 +2395,37 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.get_by_text("Stand teilweise unklar").count(), 0)
         self.assertEqual(seite.get_by_role("navigation", name="Wochen wechseln").count(), 0)
         self.pruefe_ohne_ueberlauf(seite, "Handy-Woche")
-        # Pfeile neben dem Datum nur, wenn der Wochentitel daneben ganz passt, dann mit voller Berührungsfläche.
-        # 320 px: optisch nur Wischen; die Pfeile bleiben für Tastatur und Screenreader im Dokument (1 px, ohne Fokus unsichtbar).
-        self.assertLessEqual(seite.get_by_role("link", name="Nächste Woche").bounding_box()["width"], 1)
-        self.pruefe_wochenkopf(seite, "320 px")
-        for breite, pfeile in ((360, None), (500, True)):
+        self.pruefe_wochenzeile(seite, "320 px")
+        for breite in (360, 500):
             seite.set_viewport_size({"width": breite, "height": 640})
-            self.pruefe_wochenkopf(seite, f"{breite} px", pfeile)
+            self.pruefe_wochenzeile(seite, f"{breite} px")
         seite.set_viewport_size({"width": 320, "height": 640})
         # Wischen über die Liste wechselt die Woche.
         self.wischen(seite, seite.get_by_role("list", name="Tage der Woche").locator("li").nth(3), -84)
         self.warte_bis(seite, lambda: "14.12." in datumswahl.inner_text(), "nächste Woche nach Wischen")
-        seite.set_viewport_size({"width": 360, "height": 640})  # längerer Titel „14.12. – 20.12.“
-        self.pruefe_wochenkopf(seite, "360 px, langer Titel")
-        seite.set_viewport_size({"width": 320, "height": 640})
         self.wischen(seite, seite.get_by_role("list", name="Tage der Woche").locator("li").nth(3), 84)
         self.warte_bis(seite, lambda: "7.12." in datumswahl.inner_text(), "vorige Woche nach Wischen")
-        seite.get_by_role("radio", name="Woche").focus()
-        seite.keyboard.press("ArrowLeft")
-        seite.locator(".handy-streifentage [data-datum='2026-12-08']").wait_for()
+        ansicht.click()
+        self.warte_bis(seite, lambda: "8. Dez." in datumswahl.inner_text(), "zurück zum Tag, von dem aus gewechselt wurde")
 
-        leiste = seite.get_by_role("navigation", name="Datumsleiste")
-        mitteilung = leiste.get_by_role("status")
+        datumswahl.click()
+        kalender = seite.locator("#handy-monat")
+        mitteilung = kalender.get_by_role("status")
         muster = "**/api/persoenliche-aenderungen?*"
-        with self.subTest(anzeige="Abruffehler in der Datumsleiste"):
+        with self.subTest(anzeige="Abruffehler im Monatskalender"):
             seite.route(muster, lambda route: route.abort())
             try:
-                seite.get_by_role("button", name="Spätere Tage").click()
-                leiste.get_by_text("Änderungen konnten nicht geladen werden.", exact=True).wait_for(state="attached")
+                kalender.get_by_role("button", name="Nächster Monat").click()
+                kalender.get_by_text("Änderungen konnten nicht geladen werden.", exact=True).wait_for(state="attached")
                 self.assertGreaterEqual(mitteilung.bounding_box()["height"], 14)
             finally:
                 seite.unroute(muster)
-            seite.get_by_role("button", name="Frühere Tage").click()
-            leiste.get_by_text("? Änderungsstand unbekannt", exact=True).wait_for()
-            leiste.locator("[data-datum='2026-12-08'][data-stand-unklar]").wait_for()
-        with self.subTest(anzeige="Offline in der Datumsleiste"):
+            kalender.get_by_role("button", name="Voriger Monat").click()
+            kalender.get_by_text("? Änderungsstand unbekannt", exact=True).wait_for()
+            kalender.locator("[data-datum='2026-12-14'][data-stand-unklar]").wait_for()
+        with self.subTest(anzeige="Offline im Monatskalender"):
             seite.context.set_offline(True)
-            leiste.get_by_text("Änderungen offline unbekannt.", exact=True).wait_for(state="attached")
+            kalender.get_by_text("Änderungen offline unbekannt.", exact=True).wait_for(state="attached")
             self.assertGreaterEqual(mitteilung.bounding_box()["height"], 14)
 
     def test_am_handy_durch_den_tagesablauf_wischen(self):
@@ -2146,17 +2443,17 @@ class OberflaecheA6(unittest.TestCase):
                               ("#/woche/2026-12-09", "#/woche/2026-11-30")):
             with self.subTest(pfad=vorher):
                 ansicht_oeffnen(seite, vorher)
-                knopf = seite.locator(".handy-datumkopf").get_by_role("button", name="Heute", exact=True)
+                knopf = seite.locator(".handy-datumskarte").get_by_role("button", name="Heute", exact=True)
                 self.assertGreaterEqual(beruehrhoehe(seite, knopf), HANDY_TIPP)
                 knopf.tap()
                 seite.locator(f"main[data-route='{heute}']").wait_for()
                 self.assertEqual(knopf.count(), 0)  # am Ziel gibt es nichts mehr zu springen
-                seite.wait_for_function("() => document.activeElement?.matches('.handy-datumwahl')")  # der Fokus bleibt im Kopf
+                seite.wait_for_function("() => document.activeElement?.matches('.handy-datumwahl')")  # der Fokus bleibt in der Karte
 
     def test_kopfzeile_und_fussleiste_am_handy_sind_ueberall_gleich(self):
         # Entscheidung des Nutzers vom 24.12.2026: vier Bereiche unten, überall dieselbe flache Kopfzeile ohne Reiter darüber.
-        bereiche = (("#/heute", "Übersicht", "Mo., 30. Nov.", 0), ("#/tag/2026-12-02", "Übersicht", "Mi., 2. Dez.", 0),
-                    ("#/woche/2026-11-30", "Übersicht", "30.11. – 6.12.", 0), ("#/organisieren/essen", "Essen", "Essen", 0),
+        bereiche = (("#/heute", "Übersicht", "Übersicht · Mein Tag", 0), ("#/tag/2026-12-02", "Übersicht", "Übersicht · Mein Tag", 0),
+                    ("#/woche/2026-11-30", "Übersicht", "Übersicht · Woche", 0), ("#/organisieren/essen", "Essen", "Essen", 0),
                     ("#/organisieren/ausnahmen", "Ausnahmen", "Ausnahmen", 0),
                     ("#/profil", "Profil", "Profil", 1), ("#/profil/familie", "Profil", "Profil · Familie", 1),
                     ("#/profil/quellen", "Profil", "Profil · Quellen", 1), ("#/profil/einstellungen", "Profil", "Profil · Einstellungen", 1),
@@ -2173,7 +2470,7 @@ class OberflaecheA6(unittest.TestCase):
                     seite.evaluate("scrollTo(0, 0)")
                     lage = kopf.bounding_box()
                     self.assertEqual((round(lage["y"]), round(lage["height"])), (0, 40))
-                    self.assertEqual(" ".join(kopf.locator(".handy-datumwahl, h1:not(.visually-hidden)").first.text_content().split()), titel)
+                    self.assertEqual(" ".join(kopf.locator("h1:not(.visually-hidden)").first.text_content().split()), titel)
                     self.assertEqual(leiste.locator("[aria-current=page]").all_inner_texts(), [eintrag])
                     self.assertEqual(seite.locator("main .unter-reiter").count(), reiter)
                     if reiter:
@@ -2218,8 +2515,9 @@ class OberflaecheA6(unittest.TestCase):
     def test_datenabrufe_zeigen_beispielmodus_am_handy(self):
         seite = self.persoenliche_handyseite()
         knopf = seite.locator("#stand-knopf")
-        # Nur das Symbol ist sichtbar; Abrufen und der Stand stehen im zugänglichen Namen.
-        self.assertEqual(knopf.inner_text().strip(), "")
+        # Kurz sichtbar ist der Stand, dahinter stehen die Einzelheiten. Ohne echte Daten gibt es nichts abzurufen.
+        self.assertRegex(knopf.inner_text().strip(), r"^(Stand|Veraltet)")
+        self.assertFalse(seite.locator("#stand-neu").is_visible())
         self.assertTrue(knopf.get_attribute("aria-label").startswith("Abrufen und Datenstand: "))
         knopf.tap()
         self.assertTrue(seite.get_by_text("Abrufe sind erst mit echten Daten verfügbar.").is_visible())
@@ -2275,18 +2573,12 @@ class OberflaecheA6(unittest.TestCase):
         self.assertLess(kalender.bounding_box()["y"], mensa.bounding_box()["y"])
         self.assertEqual(seite.locator(".abruf-block").count(), 2)
 
-    def pruefe_wochenkopf(self, seite, name, pfeile=None):
-        """Der Wochentitel ist nie abgeschnitten oder überlagert; sichtbare Pfeile sind groß genug."""
-        self.warte_bis(seite, lambda: seite.evaluate(
-            "() => { const b = document.querySelector('.handy-datumwahl'); return b.scrollWidth <= b.clientWidth + 1; }"),
-            f"Wochentitel passt ({name})")
-        if pfeile:  # die Prüfung im Browser läuft nach der Größenänderung (ResizeObserver)
-            self.warte_bis(seite, lambda: not seite.locator(".handy-kopf.ohne-wochenpfeile").count(), f"Pfeile sichtbar ({name})")
-        sichtbar = not seite.locator(".handy-kopf.ohne-wochenpfeile").count()
-        if sichtbar:
-            for pfeil in ("Vorige Woche", "Nächste Woche"):
-                box = seite.get_by_role("link", name=pfeil).bounding_box()
-                self.assertGreaterEqual(min(box["width"], box["height"]), HANDY_TIPP, f"{name}: {pfeil}")
+    def pruefe_wochenzeile(self, seite, name):
+        """Der Wochentitel ist nie abgeschnitten, die Pfeile sind groß genug und der Kopf bleibt flach."""
+        self.assertTrue(seite.locator(".handy-datumwahl").evaluate("b => b.scrollWidth <= b.clientWidth + 1"), name)
+        for pfeil in ("Vorige Woche", "Nächste Woche"):
+            box = seite.get_by_role("link", name=pfeil).bounding_box()
+            self.assertGreaterEqual(min(box["width"], box["height"]), HANDY_TIPP, f"{name}: {pfeil}")
         self.pruefe_ohne_ueberlauf(seite, f"Handy-Woche {name}")
         self.assertLessEqual(seite.locator(".handy-kopf").bounding_box()["height"], 56, name)
 
@@ -2478,14 +2770,14 @@ class OberflaecheA6(unittest.TestCase):
             seite.get_by_role("heading", name="Darstellung").wait_for()
             self.assertEqual(seite.get_by_role("heading", name="Einstellungen").count(), 0)
 
-    def test_unsicherer_stand_nur_als_symbol_ohne_entwarnung(self):
+    def test_unsicherer_stand_kurz_im_kopf_ohne_entwarnung(self):
         seite = self.seite(FAMILIE, *GROESSEN["pc"], "light")
         tagesablauf = seite.locator("section[aria-labelledby=ablauf-titel]")
         knopf = seite.get_by_role("button", name="Datenstand", exact=False)
         self.assertNotIn("veraltet", tagesablauf.inner_text())
         self.assertNotIn("Alles geregelt", tagesablauf.inner_text())
         self.assertIn("Stand unklar", knopf.get_attribute("aria-label"))
-        self.assertEqual(knopf.inner_text().strip(), "")  # sichtbar nur das Warnsymbol, Text erst im Fenster
+        self.assertEqual(knopf.inner_text().strip(), "Stand unklar")  # Warnsymbol und kurzer Text; Einzelheiten im Fenster
         knopf.hover()
         info = seite.locator("#stand-info")
         self.assertTrue(info.is_visible())
@@ -2511,7 +2803,7 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.evaluate("location.hash"), "#/tag/2026-12-03")
         seite.get_by_role("link", name="Woche", exact=True).click()
         seite.get_by_label("Woche wählen", exact=False).fill("2026-12-10")
-        seite.locator(".datum-anzeige", has_text="7.12. – 13.12.").wait_for()
+        seite.locator(".datum-anzeige", has_text="07.12. bis 13.12.").wait_for()
         self.assertEqual(seite.evaluate("location.hash"), "#/woche/2026-12-10")
 
     def test_gemeinsames_datum_bleibt_zwischen_uebersicht_essen_und_ausnahmen(self):
@@ -2543,17 +2835,19 @@ class OberflaecheA6(unittest.TestCase):
     def test_ausnahmen_adresse_mit_datum_und_neu(self):
         seite = self.persoenliche_handyseite()
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen/2026-12-03/neu")
+        ausnahme_formular(seite)
         seite.locator("#a-datum").wait_for(state="attached")
         self.assertEqual(seite.locator("#a-datum").input_value(), "2026-12-03")
 
     def test_ausnahmen_am_handy_behalten_das_datum_in_der_adresse_auch_nach_neuladen(self):
         seite = self.persoenliche_handyseite()
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen/2026-12-03")
+        ausnahme_formular(seite)
         seite.locator("#a-art").wait_for()
         self.assertEqual(seite.get_by_role("link", name="Ausnahmen", exact=True).first.get_attribute("href"),
                          "#/organisieren/ausnahmen/2026-12-03")
         seite.reload()  # das gemeinsame Datum kommt dann nur noch aus der Adresse
-        seite.locator("#a-art").wait_for()
+        ausnahme_formular(seite)
         self.assertEqual(seite.locator("#a-datum").input_value(), "2026-12-03")
         self.assertEqual(seite.locator("header a[data-nav=organisieren], #handy-nav a[data-nav=essen]").first.get_attribute("href"),
                          "#/organisieren/essen/2026-12-03")
@@ -2570,11 +2864,11 @@ class OberflaecheA6(unittest.TestCase):
         ansicht_oeffnen(seite, "#/woche/2026-12-03")
         anzeige = seite.locator(".datum-anzeige")
         anzeige.wait_for()
-        self.assertEqual(anzeige.inner_text(), "30.11. – 6.12.")
-        self.assertNotIn("bis", seite.locator(".kopfzeile .view-head").inner_text())
+        self.assertEqual(anzeige.inner_text().split("\n"), ["KW 49", "30.11. bis 06.12."])
+        self.assertEqual(seite.locator(".uebersicht-kopf h1").inner_text(), "Woche")
         # Das Feld bleibt bedienbar: Auswahl eines anderen Tages wechselt die Woche.
         seite.get_by_label("Woche wählen", exact=False).fill("2026-12-10")
-        seite.locator(".datum-anzeige", has_text="7.12. – 13.12.").wait_for()
+        seite.locator(".datum-anzeige", has_text="07.12. bis 13.12.").wait_for()
 
     def test_wochenzeitraum_im_datumsfeld_ist_vollstaendig_lesbar_beschrieben_und_tippbar(self):
         # Codex-Review PR #39: nichts abgeschnitten (375 und 320 px), Zeitraum als Beschreibung des Felds, Tippen sichtbar.
@@ -2584,14 +2878,14 @@ class OberflaecheA6(unittest.TestCase):
                 ansicht_oeffnen(seite, "#/woche/2026-11-25")
                 anzeige = seite.locator(".datum-anzeige")
                 anzeige.wait_for()
-                self.assertEqual(anzeige.inner_text(), "23.11. – 29.11.")
+                self.assertEqual(anzeige.inner_text(), "KW 48\n23.11. bis 29.11.")
                 masse = anzeige.evaluate("e => [e.scrollWidth, e.clientWidth, e.parentElement.getBoundingClientRect().width, e.getBoundingClientRect().width]")
                 self.assertLessEqual(masse[0], masse[1], "Zeitraum abgeschnitten")
                 self.assertLessEqual(masse[3], masse[2] + 0.5, "Zeitraum breiter als das Feld")
                 self.pruefe_ohne_ueberlauf(seite, f"Woche {breite} px")
         feld = seite.get_by_label("Woche wählen", exact=False)
         beschreibung = feld.evaluate("e => document.getElementById(e.getAttribute('aria-describedby'))?.textContent")
-        self.assertEqual(beschreibung, "23.11. – 29.11.")
+        self.assertEqual(beschreibung, "KW 48 23.11. bis 29.11.")
         # Tippen zeigt das echte Feld statt des Zeitraums, ohne Kalenderfenster.
         feld.evaluate("e => { e.showPicker = undefined; }")
         feld.focus()
@@ -2707,21 +3001,21 @@ class OberflaecheA6(unittest.TestCase):
         seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
         seite.get_by_role("link", name="Organisieren").click()
         seite.get_by_role("link", name="Ausnahmen", exact=True).click()
-        seite.get_by_role("heading", name="Ausnahme eintragen").wait_for()
+        ausnahme_formular(seite)
         self.pruefe_ohne_ueberlauf(seite, "Planen Handy")
-        seite.get_by_label("Art").select_option("krank")
+        seite.get_by_label("Was ist los?").select_option("krank")
         ausnahme_kinder_waehlen(seite, "jonas")
         ausnahme_tage_waehlen(seite, "2026-12-03")
         speichern = seite.get_by_role("button", name="Speichern", exact=True)
-        self.assertTrue(speichern.is_disabled(), "Speichern erst nach der Vorschau")
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        self.assertEqual(speichern.count(), 0, "Speichern erst nach der Vorschau")
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         vorschau = seite.locator(".vorschau-box")
         vorschau.get_by_text("Jonas: Krank · bleibt zu Hause").wait_for()
         self.assertIn("Erledigt: Jonas · 14:30 · Abholung offen", vorschau.inner_text())
         self.foto(seite, "planen-vorschau-handy.png")
         speichern.click()
         seite.get_by_text("Gespeichert.", exact=False).first.wait_for()
-        self.assertIn("3.12. · Jonas · Krank / bleibt zu Hause", seite.locator("section[aria-labelledby='ausnahmen-titel'] ul.ausnahmen").inner_text())
+        self.assertEqual(seite.locator("ul.ausnahmen > li", has_text="Do 3.12.").filter(has_text="Krank").count(), 1)
         ansicht_oeffnen(seite, "#/woche/2026-11-30")
         donnerstag = seite.locator(".woche > li").nth(3)
         donnerstag.get_by_text("Krank · bleibt zu Hause").wait_for()
@@ -3025,12 +3319,13 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.locator("input[type=time]").count(), 0)
         # Ausnahmen: später bringen mit Uhrzeit, ohne Browser-Zeitfeld; „815“ wird beim Vorschauen als 08:15 gesendet.
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
-        seite.get_by_label("Art", exact=True).select_option("spaeter_bringen")
+        ausnahme_formular(seite)
+        seite.get_by_label("Was ist los?").select_option("spaeter_bringen")
         feld = seite.get_by_label("Betreuung ab")
         self.assertEqual(feld.get_attribute("class"), "zeitfeld")
         feld.fill("815")
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
-        seite.locator(".vorschau-box").get_by_text("Vorschau:", exact=False).wait_for()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
+        seite.locator("#ausnahme-vorschau-titel").wait_for()
         self.assertEqual(feld.input_value(), "08:15")
         self.assertEqual(seite.locator(".zeit-fehler").count(), 0)
         self.assertEqual(seite.locator("input[type=time]").count(), 0)
@@ -3052,11 +3347,11 @@ class OberflaecheA6(unittest.TestCase):
         self.assertIn("Kinderarzt (Vorsorge, erfunden)", hinweis.inner_text())
         hinweis.get_by_role("link", name="Ausnahme eintragen").click()
         seite.get_by_text("Aus dem Hinweis vorausgefüllt", exact=False).wait_for()
-        self.assertEqual(seite.get_by_label("Art").input_value(), "frueher_abholen")
+        self.assertEqual(seite.get_by_label("Was ist los?").input_value(), "frueher_abholen")
         self.assertEqual(ausnahme_kinder(seite), "jonas")
         self.assertEqual(seite.locator("#a-datum").input_value(), "2026-12-01")
         self.assertEqual(seite.locator("#a-uhrzeit").input_value(), "10:00")
-        optionen = seite.get_by_label("Art").locator("option").all_inner_texts()
+        optionen = seite.get_by_label("Was ist los?").locator("option").all_inner_texts()
         self.assertNotIn("Länger arbeiten", optionen)
         self.pruefe_ohne_ueberlauf(seite, "Planen vorausgefüllt")
 
@@ -3066,17 +3361,14 @@ class OberflaecheA6(unittest.TestCase):
         ansicht_oeffnen(seite, "#/tag/2026-12-03")
         hinweis = seite.locator(".hinweis", has_text="Abholung offen")
         hinweis.get_by_role("link", name="Wer übernimmt?").click()
-        seite.get_by_text("Bitte wählen, wer abholt", exact=False).wait_for()
-        self.assertEqual(seite.get_by_label("Art").input_value(), "zustaendigkeit")
-        self.assertEqual(ausnahme_kinder(seite), "jonas")
-        self.assertEqual(seite.evaluate("document.activeElement.id"), "a-holt")
-        seite.locator("#a-holt").select_option("papa")
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
-        vorschau = seite.locator(".vorschau-box")
-        vorschau.get_by_text("Erledigt: Jonas · 14:30 · Abholung offen").wait_for()
-        self.assertIn("Kalender Papa: „Jonas abholen 14:30“", vorschau.inner_text())
-        seite.get_by_role("button", name="Speichern", exact=True).click()
-        seite.get_by_text("Gespeichert.", exact=False).first.wait_for()
+        dialog = seite.locator("#wer-dialog")
+        dialog.get_by_role("heading", name="Wer holt Jonas ab?").wait_for()
+        dialog.get_by_text("Papa", exact=True).click()
+        dialog.get_by_role("button", name="Weiter zur Vorschau").click()
+        dialog.get_by_text("Erledigt: Jonas · 14:30 · Abholung offen").wait_for()
+        self.assertIn("Kalender Papa: „Jonas abholen 14:30“", dialog.inner_text())
+        dialog.get_by_role("button", name="Speichern", exact=True).click()
+        dialog.wait_for(state="hidden")
         ansicht_oeffnen(seite, "#/tag/2026-12-03")
         seite.get_by_role("heading", name="Donnerstag").wait_for()
         self.assertNotIn("Abholung offen", seite.locator("main").inner_text())
@@ -3104,7 +3396,7 @@ class OberflaecheA6(unittest.TestCase):
         dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Donnerstag, 3. Dezember")
         dialog.wait_for()
         self.assertIn("Wer übernimmt?", dialog.inner_text())
-        self.assertEqual(dialog.get_by_role("link", name="Krank").count(), 2)
+        self.assertEqual(dialog.get_by_role("link", name="Krank").count(), 1)  # das Kind wählt man im Formular
         self.pruefe_ohne_ueberlauf(seite, "Tag bearbeiten Handy")
         self.foto(seite, "tag-bearbeiten-handy.png")
         dialog.get_by_role("button", name="Aktionen für Zahnarzt Praxis Beispiel").click()
@@ -3135,14 +3427,14 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("heading", name="Heute").wait_for()
         self.assertEqual(seite.get_by_role("link", name="Übersicht").get_attribute("aria-current"), "page")
 
-    def test_datumsleiste_springt_nicht_und_heute_bleibt_sichtbar(self):
+    def test_datumszeile_springt_nicht_und_heute_erscheint_nur_bei_bedarf(self):
         seite = self.seite(FAMILIE, *GROESSEN["pc"], "light")
         heute = seite.get_by_role("link", name="Heute", exact=True)
-        self.assertEqual(heute.get_attribute("aria-current"), "date")
+        self.assertEqual(heute.count(), 0)  # nur zu sehen, wenn ein anderer Tag gezeigt wird
         vorher = seite.get_by_role("link", name="Vorheriger Tag").bounding_box()
         seite.get_by_role("link", name="Nächster Tag").click()
         seite.get_by_role("heading", name="Dienstag", exact=True).wait_for()
-        self.assertIsNone(heute.get_attribute("aria-current"))
+        heute.wait_for()
         self.assertEqual(seite.get_by_role("link", name="Vorheriger Tag").bounding_box(), vorher)
         self.assertEqual(seite.get_by_role("link", name="Tag", exact=True).get_attribute("aria-current"), "page")
         self.assertEqual(seite.get_by_role("link", name="Übersicht").get_attribute("aria-current"), "page")
@@ -3150,11 +3442,14 @@ class OberflaecheA6(unittest.TestCase):
         heute.click()
         seite.get_by_role("heading", name="Heute").wait_for()
         seite.get_by_role("link", name="Woche", exact=True).click()
-        diese = seite.get_by_role("link", name="Diese Woche")
-        self.assertEqual(diese.get_attribute("aria-current"), "date")
+        seite.get_by_role("heading", name="Woche").wait_for()
+        diese = seite.locator("[data-fokus='heute-link']")
+        self.assertEqual(diese.count(), 0)
         seite.get_by_role("link", name="Nächste Woche").click()
-        seite.locator(".datum-anzeige", has_text="7.12. – 13.12.").wait_for()
-        self.assertIsNone(diese.get_attribute("aria-current"))
+        seite.locator(".datum-anzeige", has_text="07.12. bis 13.12.").wait_for()
+        diese.click()
+        seite.locator(".datum-anzeige", has_text="30.11. bis 06.12.").wait_for()
+        self.assertEqual(diese.count(), 0)
 
     def test_hinweis_bei_neuer_version(self):
         seite = self.seite(FAMILIE, *GROESSEN["handy"], "light")
@@ -3200,7 +3495,7 @@ class OberflaecheA6(unittest.TestCase):
                 woche = (lage("Vorwoche"), lage("Nächste Woche"))
                 self.assertEqual(woche, heute)
                 seite.get_by_role("link", name="Nächste Woche", exact=True).click()
-                seite.locator(".datum-anzeige", has_text="7.12. – 13.12.").wait_for()
+                seite.locator(".datum-anzeige", has_text="07.12. bis 13.12.").wait_for()
                 self.assertEqual((lage("Vorwoche"), lage("Nächste Woche")), woche)
 
     def test_tag_bearbeiten_bestellen_mit_vorschau(self):
@@ -3232,17 +3527,19 @@ class OberflaecheA6(unittest.TestCase):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        ausnahme_formular(seite)
         seite.get_by_role("heading", name="Ausnahme eintragen").wait_for()
         ausnahme_kinder_waehlen(seite, "jonas")
         angehalten = []
         seite.route("**/api/ausnahmen/vorschau", lambda route: angehalten.append(route))
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
         ausnahme_kinder_waehlen(seite, "mila")  # Auswahl ändert sich, während die Antwort unterwegs ist
         angehalten[0].continue_()
         seite.wait_for_load_state("networkidle")
         seite.wait_for_timeout(200)
-        self.assertTrue(seite.get_by_role("button", name="Speichern", exact=True).is_disabled())
+        self.assertEqual(seite.get_by_role("button", name="Speichern", exact=True).count(), 0)
+        self.assertTrue(seite.get_by_role("button", name="Weiter zur Vorschau").is_enabled())  # die neue Auswahl braucht ihre eigene Vorschau
 
     def test_kita_umschalten_behaelt_tastaturfokus(self):
         self.planen_einrichten()
@@ -3316,6 +3613,15 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.locator("#tag-dialog, #termin-dialog").count(), 0)
         self.assertNotIn("Zahnarzt", seite.content())
 
+    def test_abmelden_entfernt_auch_wer_uebernimmt(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        seite.get_by_role("link", name="Wer übernimmt?").first.click()
+        seite.locator("#wer-dialog[open]").wait_for()
+        seite.evaluate("zeigeAnmeldung()")
+        self.assertEqual(seite.locator("#wer-dialog").count(), 0)
+
     def test_terminmenue_im_tagesdialog_auf_320_px(self):
         self.planen_einrichten()
         seite = self.seite(ELTERN, 320, 700, "light")
@@ -3354,6 +3660,7 @@ class OberflaecheA6(unittest.TestCase):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen/neu")
+        ausnahme_formular(seite)
         feld = seite.get_by_role("group", name="Wer?").get_by_label("Jonas")
         zeile = feld.locator("xpath=..")
         zeile.scroll_into_view_if_needed()
@@ -3370,12 +3677,12 @@ class OberflaecheA6(unittest.TestCase):
         ansicht_oeffnen(seite, "#/tag/2026-12-11")
         seite.get_by_role("button", name="Tag bearbeiten").click()
         dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 11. Dezember")
-        self.assertIn("Jonas: Nicht bestellt", dialog.inner_text())
-        zeile = dialog.locator(".schnell > li", has_text="Jonas: Nicht bestellt")
+        self.assertIn("Jonas: Nicht bestellt", dialogtext(dialog))
+        zeile = dialog.locator(".schnell > li", has_text=nicht_bestellt("Jonas"))
         zeile.get_by_role("button", name="Bestellen").click()
         zeile.get_by_role("button", name="Jetzt bestellen").click()
         dialog.get_by_text("Unklar:").wait_for()
-        text = dialog.inner_text()  # schon mit der Rückmeldung, nicht erst nach dem Nachladen
+        text = dialogtext(dialog)  # schon mit der Rückmeldung, nicht erst nach dem Nachladen
         self.assertNotIn("Jonas · Essen fehlt", text)
         self.assertNotIn("Jonas: Nicht bestellt", text)
         self.assertIn("Jonas: Stand unbekannt", text)
@@ -3388,11 +3695,11 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("button", name="Tag bearbeiten").click()
         dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 11. Dezember")
         seite.route("**/api/tag?datum=2026-12-11", lambda route: route.abort())
-        zeile = dialog.locator(".schnell > li", has_text="Jonas: Nicht bestellt")
+        zeile = dialog.locator(".schnell > li", has_text=nicht_bestellt("Jonas"))
         zeile.get_by_role("button", name="Bestellen").click()
         zeile.get_by_role("button", name="Jetzt bestellen").click()
         dialog.get_by_text("Der aktuelle Stand konnte nicht geladen werden").wait_for()
-        text = dialog.inner_text()
+        text = dialogtext(dialog)
         self.assertIn("Jonas: Stand unbekannt", text)
         self.assertNotIn("Jonas: Nicht bestellt", text)
         self.assertNotIn("Jonas · Essen fehlt", text)
@@ -3405,7 +3712,7 @@ class OberflaecheA6(unittest.TestCase):
         dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 11. Dezember")
         angehalten = []
         seite.route("**/api/tag?datum=2026-12-11", lambda route: angehalten.append(route))
-        zeile = dialog.locator(".schnell > li", has_text="Mila: Nicht bestellt")
+        zeile = dialog.locator(".schnell > li", has_text=nicht_bestellt("Mila"))
         zeile.get_by_role("button", name="Bestellen").click()
         zeile.get_by_role("button", name="Jetzt bestellen").click()
         self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
@@ -3429,12 +3736,12 @@ class OberflaecheA6(unittest.TestCase):
         return seite, seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 11. Dezember")
 
     def jonas_bestellen(self, dialog):
-        zeile = dialog.locator(".schnell > li", has_text="Jonas: Nicht bestellt")
+        zeile = dialog.locator(".schnell > li", has_text=nicht_bestellt("Jonas"))
         zeile.get_by_role("button", name="Bestellen").click()
         zeile.get_by_role("button", name="Jetzt bestellen").click()
 
     def pruefe_jonas_unbekannt(self, dialog):
-        text = dialog.inner_text()
+        text = dialogtext(dialog)
         zeile = next(z for z in text.splitlines() if z.startswith("Jonas: "))
         self.assertIn("Stand unbekannt", zeile)
         self.assertNotIn("Jonas: Nicht bestellt", text)
@@ -3481,7 +3788,7 @@ class OberflaecheA6(unittest.TestCase):
         self.jonas_bestellen(dialog)
         dialog.get_by_text("Keine lesbare Rückmeldung").wait_for()
         # Der neu gelesene Tag zeigt wieder "Nicht bestellt": ein neuer Auftrag auf Grundlage dieses Stands.
-        dialog.locator(".schnell > li", has_text="Jonas: Nicht bestellt").wait_for()
+        dialog.locator(".schnell > li", has_text=nicht_bestellt("Jonas")).wait_for()
         # Review PR #5: Die Klärung ist abgeschlossen; der Dialog sagt das und nennt den nächsten Schritt.
         dialog.get_by_text("Nicht angekommen – es wurde nichts gesendet", exact=False).wait_for()
         self.assertIn("erneut „Bestellen“ tippen", dialog.inner_text())
@@ -3496,11 +3803,11 @@ class OberflaecheA6(unittest.TestCase):
         seite.route("**/api/essen/bestellen", lambda route: angehalten.append(route))
         self.jonas_bestellen(dialog)
         self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
-        self.assertIn("Jonas: Wird gesendet", dialog.inner_text())
-        self.assertIn("Weitere Essensaktionen sind so lange gesperrt", dialog.inner_text())
+        self.assertIn("Jonas: Wird gesendet", dialogtext(dialog))
+        self.assertIn("Weitere Essensaktionen sind so lange gesperrt", dialogtext(dialog))
         dialog.get_by_role("button", name="Schließen").click()
         seite.get_by_role("button", name="Tag bearbeiten").click()
-        self.assertIn("Jonas: Wird gesendet", dialog.inner_text())
+        self.assertIn("Jonas: Wird gesendet", dialogtext(dialog))
         angehalten[0].continue_()
         dialog.get_by_text("Unklar:").wait_for()
         self.pruefe_jonas_unbekannt(dialog)
@@ -3515,7 +3822,7 @@ class OberflaecheA6(unittest.TestCase):
         seite.mouse.click(2, 2)  # Abdunklung neben dem Fenster (am Handy ist es fast so breit wie die Seite)
         dialog.wait_for(state="hidden")
         seite.get_by_role("button", name="Tag bearbeiten").click()
-        self.assertIn("Jonas: Wird gesendet", dialog.inner_text())
+        self.assertIn("Jonas: Wird gesendet", dialogtext(dialog))
         angehalten[0].continue_()
         dialog.get_by_text("Unklar:").wait_for()
         self.pruefe_jonas_unbekannt(dialog)
@@ -3529,11 +3836,11 @@ class OberflaecheA6(unittest.TestCase):
             route.fulfill(response=antwort, body='{"gebucht": [')  # … die Antwort kommt unlesbar an
 
         seite.route("**/api/essen/bestellen", verlieren)
-        mila = dialog.locator(".schnell > li", has_text="Mila: Nicht bestellt")
+        mila = dialog.locator(".schnell > li", has_text=nicht_bestellt("Mila"))
         mila.get_by_role("button", name="Bestellen").click()
         mila.get_by_role("button", name="Jetzt bestellen").click()
         dialog.get_by_text("beim Server nachgelesen", exact=False).wait_for()
-        text = dialog.inner_text()
+        text = dialogtext(dialog)
         self.assertIn("✓ Gebucht (Simulation) · beim Server nachgelesen", text)
         self.assertIn("Mila: Bestellt", text)
         self.assertNotIn("ob gesendet wurde, ist unklar", text)
@@ -3543,7 +3850,7 @@ class OberflaecheA6(unittest.TestCase):
         seite, dialog = self.tagesdialog_11()
         angehalten = []
         seite.route("**/api/essen/vorschau", lambda route: angehalten.append(route))
-        mila = dialog.locator(".schnell > li", has_text="Mila: Nicht bestellt")
+        mila = dialog.locator(".schnell > li", has_text=nicht_bestellt("Mila"))
         mila.get_by_role("button", name="Bestellen").click()
         self.warte_bis(seite, lambda: bool(angehalten), "Vorschau angehalten")
         self.assertIn("Vorschau wird geladen", dialog.inner_text())
@@ -3564,7 +3871,7 @@ class OberflaecheA6(unittest.TestCase):
             route.abort()  # … der Browser sieht einen Verbindungsabbruch
 
         seite.route("**/api/essen/bestellen", festhalten)
-        mila = dialog.locator(".schnell > li", has_text="Mila: Nicht bestellt")
+        mila = dialog.locator(".schnell > li", has_text=nicht_bestellt("Mila"))
         mila.get_by_role("button", name="Bestellen").click()
         mila.get_by_role("button", name="Jetzt bestellen").click()
         dialog.get_by_text("Nicht angekommen – es wurde nichts gesendet", exact=False).wait_for()
@@ -3575,14 +3882,14 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(verbindung.getresponse().status, 409)
         verbindung.close()
         seite.evaluate("route()")
-        self.assertIn("Mila: Nicht bestellt", dialog.inner_text())
-        self.assertNotIn("Mila: Bestellt", dialog.inner_text())
+        self.assertIn("Mila: Nicht bestellt", dialogtext(dialog))
+        self.assertNotIn("Mila: Bestellt", dialogtext(dialog))
 
     def test_ladefehler_der_vorschau_sagt_dass_nichts_gesendet_wurde(self):
         """Review PR #5: Scheitert nur die Vorschau, ist der Versand nicht unklar."""
         seite, dialog = self.tagesdialog_11()
         seite.route("**/api/essen/vorschau", lambda route: route.abort())
-        mila = dialog.locator(".schnell > li", has_text="Mila: Nicht bestellt")
+        mila = dialog.locator(".schnell > li", has_text=nicht_bestellt("Mila"))
         mila.get_by_role("button", name="Bestellen").click()
         mila.get_by_text("die Vorschau konnte nicht geladen werden", exact=False).wait_for()
         text = mila.inner_text()
@@ -3592,18 +3899,18 @@ class OberflaecheA6(unittest.TestCase):
         mila.get_by_role("button", name="Bestellen").click()  # erneut: Vorschau kommt jetzt
         mila.get_by_role("button", name="Jetzt bestellen").wait_for()
 
-    def test_schnellaktion_am_hinweis_waehrend_des_sendens_gesperrt(self):
+    def test_andere_essensaktionen_waehrend_des_sendens_gesperrt(self):
         seite, dialog = self.tagesdialog_11()
         angehalten = []
         seite.route("**/api/essen/bestellen", lambda route: angehalten.append(route))
-        mila = dialog.locator(".schnell > li", has_text="Mila: Nicht bestellt")
+        mila = dialog.locator(".schnell > li", has_text=nicht_bestellt("Mila"))
         mila.get_by_role("button", name="Bestellen").click()
         mila.get_by_role("button", name="Jetzt bestellen").click()
         self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
-        self.assertTrue(dialog.get_by_role("button", name="Essen für Jonas bestellen …").is_disabled())
+        self.assertTrue(dialog.locator(".essen-zeilen > li", has_text=nicht_bestellt("Jonas")).get_by_role("button", name="Bestellen", exact=True).is_disabled())
         angehalten[0].continue_()
         dialog.get_by_text("✓ Gebucht (Simulation)").wait_for()
-        self.assertTrue(dialog.get_by_role("button", name="Essen für Jonas bestellen …").is_enabled())
+        self.assertTrue(dialog.locator(".essen-zeilen > li", has_text=nicht_bestellt("Jonas")).get_by_role("button", name="Bestellen", exact=True).is_enabled())
 
     def test_umplanen_aus_dem_tagesablauf_gibt_fokus_zurueck(self):
         self.planen_einrichten()
@@ -3666,7 +3973,7 @@ class OberflaecheA6(unittest.TestCase):
                 with self.subTest(breite=breite, ziel=ziel):
                     ansicht_oeffnen(seite, ziel)
                     if "ausnahmen" in ziel:
-                        seite.get_by_role("button", name="Vorschau anzeigen").wait_for()
+                        ausnahme_formular(seite)
                     elif "essen" in ziel:
                         seite.get_by_role("heading", name="Mehrere Tage bestellen").wait_for()
                     else:
@@ -3676,6 +3983,9 @@ class OberflaecheA6(unittest.TestCase):
                     self.assertEqual(seite.evaluate("getComputedStyle(document.documentElement).fontSize"), "32px")
                     seite.wait_for_timeout(100)
                     self.pruefe_ohne_ueberlauf(seite, f"200 % Schrift {breite} px {ziel}")
+                    if "ausnahmen" in ziel:  # auch mit breiterer Schrift als auf diesem Rechner
+                        seite.evaluate("document.body.style.letterSpacing = '0.1em'")
+                        self.pruefe_ohne_ueberlauf(seite, f"200 % breite Schrift {breite} px {ziel}")
 
     def test_neue_bestellung_nach_gegenaktion_bekommt_neue_kennung(self):
         seite, dialog = self.tagesdialog_11()
@@ -3696,7 +4006,7 @@ class OberflaecheA6(unittest.TestCase):
             zeile.get_by_role("button", name=knopf, exact=True).click()
             zeile.get_by_role("button", name=ja).click()
 
-        aktion("Mila: Nicht bestellt", "Bestellen", "Jetzt bestellen")
+        aktion(nicht_bestellt("Mila"), "Bestellen", "Jetzt bestellen")
         dialog.locator(".schnell > li", has_text="Mila: Bestellt").wait_for()  # neu gelesen: war verarbeitet
         aktion("Mila: Bestellt", "Abbestellen", "Jetzt abbestellen")
         dialog.get_by_text("✓ Abbestellt (Simulation)").wait_for()
@@ -3735,14 +4045,14 @@ class OberflaecheA6(unittest.TestCase):
                               body=json.dumps({"fehler": "Der Stand hat sich seit der Vorschau geändert. Es wurde nichts gesendet."}))
         dialog.get_by_text("✕ Der Stand hat sich seit der Vorschau geändert").wait_for()
         self.warte_bis(seite, lambda: bool(tagesabrufe), "Tagesabruf nach der Ablehnung")
-        text = dialog.inner_text()
+        text = dialogtext(dialog)
         self.assertNotIn("Wird gesendet", text)
         self.assertNotIn("Jonas: Nicht bestellt", text)  # noch nicht neu gelesen: kein voreiliges "Nicht bestellt"
         seite.unroute("**/api/tag?*")
         for route in tagesabrufe:
             route.continue_()
-        dialog.locator(".schnell > li", has_text="Jonas: Nicht bestellt").wait_for()
-        self.assertIn("✕ Der Stand hat sich seit der Vorschau geändert", dialog.inner_text())
+        dialog.locator(".schnell > li", has_text=nicht_bestellt("Jonas")).wait_for()
+        self.assertIn("✕ Der Stand hat sich seit der Vorschau geändert", dialogtext(dialog))
 
     def test_neue_bestellung_nach_abbestellung_auf_zweitem_geraet(self):
         seite, dialog = self.tagesdialog_11()
@@ -3761,7 +4071,7 @@ class OberflaecheA6(unittest.TestCase):
 
         seite.route("**/api/essen/bestellen", verloren_und_anderswo_abbestellt)
         zeile = lambda text: dialog.locator(".schnell > li", has_text=text)
-        zeile("Mila: Nicht bestellt").get_by_role("button", name="Bestellen", exact=True).click()
+        zeile(nicht_bestellt("Mila")).get_by_role("button", name="Bestellen", exact=True).click()
         zeile("Mila:").get_by_role("button", name="Jetzt bestellen").click()
         # Je nach Tempo steht noch "unklar" oder schon das beim Server nachgelesene Ergebnis des ersten Auftrags da.
         dialog.get_by_text(re.compile("Keine lesbare Rückmeldung|beim Server nachgelesen")).wait_for()
@@ -3781,7 +4091,7 @@ class OberflaecheA6(unittest.TestCase):
         dialog = seite.locator("#tag-dialog")
         angehalten = []
         seite.route("**/api/essen/bestellen", lambda route: angehalten.append(route))
-        zeile = dialog.locator(".schnell > li", has_text=f"{kind}: Nicht bestellt")
+        zeile = dialog.locator(".schnell > li", has_text=nicht_bestellt(kind))
         zeile.get_by_role("button", name="Bestellen", exact=True).click()
         zeile.get_by_role("button", name="Jetzt bestellen").click()
         self.warte_bis(seite, lambda: bool(angehalten), "Auftrag angehalten")
@@ -3834,7 +4144,7 @@ class OberflaecheA6(unittest.TestCase):
         z = self.zustand
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen?art=krank&kind=mila&datum=2026-12-07")
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         speichern = seite.get_by_role("button", name="Speichern", exact=True)
         self.warte_bis(seite, lambda: not (speichern.is_disabled()), 'speichern.is_disabled()')
         # Ein zweites Gerät bestellt inzwischen Milas Essen.
@@ -3843,7 +4153,7 @@ class OberflaecheA6(unittest.TestCase):
         anzahl = len(z.daten["ausnahmen"])
         speichern.click()
         seite.get_by_text("Die Folgen haben sich seit der Vorschau geändert").wait_for()
-        self.assertIn("Bitte abbestellen", seite.locator("form .vorschau-box").inner_text())
+        self.assertIn("Bitte abbestellen", seite.locator("#ausnahme-dialog .vorschau-box").inner_text())
         self.assertEqual(len(z.speicher.daten()["ausnahmen"]), anzahl)  # noch nicht gespeichert
         speichern.click()
         seite.get_by_text("✓ Gespeichert.").wait_for()
@@ -3870,22 +4180,23 @@ class OberflaecheA6(unittest.TestCase):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen?art=krank&kind=mila&datum=2026-12-07")
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         speichern = seite.get_by_role("button", name="Speichern", exact=True)
         self.warte_bis(seite, lambda: not (speichern.is_disabled()), 'speichern.is_disabled()')
         angehalten = []
         seite.route("**/api/ausnahmen", lambda route: angehalten.append(route))
         speichern.click()
         self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        seite.get_by_role("button", name="Zurück", exact=True).click()  # während die Antwort noch unterwegs ist
         ausnahme_kinder_waehlen(seite, "jonas")
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
-        seite.locator("form .vorschau-box").get_by_text("Jonas").first.wait_for()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
+        seite.locator("#ausnahme-dialog .vorschau-box").get_by_text("Jonas").first.wait_for()
         angehalten[0].fulfill(status=409, content_type="application/json", body=json.dumps({
             "fehler": "Die Folgen haben sich seit der Vorschau geändert.", "vorschau_stand": "alt",
             "vorschau": {"anzahl": 1, "tage": [{"datum": "2026-12-07", "titel": "Montag, 7. Dezember",
                                                 "aenderungen": ["Mila: Mittagessen ist bestellt. Bitte abbestellen"]}]}}))
         seite.wait_for_timeout(300)
-        self.assertNotIn("Mila: Mittagessen ist bestellt", seite.locator("form .vorschau-box").inner_text())
+        self.assertNotIn("Mila: Mittagessen ist bestellt", seite.locator("#ausnahme-dialog .vorschau-box").inner_text())
         self.assertEqual(ausnahme_kinder(seite), "jonas")
 
     def test_sperre_gehoert_zum_auftrag_und_zur_sitzung(self):
@@ -3909,20 +4220,21 @@ class OberflaecheA6(unittest.TestCase):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen?art=krank&kind=mila&datum=2026-12-07")
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         speichern = seite.get_by_role("button", name="Speichern", exact=True)
         self.warte_bis(seite, lambda: not (speichern.is_disabled()), 'speichern.is_disabled()')
         angehalten = []
         seite.route("**/api/ausnahmen", lambda route: angehalten.append(route))
         speichern.click()
         self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        seite.get_by_role("button", name="Zurück", exact=True).click()  # während die Antwort noch unterwegs ist
         ausnahme_kinder_waehlen(seite, "jonas")
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
-        seite.locator("form .vorschau-box").get_by_text("Jonas").first.wait_for()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
+        seite.locator("#ausnahme-dialog .vorschau-box").get_by_text("Jonas").first.wait_for()
         angehalten[0].continue_()
         seite.get_by_text("Die vorherige Ausnahme ist gespeichert").wait_for()
         self.assertEqual(ausnahme_kinder(seite), "jonas")
-        self.assertIn("Jonas", seite.locator("form .vorschau-box").inner_text())
+        self.assertIn("Jonas", seite.locator("#ausnahme-dialog .vorschau-box").inner_text())
         liste = seite.locator("section[aria-labelledby='ausnahmen-titel']")
         self.assertIn("Mila", liste.inner_text())
 
@@ -3991,7 +4303,7 @@ class OberflaecheA6(unittest.TestCase):
 
         with mock.patch.object(mensamax_sim.Simulator, "bestellen", langsam):
             seite.route("**/api/essen/bestellen", weiterleiten_und_antwort_verlieren)
-            zeile = dialog.locator(".schnell > li", has_text="Mila: Nicht bestellt")
+            zeile = dialog.locator(".schnell > li", has_text=nicht_bestellt("Mila"))
             zeile.get_by_role("button", name="Bestellen").click()
             zeile.get_by_role("button", name="Jetzt bestellen").click()
             dialog.get_by_text("Keine lesbare Rückmeldung").wait_for()
@@ -3999,7 +4311,7 @@ class OberflaecheA6(unittest.TestCase):
             for _ in range(3):  # erfolgreiche Abrufe, bevor der Server gespeichert hat
                 seite.evaluate("route()")
                 seite.wait_for_timeout(300)
-                self.assertNotIn("Mila: Nicht bestellt", dialog.inner_text())
+                self.assertNotIn("Mila: Nicht bestellt", dialogtext(dialog))
                 montag = seite.locator(".woche > li").filter(has=seite.get_by_role("link", name="Montag, 7. Dezember öffnen"))
                 self.assertIn("Stand unbekannt", montag.get_by_role("button", name="Mila, Montag, 7. Dezember", exact=False).get_attribute("aria-label"))
             weiter.set()
@@ -4019,7 +4331,7 @@ class OberflaecheA6(unittest.TestCase):
         dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Montag, 7. Dezember")
         angehalten = []
         seite.route("**/api/tag?datum=2026-12-07", lambda route: angehalten.append(route) if not angehalten else route.continue_())
-        zeile = dialog.locator(".schnell > li", has_text="Mila: Nicht bestellt")
+        zeile = dialog.locator(".schnell > li", has_text=nicht_bestellt("Mila"))
         zeile.get_by_role("button", name="Bestellen").click()
         zeile.get_by_role("button", name="Jetzt bestellen").click()
         dialog.get_by_text("✓ Gebucht (Simulation)").wait_for()
@@ -4031,8 +4343,8 @@ class OberflaecheA6(unittest.TestCase):
         dialog.locator(".schnell > li", has_text="Mila: Abbestellt").wait_for()
         angehalten[0].continue_()  # die ältere Antwort kommt jetzt an
         seite.wait_for_timeout(500)
-        self.assertIn("Mila: Abbestellt", dialog.inner_text())
-        self.assertNotIn("Mila: Bestellt", dialog.inner_text())
+        self.assertIn("Mila: Abbestellt", dialogtext(dialog))
+        self.assertNotIn("Mila: Bestellt", dialogtext(dialog))
 
     # ---------- Review: Oberfläche (P2) ----------
     def test_fokus_bleibt_beim_nachladen_von_tag_bearbeiten(self):
@@ -4046,33 +4358,35 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("button", name="Tag bearbeiten").focus()
         seite.keyboard.press("Enter")
         dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Donnerstag, 3. Dezember")
-        frueher = dialog.locator("[data-fokus='ausnahme-frueher_abholen-jonas']")
+        frueher = dialog.locator("[data-fokus='ausnahme-frueher_abholen']")
         frueher.focus()
         seite.evaluate("route()")  # dieselbe Aktualisierung wie der Zeitgeber
         seite.wait_for_timeout(400)
-        self.assertEqual(seite.evaluate("document.activeElement.dataset.fokus"), "ausnahme-frueher_abholen-jonas")
+        self.assertEqual(seite.evaluate("document.activeElement.dataset.fokus"), "ausnahme-frueher_abholen")
         self.assertTrue(seite.evaluate("document.getElementById('tag-dialog').contains(document.activeElement)"))
 
     def test_loeschen_erhaelt_den_ausnahme_entwurf(self):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        ausnahme_formular(seite)
         seite.get_by_role("heading", name="Ausnahme eintragen").wait_for()
         ausnahme_kinder_waehlen(seite, "jonas")
         ausnahme_tage_waehlen(seite, "2026-12-07")
         seite.locator("#a-notiz").fill("Notiz (erfunden)")
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         speichern = seite.get_by_role("button", name="Speichern", exact=True)
         self.warte_bis(seite, lambda: not (speichern.is_disabled()), 'speichern.is_disabled()')
-        seite.once("dialog", lambda d: d.accept())
-        seite.locator("section[aria-labelledby='ausnahmen-titel'] li").first.get_by_role("button", name="Löschen", exact=False).click()
+        ausnahme_schliessen(seite)
+        ausnahme_loeschen(seite, seite.locator("section[aria-labelledby='ausnahmen-titel'] li").first)
         seite.get_by_text("Ausnahme gelöscht.").wait_for()
+        ausnahme_formular(seite)
         self.assertEqual(ausnahme_kinder(seite), "jonas")
         self.assertEqual(seite.locator("#a-datum").input_value(), "2026-12-07")
         self.assertEqual(seite.locator("#a-notiz").input_value(), "Notiz (erfunden)")
-        self.assertTrue(speichern.is_disabled())  # Vorschau überholt: neue Vorschau aus dem Entwurf
-        self.assertIn("Bitte die Vorschau neu anzeigen", seite.locator("form").first.inner_text())
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        self.assertEqual(speichern.count(), 0)  # Vorschau überholt: neue Vorschau aus dem Entwurf
+        self.assertIn("Bitte die Vorschau neu anzeigen", seite.locator("#ausnahme-dialog form").inner_text())
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         self.warte_bis(seite, lambda: not (speichern.is_disabled()), 'speichern.is_disabled()')
 
     def test_loeschbestaetigung_nennt_weiter_wirksame_ausnahme(self):
@@ -4085,14 +4399,18 @@ class OberflaecheA6(unittest.TestCase):
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
         liste = seite.locator("section[aria-labelledby='ausnahmen-titel']")
-        eintrag = liste.locator("li", has_text="Betreuung ab 09:00").filter(has_text="Mila")
-        meldungen = []
-        seite.once("dialog", lambda d: (meldungen.append(d.message), d.dismiss()))
-        eintrag.get_by_role("button", name="Löschen", exact=False).click()
-        seite.wait_for_timeout(200)
-        self.assertIn("gelten weiter", meldungen[0])
-        self.assertIn("Betreuung ab 08:30", meldungen[0].replace("\n", " ") + " ".join(liste.locator("li").all_inner_texts()))
-        self.assertNotIn("Danach gilt an diesen Tagen wieder der Wochenrhythmus", meldungen[0])
+        eintrag = liste.locator("li", has_text="ab 09:00").filter(has_text="Mila")
+        vorher = liste.locator("li").count()
+        eintrag.get_by_role("button", name="Ausnahme löschen", exact=False).click()
+        fenster = seite.get_by_role("dialog", name="Ausnahme löschen?")
+        text = fenster.inner_text()
+        self.assertIn("gelten weiter", text)
+        self.assertIn("Mila", fenster.locator("li").inner_text())
+        self.assertNotIn("Danach gilt", text)
+        fenster.get_by_role("button", name="Behalten").click()
+        fenster.wait_for(state="hidden")
+        self.assertEqual(liste.locator("li").count(), vorher)  # „Behalten“ löscht nichts
+        self.assertEqual(len(z.speicher.daten()["ausnahmen"]), len(z.daten["ausnahmen"]))
 
     def test_alte_antwort_401_beendet_neue_anmeldung_nicht(self):
         self.planen_einrichten()
@@ -4235,11 +4553,11 @@ class OberflaecheA6(unittest.TestCase):
         angehalten = []
         # Der Abruf nach Milas Bestellung (Ansicht und Dialog nutzen ihn gemeinsam) wird zurückgehalten.
         seite.route("**/api/tag?datum=2026-12-11", lambda route: angehalten.append(route) if not angehalten else route.continue_())
-        mila = dialog.locator(".schnell > li", has_text="Mila: Nicht bestellt")
+        mila = dialog.locator(".schnell > li", has_text=nicht_bestellt("Mila"))
         mila.get_by_role("button", name="Bestellen").click()
         mila.get_by_role("button", name="Jetzt bestellen").click()
         self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
-        jonas = dialog.locator(".schnell > li", has_text="Jonas: Nicht bestellt")
+        jonas = dialog.locator(".schnell > li", has_text=nicht_bestellt("Jonas"))
         jonas.get_by_role("button", name="Bestellen").click()
         jonas.get_by_role("button", name="Jetzt bestellen").click()
         dialog.get_by_text("Unklar:").wait_for()
@@ -4247,7 +4565,7 @@ class OberflaecheA6(unittest.TestCase):
         for route in angehalten:  # Milas ältere Abrufe kommen erst jetzt an
             route.continue_()
         seite.wait_for_timeout(300)
-        text = dialog.inner_text()
+        text = dialogtext(dialog)
         self.assertIn("Jonas: Stand unbekannt", text)
         self.assertIn("Unklar:", text)
 
@@ -4305,16 +4623,16 @@ class OberflaecheA6(unittest.TestCase):
         dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 11. Dezember")
         angehalten = []
         seite.route("**/api/essen/bestellen", lambda route: angehalten.append(route))
-        mila = dialog.locator(".schnell > li", has_text="Mila: Nicht bestellt")
+        mila = dialog.locator(".schnell > li", has_text=nicht_bestellt("Mila"))
         mila.get_by_role("button", name="Bestellen").click()
         mila.get_by_role("button", name="Jetzt bestellen").click()
         self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
-        jonas = dialog.locator(".schnell > li", has_text="Jonas: Nicht bestellt")
+        jonas = dialog.locator(".schnell > li", has_text=nicht_bestellt("Jonas"))
         self.assertTrue(jonas.get_by_role("button", name="Bestellen").is_disabled())
         angehalten[0].continue_()
         dialog.get_by_text("✓ Gebucht (Simulation)").wait_for()
         dialog.locator(".schnell > li", has_text="Mila: Bestellt").wait_for()  # nach dem Neuladen: Stand des Servers
-        self.assertTrue(dialog.locator(".schnell > li", has_text="Jonas: Nicht bestellt").get_by_role("button", name="Bestellen").is_enabled())
+        self.assertTrue(dialog.locator(".schnell > li", has_text=nicht_bestellt("Jonas")).get_by_role("button", name="Bestellen").is_enabled())
 
     def test_essen_fehlt_direkt_am_hinweis_klaeren(self):
         self.planen_einrichten()
@@ -4322,7 +4640,9 @@ class OberflaecheA6(unittest.TestCase):
         ansicht_oeffnen(seite, "#/tag/2026-12-03")
         seite.get_by_role("button", name="Tag bearbeiten").click()
         dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Donnerstag, 3. Dezember")
-        dialog.get_by_role("button", name="Essen für Jonas bestellen …").click()
+        # „Essen fehlt“ steht einmal beim Mittagessen, die Bestellung direkt daneben.
+        self.assertEqual(dialog.get_by_text("Essen fehlt").count(), 1)
+        dialog.locator(".essen-zeilen > li", has_text="Essen fehlt").get_by_role("button", name="Bestellen", exact=True).click()
         ja = dialog.get_by_role("button", name="Jetzt bestellen")
         ja.wait_for()
         self.assertEqual(seite.evaluate("document.activeElement.textContent"), "Jetzt bestellen")
@@ -4373,7 +4693,7 @@ class OberflaecheA6(unittest.TestCase):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen?art=krank&kind=mila&datum=2026-12-09")
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         seite.get_by_role("button", name="Speichern", exact=True).click()
         status = seite.get_by_text("✓ Gespeichert.")
         status.wait_for()
@@ -4390,15 +4710,15 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.get_by_role("button", name="Tag bearbeiten").count(), 1)
         seite.get_by_role("link", name="Organisieren").click()
         seite.get_by_role("link", name="Ausnahmen", exact=True).click()
-        seite.get_by_role("heading", name="Ausnahme eintragen").wait_for()
-        seite.get_by_label("Art").select_option("krank")
+        ausnahme_formular(seite)
+        seite.get_by_label("Was ist los?").select_option("krank")
         ausnahme_kinder_waehlen(seite, "jonas")
         ausnahme_tage_waehlen(seite, "2026-12-03")
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         seite.locator(".vorschau-box").get_by_text("Jonas: Krank · bleibt zu Hause").wait_for()
         seite.get_by_role("button", name="Speichern", exact=True).click()
         seite.get_by_text("Gespeichert.", exact=False).first.wait_for()
-        self.assertIn("3.12. · Jonas · Krank / bleibt zu Hause", seite.locator("section[aria-labelledby='ausnahmen-titel'] ul.ausnahmen").inner_text())
+        self.assertEqual(seite.locator("ul.ausnahmen > li", has_text="Do 3.12.").filter(has_text="Krank").count(), 1)
         ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
         seite.get_by_text("Den Wochenrhythmus ändern die Eltern", exact=False).wait_for()
         self.assertEqual(seite.get_by_role("button", name="Woche speichern").count(), 0)
@@ -4445,6 +4765,7 @@ class OberflaecheA6(unittest.TestCase):
                 seite = self.seite(FAMILIE, breite, hoehe, "light")
                 seite.get_by_role("heading", name="Heute").wait_for()
                 seite.evaluate("location.hash = '#/organisieren/ausnahmen'")
+                ausnahme_formular(seite)
                 seite.locator("#a-art").wait_for()
                 seite.locator("#a-art").select_option("krank")
                 feld = seite.locator("#a-notiz").locator("xpath=..")
@@ -4452,10 +4773,12 @@ class OberflaecheA6(unittest.TestCase):
                 seite.locator("#a-art").select_option("frueher_abholen")
                 self.assertIn("auf dem Küchentablet", feld.inner_text())
                 seite.locator("#a-notiz").fill("Notiz (erfunden)")
+                ausnahme_schliessen(seite)
                 knopf = seite.get_by_role("button", name="Dashboard")
                 vorher = knopf.get_attribute("aria-pressed")
                 knopf.click()
                 self.assertNotEqual(knopf.get_attribute("aria-pressed"), vorher)
+                ausnahme_formular(seite)
                 self.assertEqual(seite.locator("#a-notiz").input_value(), "Notiz (erfunden)")
                 self.assertEqual(seite.locator("#a-art").input_value(), "frueher_abholen")
 
@@ -4596,6 +4919,83 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_label("Zugangscode").wait_for()
         seite.reload()
         seite.get_by_label("Zugangscode").wait_for()
+
+    def test_wer_uebernimmt_traegt_im_fenster_ein_und_bleibt_in_der_uebersicht(self):
+        # Entscheidung des Nutzers vom 26.12.2026: Eintragen, ohne die Übersicht zu verlassen; mit Folgen vor dem Speichern.
+        self.planen_einrichten()
+        z = self.zustand
+        for breite, schema in ((375, "light"), (1366, "dark")):
+            with self.subTest(breite=breite):
+                seite = self.seite(ELTERN, breite, 812, schema)
+                ansicht_oeffnen(seite, "#/tag/2026-12-03")
+                vorher = len(z.speicher.daten()["ausnahmen"])
+                dialog = seite.locator("#wer-dialog")
+                seite.get_by_role("link", name="Wer übernimmt?").first.click()
+                dialog.get_by_role("heading", name="Wer holt Jonas ab?").wait_for()
+                self.pruefe_ohne_ueberlauf(seite, f"Wer übernimmt {breite}")
+                # Ohne Wahl geht es nicht weiter.
+                dialog.get_by_role("button", name="Weiter zur Vorschau").click()
+                dialog.get_by_text("Bitte eine Person wählen.").wait_for()
+                dialog.get_by_text("Papa", exact=True).click()
+                dialog.get_by_label("Notiz (freiwillig)").fill("Notiz (erfunden)")
+                # Verbindung weg: nichts gespeichert, Eingaben bleiben.
+                seite.route("**/api/ausnahmen/vorschau", lambda route: route.abort())
+                dialog.get_by_role("button", name="Weiter zur Vorschau").click()
+                dialog.get_by_text("Es wurde nichts gespeichert").wait_for()
+                seite.unroute("**/api/ausnahmen/vorschau")
+                dialog.get_by_role("button", name="Weiter zur Vorschau").click()
+                dialog.get_by_role("heading", name="Das ändert sich").wait_for()
+                self.assertIn("Jonas · Andere Person holt ab", dialog.locator(".ausnahme-worum").inner_text())
+                self.assertEqual(len(z.speicher.daten()["ausnahmen"]), vorher)  # die Vorschau speichert nichts
+                # „Zurück“ behält die Eingaben.
+                dialog.get_by_role("button", name="Zurück").click()
+                self.assertTrue(dialog.get_by_role("radio", name="Papa").is_checked())
+                self.assertEqual(dialog.locator("#wer-notiz").input_value(), "Notiz (erfunden)")
+                dialog.get_by_role("button", name="Weiter zur Vorschau").click()
+                speichern = dialog.get_by_role("button", name="Speichern")
+                speichern.wait_for()
+                if breite == 375:
+                    # Der Plan ändert sich zwischen Vorschau und Speichern: neue Vorschau statt stiller Übernahme.
+                    z.speicher.ausnahme_anlegen({"art": "krank", "kind": "jonas", "datum": "2026-12-03"}, "erfunden-1", z.jetzt())
+                    z.daten = z.speicher.daten()
+                    self.assertEqual(len(z.speicher.daten()["ausnahmen"]), vorher + 1)
+                    speichern.click()
+                    self.warte_bis(seite, lambda: dialog.locator("[role=alert]").inner_text().strip() != "", "Hinweis auf den geänderten Plan")
+                    self.assertEqual(len(z.speicher.daten()["ausnahmen"]), vorher + 1)  # noch nicht gespeichert
+                    seite.keyboard.press("Escape")
+                    dialog.wait_for(state="hidden")
+                    self.planen_einrichten()  # frischer Stand für die nächste Größe
+                    continue
+                speichern.dblclick()
+                dialog.wait_for(state="hidden")
+                self.warte_bis(seite, lambda: "Papa holt ab" in seite.locator("main").inner_text(), "neuer Plan in der Übersicht")
+                self.assertEqual(seite.evaluate("location.hash"), "#/tag/2026-12-03")
+                self.assertEqual(len(z.speicher.daten()["ausnahmen"]), vorher + 1)
+
+    def test_ein_zeichen_je_kind_nennt_farbe_und_essensstand(self):
+        # Entscheidung des Nutzers vom 26.12.2026: ein Zeichen je Kind mit Farbe oder Foto und einer Plakette für das Essen.
+        self.planen_einrichten()
+        self.zustand.speicher.kinderzeichen_setzen("mila", {"farbe": "pink"})
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        for pfad in ("/api/tag?datum=2026-12-01", "/api/woche?datum=2026-12-01"):
+            antwort = seite.evaluate("async (p) => (await fetch(p)).json()", pfad)
+            tage = [antwort["tag"], antwort["morgen"]] if antwort.get("tag") else antwort["tage"]
+            for tag in filter(None, tage):
+                self.assertEqual({k["id"]: (k["farbe"], k["foto"]) for k in tag["kinder"]}, {"mila": ("pink", None), "jonas": (None, None)})
+        faelle = (({"status": "bestellt"}, "k-bestellt", "✓"), ({"status": "nicht_bestellt", "hinweis_art": "essen_fehlt"}, "k-fehlt", "!"),
+                  ({"status": "bestellt", "hinweis_art": "mittagessen_pruefen"}, "k-klaeren", "!"), ({"status": "unbekannt"}, "k-unbekannt", "?"),
+                  ({"status": "nicht_bestellt", "auftrag": {"aktion": "bestellen"}}, "k-laeuft", "…"), ({"status": "kein_essen_geplant"}, "k-neutral", None))
+        for essen, klasse, plakette in faelle:
+            with self.subTest(essen=essen):
+                bild = seite.evaluate("""(essen) => {
+                    const kinder = ['mila', 'jonas'].map((id, i) => ({ id, name: ['Mila', 'Jonas'][i], farbe: i ? null : 'pink', foto: null, essen }));
+                    return kinder.map((k) => { const z = kindZeichen({ kinder }, k); return [z.className, z.querySelector('.kreis').className, z.querySelector('.kreis').textContent,
+                      z.querySelector('.plakette')?.textContent ?? null, z.getAttribute('aria-hidden')]; }); }""", essen)
+                self.assertEqual([z[0].split()[-1] for z in bild], [klasse] * 2)
+                self.assertEqual([z[2:] for z in bild], [["M", plakette, "true"], ["J", plakette, "true"]])
+                self.assertIn("farbe-pink", bild[0][1])
+                self.assertNotIn("farbe-pink", bild[1][1])  # zwei Kinder teilen sich nie eine Farbe
+
 
 if __name__ == "__main__":
     unittest.main()

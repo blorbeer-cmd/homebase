@@ -9,7 +9,7 @@ import {guthabenStand, guthabenText} from "./guthaben.js";
 import {auswahlAktualisieren, auswahlLeiste} from "./leiste.js";
 import {bestelltesMenue, fristVorbei, kindAktiv, menueDe, menueWaehlbar, preiseMerken, statusEff, tagAnzeige, tageImBereich, tagInTafel, tagSichtbar, waehlbar, wochentagAus} from "./tage.js";
 import {menueKuerzel} from "./uebersicht.js";
-import {aktuellerZeitraum, bereichBis, kalenderOeffnen, SPANNEN, spanneSetzen, wocheSetzen} from "./zeitraum.js";
+import {aktuellerZeitraum, bereichBis, kalenderOeffnen, SPANNEN, spanneSetzen, wocheSetzen, zeileUnten} from "./zeitraum.js";
 import {app, wochenName, zustand} from "./zustand.js";
 
 /* Passt die Tafel nicht in ihren Rahmen (viele Kinder, mittlere Breite), schiebt der Finger sie seitlich, statt den Zeitraum zu blättern (wischen.js). */
@@ -113,7 +113,7 @@ export function filterSetzen(offen, fokus = false) {
   if (!knopf) return;
   knopf.setAttribute("aria-expanded", String(offen));
   $("#wochenkarte").classList.toggle("filter-offen", offen);
-  if (offen && !ruhig() && dargestellt(knopf)) document.querySelector(".filterfeld").animate([{opacity: 0, translate: "0 -8px"}, {}], {duration: 160, easing: "ease-out"});
+  if (offen && !ruhig() && dargestellt(knopf)) document.querySelector(".filterfeld").animate([{opacity: 0, translate: zeileUnten() ? "0 8px" : "0 -8px"}, {}], {duration: 160, easing: "ease-out"});
   if (fokus) knopf.focus();
 }
 const imFilter = (ziel) => !!ziel?.closest?.(".filterfeld, #filter-umschalten, dialog");  // der Kalender gehört dazu

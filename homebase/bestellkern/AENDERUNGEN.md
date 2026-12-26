@@ -304,3 +304,12 @@ Weitere Bestellungen einreihen (Entscheidung des Nutzers vom 25.12.2026).
   warten.
 - `bestellungen()` nennt je Auftrag `kinder`, `von` und `bis`. Die Leiste zeigt sie („Ben · Di., 08.12.“), auch im zugänglichen Namen der Knöpfe.
 - Eine Bestellung ohne bestätigten Tag aus der Auswahl wird sofort abgelehnt (400), statt sich einzureihen.
+
+## 1.17.0
+
+Zeitraum in Daumennähe (Entscheidung des Nutzers vom 26.12.2026).
+
+- Wochenliste am Handy: Die Zeile mit dem Zeitraum (blättern, Zeitraum, Filter) steht nicht mehr oben, sondern bildet unten mit der Aktionsleiste eine
+  schwebende Karte. Das Filterfeld öffnet nach oben, „Heute“ schwebt darüber. Am PC und in der Ansicht mit Detailtafel ändert sich nichts.
+- `--leiste-oben` gilt weiter: Darunter beginnt die Liste nach dem Blättern. Blendet eine App die Aktionsleiste aus, rundet sie die Zeile unten selbst ab.
+- Bei großer Schrift bleibt unter der Liste genau so viel Platz, wie die Karte braucht: Sie verdeckt weder angesprungene Tage noch die Legende.

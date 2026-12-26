@@ -214,8 +214,7 @@ class Oberflaeche(EssenNeu):
             seite.keyboard.press("Escape")
             seite.get_by_role("button", name="Tag bearbeiten").first.click()
             fenster = seite.locator("#tag-dialog")
-            fenster.get_by_text("Anna · Essen wird abbestellt").wait_for()
-            self.assertEqual(fenster.get_by_role("heading", name="Hinweise").count(), 1)
+            fenster.locator(".essen-zeilen > li", has_text="Wird abbestellt").wait_for()  # nur noch einmal, unter „Mittagessen“
             self.assertNotIn("zu klären", fenster.inner_text().lower())
             seite.keyboard.press("Escape")
             self.assertEqual(seite.locator('#inhalt [aria-label="Zu klären"]').count(), 0)
@@ -304,7 +303,7 @@ class Oberflaeche(EssenNeu):
         self.assertEqual(seite.locator(".hinweis-feed").count(), 0)
         seite.locator("#inhalt .hinweis", has_text="Anna · Essen noch bestellt").get_by_role("button", name="Essen für Anna abbestellen", exact=False).wait_for()
 
-    def test_tag_bearbeiten_bietet_die_essensaktion_am_hinweis_nur_einmal(self):
+    def test_tag_bearbeiten_nennt_essen_und_aktion_je_kind_nur_einmal(self):
         self.anbieter.bestellt.discard(("ben", FREITAG))
         self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=10))  # Anna krank und bestellt, Bens Essen fehlt
         seite = self.seite(HANDY)
@@ -313,15 +312,16 @@ class Oberflaeche(EssenNeu):
         dialog = seite.locator("#tag-dialog")
         for name, text, aktion in (("Anna", "Essen noch bestellt", "abbestellen"), ("Ben", "Essen fehlt", "bestellen")):
             with self.subTest(name=name):
-                hinweis = dialog.locator(".hinweis", has_text=f"{name} · {text}")
-                hinweis.wait_for()
-                self.assertEqual(hinweis.get_by_role("button").all_inner_texts(), [f"Essen für {name} {aktion} …"])
-        dialog.get_by_role("button", name="Essen für Anna abbestellen …").click()
+                zeile = dialog.locator(".essen-zeilen > li", has_text=f"{name}: ")
+                self.assertIn(text, zeile.inner_text())
+                self.assertEqual(zeile.get_by_role("button", name=aktion.capitalize(), exact=True).count(), 1)
+                self.assertEqual(dialog.locator(".hinweis", has_text=text).count(), 0)  # nicht noch einmal unter „Hinweise“
+        dialog.locator(".essen-zeilen > li", has_text="Anna: ").get_by_role("button", name="Abbestellen", exact=True).click()
         dialog.locator('.einzel-bestaetigung[data-kind="anna"]').get_by_role("button").first.wait_for()
         self.assertEqual(seite.locator("dialog[open]").count(), 1)  # Vorschau im selben Fenster, kein zweites darüber
         self.assertEqual(self.anbieter.gesendet, [])
 
-    def test_tag_bearbeiten_ohne_knopf_am_hinweis_nach_fristende_und_ab_mittag(self):
+    def test_tag_bearbeiten_nennt_fristende_und_ausgabe_beim_essen(self):
         heute = self.zustand.jetzt().date()
         self.ausnahme(art="krank", kind="anna", datum=heute.isoformat())
         ohne_frist = self.zustand.einstellungen
@@ -337,11 +337,11 @@ class Oberflaeche(EssenNeu):
                 ansicht_oeffnen(seite, f"#/tag/{datum}")
                 seite.get_by_role("button", name="Tag bearbeiten").first.click()
                 dialog = seite.locator("#tag-dialog")
-                hinweis = dialog.locator(".hinweis", has_text=text)
-                hinweis.wait_for()
-                self.assertEqual(hinweis.get_by_role("button").count(), 0)
-                # Abbestellen bleibt unter „Mittagessen“ möglich, dort mit Warnung in der Vorschau.
-                self.assertTrue(dialog.locator(".schnell > li", has_text="Anna: Bestellt").get_by_role("button", name="Abbestellen").is_visible())
+                # Der Grund steht einmal beim Mittagessen; Abbestellen bleibt dort möglich, mit Warnung in der Vorschau.
+                zeile = dialog.locator(".essen-zeilen > li", has_text="Anna: Bestellt")
+                zeile.get_by_text(text).wait_for()
+                self.assertEqual(dialog.locator(".hinweis", has_text=text).count(), 0)
+                self.assertTrue(zeile.get_by_role("button", name="Abbestellen").is_visible())
 
 
 if __name__ == "__main__":

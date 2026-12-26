@@ -44,11 +44,16 @@ export function zeitraumLaedt() {
   sammelnSperren(true);  // auch die Gruppenkästchen warten auf den neuen Zeitraum
 }
 
-/* Am Handy bleibt die Zeile mit dem Zeitraum beim Scrollen oben stehen (Wochenliste). Ein neuer Zeitraum beginnt dann wieder mit seiner ersten Woche. */
+/* Am Handy schwebt die Zeile mit dem Zeitraum unten auf der Aktionsleiste (Wochenliste). */
+export function zeileUnten() {
+  const zeile = document.querySelector(".wochenansicht > .woche.karte");
+  return zeile && getComputedStyle(zeile).position === "fixed" ? zeile : null;
+}
+/* Dort lässt sich von jeder Stelle der Liste aus blättern. Ein neuer Zeitraum beginnt dann wieder mit seiner ersten Woche. */
 export function wegZumListenanfang() {
-  const ansicht = document.querySelector(".wochenansicht"), zeile = ansicht?.querySelector(".woche.karte");
-  if (!zeile || getComputedStyle(zeile).position !== "sticky") return 0;
-  return Math.min(0, ansicht.getBoundingClientRect().top - parseFloat(getComputedStyle(zeile).top));
+  const liste = document.querySelector(".wochenansicht > .wochenliste");
+  if (!liste || !zeileUnten()) return 0;
+  return Math.min(0, liste.getBoundingClientRect().top - parseFloat(getComputedStyle(liste).scrollMarginTop));
 }
 function anListenanfang() {
   const weg = wegZumListenanfang();

@@ -1360,12 +1360,20 @@ def planung_als_json(z: "Zustand", person: str | None, rolle: str = ELTERN) -> d
         "heute": heute,
         "kinder": [{"id": k["id"], "name": k["name"], "essen_aktiv": k.get("essen", True)} for k in roh["kinder"]],
         "personen": [{"id": p["id"], "name": p["name"], "art": p["art"]} for p in roh["personen"]],
+        "zeichen": z.kinderzeichen(),  # Farbe und Foto je Kind, wie in der Essen-Ansicht
         "rhythmus": bearbeiten,
         "rhythmen": versionen,  # alle Versionen: Vorlage passend zum gewählten Gültigkeitsdatum
         "rhythmus_stand": speicher_modul.rhythmus_stand(roh["wochenrhythmus"]),
         "versionen": [v["gueltig_ab"] for v in versionen],
         "ausnahmen": ausnahmen,
     }
+
+
+def _kinderzeichen_ergaenzen(antwort: dict, zeichen: dict[str, dict]) -> None:
+    """Farbe und Foto je Kind an jedem Tag einer Tages- oder Wochenantwort, wie in der Essen-Ansicht."""
+    for tag in [antwort.get("tag"), antwort.get("morgen"), *(antwort.get("tage") or []), *(antwort.get("feed") or [])]:
+        for kind in (tag or {}).get("kinder", []):
+            kind.update(zeichen.get(kind["id"], {"farbe": None, "foto": None}))
 
 
 def bestell_aktion(eingabe) -> str:
@@ -2922,6 +2930,8 @@ class Anfrage(BaseHTTPRequestHandler):
                 daten = z.daten
                 erzeugen = ansicht.tagesansicht if pfad == "/api/tag" else ansicht.wochenansicht
                 antwort = erzeugen(daten, tag, z.jetzt(), z.einstellungen, rolle, z.person(konto))
+                if z.speicher is not None:
+                    _kinderzeichen_ergaenzen(antwort, z.kinderzeichen())
                 antwort["beispieldaten"] = not z.echt
                 antwort["lesebetrieb"] = z.echt
                 antwort["buchen"] = z.buchen

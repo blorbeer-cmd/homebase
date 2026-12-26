@@ -10,7 +10,8 @@ const ESSEN_KLASSE = {
   kein_essen_geplant: "k-neutral",
   unbekannt: "k-unbekannt",
 };
-const ESSEN_ZEICHEN = { bestellt: "✓", nicht_bestellt: "✕", abbestellt: "–", kein_angebot: "–", kein_essen_geplant: "–", unbekannt: "?" };
+// Plakette am Zeichen des Kindes; ohne Plakette (blass) ist kein Essen geplant.
+const ESSEN_PLAKETTE = { "k-bestellt": "✓", "k-fehlt": "!", "k-klaeren": "!", "k-laeuft": "…", "k-unbekannt": "?" };
 const AKTUALISIEREN_MS = 5 * 60 * 1000;
 const ABMELDUNG_SCHLUESSEL = "homebase-abmeldung-ausstehend";
 
@@ -167,7 +168,7 @@ const zustand = {
   // fertig bzw. nie angekommen – und (2) danach ein Abruf mit genau diesen Tagen erfolgreich war.
   offeneAuftraege: new Map(),
   essenAuftragLaeuft: false,  // ein Essensauftrag wird gesendet (Essensansicht oder Tagesdialog; gilt über Ansichten hinweg)
-  zeitraumKalender: null, festMonat: null, standUngeprueft: false, offlineGrund: null, handyMonatOffen: null, handyMonatUebernahme: null, stoerNummer: 0, abrufeBeendet: 0, ausnahmeRueckmeldung: null,
+  zeitraumKalender: null, monat: null, monatOffen: false, standUngeprueft: false, offlineGrund: null,  stoerNummer: 0, abrufeBeendet: 0, ausnahmeRueckmeldung: null,
 };
 const inhalt = document.getElementById("inhalt");
 const banner = document.getElementById("banner");
@@ -226,6 +227,8 @@ const ICONS = {
   info: ["M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18", "M12 11v5", "M12 8v.1"],
   ok: ["M5 12l5 5 9-10"],
   aktualisieren: ["M20 11a8 8 0 0 0-14-4", "M4 4v4h4", "M4 13a8 8 0 0 0 14 4", "M20 20v-4h-4"],
+  filter: ["M4 8h9", "M17 8h3", "M15 6a2 2 0 1 0 0 4a2 2 0 1 0 0-4", "M4 16h3", "M11 16h9", "M9 14a2 2 0 1 0 0 4a2 2 0 1 0 0-4"],
+  loeschen: ["M4 7h16", "M9 7V4h6v3", "M6 7l1 13h10l1-13", "M10 11v5", "M14 11v5"],
   entfaellt: ["M4 6h16v14H4Z", "M4 10h16", "M8 3v4", "M16 3v4", "M9 13l6 5", "M15 13l-6 5"],
 };
 function icon(name) {
@@ -277,6 +280,9 @@ function datumKurz(iso) {
   const [, m, t] = iso.slice(0, 10).split("-");
   return `${Number(t)}.${Number(m)}.`;
 }
+// „Do 3.12.“ und „Fr 4.12. bis Mo 7.12.“; ein Zeitraum von einem Tag steht als dieser eine Tag da.
+const tagText = (iso) => `${wochentagKurz(iso)} ${datumKurz(iso)}`;
+const zeitraumText = (von, bis) => (von === bis ? tagText(von) : `${tagText(von)} bis ${tagText(bis)}`);
 function standText(iso) {
   return iso ? `${datumKurz(iso)} ${uhrzeitAus(iso)}` : "kein Stand";
 }
@@ -416,7 +422,8 @@ function neuLadenErlaubt() {
   if ([...schreibend].some((l) => l.sitzung === zustand.sitzung) || familieSperren().size) return false;
   if (essenVorhaben || (essenNeuModul && !essenNeuModul.neuLadenMoeglich())) return false;
   // Essensvorschauen stehen nur in Fenstern. Nach dem Schließen bleiben ihre (auch leeren) Hüllen im Dokument und zählen deshalb nicht.
-  if (document.querySelector("dialog[open], .handy-monat:not([hidden]):not(.fest)")) return false;
+  if (document.querySelector("dialog[open]")) return false;
+  if (zustand.monat && document.querySelector(".handy-monat:not([hidden]):not(.fest)")) return false;  // gerade durchgeblättert; offen bleibt der Kalender auch danach
   // Nur Felder, in die man schreibt: Umschalter, Auswahllisten und Datumsfelder behalten nach der Wahl den Fokus, ohne dass etwas verloren ginge.
   if (document.activeElement?.matches("textarea, input:not([type=radio]):not([type=checkbox]):not([type=date])")) return false;
   if (familieEntwurfsliste().size) return false;  // ungespeicherte Eingaben unter Profil → Familie liegen nur in dieser Seite
@@ -459,7 +466,7 @@ function sitzungAusblenden() {
   standSetzen(null);
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
   // Eltern-Dialoge enthalten vertrauliche Inhalte: ganz entfernen, nicht nur schließen.
-  for (const id of ["tag-dialog", "termin-dialog"]) document.getElementById(id)?.remove();
+  for (const id of ["tag-dialog", "termin-dialog", "ausnahme-loeschen", "ausnahmen-zeitraum", "wer-dialog"]) document.getElementById(id)?.remove();
   document.getElementById("essen-inhalt").replaceChildren();
   document.getElementById("essen-titel").textContent = "Essen";
 }
@@ -826,7 +833,8 @@ async function routeZeichnen({ hintergrund = false } = {}) {
   const r = aktuelleRoute();
   zustand.ansicht = r;
   navMarkieren(r);
-  if (!persoenlichesHandy() || !["heute", "tag", "woche"].includes(r.ansicht)) standPlatzieren();
+  if (!["heute", "tag", "woche"].includes(r.ansicht)) standPlatzieren();
+  if (!hintergrund) standAbrufGestartet = false;
   if (r.ansicht === "profil") {
     standSetzen(null);
     bannerSetzen(null);
@@ -845,14 +853,16 @@ async function routeZeichnen({ hintergrund = false } = {}) {
   const abruf = ++routeAbrufNummer;
   const istAktuell = () => zustand.ansicht === r && abruf === routeAbrufNummer
     && aktuelleRoute().ansicht === r.ansicht && aktuelleRoute().datum === r.datum;
-  if (!zustand.letzteDaten) inhalt.replaceChildren(el("p", { class: "state", role: "status" }, "Lädt …"));
+  if (!zustand.letzteDaten) { standPlatzieren(); inhalt.replaceChildren(el("p", { class: "state", role: "status" }, "Lädt …")); }
   const wochenDaten = r.ansicht === "woche";
   const pfad = `${wochenDaten ? "/api/woche" : "/api/tag"}${r.datum ? `?datum=${r.datum}` : ""}`;
   offeneAuftraegeKlaeren();  // offene Aufträge beim Server klären (anhand ihrer Kennung)
   const abrufBeginn = Date.now();
   const stoerung = zustand.stoerNummer;
+  const zeichenBereit = kinderzeichenLaden();
   try {
     const daten = await api(pfad);
+    await zeichenBereit;
     // Eine unlesbare Antwort (z. B. HTML-Seite mit 200) ersetzt nie den letzten brauchbaren Stand: Sie gilt als Serverfehler.
     if (!ansichtLesbar(daten, wochenDaten)) throw new Error("Antwort des Servers nicht lesbar");
     // Die Antwort gehört zum Zugang, den der Server gerade bestätigt. Wurde in einem anderen Tab ein anderer Zugang angemeldet
@@ -891,6 +901,7 @@ async function routeZeichnen({ hintergrund = false } = {}) {
     tagDialogAuffrischen({ offeneBestaetigungBehalten: true, daten });
     return true;
   } catch (e) {
+    await zeichenBereit;
     if (!istAktuell()) return;
     if (e instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
     let gleicheAnsicht = zustand.letzteDaten
@@ -935,9 +946,7 @@ function aktualisieren() {
   if (document.hidden || !zustand.rolle) return undefined;
   if (inhalt.inert) return sitzungNachpruefen();  // gesperrte Planung: nur prüfen, ob homebase wieder erreichbar ist
   if (essenNeuSichtbar()) return route({ hintergrund: true });  // gleicht sich selbst ab, auch unter offenen Fenstern
-  // Der aufgeklappte Handy-Kalender (nicht die feste PC-Spalte) hält den Takt an, außer der Stand ist ungeprüft: Dann wird geprüft,
-  // Kalender, Monat und Fokus bleiben beim Neuzeichnen erhalten.
-  if (inhalt.querySelector(".handy-monat:not([hidden]):not(.fest)") && !zustand.standUngeprueft) return undefined;
+  // Der Monatskalender am Handy bleibt oft dauerhaft offen und hält den Takt nicht an: Offen, Monat und Fokus bleiben beim Neuzeichnen erhalten.
   const fokus = document.activeElement;
   if (fokus && inhalt.contains(fokus) && fokus.matches("input, select, textarea")) return undefined;
   if (!DATENANSICHTEN.has(aktuelleRoute().ansicht)) return undefined;
@@ -946,7 +955,7 @@ function aktualisieren() {
 // Beim Zurückkehren in die App und im Takt: erst abgleichen (dabei meldet der Server seine Version), dann bei Bedarf neu laden.
 async function aktualisierenMitVersion() {
   const abgleich = aktualisieren();
-  // Lässt der Abgleich das Neuzeichnen aus (Fokus, aufgeklappter Kalender), erfährt die App die neue Version sonst nie.
+  // Lässt der Abgleich das Neuzeichnen aus (Fokus in einem Feld), erfährt die App die neue Version sonst nie.
   if (abgleich) await abgleich;
   else if (!document.hidden && DATENANSICHTEN.has(aktuelleRoute().ansicht)) await sitzungNachpruefen();
   await neuLadenOhneVerlust();
@@ -1080,13 +1089,12 @@ function zeigeLetztenStand({ serverfehler = false } = {}) {
 let adresseVomLaden = true;  // seit dem Laden der Seite wurde keine andere Adresse geöffnet (essen-neu.js)
 window.addEventListener("hashchange", () => {
   adresseVomLaden = false;
-  zustand.handyMonatOffen = null;
   if (wischEinflug && wischEinflug.ziel !== location.hash) wischEinflug = null;  // anderes Ziel als das gewischte
-  const fokusAmHandyUmschalter = document.activeElement?.matches(".handy-umschalter input");
+  const fokusInDatumszeile = document.activeElement?.closest(".handy-datumskarte") && document.activeElement.dataset.fokus !== "heute-link";
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
   essenNeuModul?.adresseGewechselt();
   route();
-  if (!fokusAmHandyUmschalter) inhalt.focus({ preventScroll: true });
+  if (!fokusInDatumszeile) inhalt.focus({ preventScroll: true });
 });
 document.querySelector(".skip").addEventListener("click", (ereignis) => {
   ereignis.preventDefault();
@@ -1154,13 +1162,19 @@ setInterval(() => {
   if (zustand.buchen && !document.hidden && [...zustand.offeneAuftraege.values()].some((a) => a.geklaertUm === null && !a.unterwegs)) offeneAuftraegeKlaeren();
 }, 20 * 1000);
 
-// ---------- Datenstand (Symbol in der App-Leiste) ----------
+// ---------- Datenstand („Stand 06:40“ und Abrufknopf im Kopf der Übersicht) ----------
+// Der eine Baustein zieht beim Zeichnen in den Kopf der Ansicht um (standPlatzieren); ohne Ansicht wartet er in der App-Leiste.
 const standWrap = document.getElementById("stand-wrap");
 const standKnopf = document.getElementById("stand-knopf");
 const standInfo = document.getElementById("stand-info");
 const standListe = document.getElementById("stand-liste");
 const standAktion = document.getElementById("stand-aktion");
 const standBeispiel = document.getElementById("stand-beispiel");
+const standZeit = document.getElementById("stand-text");
+const standNeu = document.getElementById("stand-neu");
+let standGezeigt = null;  // zuletzt gesetzter Datenstand
+let standAbrufMensa = false;  // er hat auch MensaMax gestartet; sonst zählt ein früherer Fehler dort nicht
+let standAbrufGestartet = false;  // der Abrufknopf im Kopf lief zuletzt; seine Fehler stehen dann neben ihm
 const standPlatz = document.querySelector(".appbar-rechts");
 function standPlatzieren(ziel = standPlatz) {
   if (standWrap.parentElement === ziel) return;
@@ -1175,8 +1189,11 @@ function datenstand(tage, daten, offline) {
   let gesamt = offline ? "unbekannt" : "aktuell";
   const schlechter = (s) => { if (STAND_RANG[s] > STAND_RANG[gesamt]) gesamt = s; };
   const kalender = new Map();
+  let aeltester = null;  // der älteste Abruf hinter dem Gezeigten: So alt kann eine Angabe höchstens sein
+  const aelter = (abgerufen) => { if (abgerufen && (!aeltester || Date.parse(abgerufen) < Date.parse(aeltester))) aeltester = abgerufen; };
   for (const tag of tage) {
     for (const k of tag.kalender) {
+      aelter(k.abgerufen);
       const bisher = kalender.get(k.id);
       if (!bisher || STAND_RANG[k.stand] > STAND_RANG[bisher.stand]) kalender.set(k.id, k);
     }
@@ -1186,6 +1203,7 @@ function datenstand(tage, daten, offline) {
     for (const kind of essenKinder(tag)) {
       const e = kind.essen;
       quelle = e.quelle;
+      aelter(e.abgerufen);
       if (e.abgerufen && (!letzterEssenAbruf || e.abgerufen > letzterEssenAbruf)) letzterEssenAbruf = e.abgerufen;
       if (e.auftrag) essenInArbeit++;  // ein laufender Auftrag ist keine Störung; der Tag nennt ihn selbst
       else if (e.abruf_fehler) essenFehler++;
@@ -1225,7 +1243,8 @@ function datenstand(tage, daten, offline) {
     : daten.lesebetrieb && daten.buchen ? "Echte Daten · Google nur lesen · MensaMax: Bestellen und Abbestellen nur nach Ihrer Bestätigung"
     : daten.lesebetrieb ? "Echte Daten · nur lesen (MensaMax und Google werden nicht geändert)"
     : `Beispieldaten · Uhrzeit der Demo ${standText(daten.jetzt)}`);
-  return { status: gesamt, zeilen };
+  return { status: gesamt, zeilen, aeltester, bis: tage.map((t) => t.datum).sort().at(-1),
+    quellen: { kalender: kalender.size > 0, mensa: tage.some((t) => essenKinder(t).length > 0) } };
 }
 
 // Ein Zustand für Sichtbarkeit und aria-expanded: Klasse "offen". Hover (nur Maus) öffnet vorläufig und schließt beim Verlassen;
@@ -1242,20 +1261,51 @@ function standSchliessen() {
   standInfo.classList.remove("offen");
   standKnopf.setAttribute("aria-expanded", "false");
 }
+// „Stand 06:40“ (älterer Tag mit Datum), „Veraltet: 2.12. 06:40“ oder „Stand unklar“.
+function standKurz(stand) {
+  const zeit = stand.aeltester ? (stand.aeltester.slice(0, 10) === heuteIso() ? uhrzeitAus(stand.aeltester) : standText(stand.aeltester)) : null;
+  if (stand.status === "unbekannt" || !zeit) return "Stand unklar";
+  return stand.status === "veraltet" ? `Veraltet: ${zeit}` : `Stand ${zeit}`;
+}
+function standKopfZeigen() {
+  if (!standGezeigt) return;
+  const laeuft = kalenderAbruf.laeuft || mensaLaeuft();
+  const fehler = !laeuft && standAbrufGestartet && (kalenderAbruf.problem || (standAbrufMensa && mensaStatus?.zustand === "fehler"));
+  const gut = standGezeigt.status === "aktuell" && !fehler;
+  const text = laeuft ? "Wird abgerufen …" : fehler ? "Abruf fehlgeschlagen" : standKurz(standGezeigt);
+  standWrap.dataset.stand = fehler ? "unbekannt" : standGezeigt.status;
+  if (standZeit.textContent !== text) standZeit.textContent = text;
+  standKnopf.querySelector(".stand-symbol").replaceChildren(...(gut || laeuft ? [] : [icon("warnung")]));
+  const beschriftung = alltagErlaubt() ? "Abrufen und Datenstand" : "Datenstand";
+  const name = `${beschriftung}: ${STAND_LABEL[standGezeigt.status] || "aktuell"} (${text})`;
+  standKnopf.setAttribute("aria-label", name);
+  standKnopf.title = name;
+  standNeu.hidden = !abrufErlaubt();
+  abrufIconSetzen(standNeu, laeuft);
+}
+// Ein Knopf für beide Quellen, wie der Abrufknopf in Essen: Kalender und die gezeigten Wochen aus MensaMax.
+function allesAbrufen() {
+  if (!abrufErlaubt() || !standGezeigt || kalenderAbruf.laeuft || mensaLaeuft()) return;
+  const { kalender, mensa } = standGezeigt.quellen || {};
+  const woche = standMensaStart();
+  const wochen = woche && standGezeigt.bis >= woche
+    ? Math.min(wochenAbrufbar(woche), 1 + Math.round((Date.parse(montagVon(standGezeigt.bis)) - Date.parse(woche)) / (7 * 86400000))) : 0;
+  standAbrufGestartet = true;
+  standAbrufMensa = mensa !== false && wochen > 0;
+  kalenderEinzelGestartet = false;
+  kalenderAbruf.problem = false;
+  if (kalender !== false) kalenderAbrufen();
+  if (standAbrufMensa) mensaStarten({ woche, anzahl: wochen });
+}
 function standSetzen(stand) {
+  standGezeigt = stand;
   // Das Neuzeichnen (auch im Hintergrund) ändert den Öffnungszustand nicht: Geschlossen wird nur durch Bedienung
   // (Klick, Escape, Maus verlässt das Fenster), beim Ende der Sitzung oder wenn es keinen Stand gibt.
   if (!stand) { standSchliessen(); standWrap.hidden = true; return; }
   standWrap.hidden = false;
-  standWrap.dataset.stand = stand.status;
   const eltern = alltagErlaubt();
   const abrufbar = abrufErlaubt();
-  const beschriftung = eltern ? "Abrufen und Datenstand" : "Datenstand";
-  // Nur das Symbol ist sichtbar (amber Warnzeichen, wenn etwas nicht passt); den Stand nennen Name und Tooltip.
-  const name = `${beschriftung}: ${STAND_LABEL[stand.status] || "aktuell"}`;
-  standKnopf.setAttribute("aria-label", name);
-  standKnopf.title = name;
-  standKnopf.querySelector(".stand-symbol").replaceChildren(icon(stand.status === "aktuell" ? "stand" : "warnung"));
+  standKopfZeigen();
   standAktion.hidden = !eltern;
   const beispiel = eltern && !abrufbar;
   standBeispiel.hidden = !beispiel;
@@ -1636,11 +1686,14 @@ function standMensaStart() {
 }
 document.getElementById("stand-mensa").replaceChildren(mensaBereich("stand-mensa", standMensaStart));
 
+standNeu.append(icon("aktualisieren"));
+standNeu.addEventListener("click", allesAbrufen);
+abrufRegistrieren(standWrap, standKopfZeigen);
 standKnopf.addEventListener("click", () => {
   if (standHoverOffen) return standOeffnen(false);  // Klick am vorläufig geöffneten Fenster hält es fest
   if (standInfo.classList.contains("offen")) standSchliessen(); else standOeffnen(false);
 });
-standWrap.addEventListener("pointerenter", (ereignis) => {
+standKnopf.addEventListener("pointerenter", (ereignis) => {
   if (ereignis.pointerType === "mouse" && !standInfo.classList.contains("offen")) standOeffnen(true);
 });
 standWrap.addEventListener("pointerleave", (ereignis) => {
@@ -1658,11 +1711,28 @@ document.addEventListener("keydown", (ereignis) => {
 
 // ---------- Bausteine ----------
 function kuerzelKlasse(e) {
+  if (e.auftrag && e.wartet !== "angehalten") return "k-laeuft";
   if (e.hinweis_art === "essen_fehlt") return "k-fehlt";
   if (e.hinweis_art && e.status !== "unbekannt") return "k-klaeren";
   return ESSEN_KLASSE[e.status] || "k-unbekannt";
 }
-// Kleine Essenskürzel der Wochenzeile am Handy: ein gemeinsamer Knopf (volle Berührungsfläche) öffnet das Essen des Tages
+// Ein Zeichen je Kind für alles (Entscheidung des Nutzers vom 26.12.2026): Farbe oder Foto wie in Essen sagen, wer es ist, die Plakette, wie es um
+// das Essen steht. Den Status nennt immer auch der Knopf oder der Text daneben.
+function kindZeichen(tag, kind) {
+  const kinder = essenKinder(tag);
+  const klasse = kuerzelKlasse(kind.essen);
+  const anfang = kind.name.slice(0, 1).toUpperCase();
+  const kreis = el("span", { class: `kreis farbe-${zeichenModul?.farbeVon(kinder, kinder.indexOf(kind)) || "grau"}` });
+  if (kind.foto) {
+    const bild = el("img", { src: kind.foto, alt: "", draggable: "false" });
+    bild.addEventListener("error", () => { kreis.classList.remove("mit-foto"); kreis.replaceChildren(anfang); });  // z. B. offline
+    kreis.classList.add("mit-foto");
+    kreis.append(bild);
+  } else kreis.append(anfang);
+  return el("span", { class: `bestellung marke ${klasse}`, "aria-hidden": "true" }, kreis,
+    ESSEN_PLAKETTE[klasse] ? el("span", { class: "plakette" }, ESSEN_PLAKETTE[klasse]) : null);
+}
+// Kleine Essenszeichen der Wochenzeile am Handy: ein gemeinsamer Knopf (volle Berührungsfläche) öffnet das Essen des Tages
 // mit dem ausgeschriebenen Status je Kind; von dort geht es zu den Details eines Kindes.
 // Kinder, deren Essen über MensaMax läuft (Profil → Familie); für die anderen gibt es keine Essensanzeige.
 const essenKinder = (tag) => tag.kinder.filter((k) => k.essen_aktiv !== false);
@@ -1670,18 +1740,15 @@ function kuerzelMini(tag) {
   return el("button", { type: "button", class: "kuerzel-mini", "aria-haspopup": "dialog", "data-datum": tag.datum, "data-fokus": `essen-tag-${tag.datum}`,
     "aria-label": `Essen am ${tag.titel}: ${essenKinder(tag).map((k) => `${k.name} ${k.essen.text}`).join(", ")}. Details öffnen`,
     onclick: (ev) => essenTagDetails(tag, ev.currentTarget) },
-  essenKinder(tag).map((k) => el("span", { class: `marke ${kuerzelKlasse(k.essen)}`, "aria-hidden": "true" },
-    k.kuerzel, el("span", { class: "zeichen" }, ESSEN_ZEICHEN[k.essen.status] || "?"))));
+  essenKinder(tag).map((k) => kindZeichen(tag, k)));
 }
 function kuerzelKnopf(kind, tag) {
   const e = kind.essen;
-  const klasse = kuerzelKlasse(e);
   const name = `${kind.name}, ${tag.titel}: ${e.text}${e.hinweis ? `, ${e.hinweis}` : ""}. Details öffnen`;
   return el("button", {
     type: "button", class: "kuerzel", "aria-label": name, title: `${kind.name}: ${e.text}`,
     "aria-haspopup": "dialog", onclick: (ev) => essenDetails(kind, tag, ev.currentTarget),
-  }, el("span", { class: `marke ${klasse}`, "aria-hidden": "true" },
-    kind.kuerzel, el("span", { class: "zeichen" }, ESSEN_ZEICHEN[e.status] || "?")));
+  }, kindZeichen(tag, kind));
 }
 
 function kuerzelReihe(tag) {
@@ -1760,11 +1827,17 @@ function hinweisNamen(tag, gruppe) {
 function hinweisInhalt(tag, gruppe, { essenAktionen = true } = {}) {
   const h = gruppe[0];
   const eigene = persoenlicheAnsicht() ? zustand.person?.id : null;
-  // „Wer übernimmt?“ öffnet die Ausnahme für das erste Kind der Gruppe; die eigene Person ist schon eingetragen.
+  // „Wer übernimmt?“ öffnet ein kleines Fenster für alle Kinder der Gruppe; die eigene Person ist schon gewählt.
   const aktion = h.aktion ? { ...h.aktion, ...(h.aktion.art === "zustaendigkeit" && eigene ? { person: eigene } : {}) } : null;
   return [
     el("span", {}, [h.detail, h.essen?.frist].filter(Boolean).join(" ")),
-    aktion ? el("a", { class: "nav-btn ghost hinweis-aktion", href: `#/organisieren/ausnahmen?${new URLSearchParams(aktion)}` },
+    aktion ? el("a", { class: "nav-btn ghost hinweis-aktion", href: `#/organisieren/ausnahmen?${new URLSearchParams(aktion)}`,
+      "data-fokus": `hinweis-${aktion.art}-${aktion.datum}-${aktion.feld || ""}-${aktion.kind}`,
+      onclick: aktion.art !== "zustaendigkeit" ? null : (ereignis) => {
+        if (ereignis.ctrlKey || ereignis.metaKey || ereignis.shiftKey) return;  // neuer Tab: das volle Formular in „Ausnahmen“
+        ereignis.preventDefault();
+        werUebernimmt(tag, gruppe, aktion);
+      } },
       aktion.art === "zustaendigkeit" ? "Wer übernimmt?" : "Ausnahme eintragen") : null,
     essenAktionen ? hinweisEssenKnopf(tag, gruppe) : null].filter(Boolean);
 }
@@ -1870,8 +1943,8 @@ const tagInArbeit = (tag) => tag.kinder.some((k) => k.essen.auftrag);
 const zuKlaeren = (tag) => tag.hinweise.filter((h) => h.art !== "mittagessen_pruefen" || !laeuftVonSelbst(tag.kinder.find((k) => k.id === h.kind)?.essen));
 const hinweisTitel = (tag) => (zuKlaeren(tag).length || !tagInArbeit(tag) ? "Zu klären" : "Hinweise");
 
-// anzeige: Text statt des Datums im Feld (Wochenansicht: Zeitraum „30.11. – 6.12.“). Das Datumsfeld bleibt darunter bedienbar.
-function datumWahl(wert, beschriftung, ziel, anzeige = null) {
+// anzeige: zwei Zeilen statt des Datums im Feld („Mittwoch“, „9. Dezember“ oder „KW 49“, „30.11. bis 06.12.“). Das Datumsfeld bleibt darunter bedienbar.
+function datumWahl(wert, beschriftung, ziel, anzeige) {
   const feld = el("input", {
     type: "date", class: "datum-wahl", value: wert, min: ERSTES_DATUM, max: LETZTES_DATUM, "aria-label": beschriftung,
   });
@@ -1880,7 +1953,6 @@ function datumWahl(wert, beschriftung, ziel, anzeige = null) {
       location.hash = ziel(feld.value);
     }
   });
-  if (!anzeige) return feld;
   const huelle = el("span", { class: "datum-huelle" });
   const anzeigeId = `datum-anzeige-${++datumAnzeigeZaehler}`;
   feld.setAttribute("aria-describedby", anzeigeId);
@@ -1892,7 +1964,7 @@ function datumWahl(wert, beschriftung, ziel, anzeige = null) {
     if (/^\d$/.test(ereignis.key) || ereignis.key === "Backspace" || ereignis.key === "Delete") huelle.classList.add("tippt");
   });
   feld.addEventListener("blur", () => huelle.classList.remove("tippt"));
-  huelle.append(feld, el("span", { class: "datum-anzeige", id: anzeigeId, "aria-hidden": "true" }, anzeige));
+  huelle.append(feld, el("span", { class: "datum-anzeige", id: anzeigeId, "aria-hidden": "true" }, el("strong", {}, anzeige[0]), " ", el("small", {}, anzeige[1])));
   return huelle;
 }
 let datumAnzeigeZaehler = 0;
@@ -1901,7 +1973,7 @@ let datumAnzeigeZaehler = 0;
 // Kurze Bewegungen nach einer Bedienung (Auftrag des Nutzers vom 22.12.2026, DESIGN.md „Bewegungen“). Der neue Stand steht immer sofort da, die Bewegung
 // liegt nur darüber. Automatisches Aktualisieren löst nie eine aus: Jede beginnt mit einem Klick, der sich Ausgangslage und Ziel merkt, und verfällt nach
 // kurzer Zeit oder wenn eine andere Ansicht erscheint. Bei „Bewegung reduzieren“ wird höchstens überblendet.
-const REITER_GRUPPEN = ".unter-reiter, .handy-umschalter, .handy-nav";
+const REITER_GRUPPEN = ".unter-reiter, .handy-nav";
 const REITER_AKTIV = '[aria-current="page"], input:checked + span';
 const REITER_DAUER = 380, BEWEGUNG_FRIST = 4000;
 let reiterMerker = null;  // { gruppe, von, zeit, start }: Lage der Markierung beim Klick
@@ -1916,11 +1988,6 @@ const lageIn = (gruppe, ziel) => {
 function reiterMerken(gruppe) {
   const aktiv = gruppe.querySelector(REITER_AKTIV);
   reiterMerker = aktiv && !wenigBewegung.matches ? { gruppe: reiterName(gruppe), von: lageIn(gruppe, aktiv), zeit: Date.now(), start: null } : null;
-}
-// Bei den Auswahlfeldern Tag/Woche ist beim Wechsel schon der neue Eintrag markiert; die Markierung startet am anderen.
-function reiterMerkenVorher(feld) {
-  const gruppe = feld.closest(REITER_GRUPPEN), alt = gruppe.querySelector("input:not(:checked) + span");
-  reiterMerker = alt && !wenigBewegung.matches ? { gruppe: reiterName(gruppe), von: lageIn(gruppe, alt), zeit: Date.now(), start: null } : null;
 }
 // Die Markierung gleitet vom alten zum neuen Reiter. Wird die Ansicht dabei noch einmal gezeichnet, läuft sie an derselben Stelle weiter.
 // Bleibt die Gruppe stehen (Handy-Navigation), gleitet dieselbe Markierung weiter. Sonst endet die alte zuerst, damit das Ziel seine Farbe wieder zeigt.
@@ -2441,9 +2508,14 @@ function datumWischflaeche(flaeche, datum, pfad, woche = false) {
   return flaeche;
 }
 
-// Gemeinsamer Kopf der kompakten Handyansichten: Datumsknopf mit Monatskalender, Heute, Tag/Woche-Umschalter und Datenstand,
-// unten die Tagesleiste (nur Tage). pfad legt das Ziel eines gewählten Tages fest.
-// fest: PC-Variante – der Monatskalender steht dauerhaft offen in einer Spalte (kein Datumsknopf, keine Tagesleiste, Datenstand bleibt oben).
+// Kopf der Übersicht am Handy: Titel links, Datenstand und Abrufknopf rechts, wie in Essen. ansicht nennt Vorlesern, was gezeigt wird.
+function handyKopf(ansicht) {
+  const kopf = el("header", { class: "handy-kopf" },
+    el("h1", { class: "handy-seitentitel" }, "Übersicht", el("span", { class: "visually-hidden" }, ` · ${ansicht}`)));
+  standPlatzieren(kopf);
+  return kopf;
+}
+
 // Ein Monat lässt sich im Kalender nur ansteuern, wenn er mindestens einen wählbaren Tag hat (gilt für Pfeile und Wischen,
 // im Tageskalender wie im Zeitraumkalender).
 // Datum auf den erlaubten Bereich begrenzen (z. B. der Montag einer Woche, die vor dem ersten erlaubten Tag beginnt).
@@ -2453,72 +2525,41 @@ function monatErlaubt(anfang) {
   d.setUTCMonth(d.getUTCMonth() + 1);
   return erlaubtesDatum(anfang) || erlaubtesDatum(plusTage(d.toISOString().slice(0, 10), -1));
 }
-let heuteGetippt = false;  // „Heute“ im Kopf gerade benutzt
-function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mitUmschalter = true, fest = false } = {}) {
-  const springen = pfad || ((d) => woche ? `#/woche/${d}` : tagPfad(d, heute));
+// Kalenderwoche nach ISO 8601: Die Woche gehört zu dem Jahr, in dem ihr Donnerstag liegt.
+function kalenderwoche(iso) {
+  const donnerstag = plusTage(montagVon(iso), 3);
+  return 1 + Math.floor((datumUTC(donnerstag) - datumUTC(`${donnerstag.slice(0, 4)}-01-01`)) / (7 * 86400000));
+}
+const datumZweistellig = (iso) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.`;
+const wochenText = (montag) => [`KW ${kalenderwoche(montag)}`, `${datumZweistellig(montag)} bis ${datumZweistellig(plusTage(montag, 6))}`];
+function tagTextZeilen(datum, heute) {
+  const text = handyDatumFormat.format(datumUTC(datum));
+  const abstand = Math.round((datumUTC(datum) - datumUTC(heute)) / 86400000);
+  if (!abstand) return ["Heute", text];
+  return [text, abstand === 1 ? "morgen" : abstand === -1 ? "gestern" : abstand > 0 ? `in ${abstand} Tagen` : `vor ${-abstand} Tagen`];
+}
+
+// Datumszeile der Übersicht (Entscheidung des Nutzers vom 26.12.2026). Am Handy schwebt sie als Karte über der Fußleiste, damit alles mit dem Daumen
+// erreichbar ist: Pfeile, das Datum und ein Knopf für Tag oder Woche. Ein Tipp auf das Datum klappt in derselben Karte den Monatskalender nach oben auf.
+// Er bleibt offen, auch nach der Wahl eines Tages, beim Blättern und beim Neuladen, bis man ihn wieder zuklappt.
+// fest: PC-Variante – nur der Monatskalender, dauerhaft offen in einer Spalte. Die Datumszeile steht dort im Kopf.
+const KALENDER_OFFEN = "homebase-kalender-offen";
+let heuteGetippt = false;  // „Heute“ gerade benutzt
+function handyDatum(datum, heute, woche, offline, { fest = false } = {}) {
+  const springen = (d) => woche ? `#/woche/${d}` : tagPfad(d, heute);
   const wochenstart = montagVon(datum);
-  const titel = woche
-    ? `${datumKurz(wochenstart)} – ${datumKurz(plusTage(wochenstart, 6))}`
-    : handyDatumFormat.format(datumUTC(datum));
-  const oeffnen = el("button", {
-    class: "handy-datumwahl", type: "button", "aria-expanded": "false", "aria-controls": "handy-monat",
-    "aria-describedby": "handy-datum-hilfe", "data-fokus": "handy-datumwahl",
-  }, el("span", {}, titel), icon("unten"));
-  const umschalter = el("fieldset", { class: "handy-umschalter" },
-    el("legend", { class: "visually-hidden" }, "Ansicht"),
-    [false, true].map((istWoche) => el("label", {}, el("input", {
-      class: "visually-hidden", type: "radio", name: "handy-ansicht", checked: istWoche === woche,
-      "data-fokus": istWoche ? "handy-woche" : "handy-tag",
-      onchange: (ereignis) => {
-        reiterMerkenVorher(ereignis.target);
-        const ziel = istWoche ? `#/woche/${datum}` : tagPfad(datum, heute);
-        if (istWoche) tagWechselMerken(null, ziel); else tagMerker = null;
-        location.hash = ziel;
-      },
-    }), el("span", {}, istWoche ? "Woche" : "Tag"))));
-  // In der Woche ergänzen Pfeile am Datum die Wischgeste. Eine untere Leiste gibt es nur für Tage.
-  const wochenPfeil = (richtung, name) => {
-    const d = wochenZiel(datum, richtung);
-    return d
-      ? el("a", { class: "handy-pfeil handy-wochenpfeil", href: springen(d), "aria-label": name }, icon(richtung < 0 ? "links" : "rechts"))
-      : el("span", { class: "handy-pfeil handy-wochenpfeil", "aria-hidden": "true" });
-  };
-  const kopf = el("header", { class: "handy-kopf handy-datumkopf" },
-    el("h1", { class: "visually-hidden" }, woche ? "Woche" : "Mein Tag"),
-    woche ? wochenPfeil(-1, "Vorige Woche") : null, oeffnen, woche ? wochenPfeil(1, "Nächste Woche") : null,
-    // „Heute“ gibt es nur, wenn etwas anderes zu sehen ist (Entscheidung des Nutzers vom 24.12.2026); Tag/Woche bleibt dabei an seinem Platz.
-    el("span", { class: "handy-luecke" }),
-    (woche ? wochenstart === montagVon(heute) : datum === heute) ? null : el("button", { class: "ghost handy-heute", type: "button", "data-fokus": "heute-link",
-      onclick: () => { heuteGetippt = true; waehlen(heute); } }, "Heute"),
-    mitUmschalter ? reiterSpaeter(umschalter) : null,
-    el("span", { id: "handy-datum-hilfe", hidden: true }, "Monatskalender"));
-  if (heuteGetippt && !fest) {  // der eben benutzte Knopf ist weg: Der Tastaturfokus geht auf das Datum daneben
-    heuteGetippt = false;
-    queueMicrotask(() => { if ([null, document.body, inhalt].includes(document.activeElement)) oeffnen.focus({ preventScroll: true }); });
-  }
-  if (!fest) standPlatzieren(kopf);
-  if (!fest) wischHinweis(oeffnen, wischEinflugHolen());  // nach einem Wischen leuchtet das neue Datum kurz auf
-  if (woche && !fest) {
-    // Die Pfeile erscheinen nur, wenn der Wochentitel daneben ganz hineinpasst (Schrift und Titellänge schwanken);
-    // sonst bleiben Wischen und Monatskalender. Die Pfeile behalten immer ihre volle Berührungsfläche.
-    const platzPruefen = () => {
-      kopf.classList.remove("ohne-wochenpfeile");
-      if (oeffnen.scrollWidth > oeffnen.clientWidth + 1) kopf.classList.add("ohne-wochenpfeile");
-    };
-    new ResizeObserver(platzPruefen).observe(kopf);
-  }
+  const waehlen = (tag) => { if (location.hash !== springen(tag)) location.hash = springen(tag); };
 
   const pfeil = (richtung, name, aktion) => el("button", {
-    type: "button", class: "handy-pfeil", "aria-label": name, onclick: aktion,
+    type: "button", class: "handy-pfeil", "aria-label": name, "data-fokus": `monat-${richtung}`, onclick: aktion,
   }, icon(richtung));
-  const tageRaster = el("div", { class: "handy-monatstage", role: "group", "aria-label": "Tag im Monat auswählen" });
+  const tageRaster = el("div", { class: "handy-monatstage", role: "group", "aria-label": woche ? "Woche im Monat auswählen" : "Tag im Monat auswählen" });
   const monatTitel = el("h2", { id: "handy-monat-titel", "aria-live": "polite" });
   const monatStatus = el("p", { class: "handy-markierstatus", role: "status" });
-  const monat = el("section", { class: "handy-monat", id: "handy-monat", hidden: true, "aria-labelledby": "handy-monat-titel" });
-  const tageLeiste = el("div", { class: "handy-tagauswahl" });
-  const leistenStatus = el("p", { class: "handy-markierstatus", role: "status" });
-  const leiste = woche ? null : el("nav", { class: "handy-datumsleiste", "aria-label": "Datumsleiste" }, leistenStatus, tageLeiste);
-  let monatsanfang = datum.slice(0, 7) + "-01";
+  const monat = el("section", { class: `handy-monat${fest ? " fest" : ""}`, id: "handy-monat", "aria-labelledby": "handy-monat-titel" });
+  // Der durchblätterte Monat bleibt beim Neuzeichnen stehen, solange dasselbe Datum gewählt ist; ein anderes Datum zeigt seinen eigenen Monat.
+  if (zustand.monat?.datum !== datum) zustand.monat = null;
+  let monatsanfang = zustand.monat?.monatsanfang ?? datum.slice(0, 7) + "-01";
   const monatVersetzt = (richtung) => {
     const d = datumUTC(monatsanfang);
     d.setUTCMonth(d.getUTCMonth() + richtung);
@@ -2528,87 +2569,35 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
     const neu = monatVersetzt(richtung);
     if (!monatErlaubt(neu)) return;
     monatsanfang = neu;
-    zustand.festMonat = { datum, monatsanfang };
-    if (!fest && !monat.hidden) zustand.handyMonatOffen = { schluessel: offenSchluessel, monatsanfang };
+    zustand.monat = { datum, monatsanfang };
     zeigeMonat();
   }
   const vorigerMonat = pfeil("links", "Voriger Monat", () => monatWechseln(-1));
   const naechsterMonat = pfeil("rechts", "Nächster Monat", () => monatWechseln(1));
-  monat.append(el("div", { class: "handy-monatskopf" }, monatTitel,
-    el("button", { class: "handy-pfeil handy-monat-heute", type: "button", "data-merker": "heute", onclick: () => waehlen(heute) }, "Heute"),
-    vorigerMonat, naechsterMonat),
-  el("div", { class: "handy-monatswochentage", "aria-hidden": "true" },
-    ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].map((name) => el("span", {}, name))),
-  tageRaster, el("p", { class: "handy-rautenlegende" }, "Änderung für dich"), monatStatus);
+  monat.append(el("div", { class: "handy-monatskopf" }, vorigerMonat, monatTitel, naechsterMonat),
+    el("div", { class: "handy-monatswochentage", "aria-hidden": "true" },
+      ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].map((name) => el("span", {}, name))),
+    tageRaster, el("p", { class: "handy-rautenlegende" }, "Änderung für dich"), monatStatus);
 
-  // Ein Neuzeichnen (z. B. Abruf über den Datenstand) klappt einen offenen Handy-Kalender nicht zu und lässt seinen Monat stehen.
-  const offenSchluessel = `${woche ? "w" : "t"}|${pfad ? "p" : ""}|${datum}`;
-  function umklappen(offen) {
-    if (!fest) zustand.handyMonatOffen = offen ? { schluessel: offenSchluessel, monatsanfang: datum.slice(0, 7) + "-01" } : null;
-    monat.hidden = !offen;
-    if (leiste) leiste.hidden = offen;
-    oeffnen.setAttribute("aria-expanded", String(offen));
-    if (offen) {
-      monatsanfang = datum.slice(0, 7) + "-01";
-      zeigeMonat();
-    }
-  }
-  function waehlen(tag) {
-    if (!fest) umklappen(false);
-    if (location.hash === springen(tag)) oeffnen.focus();
-    else location.hash = springen(tag);
-  }
-  oeffnen.addEventListener("click", () => umklappen(monat.hidden));
-  if (!fest && zustand.handyMonatOffen?.schluessel === offenSchluessel) {
-    const gemerkterMonat = zustand.handyMonatOffen.monatsanfang;  // vor umklappen(): das überschreibt den Merker
-    umklappen(true);
-    monatsanfang = gemerkterMonat;
-    zustand.handyMonatOffen = { schluessel: offenSchluessel, monatsanfang };
-    zeigeMonat();
-  }
-  if (!fest && zustand.handyMonatUebernahme) {
-    // Breitenwechsel von der festen PC-Spalte: Der Handy-Kalender öffnet sich im zuletzt durchgeblätterten Monat.
-    const { monatsanfang: gemerkt } = zustand.handyMonatUebernahme;
-    zustand.handyMonatUebernahme = null;
-    umklappen(true);
-    if (gemerkt && monatErlaubt(gemerkt)) { monatsanfang = gemerkt; zustand.handyMonatOffen = { schluessel: offenSchluessel, monatsanfang }; zeigeMonat(); }
-  }
-  if (fest) {
-    monat.classList.add("fest");
-    umklappen(true);
-    // Der gerade durchblätterte Monat bleibt bei einem Hintergrundabruf stehen, solange derselbe Tag gewählt ist.
-    if (zustand.festMonat?.datum === datum && zustand.festMonat.monatsanfang !== monatsanfang) {
-      monatsanfang = zustand.festMonat.monatsanfang;
-      zeigeMonat();
-    }
-  }
-  monat.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !fest) { umklappen(false); oeffnen.focus(); }
-  });
-  kopf.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !fest && !monat.hidden && e.target === oeffnen) umklappen(false);
-  });
-
-  function datumsElement(tag, imMonat, anfang = monatsanfang) {
-    const heuteText = tag === heute ? "Heute, " : "";
-    const name = `${heuteText}${handyDatumFormat.format(datumUTC(tag))}`;
-    const attrs = {
-      class: "handy-datum", "aria-current": tag === heute ? "date" : !imMonat && tag === datum ? "page" : null, "aria-label": name,
-      "data-datum": tag, "data-ausgewaehlt": tag === datum ? "" : null,
-    };
-    return imMonat
-      ? el("button", { ...attrs, type: "button", disabled: !erlaubtesDatum(tag),
-        "aria-pressed": String(tag === datum), "data-nachbarmonat": tag.slice(0, 7) !== anfang.slice(0, 7) ? "" : null,
-        onclick: () => waehlen(tag) }, el("strong", {}, Number(tag.slice(8))))
-      : el("a", { ...attrs, href: tagPfad(tag, heute), "data-fokus": `handy-tag-${tag}` },
-        el("span", {}, wochentagKurz(tag)), el("strong", {}, Number(tag.slice(8))));
+  // In der Woche ist die ganze Zeile markiert: Rand und Fläche wie bei „Eigener Zeitraum“ in Essen.
+  function datumsElement(tag, anfang) {
+    const inWoche = woche && montagVon(tag) === wochenstart;
+    const gewaehlt = woche ? inWoche : tag === datum;
+    const rand = woche ? tag === wochenstart || tag === plusTage(wochenstart, 6) : gewaehlt;
+    return el("button", {
+      type: "button", class: "handy-datum", disabled: !erlaubtesDatum(tag), "data-datum": tag, "data-fokus": `monat-${tag}`,
+      "aria-current": tag === heute ? "date" : null, "aria-pressed": String(gewaehlt),
+      "aria-label": `${tag === heute ? "Heute, " : ""}${handyDatumFormat.format(datumUTC(tag))}`,
+      "data-ausgewaehlt": rand ? "" : null, "data-im-zeitraum": inWoche && !rand ? "" : null, "data-in-woche": inWoche ? "" : null,
+      "data-nachbarmonat": tag.slice(0, 7) !== anfang.slice(0, 7) ? "" : null, onclick: () => waehlen(tag),
+    }, el("strong", {}, Number(tag.slice(8))));
   }
   function monatsTage(anfang) {
     const d = datumUTC(anfang);
     d.setUTCMonth(d.getUTCMonth() + 1);
     const ende = plusTage(montagVon(plusTage(d.toISOString().slice(0, 10), -1)), 6);
     const tage = [];
-    for (let tag = montagVon(anfang); tag <= ende; tag = plusTage(tag, 1)) tage.push(datumsElement(tag, true, anfang));
+    for (let tag = montagVon(anfang); tag <= ende; tag = plusTage(tag, 1)) tage.push(datumsElement(tag, anfang));
     return tage;
   }
   function zeigeMonat() {
@@ -2623,35 +2612,81 @@ function handyDatum(datum, heute, woche, offline, { pfad = null, umschalter: mit
   handyWischen(tageRaster, monatWechseln,
     { moeglich: (richtung) => monatErlaubt(monatVersetzt(richtung)), einflug: true, hinweis: monatTitel,
       nachbar: (richtung) => alsBild(el("div", { class: "handy-monatstage" }, monatsTage(monatVersetzt(richtung)))) });
-
-  if (!woche && !fest) {
-    const letzterStart = plusTage(LETZTES_DATUM, -4);
-    const begrenzterStart = (d) => d < ERSTES_DATUM ? ERSTES_DATUM : d > letzterStart ? letzterStart : d;
-    let start = begrenzterStart(plusTage(datum, -2));
-    const raster = el("div", { class: "handy-streifentage" });
-    const zurueck = pfeil("links", "Frühere Tage", () => weiter(-1));
-    const vor = pfeil("rechts", "Spätere Tage", () => weiter(1));
-    function weiter(richtung) {
-      start = begrenzterStart(plusTage(start, 5 * richtung));
-      zeigeTage();
-    }
-    const streifen = (ab) => Array.from({ length: 5 }, (_, i) => datumsElement(plusTage(ab, i), false));
-    function zeigeTage() {
-      const tage = streifen(start);
-      raster.replaceChildren(...tage);
-      zurueck.disabled = start === ERSTES_DATUM;
-      vor.disabled = plusTage(start, 4) === LETZTES_DATUM;
-      handyAenderungen(tage, leistenStatus, offline);
-    }
-    tageLeiste.append(zurueck, raster, vor);
-    handyWischen(raster, weiter, {
-      einflug: true, moeglich: (richtung) => begrenzterStart(plusTage(start, 5 * richtung)) !== start,
-      nachbar: (richtung) => alsBild(el("div", { class: "handy-streifentage" }, streifen(begrenzterStart(plusTage(start, 5 * richtung))))),
-    });
-    zeigeTage();
+  if (fest) {
+    zeigeMonat();
+    return { karte: monat };
   }
-  return { kopf, monat, leiste: fest ? null : leiste };
+
+  const zeilen = woche ? wochenText(wochenstart) : tagTextZeilen(datum, heute);
+  const oeffnen = el("button", { class: "handy-datumwahl", type: "button", "aria-controls": "handy-monat", "aria-describedby": "handy-datum-hilfe",
+    "data-fokus": "handy-datumwahl", onclick: () => umklappen(monat.hidden) },
+  el("span", {}, el("strong", {}, zeilen[0]), " ", el("small", {}, zeilen[1])), icon("unten"));
+  function umklappen(offen) {
+    zustand.monatOffen = offen;
+    try { if (offen) sessionStorage.setItem(KALENDER_OFFEN, "1"); else sessionStorage.removeItem(KALENDER_OFFEN); } catch { /* ohne Browserspeicher gilt es bis zum Neuladen */ }
+    if (offen) { monatsanfang = datum.slice(0, 7) + "-01"; zustand.monat = null; }  // aufgeklappt beginnt er beim gewählten Datum
+    klappen(offen);
+  }
+  function klappen(offen) {
+    monat.hidden = !offen;
+    oeffnen.setAttribute("aria-expanded", String(offen));
+    if (offen) zeigeMonat();
+  }
+  const blaettern = (richtung, name) => {
+    const ziel = woche ? wochenZiel(datum, richtung) : plusTage(datum, richtung);
+    const erlaubt = ziel && erlaubtesDatum(ziel);
+    return el(erlaubt ? "a" : "span", { class: "handy-pfeil", href: erlaubt ? springen(ziel) : null, role: erlaubt ? null : "link",
+      "aria-disabled": erlaubt ? null : "true", "aria-label": name, "data-fokus": erlaubt ? `datum-${richtung}` : null }, icon(richtung < 0 ? "links" : "rechts"));
+  };
+  // Ein Knopf zeigt die gewählte Ansicht, ein Tipp wechselt zur anderen. Beide Wörter liegen übereinander: Er ist immer so breit wie das längere,
+  // damit beim Wechseln nichts springt.
+  const ansicht = el("button", { type: "button", class: "handy-ansicht", "data-fokus": "handy-ansicht",
+    "aria-label": woche ? "Woche, zum Tag wechseln" : "Tag, zur Woche wechseln", title: woche ? "Zum Tag wechseln" : "Zur Woche wechseln",
+    onclick: () => {
+      const ziel = woche ? tagPfad(datum, heute) : `#/woche/${datum}`;
+      if (woche) tagMerker = null; else tagWechselMerken(null, ziel);
+      location.hash = ziel;
+    } },
+  el("span", { class: "ansicht-worte" }, el("span", { "data-gewaehlt": woche ? null : "" }, "Tag"), el("span", { "data-gewaehlt": woche ? "" : null }, "Woche")), icon("ausnahmen"));
+  const zeigtHeute = woche ? wochenstart === montagVon(heute) : datum === heute;
+  const frueher = datum > heute;
+  const karte = el("section", { class: "handy-datumskarte", "aria-label": "Datum" },
+    zeigtHeute ? null : el("button", { class: "handy-heute", type: "button", "data-fokus": "heute-link", onclick: () => { heuteGetippt = true; waehlen(heute); } },
+      icon(frueher ? "links" : "rechts"), "Heute"),
+    el("div", { class: "handy-karte" }, monat,
+      el("div", { class: "handy-datumszeile" }, blaettern(-1, woche ? "Vorige Woche" : "Vorheriger Tag"), oeffnen, blaettern(1, woche ? "Nächste Woche" : "Nächster Tag"), ansicht)),
+    el("span", { id: "handy-datum-hilfe", hidden: true }, "Monatskalender"));
+  if (heuteGetippt) {  // der eben benutzte Knopf ist weg: Der Tastaturfokus geht auf das Datum
+    heuteGetippt = false;
+    queueMicrotask(() => { if ([null, document.body, inhalt].includes(document.activeElement)) oeffnen.focus({ preventScroll: true }); });
+  }
+  wischHinweis(oeffnen, wischEinflugHolen());  // nach einem Wischen leuchtet das neue Datum kurz auf
+  karte.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || monat.hidden) return;
+    umklappen(false);
+    oeffnen.focus();
+  });
+  klappen(zustand.monatOffen);
+  kartenHoehe.disconnect();
+  for (const teil of [karte, karte.querySelector(".handy-datumszeile")]) kartenHoehe.observe(teil);
+  // In niedrigen Fenstern scrollt der Kalender in sich; das Aktualisieren im Hintergrund lässt ihn stehen.
+  const alt = document.querySelector("#handy-monat:not([hidden], .fest)");
+  const gescrollt = alt && alt.dataset.monat === monat.dataset.monat ? alt.scrollTop : 0;
+  if (gescrollt) queueMicrotask(() => { monat.scrollTop = gescrollt; });
+  return { karte };
 }
+// Karte, Datumszeile und Fußleiste werden mit großer Schrift höher. app.css rechnet mit den gemessenen Höhen: Der Inhalt endet über der Karte, der
+// Tastaturfokus bleibt davor sichtbar, und der offene Kalender passt samt „Heute“ ins Bild.
+const HOEHEN = [[".handy-datumskarte", "--handy-karte"], [".handy-datumszeile", "--handy-zeile"], [".handy-nav", "--handy-nav-gemessen"]];
+const hoehenMerken = (eintraege) => {
+  for (const { target } of eintraege) {
+    const hoehe = Math.ceil(target.getBoundingClientRect().height);
+    if (target.isConnected && hoehe) document.documentElement.style.setProperty(HOEHEN.find(([wahl]) => target.matches(wahl))[1], `${hoehe}px`);
+  }
+};
+const kartenHoehe = new ResizeObserver(hoehenMerken);
+new ResizeObserver(hoehenMerken).observe(handyNav);  // in jeder Ansicht
+try { zustand.monatOffen = sessionStorage.getItem(KALENDER_OFFEN) === "1"; } catch { /* ohne Browserspeicher beginnt er zugeklappt */ }
 
 // Eine Tageszeile der Woche: Datum und Änderungen als Link zum Tag, daneben die Essenskürzel (eigene Knöpfe).
 // Ein unklarer Stand steht als „?“ am Datum (wie im Monatskalender) und einmal als Text über der Liste. Eine Zeile ohne
@@ -2703,7 +2738,7 @@ function handyWochenTag(tag, offline) {
   // Die Termine des Tages als eine leise Zeile (ganztägige zuerst, dann nach Uhrzeit); ein veralteter Termin sagt das am Eintrag.
   const termine = [...tag.termine].sort((x, y) => (x.ganztaegig ? "!" : x.start).localeCompare(y.ganztaegig ? "!" : y.start))
     .map((t) => `${t.ganztaegig ? "" : `${t.start} `}${t.titel}${t.stand === "veraltet" ? " (Stand veraltet)" : ""}`).join(" · ");
-  const datumText = [wochentagKurz(tag.datum), " ", datumKurz(tag.datum), tag.ist_heute ? el("small", {}, "Heute") : null];
+  const datumText = el("span", { class: tag.ist_heute ? "heute-marke" : null }, wochentagKurz(tag.datum), " ", datumKurz(tag.datum));
   // Links Datum und Essen (eigener Knopf mit ausgeschriebenem Status), rechts der Link mit allen Ausnahmen. Das Datum öffnet
   // ebenfalls den Tag (für Tastatur und Screenreader genügt der Link rechts, er nennt Datum und Inhalt).
   return el("li", { class: "handy-wochenzeile uebersicht-zeile", "data-stand-unklar": unklar ? "" : null },
@@ -2928,34 +2963,42 @@ function zeichneTag(route, daten, offline) {
   const springen = (d) => tagPfad(d, daten.heute);
   standSetzen(datenstand(handy ? [tag] : [tag, daten.morgen], daten, offline));
   const inhaltTag = tagesFlaeche(daten, offline);
-  const kopf = handy ? null : el("div", { class: "view-head" },
-    el("div", {},
-      el("div", { class: "title-line" },
-        el("h1", {}, persoenlich ? "Mein Tag" : istHeute ? "Heute" : tag.wochentag),
-        familientablet || persoenlich ? null : kuerzelReihe(tag)),
-      // Das Datum steht schon im Datumsfeld daneben; nur „Mein Tag“ braucht es nicht zusätzlich.
-      persoenlich ? null : el("p", { class: "sub" }, tag.titel)),
-    el("div", { class: "view-nav" },
-      el("div", { class: "datum-nav" },
-        el("a", { class: "nav-btn ghost jetzt", href: "#/heute", "data-fokus": "heute-link", "aria-current": tag.ist_heute ? "date" : null }, "Heute"),
-        navKnopf(`#/tag/${plusTage(tag.datum, -1)}`, "Vortag", "links", "Vorheriger Tag", erlaubtesDatum(plusTage(tag.datum, -1))),
-        datumWahl(tag.datum, "Datum wählen", (d) => `#/tag/${d}`),
-        navKnopf(`#/tag/${plusTage(tag.datum, 1)}`, "Nächster Tag", "rechts", "Nächster Tag", erlaubtesDatum(plusTage(tag.datum, 1)))),
-      persoenlich ? null : tagBearbeitenKnopf(tag)));
   if (handy) {
     const datum = handyDatum(tag.datum, daten.heute, false, offline);
-    inhalt.replaceChildren(datum.kopf, datum.monat, datumWischflaeche(inhaltTag, tag.datum, springen), datum.leiste);
+    inhalt.replaceChildren(handyKopf("Mein Tag"), datumWischflaeche(inhaltTag, tag.datum, springen), datum.karte);
     tagAufklappen();
     return;
   }
   // PC, persönlicher Zugang: der Monatskalender steht fest in einer Spalte neben dem Tag.
-  const kalender = persoenlich ? handyDatum(tag.datum, daten.heute, false, offline, { umschalter: false, fest: true }) : null;
-  inhalt.replaceChildren(kopfzeile(ansichtUmschalter("tag", tag.datum, daten.heute), kopf),
-    kalender ? mitKalenderSpalte(kalender.monat, inhaltTag) : datumWischflaeche(inhaltTag, tag.datum, springen));
+  const kalender = persoenlich ? handyDatum(tag.datum, daten.heute, false, offline, { fest: true }) : null;
+  inhalt.replaceChildren(...uebersichtKopf({
+    reiter: ansichtUmschalter("tag", tag.datum, daten.heute),
+    titel: persoenlich ? "Mein Tag" : istHeute ? "Heute" : tag.wochentag,
+    neben: familientablet || persoenlich ? null : kuerzelReihe(tag),
+    knopf: persoenlich ? null : tagBearbeitenKnopf(tag),
+    heute: istHeute ? null : { href: "#/heute", frueher: tag.datum > daten.heute },
+    zurueck: navKnopf(`#/tag/${plusTage(tag.datum, -1)}`, "Vortag", "links", "Vorheriger Tag", erlaubtesDatum(plusTage(tag.datum, -1))),
+    datum: datumWahl(tag.datum, "Datum wählen", (d) => `#/tag/${d}`, tag.titel.split(", ")),
+    vor: navKnopf(`#/tag/${plusTage(tag.datum, 1)}`, "Nächster Tag", "rechts", "Nächster Tag", erlaubtesDatum(plusTage(tag.datum, 1))),
+  }), kalender ? mitKalenderSpalte(kalender.karte, inhaltTag) : datumWischflaeche(inhaltTag, tag.datum, springen));
   tagAufklappen();
 }
 
-// Einzeilige Kopfzeile am PC und Tablet: Tag/Woche, Datum und Titel nebeneinander (bricht bei wenig Platz um).
+// Kopf der Übersicht am PC und Tablet, aufgebaut wie in Essen: Reiter, darunter links der Titel und rechts Datenstand, „Heute“ und die Datumszeile.
+// „Heute“ gibt es nur, wenn etwas anderes zu sehen ist; es steht links der Datumszeile und verschiebt sie nicht.
+function uebersichtKopf({ reiter, titel, neben = null, zusatz = null, knopf = null, heute, zurueck, datum, vor }) {
+  const rechts = el("div", { class: "kopf-rechts" });
+  standPlatzieren(rechts);
+  rechts.append(...[knopf, heute ? heuteLink(heute) : null, el("div", { class: "datum-nav" }, zurueck, datum, vor)].filter(Boolean));
+  return [kopfzeile(reiter), el("div", { class: "view-head uebersicht-kopf" },
+    el("div", { class: "title-line" }, el("h1", {}, titel), neben, zusatz ? el("p", { class: "sub" }, zusatz) : null), rechts)];
+}
+// Der Pfeil zeigt, wo heute liegt: links (früher) oder rechts (später).
+function heuteLink({ href, frueher, name = null }) {
+  return el("a", { class: `nav-btn ghost jetzt${frueher ? "" : " spaeter"}`, href, "data-fokus": "heute-link", "aria-label": name }, icon(frueher ? "links" : "rechts"), el("span", {}, "Heute"));
+}
+
+// Zeile mit den Reitern am PC und Tablet (und in Organisieren).
 function kopfzeile(...teile) {
   return el("div", { class: "kopfzeile" }, ...teile);
 }
@@ -2966,10 +3009,10 @@ function mitKalenderSpalte(monat, inhaltAnsicht) {
 // ---------- Woche ----------
 // Datum einer PC-Wochenkarte: Link zum Tag, außer der Tag liegt außerhalb des erlaubten Bereichs (dann nur Text).
 function tagLink(tag) {
-  const inhaltTag = [el("span", { class: "wt" }, wochentagKurz(tag.datum), tag.ist_heute ? el("span", { class: "heute-marke" }, " · heute") : null),
-    el("span", { class: "dt" }, datumKurz(tag.datum))];
+  const inhaltTag = el("span", { class: `tag-datum${tag.ist_heute ? " heute-marke" : ""}` }, el("span", { class: "wt" }, wochentagKurz(tag.datum)), " ",
+    el("span", { class: "dt" }, datumKurz(tag.datum)));
   return erlaubtesDatum(tag.datum)
-    ? el("a", { class: "tag-link", href: `#/tag/${tag.datum}`, "aria-label": `${tag.titel} öffnen` }, inhaltTag)
+    ? el("a", { class: "tag-link", href: `#/tag/${tag.datum}`, "aria-label": `${tag.ist_heute ? "Heute, " : ""}${tag.titel} öffnen` }, inhaltTag)
     : el("span", { class: "tag-link" }, inhaltTag);
 }
 function tagKarte(tag) {
@@ -2986,22 +3029,6 @@ function tagKarte(tag) {
       : (kalenderstandUnklar(tag) ? null : el("p", { class: "small muted" }, `Keine ${BETREUUNG}, keine Termine`)),
     alltagErlaubt() && erlaubtesDatum(tag.datum) ? el("button", { type: "button", class: "tag-bearbeiten", onclick: () => tagBearbeiten(tag),
       "aria-label": `${tag.titel} bearbeiten` }, "Bearbeiten") : null);
-}
-
-function wochenKopf(titel, daten, zusammenfassung, ziel) {
-  return el("div", { class: "view-head" },
-    el("div", {},
-      el("h1", {}, titel),
-      // Der Zeitraum steht schon im Datumsfeld; hier nur, was offen ist.
-      zusammenfassung ? el("p", { class: "sub" }, zusammenfassung.charAt(0).toUpperCase() + zusammenfassung.slice(1)) : null),
-    el("div", { class: "view-nav" },
-      el("div", { class: "datum-nav" },
-        el("a", { class: "nav-btn ghost jetzt", href: `#/${ziel}/${daten.heute}`, "data-fokus": "heute-link", "aria-label": "Heute (diese Woche)",
-          "aria-current": daten.heute >= daten.start && daten.heute <= daten.ende ? "date" : null }, "Heute"),
-        navKnopf(`#/${ziel}/${begrenzterTag(plusTage(daten.start, -7))}`, "Vorwoche", "links", "Vorwoche", erlaubtesDatum(plusTage(daten.start, -1))),
-        datumWahl(begrenzterTag(daten.start), "Woche wählen (beliebiger Tag)", (d) => `#/${ziel}/${d}`,
-          `${datumKurz(daten.start)} – ${datumKurz(daten.ende)}`),
-        navKnopf(`#/${ziel}/${plusTage(daten.start, 7)}`, "Nächste Woche", "rechts", "Nächste Woche", erlaubtesDatum(plusTage(daten.start, 7))))));
 }
 
 // Der Inhalt einer Woche unter dem Kopf; kalenderHinweis: der Baustein zum Abrufen (null im Bild des Nachbarn beim Wischen).
@@ -3034,13 +3061,21 @@ function zeichneWoche(route, daten, offline) {
   const wochenInhalt = wochenFlaeche(daten, offline, offline ? null : kalenderEinzel(daten.tage.some(kalenderstandUnklar)));
   if (persoenlichesHandy()) {
     const datum = handyDatum(auswahl, daten.heute, true, offline);
-    inhalt.replaceChildren(datum.kopf, datum.monat, datumWischflaeche(wochenInhalt, auswahl, springen, true));
+    inhalt.replaceChildren(handyKopf("Woche"), datumWischflaeche(wochenInhalt, auswahl, springen, true), datum.karte);
     tagZuklappen(auswahl);
     return;
   }
-  const kalender = persoenlicheAnsicht() ? handyDatum(auswahl, daten.heute, true, offline, { umschalter: false, fest: true }) : null;
-  inhalt.replaceChildren(kopfzeile(ansichtUmschalter("woche", auswahl, daten.heute), wochenKopf("Woche", daten, zusammenfassung, "woche")),
-    kalender ? mitKalenderSpalte(kalender.monat, wochenInhalt) : datumWischflaeche(wochenInhalt, auswahl, springen, true));
+  const kalender = persoenlicheAnsicht() ? handyDatum(auswahl, daten.heute, true, offline, { fest: true }) : null;
+  inhalt.replaceChildren(...uebersichtKopf({
+    reiter: ansichtUmschalter("woche", auswahl, daten.heute),
+    titel: "Woche",
+    zusatz: zusammenfassung.charAt(0).toUpperCase() + zusammenfassung.slice(1),
+    heute: daten.heute >= daten.start && daten.heute <= daten.ende ? null
+      : { href: `#/woche/${daten.heute}`, frueher: daten.start > daten.heute, name: "Heute (diese Woche)" },
+    zurueck: navKnopf(`#/woche/${begrenzterTag(plusTage(daten.start, -7))}`, "Vorwoche", "links", "Vorwoche", erlaubtesDatum(plusTage(daten.start, -1))),
+    datum: datumWahl(begrenzterTag(daten.start), "Woche wählen (beliebiger Tag)", (d) => `#/woche/${d}`, wochenText(daten.start)),
+    vor: navKnopf(`#/woche/${plusTage(daten.start, 7)}`, "Nächste Woche", "rechts", "Nächste Woche", erlaubtesDatum(plusTage(daten.start, 7))),
+  }), kalender ? mitKalenderSpalte(kalender.karte, wochenInhalt) : datumWischflaeche(wochenInhalt, auswahl, springen, true));
   tagZuklappen(auswahl);
 }
 
@@ -3117,32 +3152,26 @@ function monatsZeitraum(von, bis, heute, { schluessel, einzeln = () => false, ma
     nachher.disabled = !monatErlaubt(versetzt(1));
     if (fokus) raster.querySelector(`[data-datum="${fokus}"]`)?.focus({ preventScroll: true });
     anzeige.textContent = von.value && bis.value
-      ? (einzeln() ? handyDatumFormat.format(datumUTC(von.value))
-        : `${handyDatumFormat.format(datumUTC(von.value))} – ${handyDatumFormat.format(datumUTC(bis.value))}${wartetAufEnde ? " · Ende antippen" : ""}`)
+      ? `${zeitraumText(von.value, einzeln() ? von.value : bis.value)}${wartetAufEnde ? " · Ende antippen" : ""}`
       : "Anfang antippen";
   }
   handyWischen(raster, monatWechseln, { moeglich: (richtung) => monatErlaubt(versetzt(richtung)), einflug: true, hinweis: titel,
     nachbar: (richtung) => alsBild(el("div", { class: "handy-monatstage" }, monatsTage(versetzt(richtung)))) });
   for (const feld of [von, bis]) feld.hidden = true;
   zeigen();
-  const legende = el("legend", {}, "Zeitraum");
-  // Beim Zeitraum sagt die Anzeige darüber schon „Anfang antippen“ / „Ende antippen“; nur ein einzelner Tag braucht den Hinweis.
-  const hinweis = el("p", { class: "small muted zeitraum-hinweis", hidden: !einzeln() }, "Tag antippen.");
   const markierung = markiert ? el("p", { class: "small muted handy-rautenlegende" }, "Tag mit Ausnahme") : null;
-  const feldmenge = el("fieldset", { class: "zeitraum-monat" }, legende, anzeige,
-    el("div", { class: "handy-monatskopf" }, titel, vorher, nachher),
+  const feldmenge = el("fieldset", { class: "zeitraum-monat" }, el("legend", {}, "Wann?"), anzeige,
+    el("div", { class: "zeitraum-kopf" }, vorher, titel, nachher),
     el("div", { class: "handy-monatswochentage", "aria-hidden": "true" },
       ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].map((name) => el("span", {}, name))),
-    raster, hinweis, markierung, von, bis);
+    raster, markierung, von, bis);
   feldmenge.neuZeichnen = zeigen;
-  // Die Art der Ausnahme kann zwischen einem Tag und einem Zeitraum wechseln: Beschriftung und Auswahl nachziehen.
-  feldmenge.aktualisieren = (name, springen = false, neu = false) => {
+  // Die Art der Ausnahme kann zwischen einem Tag und einem Zeitraum wechseln: Auswahl nachziehen.
+  feldmenge.aktualisieren = (springen = false, neu = false) => {
     if (neu) wartetAufEnde = false;
     if (springen && von.value) monatsanfang = von.value.slice(0, 7) + "-01";
     if (einzeln() && bis.value !== von.value) setzen(bis, von.value);
     if (einzeln()) wartetAufEnde = false;
-    legende.textContent = name || (einzeln() ? "Tag" : "Zeitraum");
-    hinweis.hidden = !einzeln();
     zeigen();
   };
   return feldmenge;
@@ -3338,6 +3367,9 @@ function tagNachAktion(tag, kindId, e, aktion) {
   return neu;
 }
 
+// Hinweise zum Essen: „Tag bearbeiten“ zeigt sie in der Zeile des Kindes unter „Mittagessen“.
+const essenHinweis = (h) => h.art === "essen_fehlt" || h.art === "mittagessen_pruefen" || Boolean(h.essen);
+
 // nachricht: Rückmeldung nach einer Aktion ({kind, text}). veraltet: Der Stand konnte nicht neu geladen werden; dann
 // sind Essensaktionen gesperrt. Gezeichnet wird immer aus dem Stand des Servers (plus offene Aufträge).
 function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOeffnung = null, { veraltet: standVeraltet = false } = {}) {
@@ -3356,19 +3388,22 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
   tagDialogAnsicht = { datum: tag.datum, tag: serverStand, ausloeser, nachricht, veraltet: standVeraltet };
   const essenGesperrt = Boolean(zustand.essenAuftragLaeuft) || standVeraltet;
   let fokusNachher = null;
-  const ausnahmeLink = (art, text, kind) => el("a", { class: "nav-btn ghost klein", "data-fokus": `ausnahme-${art}-${kind.id}`,
-    href: `#/organisieren/ausnahmen?${new URLSearchParams({ art, kind: kind.id, datum: tag.datum })}` }, text);
-  const essenEinstieg = {};  // je Kind: Knopf der Essensaktion (für den Einstieg am Hinweis "Essen fehlt")
+  // Das Kind wählt man im Formular; dort lassen sich auch mehrere ankreuzen.
+  const ausnahmeLink = (art, text) => el("a", { class: "chip", "data-fokus": `ausnahme-${art}`,
+    href: `#/organisieren/ausnahmen?${new URLSearchParams({ art, datum: tag.datum })}` }, text);
   const essenZeilen = essenKinder(tag).map((k) => {
     const laeuft = tagDialogLaufend?.datum === tag.datum && tagDialogLaufend.kind === k.id;
-    const titel = el("span", { class: "t-titel" }, `${k.name}: ${laeuft ? tagDialogLaufend.text : k.essen.text}`);
+    // Alles zum Essen steht einmal hier, nicht auch noch unter „Zu klären“: Status, Grund und Frist.
+    const punkte = tag.hinweise.filter((h) => h.kind === k.id && essenHinweis(h));
+    const fehlt = k.essen.status === "nicht_bestellt" && punkte.some((h) => h.art === "essen_fehlt");  // „Abbestellt“ bleibt als Status stehen
+    const status = el("span", {}, laeuft ? tagDialogLaufend.text : fehlt ? "Essen fehlt" : k.essen.text);
+    const titel = el("span", { class: "t-titel" }, el("span", { class: "visually-hidden" }, `${k.name}: `), status);
     if (laeuft) titel.dataset.laufend = "";
     const rueckmeldung = el("span", { class: "small", role: "status", tabindex: "-1", "data-fokus": `rueckmeldung-${k.id}` });
     if (nachricht?.kind === k.id) { rueckmeldung.textContent = nachricht.text; fokusNachher = rueckmeldung; }
     const { aktion, grund: ohneAktion } = essenAktion(k);
     const knopf = aktion ? el("button", { type: "button", class: `${aktion === "bestellen" ? "primary" : "ghost abbestellen"} klein essen-aktion`,
       "data-fokus": `essen-${k.id}`, disabled: essenGesperrt }, aktion === "bestellen" ? "Bestellen" : "Abbestellen") : null;
-    if (knopf) essenEinstieg[k.id] = { knopf, wort: aktion === "bestellen" ? "bestellen" : "abbestellen" };
     const bestaetigung = el("div", { class: "einzel-bestaetigung", "data-kind": k.id });
     // Nach einem Neuzeichnen (offline) steht die Vorschau im neuen Dialog; ihre Rückmeldung gehört dann zur neuen Zeile.
     // Ist an die Stelle dieser Zeile eine erhaltene Vorschau gerückt, zeigt auch dieser Knopf seine Vorschau dort an. Rückmeldung
@@ -3405,12 +3440,12 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
           return;
         }
         const laufend = tagDialogLaufend = { datum: tag.datum, kind: k.id, text: "Wird gesendet …" };
-        titel.textContent = `${k.name}: ${laufend.text}`;
+        status.textContent = laufend.text;
         titel.dataset.laufend = "";
         const wartenEnde = echtGebucht(v) ? wartenVerfolgen(anfrageId, (grund) => {
           laufend.text = grund || "Wird gesendet …";
           const zeile = dialog.querySelector("[data-laufend]");  // der Dialog kann inzwischen neu gezeichnet sein
-          if (tagDialogLaufend === laufend && zeile) zeile.textContent = `${k.name}: ${laufend.text}`;
+          if (tagDialogLaufend === laufend && zeile) zeile.lastElementChild.textContent = laufend.text;
         }) : () => {};
         auftragOffen(anfrageId, paar);  // bis zur lesbaren Rückmeldung: Stand unbekannt
         let e;
@@ -3504,9 +3539,10 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
     // Stand unklar, aber nachlesbar: Bestellen/Abbestellen gleich anbieten (liest vorher selbst bei MensaMax).
     const schnell = !knopf && !standVeraltet && !laeuft && essenNachlesbar(k, tag)
       ? essenSchnellKnoepfe(tag, [k], { fokusPraefix: "tag-schnell", vorher: () => dialog.close() }) : [];
-    return el("li", {}, el("span", { class: "t-text" },
+    return el("li", {}, kindZeichen(tag, k), el("span", { class: "t-text" },
       titel,
-      k.essen.gericht ? el("span", { class: "t-meta" }, k.essen.gericht) : null,
+      el("span", { class: "t-meta" }, el("span", { "aria-hidden": "true" }, k.name, k.essen.gericht ? " · " : null), k.essen.gericht),
+      ...punkte.map((h) => el("span", { class: "small essen-punkt" }, [h.art === "essen_fehlt" ? (fehlt ? null : `${h.text}.`) : `${h.text}: ${h.detail}`, h.essen?.frist].filter(Boolean).join(" "))),
       !knopf && !schnell.length && ohneAktion && !standVeraltet && !laeuft ? el("span", { class: "small muted essen-ohne-aktion" }, ohneAktion) : null,
       rueckmeldung, bestaetigung,
       standVeraltet ? null : essenNeuAbrufen(tag, k)), knopf, ...schnell);
@@ -3514,39 +3550,24 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
   // Für alle Kinder zugleich (Wunsch des Nutzers vom 14.12.2026): eine Bestätigung statt einer je Kind.
   const fuerAlle = essenKinder(tag).length > 1 && !standVeraltet
     ? essenSchnellKnoepfe(tag, essenKinder(tag), { klein: true, fokusPraefix: "tag-alle", vorher: () => dialog.close() }) : [];
-  // Am Hinweis "Essen fehlt" direkt die passende Essensaktion des Kindes anbieten (öffnet dort die Vorschau).
-  const hinweise = hinweisListe(tag, false, { essenAktionen: false });  // eigene Knöpfe unten; das erneute Lesen steht unter „Mittagessen“
-  const namen = Object.fromEntries(tag.kinder.map((k) => [k.id, k.name]));
-  for (const li of hinweise?.querySelectorAll(".hinweis") || []) {
-    if (!/essen/i.test(li.querySelector("strong")?.textContent || "")) continue;
-    // Ein gemeinsamer Hinweis mehrerer Kinder (data-kind: „mila jonas“) bekommt je Kind eine eigene Essensaktion.
-    for (const kindId of li.dataset.kind.split(" ")) {
-      const ziel = essenEinstieg[kindId];
-      // Wie in „Tag“: nach Fristende und ab der Mittagszeit kein Knopf am Hinweis. Die reguläre Aktion steht unter „Mittagessen“.
-      if (!ziel || !tag.hinweise.some((h) => h.kind === kindId && h.essen && !h.essen.vorbei)) continue;
-      li.append(el("button", { type: "button", class: "nav-btn ghost hinweis-aktion essen-aktion", "data-fokus": `hinweis-${kindId}`,
-        disabled: Boolean(zustand.essenAuftragLaeuft) || standVeraltet,
-        onclick: () => { if (!ziel.knopf.disabled) ziel.knopf.click(); else ziel.knopf.focus(); } },
-      `Essen für ${namen[kindId]} ${ziel.wort} …`));
-    }
-  }
+  const offen = { ...tag, hinweise: tag.hinweise.filter((h) => !essenHinweis(h)) };
+  const hinweise = hinweisListe(offen, false, { essenAktionen: false });
   dialog.replaceChildren(...[
-    el("div", { class: "dialog-head" }, el("h2", { id: "tag-dialog-titel", tabindex: "-1" }, `Tag bearbeiten · ${tag.titel}`),
+    el("div", { class: "dialog-head" }, el("h2", { id: "tag-dialog-titel", tabindex: "-1" }, el("span", { class: "visually-hidden" }, "Tag bearbeiten · "), tag.titel),
       kreuzKnopf("Schließen", { "data-fokus": "schliessen", onclick: () => dialog.close() })),
     hinweise ? el("section", { class: "dialog-abschnitt" }, el("h3", {}, hinweisTitel(tag)), hinweise) : null,
-    el("section", { class: "dialog-abschnitt" }, el("h3", {}, "Ausnahme eintragen"),
-      el("ul", { class: "schnell" }, tag.kinder.map((k) => el("li", {}, el("span", { class: "t-titel" }, k.name),
-        el("span", { class: "schnell-knoepfe" }, ausnahmeLink("krank", "Krank", k), ausnahmeLink("spaeter_bringen", "Später bringen", k),
-          ausnahmeLink("frueher_abholen", "Früher abholen", k), ausnahmeLink("zustaendigkeit", "Wer bringt/holt", k)))))),
     el("section", { class: "dialog-abschnitt" },
       ...mitInfo(el("h3", {}, "Mittagessen"), zustand.buchen ? ECHT_BUCHEN_HINWEIS : zustand.lesebetrieb
         ? "Bestellen und Abbestellen bitte direkt in MensaMax."
         : "Bestellen und Abbestellen laufen über den MensaMax-Simulator (Beispieldaten)."),
       fuerAlle.length ? el("div", { class: "actions links essen-alle" }, fuerAlle) : null,
-      el("ul", { class: "schnell" }, essenZeilen),
+      el("ul", { class: "schnell essen-zeilen" }, essenZeilen),
       el("p", { class: "small essen-sendet", role: "status" },
         zustand.essenAuftragLaeuft ? "Ein Essensauftrag wird gesendet … Weitere Essensaktionen sind so lange gesperrt."
           : standVeraltet ? "Der aktuelle Stand konnte nicht geladen werden. Essensaktionen sind gesperrt, bis er geladen ist." : "")),
+    el("section", { class: "dialog-abschnitt" }, el("h3", {}, "Ausnahme eintragen"),
+      el("div", { class: "bestellung ausnahme-chips" }, ausnahmeLink("krank", "Krank"), ausnahmeLink("spaeter_bringen", "Später bringen"),
+        ausnahmeLink("frueher_abholen", "Früher abholen"), ausnahmeLink("zustaendigkeit", "Wer bringt oder holt"), ausnahmeLink("essen_verzicht", "Isst nicht mit"))),
     terminAbschnitt(tag, standVeraltet)].filter(Boolean));
   if (!dialog.open) {
     // Hat die Ansicht den Auslöser inzwischen neu gezeichnet (z. B. nach einer Buchung), geht der Fokus an sein Gegenstück
@@ -4453,6 +4474,9 @@ const NEUER_EINTRAG = "_neu";
 // Farbe und Foto der Kinder (gemeinsame Bestelloberfläche, nur mit der Essen-Ansicht). Die Reihenfolge der Kinder bestimmt die Vorgabe der
 // Farbe, deshalb zählen wie dort nur Kinder, für die homebase Essen bestellt; ohneFilter nimmt ein bearbeitetes Kind immer mit.
 let zeichenModul = null;
+async function kinderzeichenLaden() {
+  zeichenModul ||= await import("/bestellung/kinderzeichen.js").catch(() => null);  // ohne sie fehlen nur Farbe und Foto
+}
 const kinderMitZeichen = (geladen, ohneFilter = null) => geladen.kinder.filter((k) => k.essen !== false || k.id === ohneFilter)
   .map((k) => ({ id: k.id, name: k.name, farbe: null, foto: null, ...geladen.zeichen?.[k.id] }));
 
@@ -4495,7 +4519,7 @@ async function zeichneFamilie(r) {
   const geladen = await familieLaden(kopf, aktuell, stehtSchon);
   if (!geladen) return;
   if (essenNeuAktiv() && !zeichenModul) {
-    zeichenModul = await import("/bestellung/kinderzeichen.js").catch(() => null);  // ohne sie fehlen nur Farbe und Foto
+    await kinderzeichenLaden();
     if (!aktuell()) return;
   }
   // Erst jetzt gemerkt: Wer während eines langsamen Abrufs weitergescrollt hat, bleibt dort (die alte Seite steht bis hierhin).
@@ -5531,13 +5555,14 @@ function zeichnen(route, daten, offline = false) {
   zustand.offlineAnzeige = offline;  // Absagen ("Entfällt") nie aus einem Stand zeigen, der nicht aktuell sein kann
   // Fokus merken (Kennzeichen des Bedienelements): Das Neuzeichnen ersetzt die Knöpfe; ohne Nachfolger bleibt der Fokus im Inhalt.
   const fokusVorher = inhalt.contains(document.activeElement) ? document.activeElement.dataset?.fokus || null : null;
-  if (!persoenlichesHandy()) standPlatzieren();
+  const standFokus = standWrap.contains(document.activeElement) ? document.activeElement : null;  // der Datenstand zieht in den neuen Kopf um
   if (route.ansicht === "woche") zeichneWoche(route, daten, offline);
   else zeichneTag(route, daten, offline);
   if (fokusVorher) {
     const nachfolger = [...inhalt.querySelectorAll("[data-fokus]")].find((x) => x.dataset.fokus === fokusVorher);
     (nachfolger || inhalt).focus({ preventScroll: true });
   }
+  standFokus?.focus({ preventScroll: true });
   essenDetailsAuffrischen();  // ein offenes Essens-Detailfenster zeigt nie einen älteren Stand als die Ansicht
 }
 // Unter 1000 px blendet das Layout die feste Kalenderspalte aus (ohne Neuzeichnen): Ihr Fokus geht an die Datumswahl im Kopf.
@@ -5552,18 +5577,19 @@ matchMedia("(min-width: 1000px)").addEventListener("change", (ereignis) => {
 });
 handyBreite.addEventListener("change", () => {
   // Eine angezeigte oder ladende Vorschau und ein begonnener Entwurf überstehen die Layoutänderung (Abschluss-Review, Finding 2).
-  if (inhalt.querySelector(".vorschau-box:not(:empty), .vorschau-laedt, form[data-entwurf]")) return;
+  // Ein offenes Fenster „Ausnahme eintragen“ bleibt ebenfalls stehen; die Seite dahinter folgt beim Schließen.
+  if (inhalt.querySelector(".vorschau-box:not(:empty), .vorschau-laedt, form[data-entwurf], dialog[open]")) return;
   const zuletzt = zustand.letzteDaten;
   const route = aktuelleRoute();
   const merker = kalenderFokusMerken() ?? kalenderFokusVerloren;
   kalenderFokusVerloren = null;
-  if (merker?.wurzel === ".kalender-spalte") zustand.handyMonatUebernahme = { monatsanfang: merker.monat };
-  setTimeout(() => { zustand.handyMonatUebernahme = null; kalenderFokusZurueck(merker); });  // nach dem Neuzeichnen unten
+  if (merker?.wurzel === ".kalender-spalte") zustand.monatOffen = true;  // wer gerade im Kalender war, findet ihn am Handy aufgeklappt
+  setTimeout(() => kalenderFokusZurueck(merker));  // nach dem Neuzeichnen unten
   if (persoenlicheAnsicht() && zuletzt && zuletzt.route.ansicht === route.ansicht && zuletzt.route.datum === route.datum
       && DATENANSICHTEN.has(route.ansicht)) {
     zeichnen(zuletzt.route, zuletzt.daten, zustand.offlineAnzeige);
   } else if (persoenlicheAnsicht() && route.ansicht === "planen" && route.bereich === "ausnahmen") {
-    zeichnePlanen(route.vorgabe, route.bereich);  // Handy: Liste und Formular getrennt, PC: beides zusammen
+    zeichnePlanen(route.vorgabe, route.bereich);  // Kopf, Filter und Knopf zum Eintragen stehen am Handy anders als am PC
   } else if (persoenlicheAnsicht() && route.ansicht === "essen" && !essenNeuAktiv()) {
     essenBeispielZeichnen();  // Reiter nur auf dem PC, am Handy führt die untere Navigation zu „Ausnahmen“
   }
@@ -5622,8 +5648,7 @@ function essenTagInhalt(tag) {
   document.getElementById("essen-inhalt").replaceChildren(...[gemeinsam.length
     ? el("div", { class: "actions links essen-alle" }, gemeinsam) : null, el("ul", { class: "essen-tag-liste" }, alle.map((kind) =>
     el("li", {},
-      el("span", { class: `marke ${kuerzelKlasse(kind.essen)}`, "aria-hidden": "true" }, kind.kuerzel,
-        el("span", { class: "zeichen" }, ESSEN_ZEICHEN[kind.essen.status] || "?")),
+      kindZeichen(tag, kind),
       el("span", {}, el("strong", {}, `${kind.name}: ${kind.essen.text}`),
         [kind.essen.gericht, kind.essen.hinweis].filter(Boolean).map((t) => el("span", { class: "small muted" }, t))),
       el("span", { class: "essen-tag-knoepfe" },
@@ -6035,7 +6060,7 @@ async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, 
 const WOCHENTAGE = [["mo", "Mo"], ["di", "Di"], ["mi", "Mi"], ["do", "Do"], ["fr", "Fr"], ["sa", "Sa"], ["so", "So"]];
 const WOCHENTAG_NAMEN = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 const AUSNAHME_ARTEN = {
-  krank: { text: "Krank / bleibt zu Hause", fuer: "kind", zeitraum: true },
+  krank: { text: "Krank / bleibt zu Hause", kurz: "Krank", fuer: "kind", zeitraum: true },
   spaeter_bringen: { text: "Später bringen", fuer: "kind" },
   frueher_abholen: { text: "Früher abholen", fuer: "kind" },
   zustaendigkeit: { text: "Wer bringt oder holt, ändert sich", fuer: "kind" },
@@ -6076,7 +6101,7 @@ async function zeichnePlanen(vorgabe = null, bereich = "ausnahmen") {
   inhalt.replaceChildren(el("p", { class: "state", role: "status" }, "Lädt …"));
   let planung;
   try {
-    planung = await api("/api/planung");
+    [planung] = await Promise.all([api("/api/planung"), bereich === "ausnahmen" ? kinderzeichenLaden() : null]);
   } catch (fehler) {
     if (!nochAktuell()) return;
     if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
@@ -6093,8 +6118,8 @@ async function zeichnePlanen(vorgabe = null, bereich = "ausnahmen") {
     ? persoenlichesHandy() ? [el("header", { class: "handy-kopf profil-kopf" }, zurueckPfeil("#/profil/einstellungen", "Einstellungen"), el("h1", { class: "handy-seitentitel" }, "Wochenrhythmus"))]
       : [unterReiter("Profil", PROFIL_REITER, "einstellungen"), el("div", { class: "view-head" }, el("div", {}, ...mitInfo(el("h1", {}, "Wochenrhythmus"),
         "Die übliche Woche: Betreuung, Bringen, Abholen, Essen und Arbeitszeiten")), zurueck)]
-    : handy ? [el("header", { class: "handy-kopf" }, el("h1", { class: "handy-seitentitel" }, "Ausnahmen"))]
-    : [organisierenTabs(bereich), el("div", { class: "view-head" }, el("h1", {}, "Ausnahmen"))];
+    : handy ? [el("header", { class: "handy-kopf" }, el("h1", { class: "handy-seitentitel" }, "Ausnahmen"), planung.aenderbar ? ausnahmenFilterKnopf() : null)]
+    : [organisierenTabs(bereich), el("div", { class: "view-head ausnahmen-kopf" }, el("h1", {}, "Ausnahmen"), planung.aenderbar ? ausnahmeNeuKnopf() : null)];
   if (!planung.aenderbar) {
     inhalt.replaceChildren(...kopf, el("section", { class: "panel" },
       el("h2", {}, "Planen ist noch nicht eingerichtet"),
@@ -6103,18 +6128,46 @@ async function zeichnePlanen(vorgabe = null, bereich = "ausnahmen") {
     return;
   }
   const namen = Object.fromEntries([...planung.kinder, ...planung.personen].map((p) => [p.id, p.name]));
-  inhalt.replaceChildren(...kopf, bereich === "rhythmus" ? rhythmusKarte(planung)
-    : ausnahmenSeite(planung, namen, vorgabe));
+  if (bereich === "rhythmus") { inhalt.replaceChildren(...kopf, rhythmusKarte(planung)); return; }
+  const fenster = ausnahmeFenster(planung, vorgabe);
+  inhalt.replaceChildren(...kopf, ausnahmenListe(planung, namen), fenster);
+  ausnahmenFilterKnopfZeigen(planung);
+  if (vorgabe?.art) fenster.showModal();  // aus einem Hinweis vorausgefüllt, z. B. „Wer übernimmt?“
 }
 
-// Ausnahmen (Wunsch des Nutzers vom 09.12.2026): links Kalender, die Ausnahmen der gewählten Tage und das Formular für
-// genau diese Tage; rechts alle Ausnahmen mit Filter. Am Handy stehen beide untereinander, der Kalender zuerst.
-function ausnahmenSeite(planung, namen, vorgabe) {
-  const formular = ausnahmeFormular(planung, vorgabe);
-  const seite = el("div", { class: "layout ausnahmen-seite" }, formular, ausnahmenListe(planung, namen));
-  // Aus einem Hinweis vorausgefüllt („Wer übernimmt?“): Das Formular ist am Handy weiter unten, also dorthin springen.
-  if (vorgabe?.art) setTimeout(() => formular.scrollIntoView?.({ block: "start" }));
-  return seite;
+// Ausnahmen (Entscheidung des Nutzers vom 26.12.2026): Die Seite zeigt zuerst, was ansteht. Eingetragen wird in einem Fenster
+// (am Handy als Blatt von unten), das danach die Folgen zeigt. Der Knopf dazu steht am PC im Kopf und am Handy in der schwebenden Leiste.
+function ausnahmeNeuKnopf() {
+  return el("button", { type: "button", class: "primary", id: "ausnahme-neu", onclick: () => document.getElementById("ausnahme-dialog")?.showModal() },
+    "+ Ausnahme eintragen");
+}
+// Am Handy liegen die Filter hinter diesem Zeichen im Kopf; ein Punkt und der zugängliche Name sagen, dass sie wirken.
+function ausnahmenFilterKnopf() {
+  return el("button", { type: "button", class: "handy-pfeil ausnahmen-filterknopf", id: "ausnahmen-filterknopf", "aria-controls": "ausnahmen-filter",
+    onclick: () => {
+      zustand.ausnahmenFilterOffen = !zustand.ausnahmenFilterOffen;
+      document.getElementById("ausnahmen-filter")?.classList.toggle("offen", zustand.ausnahmenFilterOffen);
+      ausnahmenFilterKnopfZeigen();
+    } }, icon("filter"));
+}
+function ausnahmenFilterKnopfZeigen(planung = null) {
+  const knopf = document.getElementById("ausnahmen-filterknopf");
+  if (!knopf) return;
+  const aktiv = ausnahmenGefiltert(zustand.ausnahmenFilter);
+  if (planung) knopf.hidden = !planung.ausnahmen.length && !aktiv;
+  knopf.toggleAttribute("data-aktiv", aktiv);
+  knopf.setAttribute("aria-expanded", String(Boolean(zustand.ausnahmenFilterOffen)));
+  knopf.title = aktiv ? "Filter (aktiv)" : "Filter";
+  knopf.setAttribute("aria-label", knopf.title);
+}
+
+// Zeichen einer Person: bei Kindern Farbe und Foto wie in Essen, sonst ein neutraler Kreis mit dem Anfangsbuchstaben.
+function personZeichen(planung, id, klein = false) {
+  const kinder = zeichenModul ? kinderMitZeichen({ kinder: planung.kinder.map((k) => ({ ...k, essen: k.essen_aktiv })), zeichen: planung.zeichen }) : [];
+  const i = kinder.findIndex((k) => k.id === id);
+  const name = [...planung.kinder, ...planung.personen].find((p) => p.id === id)?.name || "?";
+  return el("span", { class: `bestellung person-zeichen${klein ? " mini" : ""}` },
+    i < 0 ? el("span", { class: "familie-zeichen", "aria-hidden": "true" }, name.slice(0, 1).toUpperCase()) : zeichenModul.kinderzeichen(kinder, i));
 }
 
 function feldZeile(beschriftung, id, eingabe, hinweis) {
@@ -6131,14 +6184,15 @@ function personenOptionen(planung, leerText) {
   return [["", leerText], ...planung.personen.map((p) => [p.id, p.name])];
 }
 
-function ausnahmeFormular(planung, vorgabe) {
+function ausnahmeFenster(planung, vorgabe) {
+  const handy = persoenlichesHandy();
   const art = auswahl(Object.entries(AUSNAHME_ARTEN).filter(([, a]) => !a.alt).map(([wert, a]) => [wert, a.text]), "", { required: true });
   // „Wer?“ als Kästchen je Kind: eins oder mehrere (Wunsch des Nutzers vom 15.12.2026); gespeichert wird je Kind eine Ausnahme.
   const kinderBoxen = planung.kinder.map((k, i) => ({ id: k.id,
     box: el("input", { type: "checkbox", id: `a-kind-${k.id}`, value: k.id, checked: i === 0 }) }));
   const gewaehlteKinder = () => kinderBoxen.filter((x) => x.box.checked).map((x) => x.id);
-  const werGruppe = el("fieldset", { class: "haken-gruppe", id: "a-wer" }, el("legend", {}, "Wer?"),
-    kinderBoxen.map((x) => el("span", { class: "haken" }, x.box, el("label", { for: x.box.id }, planung.kinder.find((k) => k.id === x.id).name))));
+  const werGruppe = el("fieldset", { class: "chips", id: "a-wer" }, el("legend", {}, "Wer?"),
+    kinderBoxen.map((x) => el("label", { class: "chip", for: x.box.id }, x.box, planung.kinder.find((k) => k.id === x.id).name)));
   const notizBeschriftung = () => {
     zeilen.notiz.querySelector("label").textContent = gewaehlteKinder().length > 1 ? "Notiz zu den Kindern (freiwillig)" : "Notiz zum Kind (freiwillig)";
   };
@@ -6155,11 +6209,15 @@ function ausnahmeFormular(planung, vorgabe) {
   const notiz = el("input", { type: "text", maxlength: 200, autocomplete: "off" });
   const meldung = el("p", { class: "form-meldung", role: "alert" });
   const status = el("p", { class: "small ok-text", role: "status" });
-  const vorschauBox = el("div", { class: "vorschau-box", "aria-live": "polite" });
-  const vorschauKnopf = el("button", { type: "submit", class: "primary" }, "Vorschau anzeigen");
+  const vorschauBox = el("div", { class: "vorschau-box" });
+  const vorschauMeldung = el("p", { class: "form-meldung", role: "alert" });
+  const vorschauStatus = el("p", { class: "small ok-text", role: "status" });
+  const vorschauKnopf = el("button", { type: "submit", class: "primary" }, "Weiter zur Vorschau");
   const speichernKnopf = el("button", { type: "button", class: "primary", disabled: true }, "Speichern");
+  const zurueckKnopf = el("button", { type: "button", class: "ghost" }, "Zurück");
+  const zuruecksetzen = el("button", { type: "reset", class: "ghost", hidden: !vorgabe?.art }, "Zurücksetzen");
   const zeilen = {
-    wer: el("div", { class: "feld" }, werGruppe),
+    wer: el("div", { class: "feld bestellung" }, werGruppe),
     datum: feldZeile("Datum", "a-datum", datum),
     bis: feldZeile("Bis einschließlich", "a-bis", datumBis),
     uhrzeit: feldZeile("Uhrzeit", "a-uhrzeit", uhrzeit),
@@ -6177,26 +6235,22 @@ function ausnahmeFormular(planung, vorgabe) {
   const kalender = monatsZeitraum(datum, datumBis, planung.heute,
     { schluessel: "ausnahme", einzeln: () => !AUSNAHME_ARTEN[art.value].zeitraum,
       markiert: (tag) => stand.ausnahmen.some((a) => ausnahmeTage(a)[0] <= tag && ausnahmeTage(a)[1] >= tag) });
-  // Ausnahmen, die in den gewählten Tagen gelten (nur lesen; Löschen steht in der Liste „Eingetragene Ausnahmen“).
-  const imZeitraumTitel = el("h3", { class: "abschnitt", id: "a-im-zeitraum" });
-  const imZeitraumListe = el("ul", { class: "ausnahmen ausnahmen-zeitraum", "aria-labelledby": "a-im-zeitraum" });
-  const imZeitraumLeer = el("p", { class: "small muted" });
-  const imZeitraum = el("div", { class: "ausnahmen-im-zeitraum" }, imZeitraumTitel, imZeitraumListe, imZeitraumLeer);
+  // Ausnahmen, die in den gewählten Tagen gelten (nur lesen; Löschen steht in der Liste der Seite).
+  const imZeitraumTitel = el("h3", { id: "a-im-zeitraum" });
+  const imZeitraumListe = el("ul", { "aria-labelledby": "a-im-zeitraum" });
+  const imZeitraum = el("div", { class: "ausnahmen-im-zeitraum small", hidden: true }, imZeitraumTitel, imZeitraumListe);
   const namenStand = () => Object.fromEntries([...stand.kinder, ...stand.personen].map((x) => [x.id, x.name]));
   function imZeitraumZeigen() {
     const von = datum.value;
     const bis = AUSNAHME_ARTEN[art.value].zeitraum ? datumBis.value : datum.value;
     const gueltig = von && bis && bis >= von;
     const treffer = gueltig ? stand.ausnahmen.filter((a) => ausnahmeTage(a)[0] <= bis && ausnahmeTage(a)[1] >= von) : [];
-    imZeitraumTitel.textContent = !gueltig ? "Ausnahmen in diesem Zeitraum"
-      : von === bis ? `Ausnahmen am ${datumKurz(von)}` : `Ausnahmen vom ${datumKurz(von)} bis ${datumKurz(bis)}`;
+    if (gueltig) imZeitraumTitel.textContent = `Schon eingetragen: ${zeitraumText(von, bis)}`;
     imZeitraumListe.replaceChildren(...treffer.map((a) => {
       const t = ausnahmeText(a, namenStand());
-      return el("li", {}, el("div", { class: "t-text" }, el("span", { class: "t-titel" }, t.titel),
-        t.details ? el("span", { class: "t-meta" }, t.details) : null, t.notiz ? el("span", { class: "t-meta" }, `Notiz: ${t.notiz}`) : null));
+      return el("li", {}, el("span", {}, t.titel, ausnahmeZusatz(t)), t.notiz ? el("span", { class: "t-meta" }, t.notiz) : null);
     }));
-    imZeitraumListe.hidden = !treffer.length;
-    imZeitraumLeer.textContent = treffer.length ? "" : "Keine Ausnahme in diesen Tagen.";
+    imZeitraum.hidden = !treffer.length;
     kalender.neuZeichnen?.();  // Punkte für Tage mit Ausnahme
   }
   let gepruefte = null; // Ausnahme, deren Vorschau angezeigt wird
@@ -6224,7 +6278,7 @@ function ausnahmeFormular(planung, vorgabe) {
     zeilen.datum.querySelector("label").textContent = a.zeitraum ? "Von" : "Datum";
     zeilen.bis.hidden = !a.zeitraum;
     zeilen.datum.hidden = zeilen.bis.hidden = true;
-    kalender.aktualisieren(a.zeitraum ? "Zeitraum" : "Tag");
+    kalender.aktualisieren();
     imZeitraumZeigen();
     zeilen.uhrzeit.hidden = !["spaeter_bringen", "frueher_abholen"].includes(art.value);
     zeilen.uhrzeit.querySelector("label").textContent = art.value === "spaeter_bringen" ? "Betreuung ab" : "Abholen um";
@@ -6247,6 +6301,25 @@ function ausnahmeFormular(planung, vorgabe) {
     speichernKnopf.disabled = true;
     vorschauBox.replaceChildren();
     meldung.textContent = "";
+    schritt(false);
+  }
+  // Das Fenster hat zwei Schritte: die Angaben und danach die Folgen („Das ändert sich“).
+  function schritt(folgen) {
+    if (folgen === !folgenSchritt.hidden) return;
+    form.hidden = folgen;
+    folgenSchritt.hidden = !folgen;
+    vorschauMeldung.textContent = "";
+    fenster.setAttribute("aria-labelledby", folgen ? "ausnahme-vorschau-titel" : "ausnahme-titel");
+    fenster.scrollTop = 0;
+    if (fenster.open) (folgen ? folgenTitel : vorschauKnopf).focus({ preventScroll: true });
+  }
+  function vorschauZeigen(antwort, kandidat) {
+    geprueftStand = antwort.vorschau_stand;
+    geprueftVorschau = antwort.vorschau;
+    vorschauBox.replaceChildren(ausnahmeVorschau(antwort.vorschau, kandidat, planung));
+    speichernKnopf.disabled = false;
+    speichernKnopf.textContent = "Speichern";
+    schritt(true);
   }
 
   function ausnahme() {
@@ -6284,17 +6357,34 @@ function ausnahmeFormular(planung, vorgabe) {
 
   const vorlaeufigHinweis = el("p", { class: "vorlaeufig-hinweis", hidden: true },
     "Vorläufig: Der Kalender ist veraltet, der Termin kann sich geändert haben. Uhrzeit und Person bitte mit dem Termin abgleichen.");
+  const kreuz = () => kreuzKnopf("Schließen", { onclick: () => dialogAbbrechen(fenster) });
   const form = el("form", { class: "einstellungen", novalidate: true, "aria-labelledby": "ausnahme-titel" },
-    el("h2", { id: "ausnahme-titel" }, "Ausnahme eintragen"), vorlaeufigHinweis,
-    kalender, zeilen.datum, zeilen.bis, imZeitraum,
-    feldZeile("Art", "a-art", art), zeilen.wer, zeilen.uhrzeit, zeilen.person,
+    el("div", { class: "dialog-head" }, el("h2", { id: "ausnahme-titel" }, "Ausnahme eintragen"), kreuz()), vorlaeufigHinweis, status,
+    feldZeile("Was ist los?", "a-art", art), zeilen.wer, kalender, zeilen.datum, zeilen.bis, imZeitraum, zeilen.uhrzeit, zeilen.person,
     zeilen.bringt, zeilen.holt, zeilen.von, zeilen.zbis, zeilen.notiz,
-    meldung, el("div", { class: "actions links" }, vorschauKnopf), vorschauBox,
-    el("div", { class: "actions links" }, speichernKnopf, el("button", { type: "reset", class: "ghost" }, "Zurücksetzen")),
-    status);
+    el("div", { class: "fenster-fuss" }, meldung, zuruecksetzen, vorschauKnopf));
+  const folgenTitel = el("h2", { id: "ausnahme-vorschau-titel", tabindex: "-1" }, "Das ändert sich");
+  const folgenSchritt = el("div", { class: "einstellungen", hidden: true },
+    el("div", { class: "dialog-head" }, folgenTitel, kreuz()), vorschauStatus, vorschauBox,
+    el("div", { class: "fenster-fuss" }, vorschauMeldung, zurueckKnopf, speichernKnopf));
+  const fenster = el("dialog", { id: "ausnahme-dialog", "aria-labelledby": "ausnahme-titel" }, form, folgenSchritt);
+  dialogAussenSchliesst(fenster);
+  dialogWegziehen(fenster);
+  let speichert = false;
+  fenster.addEventListener("cancel", (e) => { if (e.target === fenster && speichert) e.preventDefault(); });  // die Antwort gehört noch in dieses Fenster
+  // Ein begonnener Entwurf bleibt beim Schließen erhalten, unveränderte Vorgaben aus einem Hinweis nicht.
+  fenster.addEventListener("close", () => {
+    if (!fenster.isConnected || aktuelleRoute().ansicht !== "planen") return;  // gespeichert oder andere Ansicht geöffnet
+    schritt(false);
+    if (location.hash.includes("?")) history.replaceState(null, "", ausnahmenBereichPfad());
+    if ("entwurf" in form.dataset) return;
+    form.reset();
+    if (handy !== persoenlichesHandy()) zeichnePlanen();  // Breite hat sich hinter dem offenen Fenster geändert
+  });
+  zurueckKnopf.addEventListener("click", () => schritt(false));
   art.addEventListener("change", anpassen);
   werGruppe.addEventListener("change", notizBeschriftung);
-  const entwurf = () => { form.dataset.entwurf = ""; };
+  const entwurf = () => { form.dataset.entwurf = ""; zuruecksetzen.hidden = false; };
   form.addEventListener("input", (e) => {
     entwurf();
     if (e.target === datum || e.target === datumBis) imZeitraumZeigen();
@@ -6309,16 +6399,18 @@ function ausnahmeFormular(planung, vorgabe) {
     setTimeout(() => {
       kinderBoxen.forEach((x, i) => { x.box.checked = i === 0; });
       anpassen();
-      kalender.aktualisieren(AUSNAHME_ARTEN[art.value].zeitraum ? "Zeitraum" : "Tag", true, true);
+      kalender.aktualisieren(true, true);
       status.textContent = "";
       vorlaeufigHinweis.hidden = true;
+      if (zuruecksetzen === document.activeElement) vorschauKnopf.focus({ preventScroll: true });
+      zuruecksetzen.hidden = true;
     });
   });
 
   form.addEventListener("submit", async (ereignis) => {
     ereignis.preventDefault();
     ungueltig();
-    status.textContent = "";
+    status.textContent = vorschauStatus.textContent = "";
     const fehler = pruefen();
     if (fehler) { meldung.textContent = fehler; return; }
     const kandidat = ausnahme();
@@ -6328,11 +6420,8 @@ function ausnahmeFormular(planung, vorgabe) {
       const antwort = await api("/api/ausnahmen/vorschau", { method: "POST", body: JSON.stringify({ ausnahme: kandidat }) });
       if (!form.isConnected || stand !== eingabeStand) return;  // Eingabe inzwischen geändert
       gepruefte = kandidat;
-      geprueftStand = antwort.vorschau_stand;
-      geprueftVorschau = antwort.vorschau;
       anfrageId = neueAnfrageId();
-      vorschauBox.replaceChildren(vorschauAnzeige(antwort.vorschau));
-      speichernKnopf.disabled = false;
+      vorschauZeigen(antwort, kandidat);
     } catch (e) {
       if (e instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
       if (stand === eingabeStand) meldung.textContent = e.message;
@@ -6346,7 +6435,9 @@ function ausnahmeFormular(planung, vorgabe) {
     const gesendet = gepruefte;
     const gesendetStand = eingabeStand;
     speichernKnopf.disabled = true;
-    meldung.textContent = "";
+    speichernKnopf.textContent = "Wird gespeichert …";
+    speichert = true;
+    meldung.textContent = vorschauMeldung.textContent = "";
     try {
       const antwort = await api("/api/ausnahmen", { method: "POST",
         body: JSON.stringify({ ausnahme: gepruefte, anfrage_id: anfrageId, vorschau_stand: geprueftStand }) });
@@ -6355,42 +6446,37 @@ function ausnahmeFormular(planung, vorgabe) {
       if (location.hash.includes("?")) history.replaceState(null, "", ausnahmenBereichPfad());
       if (gesendet !== gepruefte || gesendetStand !== eingabeStand) {
         // Entwurf inzwischen weiterbearbeitet: nur Liste und Rückmeldung aktualisieren, den Entwurf behalten.
-        status.textContent = antwort.angelegt ? "✓ Die vorherige Ausnahme ist gespeichert. Dein neuer Entwurf bleibt erhalten." : "";
+        (form.hidden ? vorschauStatus : status).textContent = antwort.angelegt ? "✓ Die vorherige Ausnahme ist gespeichert. Dein neuer Entwurf bleibt erhalten." : "";
         try {
           const planung = await api("/api/planung");
           if (!form.isConnected) return;
           const namen = Object.fromEntries([...planung.kinder, ...planung.personen].map((x) => [x.id, x.name]));
           document.querySelector("section[aria-labelledby='ausnahmen-titel']")?.replaceWith(ausnahmenListe(planung, namen));
+          ausnahmenFilterKnopfZeigen(planung);
           document.dispatchEvent(new CustomEvent("ausnahmen-stand", { detail: planung }));  // nur die Anzeige, der Entwurf bleibt
         } catch { /* Liste wird beim nächsten Laden aktualisiert. */ }
         return;
       }
       const folgen = antwort.angelegt ? ausnahmeFolgen(gesendet, planung, geprueftVorschau) : null;
       await zeichnePlanen();
-      const neuerStatus = document.querySelector("#ausnahme-titel")?.closest("form")?.querySelector(".ok-text");
-      if (neuerStatus) {
-        if (folgen) neuerStatus.after(folgen);
-        neuerStatus.textContent = antwort.angelegt ? "✓ Gespeichert. Heute, Woche und Essen zeigen die Ausnahme jetzt." : "War bereits gespeichert.";
-        // Sichtbar bestätigen und den Fokus dorthin setzen (nicht auf den Seitenanfang).
-        neuerStatus.tabIndex = -1;
-        neuerStatus.scrollIntoView({ block: "center" });
-        neuerStatus.focus({ preventScroll: true });
-      }
+      ausnahmenRueckmeldung(antwort.angelegt ? "✓ Gespeichert. Heute, Woche und Essen zeigen die Ausnahme jetzt." : "War bereits gespeichert.", folgen);
     } catch (e) {
       if (e instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
       if (!form.isConnected) return;
-      meldung.textContent = e instanceof Verbindungsfehler
+      const text = e instanceof Verbindungsfehler
         ? "Keine Verbindung. Ob gespeichert wurde, ist unklar. Bitte erneut auf Speichern tippen; es entsteht keine zweite Ausnahme."
         : e.message;
-      if (gesendet !== gepruefte || gesendetStand !== eingabeStand) return;  // Entwurf inzwischen geändert
+      if (gesendet !== gepruefte || gesendetStand !== eingabeStand) { meldung.textContent = text; return; }  // Entwurf inzwischen geändert
       if (e.status === 409 && e.daten?.vorschau) {
         // Folgen haben sich geändert: neue Vorschau zeigen, Speichern bestätigt dann genau diese.
-        geprueftStand = e.daten.vorschau_stand;
-        geprueftVorschau = e.daten.vorschau;
-        vorschauBox.replaceChildren(vorschauAnzeige(e.daten.vorschau));
-        meldung.focus?.();
+        vorschauZeigen(e.daten, gesendet);
       }
+      schritt(true);  // auch nach „Zurück“ während des Speicherns: Meldung und „Speichern“ gehören zu dieser Vorschau
+      vorschauMeldung.textContent = text;
       speichernKnopf.disabled = false;
+    } finally {
+      speichert = false;
+      speichernKnopf.textContent = "Speichern";
     }
   });
   anpassen();
@@ -6404,11 +6490,11 @@ function ausnahmeFormular(planung, vorgabe) {
     }
     if (/^\d{4}-\d{2}-\d{2}$/.test(vorgabe.datum || "") && erlaubtesDatum(vorgabe.datum)) {
       datum.value = datumBis.value = vorgabe.datum;
-      kalender.aktualisieren(AUSNAHME_ARTEN[art.value].zeitraum ? "Zeitraum" : "Tag", true);  // Auswahl und Monat folgen der Vorgabe
+      kalender.aktualisieren(true);  // Auswahl und Monat folgen der Vorgabe
     }
     if (/^\d{4}-\d{2}-\d{2}$/.test(vorgabe.bis || "") && AUSNAHME_ARTEN[art.value].zeitraum && vorgabe.bis >= datum.value && erlaubtesDatum(vorgabe.bis)) {
       datumBis.value = vorgabe.bis;
-      kalender.aktualisieren("Zeitraum", true);
+      kalender.aktualisieren(true);
     }
     imZeitraumZeigen();  // die Ausnahmen der übernommenen Tage (auch des letzten Tages) stehen unter dem Kalender
     if (/^\d{2}:\d{2}$/.test(vorgabe.uhrzeit || "")) uhrzeit.value = vorgabe.uhrzeit;
@@ -6428,7 +6514,7 @@ function ausnahmeFormular(planung, vorgabe) {
     vorlaeufigHinweis.hidden = vorgabe.vorlaeufig !== "1";
     if (vorgabe.art === "zustaendigkeit") setTimeout(() => (vorgabe.feld === "bringt" ? bringt : holt).focus());
   }
-  return el("section", { class: "panel" }, form);
+  return fenster;
 }
 
 function vorschauAnzeige(vorschau) {
@@ -6446,17 +6532,139 @@ function vorschauAnzeige(vorschau) {
     el("p", { class: "small muted" }, "Gespeichert wird erst mit „Speichern“. homebase bucht, bestellt oder versendet dabei nichts.")].filter(Boolean));
 }
 
-function ausnahmeText(a, namen) {
-  const art = AUSNAHME_ARTEN[a.art]?.text || a.art;
-  const wer = namen[a.kind || a.person] || "";
-  const zeitraum = a.datum ? datumKurz(a.datum) : `${datumKurz(a.von)}–${datumKurz(a.bis)}`;
-  const details = [
-    a.bringen ? `Betreuung ab ${a.bringen}` : null, a.abholen ? `abholen ${a.abholen}` : null,
-    "bringt" in a ? `bringt: ${namen[a.bringt] || "offen"}` : null, "holt" in a ? `holt: ${namen[a.holt] || "offen"}` : null,
-    a.datum && a.von ? `${a.von}–${a.bis}` : null,
-  ].filter(Boolean).join(" · ");
-  return { titel: `${zeitraum} · ${wer} · ${art}`, details, notiz: a.notiz };
+// „Wer übernimmt?“ (Entscheidung des Nutzers vom 26.12.2026): ein kleines Fenster in der Übersicht statt des Sprungs zu „Ausnahmen“. Gespeichert wird
+// dieselbe Ausnahme wie dort („Wer bringt oder holt, ändert sich“), mit derselben Vorschau, für alle Kinder des Hinweises.
+let werNummer = 0;  // Antworten einer früheren Öffnung zählen nicht mehr
+async function werUebernimmt(tag, gruppe, { feld, person: eigene }) {
+  const dialog = dialogHolen("wer-dialog");
+  const nr = ++werNummer, sitzung = zustand.sitzung;
+  const aktuell = () => nr === werNummer && sitzung === zustand.sitzung && dialog.open;
+  const kinder = gruppe.map((h) => tag.kinder.find((k) => k.id === h.kind)).filter(Boolean);
+  const namen = namenListe(kinder.map((k) => k.name));
+  const frage = feld === "bringt" ? `Wer bringt ${namen}?` : `Wer holt ${namen} ab?`;
+  const zeit = (feld === "bringt" ? kinder[0]?.bringen : kinder[0]?.abholen)?.zeit;
+  const kopf = (text) => el("div", { class: "dialog-head" }, el("h2", { id: "wer-dialog-titel", tabindex: "-1" }, text), kreuzKnopf("Schließen", { onclick: () => dialogAbbrechen(dialog) }));
+  const worum = [el("p", { class: "muted" }, `${tag.datum === heuteIso() ? "Heute, " : ""}${tagText(tag.datum)}${zeit ? ` · ${zeit}` : ""}`), el("p", { class: "wer-grund" }, gruppe[0].detail)];
+  const zeigen = (...teile) => { dialog.replaceChildren(...teile.filter(Boolean)); dialog.scrollTop = 0; };
+  const fehlerText = (fehler, unklar) => (fehler instanceof Verbindungsfehler ? unklar : fehler.message);
+  let speichert = false;
+  dialog.oncancel = (e) => { if (e.target === dialog && speichert) e.preventDefault(); };  // die Antwort gehört noch in dieses Fenster
+  dialog.onclose = () => { if (nr === werNummer) werNummer++; };
+
+  async function laden() {
+    zeigen(kopf(frage), ...worum, el("p", { class: "muted", role: "status" }, "Lädt …"));
+    if (!dialog.open) dialog.showModal();
+    let planung;
+    try {
+      planung = await api("/api/planung");
+    } catch (fehler) {
+      if (!aktuell()) return;
+      if (fehler instanceof NichtAngemeldet) { zeigeAnmeldung("Bitte erneut anmelden."); return; }
+      zeigen(kopf(frage), ...worum, el("p", { class: "form-meldung", role: "alert" }, fehlerText(fehler, "Keine Verbindung. Eintragen ist gerade nicht möglich.")),
+        el("div", { class: "fenster-fuss" }, el("button", { type: "button", class: "primary", onclick: laden }, "Erneut versuchen")));
+      return;
+    }
+    if (!aktuell()) return;
+    if (!planung.aenderbar) { zeigen(kopf(frage), ...worum, el("p", {}, "Planen ist noch nicht eingerichtet.")); return; }
+    formular(planung);
+  }
+
+  function formular(planung) {
+    const meldung = el("p", { class: "form-meldung", role: "alert" });
+    const auswahlFeld = el("fieldset", { class: "chips" }, el("legend", { class: "visually-hidden" }, frage), planung.personen.map((p) =>
+      el("label", { class: "chip" }, el("input", { type: "radio", name: "wer-person", value: p.id, checked: p.id === eigene }), p.name)));
+    const notiz = el("input", { type: "text", maxlength: 200, autocomplete: "off" });
+    const weiter = el("button", { type: "submit", class: "primary" }, "Weiter zur Vorschau");
+    const form = el("form", { class: "einstellungen", novalidate: true }, kopf(frage), ...worum, el("div", { class: "bestellung" }, auswahlFeld),
+      feldZeile("Notiz (freiwillig)", "wer-notiz", notiz, "Sichtbar für die Eltern und auf dem Küchentablet."),
+      el("div", { class: "fenster-fuss" }, meldung, weiter));
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const person = form.querySelector("[name='wer-person']:checked")?.value;
+      if (!person) { meldung.textContent = "Bitte eine Person wählen."; return; }
+      const ausnahme = { art: "zustaendigkeit", ...(kinder.length > 1 ? { kinder: kinder.map((k) => k.id) } : { kind: kinder[0].id }), datum: tag.datum, [feld]: person,
+        ...(notiz.value.trim() ? { notiz: notiz.value.trim() } : {}) };
+      meldung.textContent = "";
+      weiter.disabled = true;
+      try {
+        const antwort = await api("/api/ausnahmen/vorschau", { method: "POST", body: JSON.stringify({ ausnahme }) });
+        if (aktuell()) folgen(planung, form, weiter, ausnahme, antwort, neueAnfrageId());
+      } catch (fehler) {
+        if (!aktuell()) return;
+        if (fehler instanceof NichtAngemeldet) { zeigeAnmeldung("Bitte erneut anmelden."); return; }
+        meldung.textContent = fehlerText(fehler, "Keine Verbindung. Es wurde nichts gespeichert.");
+      } finally {
+        weiter.disabled = false;
+      }
+    });
+    zeigen(form);
+    (form.querySelector("[name='wer-person']:checked") || form.querySelector("[name='wer-person']"))?.focus({ preventScroll: true });
+  }
+
+  function folgen(planung, form, weiter, ausnahme, antwort, anfrageId, hinweis = "") {
+    const meldung = el("p", { class: "form-meldung", role: "alert" }, hinweis);
+    const zurueck = el("button", { type: "button", class: "ghost", onclick: () => { zeigen(form); weiter.focus({ preventScroll: true }); } }, "Zurück");
+    const speichern = el("button", { type: "button", class: "primary" }, "Speichern");
+    speichern.addEventListener("click", async () => {
+      speichert = speichern.disabled = zurueck.disabled = true;
+      speichern.textContent = "Wird gespeichert …";
+      meldung.textContent = "";
+      try {
+        await api("/api/ausnahmen", { method: "POST", body: JSON.stringify({ ausnahme, anfrage_id: anfrageId, vorschau_stand: antwort.vorschau_stand }) });
+        if (sitzung !== zustand.sitzung) return;
+        speichert = false;
+        if (aktuell()) dialog.close();
+        if (DATENANSICHTEN.has(aktuelleRoute().ansicht)) route({ hintergrund: true });  // zeigt den neuen Plan, auch in „Tag bearbeiten“
+      } catch (fehler) {
+        speichert = false;
+        if (!aktuell()) return;
+        if (fehler instanceof NichtAngemeldet) { zeigeAnmeldung("Bitte erneut anmelden."); return; }
+        // Folgen haben sich geändert: neue Vorschau zeigen; „Speichern“ bestätigt dann genau diese.
+        if (fehler.status === 409 && fehler.daten?.vorschau) { folgen(planung, form, weiter, ausnahme, fehler.daten, anfrageId, fehler.message); return; }
+        meldung.textContent = fehlerText(fehler, "Keine Verbindung. Ob gespeichert wurde, ist unklar. Bitte erneut auf Speichern tippen; es entsteht keine zweite Ausnahme.");
+        speichern.disabled = zurueck.disabled = false;
+        speichern.textContent = "Speichern";
+      }
+    });
+    zeigen(kopf("Das ändert sich"), ausnahmeVorschau(antwort.vorschau, ausnahme, planung), el("div", { class: "fenster-fuss" }, meldung, zurueck, speichern));
+    dialog.querySelector("#wer-dialog-titel").focus({ preventScroll: true });
+  }
+  await laden();
 }
+
+// Folgen einer Ausnahme nach Tagen, je Kind mit seinem Zeichen.
+function ausnahmeVorschau(vorschau, a, planung) {
+  const namen = Object.fromEntries([...planung.kinder, ...planung.personen].map((p) => [p.id, p.name]));
+  const kinder = a.kinder || [a.kind];
+  const t = ausnahmeText({ ...a, kind: kinder[0] }, namen);
+  const zeile = (text) => {
+    const kind = planung.kinder.find((k) => text.startsWith(`${k.name}: `));
+    return el("li", { class: text.startsWith("Neu zu klären") ? "neu-offen" : null }, kind ? personZeichen(planung, kind.id, true) : null,
+      el("span", {}, kind ? el("span", { class: "visually-hidden" }, `${kind.name}: `) : null, kind ? text.slice(kind.name.length + 2) : text));
+  };
+  return el("div", {},
+    el("div", { class: "ausnahme-worum" }, kinder.map((id) => personZeichen(planung, id)),
+      el("div", { class: "t-text" }, el("strong", {}, `${namenListe(kinder.map((id) => namen[id]))} · ${t.art}`), el("span", { class: "t-meta" }, t.wann))),
+    vorschau.anzahl ? el("ul", { class: "vorschau-tage" }, vorschau.tage.map((tag) => el("li", {},
+      el("strong", {}, tag.titel), el("ul", {}, tag.aenderungen.map(zeile))))) : el("p", {}, "Am Plan ändert sich nichts."),
+    el("p", { class: "small muted" }, "homebase bucht, bestellt oder versendet dabei nichts."));
+}
+
+function ausnahmeText(a, namen) {
+  const art = a.art === "zustaendigkeit" ? `Andere Person ${["bringt" in a ? "bringt" : null, "holt" in a ? "holt ab" : null].filter(Boolean).join(" und ")}`
+    : AUSNAHME_ARTEN[a.art]?.kurz || AUSNAHME_ARTEN[a.art]?.text || a.art;
+  const wer = namen[a.kind || a.person] || "";
+  const wann = zeitraumText(...ausnahmeTage(a));
+  const details = [
+    a.bringen ? `ab ${a.bringen}` : null, a.abholen ? `um ${a.abholen}` : null,
+    a.bringt ? `${namen[a.bringt] || "?"} bringt` : null, a.holt ? `${namen[a.holt] || "?"} holt ab` : null,
+    a.datum && a.von ? `${a.von} bis ${a.bis}` : null,
+  ].filter(Boolean);
+  const offen = ["bringt" in a && !a.bringt ? "Bringen offen" : null, "holt" in a && !a.holt ? "Abholung offen" : null].filter(Boolean);
+  return { titel: `${wer} · ${art} · ${wann}`, wer, art, wann, details, offen, notiz: a.notiz };
+}
+// Einzelheiten hinter dem Datum; was noch zu klären ist, fällt auf.
+const ausnahmeZusatz = (t) => [...t.details.map((d) => ` · ${d}`), ...t.offen.map((o) => [" · ", el("strong", { class: "neu-offen" }, o)])].flat();
 
 // Nur die Liste der Ausnahmen neu laden (ein Entwurf im Formular bleibt erhalten). Das Formular erfährt davon und
 // verlangt bei Bedarf eine neue Vorschau.
@@ -6526,114 +6734,200 @@ async function ausnahmenListeAktualisieren(rueckmeldung, folgen = null) {
   const planung = await api("/api/planung");
   if (sitzung !== zustand.sitzung || aktuelleRoute().ansicht !== "planen") return;
   const namen = Object.fromEntries([...planung.kinder, ...planung.personen].map((x) => [x.id, x.name]));
-  const neu = ausnahmenListe(planung, namen);
-  document.querySelector("section[aria-labelledby='ausnahmen-titel']")?.replaceWith(neu);
-  const meldungOrt = neu.querySelector(".ok-text");
-  meldungOrt.textContent = rueckmeldung;
-  if (folgen) meldungOrt.after(folgen);
-  // Die Liste wurde ersetzt, der Fokus wäre sonst verloren: zur Rückmeldung springen (die Folge-Aktion folgt direkt darauf).
-  meldungOrt.tabIndex = -1;
-  meldungOrt.scrollIntoView({ block: "center" });
-  meldungOrt.focus({ preventScroll: true });
+  document.querySelector("section[aria-labelledby='ausnahmen-titel']")?.replaceWith(ausnahmenListe(planung, namen));
+  ausnahmenFilterKnopfZeigen(planung);
+  ausnahmenRueckmeldung(rueckmeldung, folgen);
   document.dispatchEvent(new CustomEvent("planung-geaendert", { detail: planung }));
+}
+// Rückmeldung über der Liste, mit den nächsten Schritten darunter. Die Liste ist neu gezeichnet, der Fokus wäre sonst verloren: Er
+// springt zur Rückmeldung, die Folge-Aktion folgt direkt darauf.
+function ausnahmenRueckmeldung(text, folgen = null) {
+  const ort = document.querySelector("section[aria-labelledby='ausnahmen-titel'] .ok-text");
+  if (!ort) return;
+  ort.textContent = text;
+  if (folgen) ort.after(folgen);
+  ort.tabIndex = -1;
+  ort.scrollIntoView({ block: "center" });
+  ort.focus({ preventScroll: true });
 }
 
 // Welche Tage eine Ausnahme betrifft: [von, bis] (einzelner Tag: beide gleich).
 const ausnahmeTage = (a) => (a.datum ? [a.datum, a.datum] : [a.von, a.bis]);
 
-// Eine Zeile der Liste „Eingetragene Ausnahmen“ mit „Löschen“. Die Bestätigung nennt weiter wirksame Ausnahmen.
-function ausnahmeZeile(a, planung, namen, meldung) {
+// Eine Zeile der Liste mit „Löschen“. Vor dem Löschen nennt ein Fenster die Wirkung.
+function ausnahmeZeile(a, planung, namen) {
   const t = ausnahmeText(a, namen);
-  const loeschen = el("button", { type: "button", class: "ghost", "aria-label": `Ausnahme löschen: ${t.titel}` }, "Löschen");
-  loeschen.addEventListener("click", async () => {
-    // Wirkung aus der verbleibenden Planung: Gelten an diesen Tagen weitere Ausnahmen für dasselbe Kind, nennt die
-    // Bestätigung sie; sonst gilt wieder der Wochenrhythmus.
-    const [von, bis] = ausnahmeTage(a);
-    const weitere = planung.ausnahmen.filter((x) => x.id !== a.id && (x.kind || x.person) === (a.kind || a.person)
-      && ausnahmeTage(x)[0] <= bis && ausnahmeTage(x)[1] >= von);
-    const folge = weitere.length
-      ? `An diesen Tagen gelten weiter:\n${weitere.map((x) => `· ${ausnahmeText(x, namen).titel}`).join("\n")}\nSonst gilt der Wochenrhythmus.`
-      : "Danach gilt an diesen Tagen wieder der Wochenrhythmus.";
-    if (!window.confirm(`Ausnahme löschen?\n\n${t.titel}\n\n${folge}`)) return;
-    loeschen.disabled = true;
-    try {
-      await api(`/api/ausnahmen/${encodeURIComponent(a.id)}`, { method: "DELETE" });
-      await ausnahmenListeAktualisieren("Ausnahme gelöscht.", ausnahmeFolgenNachLoeschen(a, planung));
-    } catch (e) {
-      if (e instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
-      meldung.textContent = e.message;
-      loeschen.disabled = false;
-    }
-  });
-  return el("li", {}, el("div", { class: "t-text" },
-    el("span", { class: "t-titel" }, t.titel),
-    t.details ? el("span", { class: "t-meta" }, t.details) : null,
-    t.notiz ? el("span", { class: "t-meta" }, `Notiz: ${t.notiz}`) : null), loeschen);
+  const id = a.kind || a.person;
+  // Der Kreis zeigt nur den Anfangsbuchstaben. Ist er nicht eindeutig oder ohne Farbe, steht der Name sichtbar dabei, sonst nur für Vorleser.
+  const zeichen = personZeichen(planung, id);
+  const eindeutig = !zeichen.querySelector(".familie-zeichen") && planung.kinder.filter((k) => k.name[0] === t.wer[0]).length === 1;
+  return el("li", {}, zeichen, el("div", { class: "t-text" },
+    el("span", { class: "t-titel" }, el("span", { class: eindeutig ? "visually-hidden" : null }, `${t.wer} · `), t.art),
+    el("span", { class: "t-meta" }, t.wann, ausnahmeZusatz(t)),
+    t.notiz ? el("span", { class: "t-meta" }, t.notiz) : null),
+  el("button", { type: "button", class: "ghost icon-knopf ausnahme-weg", title: "Löschen", "aria-label": `Ausnahme löschen: ${t.titel}`,
+    onclick: () => ausnahmeLoeschen(a, planung, namen) }, icon("loeschen")));
 }
 
-// Filter der Liste (Wunsch des Nutzers vom 09.12.2026): Zeitraum, Grund und Person. Er bleibt beim Neuzeichnen erhalten.
-const AUSNAHMEN_FILTER_LEER = { von: "", bis: "", art: "", wer: "" };
-// Ein Ende vor dem Beginn ist kein Zeitraum: Die Tage werden dann nicht gefiltert (die Felder nennen den Grund).
-const ausnahmeFilterZeitraumFalsch = (f) => Boolean(f.von && f.bis && f.bis < f.von);
+function ausnahmeLoeschen(a, planung, namen) {
+  const dialog = dialogHolen("ausnahme-loeschen");
+  const t = ausnahmeText(a, namen);
+  // Wirkung aus der verbleibenden Planung: Gelten an diesen Tagen weitere Ausnahmen für dasselbe Kind, nennt das Fenster sie; sonst gilt
+  // wieder der Wochenrhythmus.
+  const [von, bis] = ausnahmeTage(a);
+  const weitere = planung.ausnahmen.filter((x) => x.id !== a.id && (x.kind || x.person) === (a.kind || a.person)
+    && ausnahmeTage(x)[0] <= bis && ausnahmeTage(x)[1] >= von);
+  const meldung = el("p", { class: "form-meldung", role: "alert" });
+  const behalten = el("button", { type: "button", class: "ghost", onclick: () => dialog.close() }, "Behalten");
+  const loeschen = el("button", { type: "button", class: "ghost abbestellen" }, "Löschen");
+  let laeuft = false, offen = false;  // offen: Die Antwort ging verloren, vielleicht ist schon gelöscht
+  dialog.oncancel = (e) => { if (laeuft) e.preventDefault(); };
+  dialog.onclose = () => {
+    if (!offen || !dialog.isConnected) return;  // beim Ende der Sitzung ist das Fenster entfernt
+    offen = false;
+    ausnahmenListeAktualisieren("Liste neu geladen.").catch((e) => {
+      if (e instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
+      ausnahmenRueckmeldung("Ob die Ausnahme gelöscht wurde, ist offen. Die Liste ist noch alt.");
+    });
+  };
+  loeschen.addEventListener("click", async () => {
+    const sitzung = zustand.sitzung;
+    const sperren = (an) => { laeuft = an; loeschen.disabled = behalten.disabled = an; };
+    sperren(true);
+    meldung.textContent = "";
+    let text = "Ausnahme gelöscht.";
+    try {
+      await api(`/api/ausnahmen/${encodeURIComponent(a.id)}`, { method: "DELETE" });
+    } catch (e) {
+      if (e instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
+      if (e.status !== 404) {
+        sperren(false);
+        const unklar = e instanceof Verbindungsfehler || [502, 503, 504].includes(e.status);
+        offen ||= unklar;
+        meldung.textContent = unklar ? "Keine Verbindung. Ob gelöscht wurde, ist offen. Sie können es gefahrlos noch einmal versuchen." : e.message;
+        return;
+      }
+      if (!offen) text = "Diese Ausnahme war schon gelöscht.";
+    }
+    laeuft = offen = false;
+    if (sitzung !== zustand.sitzung) return;
+    if (loeschen.isConnected) dialog.close();  // sonst zeigt das Fenster schon eine andere Ausnahme
+    try {
+      await ausnahmenListeAktualisieren(text, ausnahmeFolgenNachLoeschen(a, planung));
+    } catch (e) {
+      if (e instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
+      ausnahmenRueckmeldung(`${text} Die Liste ist noch alt: ${e.message}`);
+    }
+  });
+  dialog.replaceChildren(
+    el("div", { class: "dialog-head" }, el("h2", { id: "ausnahme-loeschen-titel" }, "Ausnahme löschen?"),
+      kreuzKnopf("Schließen", { onclick: () => dialogAbbrechen(dialog) })),
+    el("div", { class: "ausnahme-worum" }, personZeichen(planung, a.kind || a.person),
+      el("div", { class: "t-text" }, el("strong", {}, `${t.wer} · ${t.art}`), el("span", { class: "t-meta" }, t.wann))),
+    weitere.length ? el("div", {}, el("p", {}, "An diesen Tagen gelten weiter:"),
+      el("ul", {}, weitere.map((x) => el("li", {}, ausnahmeText(x, namen).titel))), el("p", {}, "Sonst gilt der Wochenrhythmus."))
+      : el("p", {}, von === bis ? "Danach gilt an diesem Tag wieder der Wochenrhythmus." : "Danach gilt an diesen Tagen wieder der Wochenrhythmus."),
+    el("div", { class: "fenster-fuss" }, meldung, behalten, loeschen));
+  dialog.showModal();
+  behalten.focus();
+}
+
+// Filter der Liste: Kinder, Grund und Zeitraum, als Auswahl wie in Essen. Er bleibt beim Neuzeichnen erhalten. `ohne` sind abgewählte
+// Kinder: Ein neues Kind ist damit immer dabei.
+const AUSNAHMEN_GRUENDE = [["krank", "Krank", ["krank"]], ["wege", "Bringen und Abholen", ["spaeter_bringen", "frueher_abholen", "zustaendigkeit"]],
+  ["essen", "Essen", ["essen_verzicht"]], ["eltern", "Eltern", ["nicht_verfuegbar", "laenger_arbeiten", "dienstreise"]]];
+const ausnahmenGefiltert = (f) => Boolean(f && (f.ohne.length || f.grund || f.von));
 function ausnahmeFilterPasst(a, f) {
   const [von, bis] = ausnahmeTage(a);
-  const tage = !ausnahmeFilterZeitraumFalsch(f);
-  return (!tage || !f.von || bis >= f.von) && (!tage || !f.bis || von <= f.bis) && (!f.art || a.art === f.art) && (!f.wer || (a.kind || a.person) === f.wer);
+  return !f.ohne.includes(a.kind || a.person) && (!f.grund || AUSNAHMEN_GRUENDE.find(([g]) => g === f.grund)[2].includes(a.art))
+    && (!f.von || (bis >= f.von && von <= f.bis));
+}
+
+// Kalender für „Eigener Zeitraum …“: derselbe wie im Formular.
+function ausnahmenZeitraumWaehlen(filter, heute, fertig) {
+  const dialog = dialogHolen("ausnahmen-zeitraum");
+  const von = el("input", { type: "date", value: filter.von || heute });
+  const bis = el("input", { type: "date", value: filter.bis || heute });
+  zustand.zeitraumKalender = null;
+  const uebernehmen = el("button", { type: "button", class: "primary", onclick: () => {
+    dialog.close();
+    fertig(von.value, bis.value);
+  } }, "Übernehmen");
+  dialog.replaceChildren(el("div", { class: "dialog-head" }, el("h2", { id: "ausnahmen-zeitraum-titel" }, "Eigener Zeitraum"),
+    kreuzKnopf("Schließen", { onclick: () => dialogAbbrechen(dialog) })),
+  monatsZeitraum(von, bis, heute, { schluessel: "filter" }), el("div", { class: "fenster-fuss" }, uebernehmen));
+  dialog.showModal();
 }
 
 function ausnahmenListe(planung, namen) {
-  const meldung = el("p", { class: "form-meldung", role: "alert" });
-  const filter = zustand.ausnahmenFilter || (zustand.ausnahmenFilter = { ...AUSNAHMEN_FILTER_LEER });
-  // Der gewählte Grund und die gewählte Person bleiben Auswahl, auch wenn ihre letzte Ausnahme gelöscht wurde; sonst zeigte das Feld
-  // „Alle …“, während die Liste noch danach filtert.
-  const gruende = [...new Set([...Object.entries(AUSNAHME_ARTEN).filter(([, x]) => !x.alt).map(([w]) => w), ...planung.ausnahmen.map((a) => a.art),
-    ...(filter.art ? [filter.art] : [])])];
-  const wer = [...planung.kinder, ...planung.personen].filter((p) => p.id === filter.wer || planung.ausnahmen.some((a) => (a.kind || a.person) === p.id));
-  const feldVon = el("input", { type: "date", id: "f-von", value: filter.von, min: ERSTES_DATUM, max: LETZTES_DATUM });
-  const feldBis = el("input", { type: "date", id: "f-bis", value: filter.bis, min: ERSTES_DATUM, max: LETZTES_DATUM });
-  const feldArt = auswahl([["", "Alle Gründe"], ...gruende.map((w) => [w, AUSNAHME_ARTEN[w]?.text || w])], filter.art, { id: "f-art" });
-  const feldWer = auswahl([["", "Alle Personen"], ...wer.map((p) => [p.id, p.name])], filter.wer, { id: "f-wer" });
-  const zaehler = el("p", { class: "small muted", role: "status" });
-  const zeitraumFehler = el("p", { class: "small problem", role: "alert", id: "f-zeitraum-fehler" });
-  const zuruecksetzen = el("button", { type: "button", class: "ghost klein" }, "Filter zurücksetzen");
+  const handy = persoenlichesHandy();
+  const filter = zustand.ausnahmenFilter || (zustand.ausnahmenFilter = { ohne: [], grund: "", von: "", bis: "" });
   const status = el("p", { class: "small ok-text", role: "status" });
-  const liste = el("ul", { class: "ausnahmen" });
+  const zaehler = el("p", { class: "small muted ausnahmen-zahl", role: "status" });
+  const gruppen = el("div", { class: "ausnahmen-gruppen" });
   const leer = el("p", { class: "muted" });
+  const chip = (typ, wert, text, gewaehlt, beiWahl, zeichen = null) => el("label", { class: "chip" },
+    el("input", { type: typ, name: typ === "radio" ? "f-grund" : null, value: wert, checked: gewaehlt, onchange: beiWahl }), zeichen, text);
+  // Abgewählte bleiben als Auswahl stehen, auch wenn ihre letzte Ausnahme gelöscht wurde; sonst filterte die Liste unsichtbar weiter.
+  const wer = [...planung.kinder, ...planung.personen.filter((p) => filter.ohne.includes(p.id) || planung.ausnahmen.some((a) => a.person === p.id))];
+  const gruende = AUSNAHMEN_GRUENDE.filter(([g, , arten]) => g !== "eltern" || filter.grund === g || planung.ausnahmen.some((a) => arten.includes(a.art)));
+  const werFeld = el("fieldset", { class: "chips filter", id: "f-wer", hidden: wer.length < 2 });
+  const grundFeld = el("fieldset", { class: "chips filter", id: "f-grund" });
+  const alleTage = el("button", { type: "button", class: "chip", onclick: () => zeitraumSetzen("", "") }, "Alle anstehenden");
+  const eigene = el("button", { type: "button", class: "chip", onclick: () => ausnahmenZeitraumWaehlen(filter, planung.heute, zeitraumSetzen) });
+  const zuruecksetzen = el("button", { type: "button", class: "ghost klein", onclick: () => {
+    Object.assign(filter, { ohne: [], grund: "", von: "", bis: "" });
+    felderZeigen();
+    zeigen();
+    alleTage.focus({ preventScroll: true });
+  } }, "Filter zurücksetzen");
+  function zeitraumSetzen(von, bis) {
+    Object.assign(filter, { von, bis });
+    if (gruppen.isConnected) zeigen();
+    else if (aktuelleRoute().ansicht === "planen") zeichnePlanen();  // hinter dem Fenster neu gezeichnet, z. B. beim Drehen
+  }
+  const titel = (text) => [el("legend", { class: "visually-hidden" }, text), el("span", { class: "chips-titel", "aria-hidden": "true" }, text)];
+  function felderZeigen() {
+    werFeld.replaceChildren(...titel(planung.personen.some((p) => wer.includes(p)) ? "Personen" : "Kinder"),
+      ...wer.map((p) => chip("checkbox", p.id, p.name, !filter.ohne.includes(p.id), (e) => {
+        filter.ohne = e.target.checked ? filter.ohne.filter((x) => x !== p.id) : [...filter.ohne, p.id];
+        zeigen();
+      }, personZeichen(planung, p.id, true))));
+    grundFeld.replaceChildren(...titel("Grund"), ...[["", "Alle"], ...gruende].map(([g, text]) => chip("radio", g, text, filter.grund === g, () => {
+      filter.grund = g;
+      zeigen();
+    })));
+  }
   function zeigen() {
     const treffer = planung.ausnahmen.filter((a) => ausnahmeFilterPasst(a, filter));
-    liste.replaceChildren(...treffer.map((a) => ausnahmeZeile(a, planung, namen, meldung)));
-    liste.hidden = !treffer.length;
+    const heute = planung.heute;
+    const ende = plusTage(montagVon(heute), 13);  // Sonntag der nächsten Woche
+    const gruppe = (a) => (ausnahmeTage(a)[0] <= heute ? 0 : ausnahmeTage(a)[0] <= ende ? 1 : 2);
+    gruppen.replaceChildren(...["Heute", "Diese und nächste Woche", "Später"].flatMap((name, nr) => {
+      const eintraege = treffer.filter((a) => gruppe(a) === nr);
+      return eintraege.length ? [el("div", {}, el("h3", { id: `ausnahmen-gruppe-${nr}` }, name),
+        el("ul", { class: "ausnahmen", "aria-labelledby": `ausnahmen-gruppe-${nr}` }, eintraege.map((a) => ausnahmeZeile(a, planung, namen))))] : [];
+    }));
+    const alle = planung.ausnahmen.length;
     leer.hidden = Boolean(treffer.length);
-    leer.textContent = planung.ausnahmen.length ? "Keine Ausnahme passt zu diesem Filter." : "Keine anstehenden Ausnahmen.";
-    const falsch = ausnahmeFilterZeitraumFalsch(filter);
-    zeitraumFehler.textContent = falsch ? "Das Ende liegt vor dem Beginn. Der Zeitraum wird nicht angewendet." : "";
-    for (const f of [feldVon, feldBis]) {
-      if (falsch) { f.setAttribute("aria-invalid", "true"); f.setAttribute("aria-describedby", "f-zeitraum-fehler"); }
-      else { f.removeAttribute("aria-invalid"); f.removeAttribute("aria-describedby"); }
-    }
-    const gefiltert = Object.values(filter).some(Boolean);
-    zaehler.textContent = gefiltert ? `${treffer.length} von ${planung.ausnahmen.length} Ausnahmen` : "";
+    leer.textContent = alle ? "Keine Ausnahme passt zu diesem Filter." : "Keine anstehenden Ausnahmen.";
+    const gefiltert = ausnahmenGefiltert(filter);
+    zaehler.textContent = gefiltert ? `${treffer.length} von ${alle} Ausnahmen` : handy ? `${alle} anstehend` : "";
     zuruecksetzen.hidden = !gefiltert;
+    alleTage.setAttribute("aria-pressed", String(!filter.von));
+    eigene.setAttribute("aria-pressed", String(Boolean(filter.von)));
+    eigene.textContent = filter.von ? zeitraumText(filter.von, filter.bis) : "Eigener Zeitraum …";
+    ausnahmenFilterKnopfZeigen();
   }
-  const filtern = () => {
-    Object.assign(filter, { von: feldVon.value, bis: feldBis.value, art: feldArt.value, wer: feldWer.value });
-    zeigen();
-  };
-  for (const f of [feldVon, feldBis, feldArt, feldWer]) f.addEventListener("change", filtern);
-  zuruecksetzen.addEventListener("click", () => {
-    Object.assign(filter, AUSNAHMEN_FILTER_LEER);
-    feldVon.value = feldBis.value = feldArt.value = feldWer.value = "";
-    zeigen();
-    feldVon.focus();
-  });
+  felderZeigen();
   zeigen();
-  return el("section", { class: "panel", "aria-labelledby": "ausnahmen-titel" },
-    el("h2", { id: "ausnahmen-titel" }, "Eingetragene Ausnahmen"),
-    planung.ausnahmen.length ? el("div", { class: "ausnahmen-filter", role: "group", "aria-label": "Ausnahmen filtern" },
-      feldZeile("Von", "f-von", feldVon), feldZeile("Bis", "f-bis", feldBis),
-      feldZeile("Grund", "f-art", feldArt), feldZeile("Person", "f-wer", feldWer),
-      el("div", { class: "ausnahmen-filter-fuss" }, zaehler, zuruecksetzen), zeitraumFehler) : null,
-    meldung, status, liste, leer);
+  const felder = el("div", { class: `bestellung ausnahmen-filter${zustand.ausnahmenFilterOffen ? " offen" : ""}`, id: "ausnahmen-filter", role: "group",
+    "aria-label": "Ausnahmen filtern", hidden: !planung.ausnahmen.length && !ausnahmenGefiltert(filter) },
+  werFeld, grundFeld, el("fieldset", { class: "chips filter", id: "f-zeitraum" }, titel("Zeitraum"), alleTage, eigene),
+  el("div", { class: "ausnahmen-filter-fuss" }, handy ? null : zaehler, zuruecksetzen));
+  return el("section", { class: "ausnahmen-seite", "aria-labelledby": "ausnahmen-titel" },
+    el("h2", { class: "visually-hidden", id: "ausnahmen-titel" }, "Eingetragene Ausnahmen"), felder, status, gruppen, leer,
+    handy ? el("div", { class: "ausnahmen-leiste" }, zaehler, ausnahmeNeuKnopf()) : null);
 }
 
 const ZEIT_LISTE_ID = "zeit-raster";

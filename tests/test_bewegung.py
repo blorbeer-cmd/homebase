@@ -150,7 +150,7 @@ class Bewegung(unittest.TestCase):
                 seite.locator("#tag-dialog").wait_for()
 
     def zur_woche(self, seite):
-        seite.locator('.handy-umschalter label:has-text("Woche"), .unter-reiter a[href^="#/woche/"]').click()
+        seite.locator('.handy-ansicht:has([data-gewaehlt]:text-is("Tag")), .unter-reiter a[href^="#/woche/"]').click()
 
     def test_bewegung_reduzieren_blendet_nur_ueber(self):
         seite = self.oeffnen(375, 812, ruhig=True)
@@ -246,7 +246,7 @@ class Bewegung(unittest.TestCase):
         seite.goto(f"http://127.0.0.1:{sv.server_address[1]}/")
         seite.get_by_label("Zugangscode").fill("ui-persoenlich-mama")
         seite.get_by_role("button", name="Anmelden").click()
-        seite.get_by_role("heading", name="Mein Tag", exact=True, level=1).wait_for()
+        seite.get_by_role("heading", name="Mein Tag", level=1).wait_for()
         self.fertig(seite)
         if not vorab:
             seite.evaluate(ZAEHLER)
@@ -257,7 +257,8 @@ class Bewegung(unittest.TestCase):
             with self.subTest(breite=breite):
                 seite = self.persoenlich(breite, 812)
                 self.zur_woche(seite)
-                seite.wait_for_function("() => ['gleiter', 'tag-rahmen'].every((k) => window.bewegungen.some((b) => b.was === k))")
+                # Am Handy ist es ein Knopf ohne gleitende Markierung (Entscheidung des Nutzers vom 26.12.2026).
+                seite.wait_for_function("(was) => was.every((k) => window.bewegungen.some((b) => b.was === k))", arg=["tag-rahmen"] if breite == 375 else ["gleiter", "tag-rahmen"])
                 self.fertig(seite)
                 seite.evaluate("window.bewegungen.length = 0")
                 seite.locator(':is(.handy-wochenzeile, .woche > .tag) a[href="#/tag/2026-12-02"]').first.click()

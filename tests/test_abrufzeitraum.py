@@ -565,7 +565,7 @@ class AbrufenImBrowser(AbrufenBasis):
                 with patch.object(abruf, "google_abrufen", side_effect=langsam):
                     knopf.click()
                     self.assertTrue(laeuft.wait(10))
-                    gesperrt = seite.get_by_role("button", name="Wird abgerufen …")
+                    gesperrt = seite.locator("#stand-info").get_by_role("button", name="Wird abgerufen …")
                     gesperrt.wait_for()
                     self.assertTrue(gesperrt.is_disabled())
                     self.assertEqual(gesperrt.get_attribute("aria-busy"), "true")
@@ -598,7 +598,7 @@ class AbrufenImBrowser(AbrufenBasis):
         with patch.object(abruf, "google_abrufen", side_effect=langsam):
             seite.locator("#stand-abrufen").click()
             self.assertTrue(laeuft.wait(10))
-            seite.get_by_role("button", name="Wird abgerufen …").wait_for()
+            seite.locator("#stand-info").get_by_role("button", name="Wird abgerufen …").wait_for()
             ansicht_oeffnen(seite, "#/profil")
             seite.get_by_role("button", name="Abmelden").click()
             seite.get_by_label("Zugangscode").wait_for()
@@ -745,6 +745,54 @@ class AbrufenImBrowser(AbrufenBasis):
                 self.assertIn("Stand unbekannt", text)
                 self.assertIn("Abrufzeitraum verkürzen", text)
                 self.assertIn("Einstellungen", text)
+
+    def test_ein_knopf_oben_ruft_kalender_und_mensamax_ab(self):
+        # Entscheidung des Nutzers vom 26.12.2026: derselbe Abrufknopf wie in Essen, daneben kurz der älteste Stand.
+        for groesse in ("handy", "pc"):
+            with self.subTest(groesse=groesse):
+                self.freigeben() if self.zustand._letzter_handabruf is not None else None
+                seite = self.seite(test_api.ELTERN, groesse)
+                neu, text = seite.locator("#stand-neu"), seite.locator("#stand-text")
+                laeufe, lauf = [], {"zustand": "laeuft", "nr": 7, "woche": "2026-11-30", "wochen": ["2026-11-30"], "kind": None, "meldungen": []}
+
+                def starten(route):
+                    laeufe.append(route.request.post_data_json)
+                    route.fulfill(json=lauf)
+                seite.route("**/api/quellen/mensamax/abrufen", starten)
+                seite.route("**/api/quellen/mensamax/abruf", lambda route: route.fulfill(
+                    json={**lauf, "zustand": "fehler", "ok": False, "text": "MensaMax antwortet nicht (erfunden)."}))
+                self.assertGreaterEqual(neu.bounding_box()["height"], 36)
+                with seite.expect_response("**/api/quellen/google/abrufen") as antwort:
+                    neu.click()
+                    seite.locator("#stand-text", has_text="Wird abgerufen").wait_for()
+                    neu.click(force=True)  # ein zweiter Tipp startet nichts
+                self.assertTrue(antwort.value.json()["ok"])
+                self.assertEqual([lauf["woche"] for lauf in laeufe], ["2026-11-30"])
+                # Der Kalender klappt, MensaMax nicht: Das darf oben nicht nach Erfolg aussehen.
+                seite.locator("#stand-text", has_text="Abruf fehlgeschlagen").wait_for()
+                self.assertEqual(seite.locator("#stand-wrap").get_attribute("data-stand"), "unbekannt")
+                self.assertLessEqual(seite.evaluate("document.documentElement.scrollWidth"), GROESSEN[groesse][0])
+                # Eine vergangene Woche liest nur den Kalender: Der frühere Fehler von MensaMax gehört nicht zu diesem Abruf (Review PR #92).
+                self.freigeben()
+                ansicht_oeffnen(seite, "#/woche/2026-11-16")
+                with seite.expect_response("**/api/quellen/google/abrufen") as antwort:
+                    neu.click()
+                self.assertTrue(antwort.value.json()["ok"])
+                seite.wait_for_function("() => !kalenderAbruf.laeuft")
+                self.assertEqual(len(laeufe), 1)
+                self.assertNotIn("fehlgeschlagen", text.inner_text())
+                self.assertEqual(self.fehler, [])
+
+    def test_kopf_nennt_den_aeltesten_stand(self):
+        seite = self.seite(test_api.ELTERN, "pc")
+        kurz = "(s) => { zustand.gezeichneteDaten = { heute: '2026-12-03' }; return standKurz(s); }"
+        for stand, erwartet in (({"status": "aktuell", "aeltester": "2026-12-03T06:40:00+01:00"}, "Stand 06:40"),
+                                ({"status": "aktuell", "aeltester": "2026-12-02T18:05:00+01:00"}, "Stand 2.12. 18:05"),
+                                ({"status": "veraltet", "aeltester": "2026-12-02T06:40:00+01:00"}, "Veraltet: 2.12. 06:40"),
+                                ({"status": "aktuell", "aeltester": None}, "Stand unklar"),
+                                ({"status": "unbekannt", "aeltester": "2026-12-03T06:40:00+01:00"}, "Stand unklar")):
+            with self.subTest(stand=stand):
+                self.assertEqual(seite.evaluate(kurz, stand), erwartet)
 
     def test_kuechentablet_hat_den_knopf_wie_eltern(self):
         seite = self.seite(test_api.FAMILIE, "handy")  # Alltag wie Eltern (Entscheidung vom 07.12.2026)
