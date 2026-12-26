@@ -95,7 +95,8 @@ jobs:
         # pywin32 gibt es nur unter Windows; die Web-App braucht es nicht.
         run: grep -v '^pywin32' requirements.txt > /tmp/anforderungen.txt && python -m pip install -r /tmp/anforderungen.txt
       - name: homebase tests, Teil ${{ matrix.teil }}/4 (rules, API, browser with Microsoft Edge)
-        run: python -m tests.teilen "${{ matrix.teil }}" 4 3
+        # exec: Ein Abbruch oder das Zeitlimit erreicht so Python statt der Bash, und das Log zeigt, wie weit die Tests kamen.
+        run: exec python -m tests.teilen "${{ matrix.teil }}" 4 3
         env:
           HOMEBASE_UI_PFLICHT: "1"
 
