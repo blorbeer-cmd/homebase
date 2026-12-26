@@ -51,8 +51,8 @@ bestelltes Menü und die Kürzel in der Übersicht werden trotzdem angezeigt. De
 (`MENUEWAHL = False` in der Steuerung des Bestellkerns).
 
 **Ohne Detailtafel** (`detailtafel: false`) bleiben Zeitraum, Kalender, Pfeile, Kinder und Wochentage wie in der Tafel; „Heute“ schwebt über der
-Leiste, sobald die aktuelle Woche nicht zu sehen ist. Am Handy ist die Wahl eine flache Zeile mit Datum und Zahl der Wochen, die unten auf der Aktionsleiste
-schwebt; das Filterfeld öffnet nach oben. Darüber stehen statt
+Leiste, sobald die aktuelle Woche nicht zu sehen ist. Am Handy ist die Wahl eine flache Zeile mit Datum und Zahl der Wochen, die ganz unten
+schwebt, knapp unter der Aktionsleiste; das Filterfeld öffnet über beiden. Darüber stehen statt
 Tafel und Übersicht nur die Wochen des Zeitraums (Vorgabe: vier) als Liste. Der Kopf einer Woche klappt Gerichte, Preise und Hinweise auf
 (`zustand.offeneWochen`, Montage). Die Leiste meint ohne Haken die offenen Tage des Zeitraums, mit Haken nur die gewählten; was Kinder, Wochentage oder
 eigener Zeitraum ausschließen, ist blass. Zu einer anderen Woche springt die App mit `zustand.von` (Montag) und bei Bedarf `zustand.spanne` (Wochen, höchstens

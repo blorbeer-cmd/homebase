@@ -44,7 +44,7 @@ export function zeitraumLaedt() {
   sammelnSperren(true);  // auch die Gruppenkästchen warten auf den neuen Zeitraum
 }
 
-/* Am Handy schwebt die Zeile mit dem Zeitraum unten auf der Aktionsleiste (Wochenliste). */
+/* Am Handy schwebt die Zeile mit dem Zeitraum ganz unten, knapp unter der Aktionsleiste (Wochenliste). */
 export function zeileUnten() {
   const zeile = document.querySelector(".wochenansicht > .woche.karte");
   return zeile && getComputedStyle(zeile).position === "fixed" ? zeile : null;

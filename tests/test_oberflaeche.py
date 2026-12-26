@@ -761,6 +761,15 @@ class OberflaecheA6(unittest.TestCase):
                         self.assertLessEqual(sprung.bounding_box()["y"] + sprung.bounding_box()["height"], seite.locator(".handy-karte").bounding_box()["y"])
                     self.pruefe_ohne_ueberlauf(seite, f"Datumskarte {ziel}")
                 self.assertEqual([lage for lage in lagen if lage != lagen[0]], [])
+                # Auch mit großer Schrift bleibt die Zeile gleich hoch, egal wie lang das Datum ist (Review PR #95, Runde 1). Schmaler bricht das Datum selbst um.
+                if breite == 412:
+                    seite.evaluate("document.documentElement.style.setProperty('font-size', '150%', 'important')")
+                    hoehen = {}
+                    for ziel in ("#/heute", "#/tag/2026-09-30", "#/woche/2026-11-30"):
+                        ansicht_oeffnen(seite, ziel)
+                        hoehen[ziel] = round(seite.locator(".handy-datumszeile").bounding_box()["height"])
+                    self.assertEqual(len(set(hoehen.values())), 1, hoehen)
+                    seite.evaluate("document.documentElement.style.removeProperty('font-size')")
                 # Umschalten mit dem Knopf selbst: Er nennt die gewählte Ansicht und behält den Fokus.
                 ansicht_oeffnen(seite, "#/tag/2026-12-09")
                 self.assertEqual((knopf.inner_text().strip(), knopf.get_attribute("aria-label")), ("Tag", "Tag, zur Woche wechseln"))

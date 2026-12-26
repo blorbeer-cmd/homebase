@@ -373,7 +373,8 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   .handy-datumszeile { display: flex; align-items: stretch; }
   .handy-datumszeile > .handy-pfeil { flex: none; width: var(--touch); border-radius: 0; color: var(--ink); }
   .handy-datumszeile > .handy-pfeil:first-child { border-radius: var(--radius-m) 0 0 var(--radius-m); }
-  .handy-datumwahl { flex: 1 1 0; display: flex; align-items: center; justify-content: center; gap: var(--space-1); min-width: 0; padding: 0 var(--space-1); border-inline: 1px solid var(--edge); border-radius: 0; }
+  .handy-datumwahl { flex: 1 1 0; display: flex; align-items: center; justify-content: center; gap: var(--space-1); min-width: 0; padding: 0 var(--space-1); border-inline: 1px solid var(--edge); border-radius: 0;
+    min-height: max(var(--touch), 1.1 * (var(--text-m) + 0.75rem)); }  /* immer Platz für zwei Zeilen: Auch mit großer Schrift springt die Höhe beim Blättern nicht */
   .handy-datumwahl > span { display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; justify-content: center; gap: 0 var(--space-2); min-width: 0; line-height: 1.1; text-align: center; }
   .handy-datumwahl strong { font-size: var(--text-m); font-weight: 700; }
   @media (max-width: 22.5rem) { .handy-datumwahl strong { font-size: var(--text-s); } }  /* wie in Essen */

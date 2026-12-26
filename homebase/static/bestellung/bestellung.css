@@ -436,6 +436,7 @@
     .wochenansicht .filterknopf.gefiltert::after { content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--plum); }
     .wochenansicht .filterfeld { inset: auto 0 calc(100% + var(--leiste-hoehe, 0px) + 2 * var(--space-1)); max-height: calc(100dvh - var(--leiste-oben, 0px) - var(--leiste-unten) - var(--leiste-hoehe, 0px) - var(--zeile-hoehe, 0px) - var(--space-2) - 2 * var(--space-1) - var(--touch)); overflow-y: auto; overscroll-behavior: contain; }  /* öffnet nach oben über beiden Kästen: Die Zahlen der Auswahl bleiben beim Filtern sichtbar. Darüber bleibt immer Platz zum Danebentippen */
     .wochenansicht > .filter-offen ~ .ueberblick { min-height: 0; }
+    .wochenansicht:has(.aktionsmenue:not([hidden])) > .woche.karte { z-index: 4; }  /* im sehr niedrigen Fenster liegt das Aktionsmenü über beiden Kästen */
     .wochenliste :is(button, input, a) { scroll-margin-top: calc(var(--leiste-oben, 0px) + var(--space-3)); }
 
     .aktionen { display: contents; }  /* die Leiste schwebt, hier bleibt keine Lücke */
@@ -554,7 +555,12 @@
     .auswahl-knoepfe .lang { display: none; }
     .auswahl-knoepfe .kurz { display: inline; }
     .aktionsmenue { top: auto; bottom: calc(100% + var(--space-3)); transform-origin: calc(100% - var(--knopf) / 2) calc(100% + var(--space-2)); }
-    .wochenansicht .aktionsmenue { max-height: min(60vh, calc(100dvh - var(--leiste-oben, 0px) - var(--leiste-unten) - var(--leiste-hoehe, 0px) - var(--zeile-hoehe, 0px) - var(--space-1) - 2 * var(--space-2) - var(--space-3))); }  /* bleibt auch im niedrigen Fenster unter der Kopfzeile */
+    /* Im niedrigen Fenster bleibt das Menü unter der Kopfzeile und scrollt in sich. Reicht der Platz über dem Knopf nicht für gut zwei Einträge (6.5rem), rückt es
+       nach unten über die beiden Kästen; Escape, ein Tipp daneben oder eine Wahl schließt es. 100 % ist die Höhe des Knopfs. */
+    .wochenansicht .aktionen.unten .aktionsmenue {
+      bottom: min(100% + var(--space-3), 100dvh - var(--leiste-oben, 0px) - var(--leiste-unten) - var(--zeile-hoehe, 0px) - 2 * var(--space-2) - 3 * var(--space-1) - min(6.5rem, 100dvh - var(--leiste-oben, 0px) - var(--leiste-unten) - 2 * var(--space-2)));
+      max-height: max(min(60vh, 100dvh - var(--leiste-oben, 0px) - var(--leiste-unten) - var(--zeile-hoehe, 0px) - 100% - 2 * var(--space-2) - 3 * var(--space-1) - var(--space-3)), min(6.5rem, 100dvh - var(--leiste-oben, 0px) - var(--leiste-unten) - 2 * var(--space-2)));
+    }
   }
 
   @media (max-width: 22.5rem) {

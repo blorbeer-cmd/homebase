@@ -321,5 +321,5 @@ Zeitraum und Auswahl als zwei Kästen (Entscheidung des Nutzers vom 26.12.2026).
 - Wochenliste am Handy: Die Zeile mit dem Zeitraum und die Aktionsleiste schweben als zwei getrennte Kästen. Ganz unten steht der Zeitraum, knapp darüber
   (`--space-1`) die Aktionsleiste. Bisher bildeten beide eine Karte mit dem Zeitraum oben.
 - Das Filterfeld öffnet über beiden Kästen, die Zahlen der Auswahl bleiben beim Filtern sichtbar. Aktionsmenü und Filterfeld bleiben auch im niedrigen
-  Fenster unter einer festen Kopfzeile der App.
+  Fenster unter einer festen Kopfzeile der App. Reicht der Platz über dem Knopf nicht für gut zwei Einträge, legt sich das Menü über die Kästen.
 - Blendet eine App die Aktionsleiste aus, braucht die Zeile keine eigene Rundung mehr. Am PC und in der Ansicht mit Detailtafel ändert sich nichts.
