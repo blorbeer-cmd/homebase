@@ -173,6 +173,7 @@ vom 23.12.2026). Gestaltet wird sie in LunchLoop. Für homebase gilt zusätzlich
 Hintergrund vor und hält die Antworten höchstens sechs Minuten im Arbeitsspeicher, also kaum länger, als eine offene Ansicht bis zur nächsten Aktualisierung steht. Direkt nach dem
 Öffnen liest die Ansicht den Stand beim Server neu; ist er gleich, bewegt sich nichts. Der Vorrat verfällt nach jeder Änderung, bei einer Störung, am Ende eines Abrufs
 bei MensaMax oder einer Bestellung und beim Abmelden. Scheitert das Vorladen, bleibt die offene Ansicht unberührt.
+Ausnahmen lassen sich erst bedienen, wenn der Server geantwortet hat; dauert das länger als 0,6 s, steht neben der Überschrift „Wird aktualisiert …“.
 Läuft eine Bestellung oder ist ein Ergebnis zu melden, wartet Essen auf den Server. Bestellt wird immer erst nach der Vorschau des Servers. Fehlt der Vorrat, erscheint „Lädt …“ erst nach 0,3 s.
 
 ### Bewegungen

@@ -13,7 +13,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from . import test_essen_neu
-from .hilfen import ansicht_oeffnen, ausnahme_loeschen
+from .hilfen import ansicht_oeffnen
 from .test_buchen import FREITAG, HANDY, MONTAG, PC, PFLICHT, sync_playwright
 
 ESSEN, AUSNAHMEN, HEUTE = "#/organisieren/essen", "#/organisieren/ausnahmen", "#/heute"
@@ -186,46 +186,6 @@ class Bereichswechsel(test_essen_neu.EssenNeu):
         seite.evaluate("() => api('/api/essen/status')")
         self.assertEqual(seite.evaluate("[...vorrat.keys()]"), ["/api/essen/status"])
 
-    def test_begonnene_ausnahme_bleibt_wenn_der_stand_nachkommt(self):
-        seite = self.seite(HANDY, person="mama")
-        self.vorgeladen(seite)
-        self.ausnahme(art="krank", kind="ben", datum=MONTAG.isoformat())
-        weiter = self.anhalten(seite)
-        self.assertTrue(self.wechseln(seite, AUSNAHMEN))
-        seite.locator("#ausnahme-neu").click()
-        seite.locator("#a-notiz").fill("Entwurf")
-        weiter()
-        seite.locator("#inhalt .ausnahmen li", has_text="Ben").wait_for(state="attached")
-        self.assertTrue(seite.locator("#ausnahme-dialog").evaluate("d => d.open"))
-        self.assertEqual(seite.locator("#a-notiz").input_value(), "Entwurf")
-
-    def test_verspaetete_antwort_bringt_geloeschte_ausnahme_nicht_zurueck(self):
-        # Review PR #97, Runde 2: Die Liste ist schon bedienbar, während der erste Abruf noch läuft.
-        self.ausnahme(art="krank", kind="anna", datum=MONTAG.isoformat())
-        self.ausnahme(art="krank", kind="ben", datum=MONTAG.isoformat())
-        seite = self.seite(HANDY, person="mama")
-        self.vorgeladen(seite)
-        self.ausnahme(art="essen_verzicht", kind="ben", datum=FREITAG.isoformat())  # von einem anderen Gerät: Die Antwort weicht vom Vorrat ab
-        gehalten = []
-
-        def erste_halten(anfrage):
-            if gehalten:
-                return anfrage.fallback()
-            gehalten.append((anfrage, anfrage.fetch()))  # Stand von vor dem Löschen
-        seite.route(re.compile("/api/planung"), erste_halten)
-        self.assertTrue(self.wechseln(seite, AUSNAHMEN))
-        eintraege = seite.locator("#inhalt .ausnahmen li")
-        ausnahme_loeschen(seite, eintraege.filter(has_text="Anna"))
-        seite.get_by_text("Ausnahme gelöscht.").wait_for()
-        self.assertEqual(eintraege.count(), 2)
-        anfrage, antwort = gehalten[0]
-        with seite.expect_response(re.compile("/api/planung")):
-            anfrage.fulfill(response=antwort)
-        seite.wait_for_timeout(100)  # sie soll nichts bewirken; darauf lässt sich nicht warten
-        self.assertEqual(eintraege.filter(has_text="Anna").count(), 0)
-        self.assertEqual(eintraege.count(), 2)
-        self.assertTrue(seite.get_by_text("Ausnahme gelöscht.").is_visible())
-
     def test_jeder_bereich_beginnt_oben(self):
         # Review PR #97, Runde 3: Ausnahmen übernahm den Scrollstand der vorigen Ansicht.
         for i in range(24):
@@ -243,32 +203,55 @@ class Bereichswechsel(test_essen_neu.EssenNeu):
                     self.assertEqual(seite.evaluate("window.scrollY"), 0, ziel)
                 self.assertGreater(gescrollt, 0)
 
-    def test_frueh_geschlossenes_fenster_verwirft_die_antwort_nicht(self):
-        # Review PR #97, Runde 3: Das Schließen nimmt die Vorgaben aus der Adresse; danach galt die Antwort als überholt.
-        for ausgang in ("antwort", "fehler"):
-            with self.subTest(ausgang):
-                seite = self.seite(HANDY, person="mama")
+    def test_ausnahmen_sind_bis_zur_antwort_nur_ein_bild(self):
+        # Review PR #97, Runden 2 bis 4: Wer die Liste vor der Antwort bediente, konnte einen überholten Stand behalten.
+        self.ausnahme(art="krank", kind="anna", datum=MONTAG.isoformat())
+        for groesse, neues in ((HANDY, False), (PC, False), (HANDY, True)):
+            with self.subTest(groesse=groesse, neues=neues):
+                seite = self.seite(groesse, person="mama")
                 self.vorgeladen(seite)
-                if ausgang == "antwort":
+                if neues:  # von einem anderen Gerät: Die Antwort weicht vom Vorrat ab
                     self.ausnahme(art="krank", kind="ben", datum=MONTAG.isoformat())
-                gehalten = []
-                seite.route(re.compile("/api/planung"), lambda anfrage: gehalten.append(anfrage))
-                seite.evaluate("(ziel) => { location.hash = ziel; }", f"{AUSNAHMEN}?art=krank&kind=anna&datum={FREITAG}")
-                fenster = seite.locator("#ausnahme-dialog")
-                fenster.wait_for()
-                seite.keyboard.press("Escape")
-                fenster.wait_for(state="hidden")
-                seite.wait_for_function("() => !location.hash.includes('?')")
-                if ausgang == "antwort":
-                    gehalten[0].fallback()
-                    seite.locator("#inhalt .ausnahmen li", has_text="Ben").wait_for()
-                else:
-                    gehalten[0].abort()
-                    seite.get_by_text("Keine Verbindung. Planen ist gerade nicht möglich.").wait_for()
-                    seite.unroute(re.compile("/api/planung"))
-                    seite.get_by_role("button", name="Erneut versuchen").click()
-                    seite.locator(".ausnahmen-seite").wait_for()
-                self.assertFalse(fenster.is_visible())  # es geht nicht noch einmal auf
+                weiter = self.anhalten(seite)
+                self.assertTrue(self.wechseln(seite, AUSNAHMEN))
+                eintraege = seite.locator("#inhalt .ausnahmen li")
+                self.assertEqual(eintraege.count(), 1)
+                self.assertTrue(seite.evaluate("() => document.querySelector('.ausnahmen-seite').closest('[inert]') !== null"))
+                self.assertEqual(seite.locator("#ausnahme-dialog").count(), 0)
+                seite.get_by_text("Wird aktualisiert …").wait_for()
+                self.assertLessEqual(seite.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
+                weiter()
+                seite.locator("#ausnahme-dialog").wait_for(state="attached")
+                self.assertEqual(eintraege.count(), 2 if neues else 1)
+                self.assertEqual(seite.locator("#inhalt [inert], #inhalt .bild-hinweis").count(), 0)
+                seite.locator("#ausnahme-neu").click()
+                seite.locator("#a-notiz").wait_for()
+
+    def test_vorausgefuelltes_fenster_oeffnet_nach_der_antwort(self):
+        seite = self.seite(HANDY, person="mama")
+        self.vorgeladen(seite)
+        weiter = self.anhalten(seite)
+        seite.evaluate("(ziel) => { location.hash = ziel; }", f"{AUSNAHMEN}?art=krank&kind=ben&datum={FREITAG}")
+        seite.locator("#inhalt .ausnahmen-seite").wait_for()
+        self.assertEqual(seite.locator("dialog[open]").count(), 0)
+        weiter()
+        seite.locator("#ausnahme-dialog").wait_for()
+        self.assertTrue(seite.locator("#a-kind-ben").is_checked())
+
+    def test_nach_einer_stoerung_geht_erneut_versuchen_auch_am_fernzugang(self):
+        # Review PR #97, Runde 4: Das Formular aus dem Vorrat ließ die Störung die ganze Seite sperren, der Knopf reagierte nicht.
+        for fernzugang in (True, False):
+            with self.subTest(fernzugang=fernzugang):
+                seite = self.seite(HANDY, fernzugang=fernzugang)
+                seite.evaluate("offlineErlauben(true)")
+                self.vorgeladen(seite)
+                seite.route(re.compile("/api/planung"), lambda r: r.abort())
+                seite.evaluate("(ziel) => { location.hash = ziel; }", f"{AUSNAHMEN}?art=krank&kind=ben&datum={FREITAG}")
+                seite.get_by_text("Keine Verbindung. Planen ist gerade nicht möglich.").wait_for()
+                self.assertEqual(seite.locator("#inhalt .ausnahmen-seite").count(), 0)  # kein alter Stand ohne Hinweis
+                seite.unroute(re.compile("/api/planung"))
+                seite.get_by_role("button", name="Erneut versuchen").click()
+                seite.locator("#ausnahme-dialog").wait_for()
 
     def test_abmelden_leert_den_vorrat(self):
         seite = self.seite(HANDY)

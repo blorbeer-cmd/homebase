@@ -1258,7 +1258,7 @@ function ansichtStoeren() {
   vorratLeeren();
   zustand.ansichtStoerung++;
   if (!FERNZUGANG || !zustand.rolle || inhalt.inert || zustand.neuLadenBeiVerbindung) return;
-  if (DATENANSICHTEN.has(aktuelleRoute().ansicht) || !inhalt.querySelector("form, input, select, textarea")) return;
+  if (DATENANSICHTEN.has(aktuelleRoute().ansicht) || !inhalt.querySelector(":is(form, input, select, textarea):not([inert] *)")) return;
   inhalt.inert = true;
   inhalt.classList.add("gestoert");
   bannerSetzen("Keine Verbindung – Stand unbekannt. Änderungen sind erst wieder möglich, wenn homebase erreichbar ist.");
@@ -6226,13 +6226,12 @@ async function zeichnePlanen(vorgabe = null, bereich = "ausnahmen") {
     const r = aktuelleRoute();
     // Gleiche Sitzung, gleiche vollständige Auswahl (Reiter und Vorgaben in der Adresse) und jüngster Abruf.
     return sitzung === zustand.sitzung && r.ansicht === "planen" && r.bereich === bereich
-      && abruf === planenAbruf && (location.hash === adresse || (adresse.includes("?") && location.hash === ausnahmenBereichPfad()));  // Schließen des Fensters nimmt die Vorgaben aus der Adresse
+      && abruf === planenAbruf && location.hash === adresse;
   };
   const vorab = bereich === "ausnahmen" && !inhalt.dataset.route && zeichenModul ? vorratHolen("/api/planung") : null;
   if (vorab) {
-    planungZeichnen(vorab.daten, vorgabe, bereich);
+    ausnahmenBildZeichnen(vorab.daten);
     window.scrollTo(0, 0);  // sonst bliebe der Scrollstand der vorigen Ansicht
-    vorgabe = { ...vorgabe, art: undefined };  // ein schon geschlossenes Fenster geht nicht noch einmal auf
   } else inhalt.replaceChildren(ladeText());
   let planung;
   try {
@@ -6240,10 +6239,6 @@ async function zeichnePlanen(vorgabe = null, bereich = "ausnahmen") {
   } catch (fehler) {
     if (!nochAktuell()) return;
     if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
-    if (vorab && ausnahmeBegonnen()) {  // Eingaben bleiben stehen; gespeichert wird ohnehin nur, was der Server annimmt
-      bannerSetzen(`${fehler.message} Die Liste der Ausnahmen kann veraltet sein.`);
-      return;
-    }
     inhalt.replaceChildren(el("div", { class: "state fehler", role: "alert" },
       el("p", {}, fehler instanceof Verbindungsfehler ? "Keine Verbindung. Planen ist gerade nicht möglich." : fehler.message),
       // Erneut mit denselben Angaben (z. B. vorausgefüllte Ausnahme aus der Adresse).
@@ -6251,19 +6246,28 @@ async function zeichnePlanen(vorgabe = null, bereich = "ausnahmen") {
     return;
   }
   if (!nochAktuell()) return;
-  if (vorab && gleicheAntwort(vorab, "/api/planung")) return;
-  if (vorab && planung.aenderbar && ausnahmeBegonnen()) return ausnahmenAuffrischen(planung);
+  if (vorab && planung.aenderbar && gleicheAntwort(vorab, "/api/planung")) return ausnahmenBildFreigeben(planung, vorgabe);
   planungZeichnen(planung, vorgabe, bereich);
 }
-const ausnahmeBegonnen = () => Boolean(document.querySelector("dialog[open]") || inhalt.querySelector("form[data-entwurf]"));
-// Neuer Stand unter einem offenen Fenster oder begonnenen Entwurf: nur Liste und Kalenderpunkte folgen, die Eingaben bleiben.
-function ausnahmenAuffrischen(planung) {
-  const namen = Object.fromEntries([...planung.kinder, ...planung.personen].map((p) => [p.id, p.name]));
-  inhalt.querySelector(".ausnahmen-seite")?.replaceWith(ausnahmenListe(planung, namen));
-  ausnahmenFilterKnopfZeigen(planung);
-  document.dispatchEvent(new CustomEvent("planung-geaendert", { detail: planung }));
+// Beim Wechsel steht die Seite sofort aus dem Vorrat da, bis zur Antwort des Servers nur als Bild: ohne Fenster zum Eintragen und nicht
+// bedienbar. So arbeitet niemand mit einem überholten Stand, und nach der Antwort oder einem Fehler gilt dasselbe wie ohne Vorrat. Nur
+// die Reiter bleiben frei. Dauert es länger, steht neben der Überschrift „Wird aktualisiert …“ (app.css).
+function ausnahmenBildZeichnen(planung) {
+  planungZeichnen(planung, null, "ausnahmen", true);
+  inhalt.querySelector("h1")?.after(el("span", { class: "small muted bild-hinweis", role: "status" }, "Wird aktualisiert …"));
+  for (const teil of inhalt.children) if (!teil.matches(".unter-reiter")) teil.inert = true;
 }
-function planungZeichnen(planung, vorgabe, bereich) {
+function ausnahmenBildFreigeben(planung, vorgabe) {
+  inhalt.querySelector(".bild-hinweis")?.remove();
+  for (const teil of inhalt.children) teil.inert = false;
+  ausnahmeFensterAnhaengen(planung, vorgabe);
+}
+function ausnahmeFensterAnhaengen(planung, vorgabe) {
+  const fenster = ausnahmeFenster(planung, vorgabe);
+  inhalt.append(fenster);
+  if (vorgabe?.art) fenster.showModal();  // aus einem Hinweis vorausgefüllt, z. B. „Wer übernimmt?“
+}
+function planungZeichnen(planung, vorgabe, bereich, bild = false) {
   const handy = persoenlichesHandy() && bereich === "ausnahmen";
   const zurueck = el("a", { class: "handy-zurueck", href: "#/profil/einstellungen" }, icon("links"), "Einstellungen");
   const kopf = bereich === "rhythmus"
@@ -6281,10 +6285,9 @@ function planungZeichnen(planung, vorgabe, bereich) {
   }
   const namen = Object.fromEntries([...planung.kinder, ...planung.personen].map((p) => [p.id, p.name]));
   if (bereich === "rhythmus") { inhalt.replaceChildren(...kopf, rhythmusKarte(planung)); return; }
-  const fenster = ausnahmeFenster(planung, vorgabe);
-  inhalt.replaceChildren(...kopf, ausnahmenListe(planung, namen), fenster);
+  inhalt.replaceChildren(...kopf, ausnahmenListe(planung, namen));
   ausnahmenFilterKnopfZeigen(planung);
-  if (vorgabe?.art) fenster.showModal();  // aus einem Hinweis vorausgefüllt, z. B. „Wer übernimmt?“
+  if (!bild) ausnahmeFensterAnhaengen(planung, vorgabe);
 }
 
 // Ausnahmen (Entscheidung des Nutzers vom 26.12.2026): Die Seite zeigt zuerst, was ansteht. Eingetragen wird in einem Fenster
@@ -6600,9 +6603,8 @@ function ausnahmeFenster(planung, vorgabe) {
         // Entwurf inzwischen weiterbearbeitet: nur Liste und Rückmeldung aktualisieren, den Entwurf behalten.
         (form.hidden ? vorschauStatus : status).textContent = antwort.angelegt ? "✓ Die vorherige Ausnahme ist gespeichert. Dein neuer Entwurf bleibt erhalten." : "";
         try {
-          const abruf = ++planenAbruf;  // eine Antwort von vor dem Speichern zeichnet nichts mehr
           const planung = await api("/api/planung");
-          if (!form.isConnected || abruf !== planenAbruf) return;
+          if (!form.isConnected) return;
           const namen = Object.fromEntries([...planung.kinder, ...planung.personen].map((x) => [x.id, x.name]));
           document.querySelector("section[aria-labelledby='ausnahmen-titel']")?.replaceWith(ausnahmenListe(planung, namen));
           ausnahmenFilterKnopfZeigen(planung);
@@ -6884,9 +6886,8 @@ function ausnahmeFolgenNachLoeschen(a, planung) {
 
 async function ausnahmenListeAktualisieren(rueckmeldung, folgen = null) {
   const sitzung = zustand.sitzung;
-  const abruf = ++planenAbruf;  // eine Antwort von vor der Änderung zeichnet nichts mehr
   const planung = await api("/api/planung");
-  if (sitzung !== zustand.sitzung || abruf !== planenAbruf || aktuelleRoute().ansicht !== "planen") return;
+  if (sitzung !== zustand.sitzung || aktuelleRoute().ansicht !== "planen") return;
   const namen = Object.fromEntries([...planung.kinder, ...planung.personen].map((x) => [x.id, x.name]));
   document.querySelector("section[aria-labelledby='ausnahmen-titel']")?.replaceWith(ausnahmenListe(planung, namen));
   ausnahmenFilterKnopfZeigen(planung);
