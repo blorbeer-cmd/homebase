@@ -1693,7 +1693,11 @@ standKnopf.addEventListener("click", () => {
   if (standHoverOffen) return standOeffnen(false);  // Klick am vorläufig geöffneten Fenster hält es fest
   if (standInfo.classList.contains("offen")) standSchliessen(); else standOeffnen(false);
 });
+const mausStelle = { x: null, y: null };  // zuletzt gemeldete Bewegung; beim echten Betreten kommt sie erst nach pointerenter
+document.addEventListener("pointermove", (e) => { mausStelle.x = e.clientX; mausStelle.y = e.clientY; }, { capture: true, passive: true });
 standKnopf.addEventListener("pointerenter", (ereignis) => {
+  // Ohne Bewegung hat sich nur die Seite unter der ruhenden Maus neu gezeichnet: Dann bleibt das Fenster zu und verdeckt nichts.
+  if (ereignis.clientX === mausStelle.x && ereignis.clientY === mausStelle.y) return;
   if (ereignis.pointerType === "mouse" && !standInfo.classList.contains("offen")) standOeffnen(true);
 });
 standWrap.addEventListener("pointerleave", (ereignis) => {

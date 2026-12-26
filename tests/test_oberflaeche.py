@@ -4251,6 +4251,24 @@ class OberflaecheA6(unittest.TestCase):
         dialog.locator(".schnell > li", has_text="Mila: Bestellt").wait_for()
         self.assertTrue(dialog.locator(".schnell > li", has_text="Mila: Bestellt").get_by_role("button", name="Abbestellen").is_enabled())
 
+    def test_datenstand_klappt_nur_bei_bewegter_maus_auf(self):
+        # Windows-Lauf vom 26.12.2026: Nach einem Klick zeichnete sich die Woche unter der ruhenden Maus neu. „Stand“ lag dann genau darunter, klappte auf
+        # und verdeckte die Essenszeichen.
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/woche/2026-12-07")
+        kasten = seite.locator("#stand-knopf").bounding_box()
+        x, y = kasten["x"] + kasten["width"] / 2, kasten["y"] + kasten["height"] / 2
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        seite.evaluate("""() => { window.betreten = 0; document.getElementById("stand-knopf").addEventListener("pointerenter", () => { window.betreten += 1; }); }""")
+        seite.mouse.move(x, y)
+        ansicht_oeffnen(seite, "#/woche/2026-12-07")
+        seite.wait_for_function("() => window.betreten > 0")  # der Browser meldet die ruhende Maus auf dem neuen Knopf
+        self.assertFalse(seite.locator("#stand-info").is_visible())
+        seite.mouse.move(5, 5)
+        seite.mouse.move(x, y)
+        seite.locator("#stand-info").wait_for()
+
     def test_offene_essensdetails_zeigen_unklaren_stand(self):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
