@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from . import test_essen_neu
-from .hilfen import ansicht_oeffnen
+from .hilfen import ansicht_oeffnen, ausnahme_loeschen
 from .test_buchen import FREITAG, HANDY, MONTAG, PC, PFLICHT, sync_playwright
 
 ESSEN, AUSNAHMEN, HEUTE = "#/organisieren/essen", "#/organisieren/ausnahmen", "#/heute"
@@ -197,6 +197,33 @@ class Bereichswechsel(test_essen_neu.EssenNeu):
         seite.locator("#inhalt .ausnahmen li", has_text="Ben").wait_for(state="attached")
         self.assertTrue(seite.locator("#ausnahme-dialog").evaluate("d => d.open"))
         self.assertEqual(seite.locator("#a-notiz").input_value(), "Entwurf")
+
+    def test_verspaetete_antwort_bringt_geloeschte_ausnahme_nicht_zurueck(self):
+        # Review PR #97, Runde 2: Die Liste ist schon bedienbar, während der erste Abruf noch läuft.
+        self.ausnahme(art="krank", kind="anna", datum=MONTAG.isoformat())
+        self.ausnahme(art="krank", kind="ben", datum=MONTAG.isoformat())
+        seite = self.seite(HANDY, person="mama")
+        self.vorgeladen(seite)
+        self.ausnahme(art="essen_verzicht", kind="ben", datum=FREITAG.isoformat())  # von einem anderen Gerät: Die Antwort weicht vom Vorrat ab
+        gehalten = []
+
+        def erste_halten(anfrage):
+            if gehalten:
+                return anfrage.fallback()
+            gehalten.append((anfrage, anfrage.fetch()))  # Stand von vor dem Löschen
+        seite.route(re.compile("/api/planung"), erste_halten)
+        self.assertTrue(self.wechseln(seite, AUSNAHMEN))
+        eintraege = seite.locator("#inhalt .ausnahmen li")
+        ausnahme_loeschen(seite, eintraege.filter(has_text="Anna"))
+        seite.get_by_text("Ausnahme gelöscht.").wait_for()
+        self.assertEqual(eintraege.count(), 2)
+        anfrage, antwort = gehalten[0]
+        with seite.expect_response(re.compile("/api/planung")):
+            anfrage.fulfill(response=antwort)
+        seite.wait_for_timeout(100)  # sie soll nichts bewirken; darauf lässt sich nicht warten
+        self.assertEqual(eintraege.filter(has_text="Anna").count(), 0)
+        self.assertEqual(eintraege.count(), 2)
+        self.assertTrue(seite.get_by_text("Ausnahme gelöscht.").is_visible())
 
     def test_abmelden_leert_den_vorrat(self):
         seite = self.seite(HANDY)

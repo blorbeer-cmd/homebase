@@ -6597,8 +6597,9 @@ function ausnahmeFenster(planung, vorgabe) {
         // Entwurf inzwischen weiterbearbeitet: nur Liste und Rückmeldung aktualisieren, den Entwurf behalten.
         (form.hidden ? vorschauStatus : status).textContent = antwort.angelegt ? "✓ Die vorherige Ausnahme ist gespeichert. Dein neuer Entwurf bleibt erhalten." : "";
         try {
+          const abruf = ++planenAbruf;  // eine Antwort von vor dem Speichern zeichnet nichts mehr
           const planung = await api("/api/planung");
-          if (!form.isConnected) return;
+          if (!form.isConnected || abruf !== planenAbruf) return;
           const namen = Object.fromEntries([...planung.kinder, ...planung.personen].map((x) => [x.id, x.name]));
           document.querySelector("section[aria-labelledby='ausnahmen-titel']")?.replaceWith(ausnahmenListe(planung, namen));
           ausnahmenFilterKnopfZeigen(planung);
@@ -6880,8 +6881,9 @@ function ausnahmeFolgenNachLoeschen(a, planung) {
 
 async function ausnahmenListeAktualisieren(rueckmeldung, folgen = null) {
   const sitzung = zustand.sitzung;
+  const abruf = ++planenAbruf;  // eine Antwort von vor der Änderung zeichnet nichts mehr
   const planung = await api("/api/planung");
-  if (sitzung !== zustand.sitzung || aktuelleRoute().ansicht !== "planen") return;
+  if (sitzung !== zustand.sitzung || abruf !== planenAbruf || aktuelleRoute().ansicht !== "planen") return;
   const namen = Object.fromEntries([...planung.kinder, ...planung.personen].map((x) => [x.id, x.name]));
   document.querySelector("section[aria-labelledby='ausnahmen-titel']")?.replaceWith(ausnahmenListe(planung, namen));
   ausnahmenFilterKnopfZeigen(planung);
