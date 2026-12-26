@@ -326,11 +326,18 @@ def _bestaetigte(eingabe) -> set[tuple[str, str]]:
     return {(z["kind"], z["datum"]) for z in zeilen}
 
 
+SCHON_BESTELLT = "schon bestellt"  # so nennt der Bestellkern übersprungene Tage, die MensaMax schon bestellt zeigt
+
+
 def _auswerten(ergebnis: dict, gewollt: set | None) -> tuple[list, list, list]:
     """(geklappt, nicht geklappt, nicht bestätigt) mit Kind und Datum. gewollt=None: alle Tage zählen (Automatik)."""
     def zeilen(*namen):
         return [z for name in namen for z in ergebnis.get(name) or [] if gewollt is None or (z["kind"], z["datum"]) in gewollt]
     nicht = [z for z in zeilen("nicht_gebucht") if z.get("grund") != ablauf.ABGEBROCHEN_GRUND]  # selbst abgebrochen: keine Störung
+    if gewollt is not None:
+        # Von Hand gewählt, aber beim Start vom Familienplan oder von MensaMax ausgeschlossen (z. B. neue Ausnahme, während die Bestellung
+        # wartete): Der Tag fehlt, wie in der App. Die Automatik lässt solche Tage dagegen absichtlich aus.
+        nicht += [z for z in zeilen("uebersprungen") if z.get("grund") != SCHON_BESTELLT]
     return zeilen("gebucht"), nicht, zeilen("unklar", "stand_unbekannt")
 
 

@@ -22,7 +22,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from homebase import einrichten, push, server, zugang
 from homebase.bestellkern import ablauf, automatik, mensamax
 
-from . import test_api
+from . import test_api, test_bestellkern_server
 from .hilfen import ansicht_oeffnen
 from .test_automatik import AutomatikBasis
 from .test_buchen import DIENSTAG, FREITAG, HANDY, MONTAG, PC, PFLICHT, BuchenBasis, OberflaecheBuchen, sync_playwright
@@ -353,6 +353,34 @@ class Reihe(PushBasis):
         self.assertEqual(self.anbieter.gesendet, [])
 
 
+class PlanGeaendert(PushBasis, test_bestellkern_server.KernServer):
+    """Review PR #91, Runde 2: Ein gewählter, noch ungelesener Tag fällt beim Start der Bestellung weg. Er fehlte in der Nachricht."""
+
+    def bestellen(self, *tage):
+        self.einschalten_push(self.mama)
+        self.einschalten_push(self.papa, auch_fertig=True)
+        status, e = self.api("POST", "/api/essen/bestellen", {"anfrage_id": "lesen-0001", "aktion": "bestellen",
+                                                              "lesen": [{"kind": "ben", "datum": t.isoformat()} for t in tage]})
+        self.assertLess(status, 300, e)
+        return [self.nachrichten(g) for g in (self.mama, self.papa)]
+
+    def test_weggefallener_tag_steht_in_der_nachricht(self):
+        montag = test_bestellkern_server.UNGELESEN
+        for (n,) in self.bestellen(montag, montag + timedelta(days=5)):  # samstags sieht der Familienplan kein Essen vor
+            self.assertEqual(n["titel"], "Bestellung: nicht alles hat geklappt")
+            self.assertIn("Nicht bestellt: Sa 26.12.", n["text"])
+
+    def test_faellt_der_einzige_tag_weg_kommt_trotzdem_eine_nachricht(self):
+        for (n,) in self.bestellen(test_bestellkern_server.UNGELESEN + timedelta(days=5)):
+            self.assertEqual(n["titel"], "Bestellung hat nicht geklappt")
+
+    def test_beim_klick_schon_bestellt_ist_keine_stoerung(self):
+        montag = test_bestellkern_server.UNGELESEN
+        self.anbieter.bestellt = {("ben", montag)}
+        mama, (papa,) = self.bestellen(montag, montag + timedelta(days=1))
+        self.assertEqual((mama, papa["titel"]), ([], "Bestellung fertig"))
+
+
 class Inhalte(unittest.TestCase):
     ZEILE = {"kind": "anna", "datum": "2026-12-07", "grund": "x"}
 
@@ -430,6 +458,14 @@ class Automatik(PushBasis, AutomatikBasis):
         self.assertEqual(self.nachrichten(self.mama), [])
         n, = self.nachrichten(self.papa)
         self.assertEqual((n["titel"], n["text"]), ("Automatische Bestellung fertig", "9 Essen bestellt, von MensaMax bestätigt."))
+
+    def test_tag_ueber_der_preisgrenze_wird_gemeldet(self):
+        self.einschalten_push(self.mama)
+        self.einschalten()
+        self.anbieter.preise[date(2026, 12, 28)] = 9900
+        self.zustand.automatik_pruefen()
+        n, = self.nachrichten(self.mama)
+        self.assertIn("Nicht bestellt: Mo 28.12. (2 Kinder).", n["text"])
 
     def test_erst_der_letzte_vergebliche_versuch_meldet_sich(self):
         self.einschalten_push(self.mama)

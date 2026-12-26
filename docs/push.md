@@ -19,15 +19,15 @@ nichts und spricht keinen Push-Dienst an. Im Beispielbetrieb und am Küchentable
 
 | Anlass | Nachricht |
 |---|---|
-| Bestellung oder Abbestellung fertig, gewählte Tage fehlen | „Bestellung: nicht alles hat geklappt“ mit den Tagen |
+| Bestellung oder Abbestellung fertig, gewählte Tage fehlen (auch, weil sich der Familienplan inzwischen geändert hat) | „Bestellung: nicht alles hat geklappt“ mit den Tagen |
 | MensaMax hat Tage nicht bestätigt | „Stand unbekannt“ mit den Tagen, nie „nicht bestellt“ |
 | Bestellung nach mehr als 20 Sekunden abgelehnt (z. B. Stand geändert) | „Bestellung nicht gesendet“ |
 | Automatische Wochenbestellung mit fehlenden Tagen oder nach dem letzten vergeblichen Versuch | „Automatische Bestellung …“ |
 | Neustart von homebase, während Bestellungen warteten | „Bestellung nicht gesendet“ mit der Anzahl; bei jedem weiteren Neustart erneut, bis jemand die Meldung in homebase gesehen hat |
 | Alles geklappt | nur mit „Auch melden, wenn alles geklappt hat“ |
 
-Die Automatik ordnet die Tage dabei genauso ein wie unter Profil → Einstellungen. Tage, die sie absichtlich auslässt (z. B. krank, schon bestellt oder über der
-Preisgrenze), stehen nur dort.
+Die Automatik ordnet die Tage dabei genauso ein wie unter Profil → Einstellungen. Tage, die sie absichtlich auslässt (z. B. krank oder schon bestellt), stehen nur
+dort. Ein Tag über der Preisgrenze fehlt dagegen und wird gemeldet.
 
 Keine Nachricht kommt zu selbst abgebrochenen Tagen, zu Tagen, die schon die Vorschau ausgeschlossen hat, und zu einer wiederholten Anfrage desselben Auftrags.
 Hält wegen einer Störung die Reihe wartender Bestellungen an, steht das mit in der Nachricht: Sie starten erst nach „Fortsetzen“ in Essen.
