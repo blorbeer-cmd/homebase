@@ -1242,7 +1242,7 @@ class MensaMaxImBrowser(MensaMaxBasis):
         seite = self.seite(test_api.ELTERN, "handy", adresse="#/woche/2026-12-09")
         seite.get_by_role("button", name="Essen von Anna & Ben am 08.12.2026 neu abrufen").click()
         seite.get_by_role("button", name="Essen von Anna & Ben am 08.12.2026 neu abrufen").wait_for(state="detached")
-        ergebnis = seite.locator("#inhalt").get_by_text("abgerufen für die Woche ab 07.12.2026 (Kinder: 2)")
+        ergebnis = seite.locator("#inhalt").get_by_text("abgerufen für die Woche ab 07.12.2026 (Kinder: 2)").locator("visible=true")
         ergebnis.first.wait_for()
         self.assertEqual(ergebnis.count(), 1)  # nur am angeklickten Tag, nicht an allen Tagen der Woche
         self.assertIn("Anna & Ben", seite.locator("#inhalt .hinweis", has_text="abgerufen für die Woche").inner_text())

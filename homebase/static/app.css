@@ -1113,9 +1113,15 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
 .kopfzeile .view-head .sub { margin: 0; }
 .kopfzeile > .view-head > .view-nav { order: -1; width: auto; }
 .kopfzeile:has(+ .uebersicht-kopf) { margin-bottom: var(--space-3); }
-.uebersicht-kopf { flex-direction: row; align-items: center; margin-bottom: var(--space-4); }
+/* Die Datumszeile steht immer rechts oben: Was nicht daneben passt, rutscht darunter und verschiebt sie nicht. */
+.uebersicht-kopf { flex-flow: row nowrap; align-items: flex-start; margin-bottom: var(--space-4); }
+.uebersicht-kopf > .title-line { flex: 1 1 0; min-width: min-content; }
+.uebersicht-kopf h1 { line-height: calc(var(--touch) + 2px); white-space: nowrap; }
 .uebersicht-kopf .sub { margin: 0; }
-.kopf-rechts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2) var(--space-3); margin-inline-start: auto; min-width: 0; max-width: 100%; }
+.kopf-rechts { display: flex; flex-flow: row-reverse wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-inline-start: auto; min-width: 0; max-width: 100%; }
+.kopf-rechts > .datum-nav { order: -3; }
+.kopf-rechts > .jetzt { order: -2; }
+.kopf-rechts > .stand-wrap { order: 1; }
 .kopf-rechts .stand-info { font-weight: 400; }
 /* Datumszeile in einem Rahmen: ‹ Datum › */
 .kopf-rechts .datum-nav { flex-wrap: nowrap; gap: 0; min-height: calc(var(--touch) + 2px); border: 1px solid var(--field-edge); border-radius: var(--radius-m); background: var(--sheet); }
@@ -1124,8 +1130,10 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
 .kopf-rechts .datum-huelle { border-inline: 1px solid var(--edge); }
 /* Schmal (gemeinsamer Zugang am Handy): Datumszeile zuerst und in voller Breite. So verschieben „Heute“ und der Titel die Pfeile nicht. */
 @media (max-width: 759px) {
+  .uebersicht-kopf { flex-direction: column; }
+  .uebersicht-kopf > .title-line { flex: none; }
   .kopf-rechts { order: -1; width: 100%; }
-  .kopf-rechts .datum-nav { order: -1; flex: 1 0 100%; }
+  .kopf-rechts .datum-nav { flex: 1 0 100%; }
   .kopf-rechts .datum-huelle { flex: 1 1 0; min-width: 0; }
   .kopf-rechts .datum-anzeige { white-space: normal; overflow-wrap: anywhere; }
 }

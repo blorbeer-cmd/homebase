@@ -124,7 +124,7 @@ class OberflaecheA6(unittest.TestCase):
                 seite.goto(basis)
                 seite.get_by_label("Zugangscode").fill(code)
                 seite.get_by_role("button", name="Anmelden").tap()
-                seite.get_by_role("heading", name=titel, exact=True, level=1).wait_for()
+                seite.get_by_role("heading", name=titel, level=1).wait_for()  # am Handy „Übersicht · Mein Tag“
                 persoenlich = titel == "Mein Tag"
                 mobil = persoenlich and breite < 760
                 aufgaben = "Deine Aufgaben" if mobil else "Meine Aufgaben"
@@ -1002,8 +1002,8 @@ class OberflaecheA6(unittest.TestCase):
           const tor = new Promise((r) => { frei = r; });
           window.fetch = async (pfad, ...rest) => {
             const antwort = await echt(pfad, ...rest);
-            if (pfad.startsWith("/api/woche")) { window.alteAntwort = true; await tor; }
-            if (pfad === "/api/sitzung") frei();
+            // Nur die erste Wochenantwort (alter Stand) hängt; sie kommt direkt nach der nächsten Antwort an, die schon die neue Version nennt.
+            if (pfad.startsWith("/api/woche") && !window.alteAntwort) { window.alteAntwort = true; await tor; } else if (window.altesProgramm) frei();
             return antwort;
           };
         }""")
@@ -1367,12 +1367,12 @@ class OberflaecheA6(unittest.TestCase):
         ansicht_oeffnen(seite, "#/tag/2026-12-03")
         seite.get_by_role("button", name="Tag bearbeiten").click()
         dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Donnerstag, 3. Dezember")
-        self.assertIn("Nicht bestellt", dialog.inner_text())
+        self.assertIn("Essen fehlt", dialog.inner_text())
         seite.context.set_offline(True)
         seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
-        self.warte_bis(seite, lambda: "Nicht bestellt" not in dialog.inner_text(), "Dialog ohne alten Essensstand")
+        self.warte_bis(seite, lambda: "Essen fehlt" not in dialog.inner_text(), "Dialog ohne alten Essensstand")
         self.assertIn("Stand unbekannt", dialog.inner_text())
-        self.assertNotIn("Essen fehlt", dialog.inner_text())
+        self.assertNotIn("Nicht bestellt", dialog.inner_text())
         self.assertEqual(dialog.get_by_role("button", name="Bestellen", exact=True).count(), 0)
         seite.context.set_offline(False)
 
@@ -2724,14 +2724,14 @@ class OberflaecheA6(unittest.TestCase):
                 ansicht_oeffnen(seite, "#/woche/2026-11-25")
                 anzeige = seite.locator(".datum-anzeige")
                 anzeige.wait_for()
-                self.assertEqual(anzeige.inner_text(), "23.11. – 29.11.")
+                self.assertEqual(anzeige.inner_text(), "KW 48\n23.11. bis 29.11.")
                 masse = anzeige.evaluate("e => [e.scrollWidth, e.clientWidth, e.parentElement.getBoundingClientRect().width, e.getBoundingClientRect().width]")
                 self.assertLessEqual(masse[0], masse[1], "Zeitraum abgeschnitten")
                 self.assertLessEqual(masse[3], masse[2] + 0.5, "Zeitraum breiter als das Feld")
                 self.pruefe_ohne_ueberlauf(seite, f"Woche {breite} px")
         feld = seite.get_by_label("Woche wählen", exact=False)
         beschreibung = feld.evaluate("e => document.getElementById(e.getAttribute('aria-describedby'))?.textContent")
-        self.assertEqual(beschreibung, "23.11. – 29.11.")
+        self.assertEqual(beschreibung, "KW 48 23.11. bis 29.11.")
         # Tippen zeigt das echte Feld statt des Zeitraums, ohne Kalenderfenster.
         feld.evaluate("e => { e.showPicker = undefined; }")
         feld.focus()
@@ -4192,11 +4192,11 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("button", name="Tag bearbeiten").focus()
         seite.keyboard.press("Enter")
         dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Donnerstag, 3. Dezember")
-        frueher = dialog.locator("[data-fokus='ausnahme-frueher_abholen-jonas']")
+        frueher = dialog.locator("[data-fokus='ausnahme-frueher_abholen']")
         frueher.focus()
         seite.evaluate("route()")  # dieselbe Aktualisierung wie der Zeitgeber
         seite.wait_for_timeout(400)
-        self.assertEqual(seite.evaluate("document.activeElement.dataset.fokus"), "ausnahme-frueher_abholen-jonas")
+        self.assertEqual(seite.evaluate("document.activeElement.dataset.fokus"), "ausnahme-frueher_abholen")
         self.assertTrue(seite.evaluate("document.getElementById('tag-dialog').contains(document.activeElement)"))
 
     def test_loeschen_erhaelt_den_ausnahme_entwurf(self):

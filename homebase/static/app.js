@@ -1942,7 +1942,7 @@ function datumWahl(wert, beschriftung, ziel, anzeige) {
     if (/^\d$/.test(ereignis.key) || ereignis.key === "Backspace" || ereignis.key === "Delete") huelle.classList.add("tippt");
   });
   feld.addEventListener("blur", () => huelle.classList.remove("tippt"));
-  huelle.append(feld, el("span", { class: "datum-anzeige", id: anzeigeId, "aria-hidden": "true" }, el("strong", {}, anzeige[0]), el("small", {}, anzeige[1])));
+  huelle.append(feld, el("span", { class: "datum-anzeige", id: anzeigeId, "aria-hidden": "true" }, el("strong", {}, anzeige[0]), " ", el("small", {}, anzeige[1])));
   return huelle;
 }
 let datumAnzeigeZaehler = 0;
