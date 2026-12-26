@@ -171,8 +171,9 @@ vom 23.12.2026). Gestaltet wird sie in LunchLoop. Für homebase gilt zusätzlich
 
 Übersicht, Essen und Ausnahmen stehen nach einem Tipp in der Navigation sofort da, ohne „Lädt …“ (Wunsch des Nutzers vom 26.12.2026). homebase lädt die drei Bereiche im
 Hintergrund vor und hält die Antworten höchstens sechs Minuten im Arbeitsspeicher, also kaum länger, als eine offene Ansicht bis zur nächsten Aktualisierung steht. Direkt nach dem
-Öffnen liest die Ansicht den Stand beim Server neu; ist er gleich, bewegt sich nichts. Der Vorrat verfällt nach jeder Änderung, bei einer Störung, nach einem Abruf bei MensaMax und beim Abmelden. Läuft
-eine Bestellung oder ist ein Ergebnis zu melden, wartet Essen auf den Server. Bestellt wird immer erst nach der Vorschau des Servers. Fehlt der Vorrat, erscheint „Lädt …“ erst nach 0,3 s.
+Öffnen liest die Ansicht den Stand beim Server neu; ist er gleich, bewegt sich nichts. Der Vorrat verfällt nach jeder Änderung, bei einer Störung, am Ende eines Abrufs
+bei MensaMax oder einer Bestellung und beim Abmelden. Scheitert das Vorladen, bleibt die offene Ansicht unberührt.
+Läuft eine Bestellung oder ist ein Ergebnis zu melden, wartet Essen auf den Server. Bestellt wird immer erst nach der Vorschau des Servers. Fehlt der Vorrat, erscheint „Lädt …“ erst nach 0,3 s.
 
 ### Bewegungen
 

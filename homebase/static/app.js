@@ -103,6 +103,24 @@ function vorratMerken(pfad, nummer, zeit, roh) {
   vorrat.set(pfad, { sitzung: zustand.sitzung, zeit, roh });
   if (vorrat.size > VORRAT_MAX) vorrat.delete(vorrat.keys().next().value);
 }
+// Endet ein Abruf bei MensaMax oder eine Bestellung, ist der Vorrat überholt, auch wenn er erst währenddessen geladen wurde. Das Ende
+// zeigt sich in den Antworten, mit denen die Ansichten ohnehin nachfragen. Liefert, ob sich seit der letzten Antwort etwas getan hat.
+const mensaStaende = new Map();  // Pfad ohne Angaben → zuletzt gemeldeter Stand
+function mensaBewegt(pfad, daten) {
+  const [ort, angaben = ""] = pfad.split("?");
+  const abruf = (a) => [a?.zustand, a?.nr, a?.beendet];
+  const auftraege = (b) => [b?.laufend, b?.fertig].map((liste) => (liste || []).map((e) => e.id));
+  let stand;
+  if (ort === "/api/essen/status") stand = [abruf(daten.abruf), auftraege(daten.bestellungen)];
+  else if (ort === "/api/essen/bestellungen") stand = auftraege(daten);
+  else if (ort === "/api/quellen/mensamax/abruf") stand = abruf(daten);
+  else if (ort === "/api/essen/auftrag" && daten.status) stand = [angaben, daten.status];
+  else return false;
+  const vorher = mensaStaende.get(ort), jetzt = JSON.stringify(stand);
+  mensaStaende.set(ort, jetzt);
+  // Den Status liest auch das Vorladen: Seine erste Antwort ist nur der Ausgangspunkt. Die übrigen fragt nur ab, wer auf ein Ende wartet.
+  return vorher === undefined ? ort !== "/api/essen/status" : vorher !== jetzt;
+}
 // Liefert { zeit, roh, daten } (jedes Mal eine eigene Kopie) oder null.
 function vorratHolen(pfad) {
   const e = vorrat.get(pfad);
@@ -123,7 +141,7 @@ async function vorratLaden() {
   const holen = async (pfad) => {
     const e = vorrat.get(pfad);
     if (e && e.sitzung === sitzung && Date.now() - e.zeit < VORRAT_FRISCH_MS) return;
-    await api(pfad);  // legt die Antwort selbst ab (apiAbruf)
+    await api(pfad, { nebenbei: true });  // legt die Antwort selbst ab (apiAbruf)
   };
   try {
     await kinderzeichenLaden();
@@ -146,6 +164,7 @@ const nachbarDaten = new Map();  // vorgeladene Nachbartage und -wochen für das
 function standLoeschen() {
   nachbarDaten.clear();
   vorratLeeren();
+  mensaStaende.clear();
   try { localStorage.removeItem(STAND_SCHLUESSEL); } catch { /* Browserspeicher kann deaktiviert sein. */ }
 }
 
@@ -397,7 +416,9 @@ async function apiAntwort(pfad, optionen = {}) {
     schreibend.delete(lauf);
   }
 }
-async function apiAbruf(pfad, optionen) {
+// nebenbei: Vorladen für andere Bereiche. Scheitert es, sagt das nichts über die offene Ansicht: Nur der Vorrat verfällt.
+async function apiAbruf(pfad, { nebenbei = false, ...optionen }) {
+  const stoeren = nebenbei ? vorratLeeren : ansichtStoeren;
   const sitzung = zustand.sitzung;
   const verwerfen = () => !SITZUNGSUNABHAENGIG.has(pfad) && sitzung !== zustand.sitzung;
   let antwort;
@@ -417,7 +438,7 @@ async function apiAbruf(pfad, optionen) {
     });
   } catch {
     if (verwerfen()) return new Promise(() => {});  // gehört zu einer beendeten Anmeldung
-    ansichtStoeren();
+    stoeren();
     throw new Verbindungsfehler("Keine Verbindung zum homebase-Server.");
   }
   if (verwerfen()) return new Promise(() => {});
@@ -435,7 +456,7 @@ async function apiAbruf(pfad, optionen) {
     ablehnungMelden();  // auch wenn die Ansicht inzwischen gewechselt ist und die Anmeldeseite nicht mehr gezeigt wird
     throw new NichtAngemeldet();
   }
-  if (antwort.status >= 500) ansichtStoeren();  // Tunnel weg oder Server gestört: wie offline, nicht wie eine einzelne Ablehnung
+  if (antwort.status >= 500) stoeren();  // Tunnel weg oder Server gestört: wie offline, nicht wie eine einzelne Ablehnung
   else if (antwort.ok) ansichtFreigeben(stoerungBeiStart);
   if (!antwort.ok) {
     const fehler = new Error((daten && daten.fehler) || `Fehler ${antwort.status}`);
@@ -444,7 +465,11 @@ async function apiAbruf(pfad, optionen) {
     fehler.daten = daten;  // z. B. HTML-Fehlerseite eines vorgeschalteten Servers: unlesbar
     throw fehler;
   }
-  if (daten && (optionen.method || "GET") === "GET") vorratMerken(pfad, vorratStand, beginn, roh);
+  if (daten && (optionen.method || "GET") === "GET") {
+    const gilt = vorratStand === vorratNummer;  // seit der Anfrage ist nichts verfallen
+    if (mensaBewegt(pfad, daten)) { vorratLeeren(); vorratPlanen(); }
+    if (gilt) vorratMerken(pfad, vorratNummer, beginn, roh);
+  }
   return { status: antwort.status, daten };
 }
 
@@ -1760,8 +1785,6 @@ function mensaAbwarten(sitzung) {
       if (sitzung !== zustand.sitzung) return;
       if (s.zustand === "laeuft") { mensaStatus = s; abrufAktualisieren(); return mensaAbwarten(sitzung); }
       mensaStatus = s;
-      vorratLeeren();  // er stammt noch von vor dem Abruf
-      vorratPlanen();
       abrufAktualisieren();
       if (DATENANSICHTEN.has(aktuelleRoute().ansicht)) await route({ hintergrund: true });  // neue Daten laden
     } catch (fehler) {

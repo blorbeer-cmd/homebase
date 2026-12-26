@@ -7,7 +7,9 @@ Die Ansicht steht sofort aus dem Vorrat da (homebase/static/app.js) und folgt da
 from __future__ import annotations
 
 import re
+import threading
 import unittest
+from unittest.mock import patch
 
 from . import test_essen_neu
 from .hilfen import ansicht_oeffnen
@@ -121,6 +123,67 @@ class Bereichswechsel(test_essen_neu.EssenNeu):
         weiter()
         self.zelle(seite, "anna", FREITAG).wait_for()
         self.assertEqual(seite.locator("#essen-neu .lauf").count(), 0)
+
+    def test_gescheitertes_vorladen_sperrt_die_offene_ansicht_nicht(self):
+        # Review PR #97, Runde 1: Am Fernzugang („Das ist mein Gerät“) sperrte ein Fehler beim Vorladen die Eingaben im Profil.
+        seite = self.seite(HANDY, fernzugang=True)
+        seite.evaluate("offlineErlauben(true)")
+        ansicht_oeffnen(seite, "#/profil/einstellungen")
+        feld = seite.locator("#inhalt :is(input, select, textarea)").first
+        feld.wait_for(state="attached")
+        faelle = {"500": lambda r: r.fulfill(status=500, body="kaputt"), "abgebrochen": lambda r: r.abort()}
+        for name, antwort in faelle.items():
+            with self.subTest(name):
+                seite.route(re.compile("/api/planung"), antwort)
+                seite.evaluate("() => { vorratLeeren(); return vorratLaden(); }")
+                self.assertFalse(seite.evaluate("vorrat.has('/api/planung')"))
+                self.assertFalse(seite.evaluate("inhalt.inert"))
+                self.assertTrue(seite.locator("#banner").is_hidden())
+                # Dieselbe Störung bei einer Anfrage der Ansicht selbst sperrt weiterhin.
+                seite.evaluate("() => api('/api/planung').catch(() => {})")
+                self.assertTrue(seite.evaluate("inhalt.inert"))
+                seite.unroute(re.compile("/api/planung"))
+                seite.evaluate("() => api('/api/planung')")
+                self.assertFalse(seite.evaluate("inhalt.inert"))
+
+    def test_nach_einem_abruf_in_essen_nie_der_stand_davor(self):
+        # Review PR #97, Runde 1: Der Vorrat wurde während des Abrufs neu geladen und galt nach dessen Ende weiter.
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, f"{ESSEN}/{FREITAG}")
+        begonnen, weiter = threading.Event(), threading.Event()
+        self.addCleanup(weiter.set)
+        lesen = self.anbieter.lesen
+
+        def langsam(*angaben, **weitere):
+            begonnen.set()
+            weiter.wait(20)
+            return lesen(*angaben, **weitere)
+        self.anbieter.bestellt = {("anna", FREITAG), ("ben", FREITAG)}
+        with patch("homebase.bestellkern.mensamax.lesen", langsam):
+            seite.locator("#abrufen").click()
+            self.assertTrue(begonnen.wait(15))
+            seite.wait_for_function("(p) => vorrat.has(p)", arg=f"/api/tag?datum={FREITAG}")
+            weiter.set()
+            seite.locator(f'#essen-neu [data-quadrat="anna|{FREITAG}"][title*="Bestellt"]').wait_for()
+        weiter_lesen = self.anhalten(seite)
+        seite.evaluate("(ziel) => { location.hash = ziel; }", f"#/tag/{FREITAG}")
+        seite.wait_for_function("() => aktuelleRoute().ansicht === 'tag'")
+        seite.wait_for_timeout(100)  # ein überholtes Bild stünde jetzt da; auf „nichts“ lässt sich nicht warten
+        self.assertEqual(seite.locator("#inhalt").get_by_text("Essen fehlt").count(), 0)
+        weiter_lesen()
+        seite.locator("#inhalt").get_by_text("Tagesablauf").wait_for()
+        self.assertEqual(seite.locator("#inhalt").get_by_text("Essen fehlt").count(), 0)
+
+    def test_ende_eines_laufenden_auftrags_leert_den_vorrat(self):
+        # Eine Bestellung kann ohne offene Anfrage weiterlaufen (App neu geöffnet, anderes Gerät). Ihr Ende zeigt erst der Status.
+        seite = self.seite(HANDY)
+        with self.zustand.auftrag_laufend("anzeige-0001", [("anna", FREITAG)]):
+            seite.evaluate("() => { vorratLeeren(); return vorratLaden(); }")
+            self.vorgeladen(seite)
+            seite.evaluate("() => api('/api/essen/status')")
+            self.assertTrue(seite.evaluate("vorrat.has('/api/planung')"))  # nichts Neues: Der Vorrat bleibt
+        seite.evaluate("() => api('/api/essen/status')")
+        self.assertEqual(seite.evaluate("[...vorrat.keys()]"), ["/api/essen/status"])
 
     def test_begonnene_ausnahme_bleibt_wenn_der_stand_nachkommt(self):
         seite = self.seite(HANDY, person="mama")
