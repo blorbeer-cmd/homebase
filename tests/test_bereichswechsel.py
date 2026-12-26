@@ -253,6 +253,32 @@ class Bereichswechsel(test_essen_neu.EssenNeu):
                 seite.get_by_role("button", name="Erneut versuchen").click()
                 seite.locator("#ausnahme-dialog").wait_for()
 
+    def test_geklaerter_auftrag_bleibt_nicht_als_unbekannt_stehen(self):
+        # Review PR #97, Runde 5: Die Antwort auf eine Bestellung kommt erst an, wenn die Übersicht schon verlassen ist.
+        for groesse in (HANDY, PC):
+            with self.subTest(groesse=groesse):
+                self.anbieter.bestellt = set()
+                self.stand_lesen(self.zustand.jetzt())
+                seite = self.seite(groesse)
+                ansicht_oeffnen(seite, f"#/tag/{FREITAG}")
+                gehalten = []
+                seite.route(re.compile("/api/essen/bestellen"), lambda anfrage: gehalten.append(anfrage))
+                seite.get_by_role("button", name="Für beide bestellen am Freitag, 4. Dezember").click()
+                seite.get_by_role("dialog").get_by_role("button", name="Bestellen", exact=True).click()
+                seite.get_by_text("Wird gesendet").first.wait_for()
+                seite.keyboard.press("Escape")
+                self.wechseln(seite, AUSNAHMEN)
+                seite.locator("#ausnahme-dialog").wait_for(state="attached")
+                gehalten[0].fallback()
+                seite.wait_for_function("() => [...zustand.offeneAuftraege.values()].every((a) => a.geklaertUm !== null)")
+                seite.wait_for_function("(p) => vorrat.has(p)", arg=f"/api/tag?datum={FREITAG}")
+                with seite.expect_response(re.compile("/api/tag")):
+                    seite.evaluate("(ziel) => { location.hash = ziel; }", f"#/tag/{FREITAG}")
+                seite.wait_for_function("() => !zustand.offeneAuftraege.size")
+                seite.locator("#inhalt").get_by_text("Tagesablauf").wait_for()
+                seite.get_by_text("noch nicht bestätigt").wait_for(state="detached", timeout=3000)
+                self.assertEqual(seite.locator("#inhalt").get_by_text("wird geklärt").count(), 0)
+
     def test_abmelden_leert_den_vorrat(self):
         seite = self.seite(HANDY)
         self.vorgeladen(seite)

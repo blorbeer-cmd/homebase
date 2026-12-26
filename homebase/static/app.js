@@ -945,7 +945,7 @@ function ausVorratZeichnen(r) {
   zeichnen(r, da.daten);
   if (oben) window.scrollTo(0, 0);
   ruecksprungZeigen(location.hash);
-  return da;
+  return { ...da, auftragOffen: Boolean(zustand.offeneAuftraege.size) };  // solche Tage stehen im Bild als „Stand unbekannt“ (mitOffenenAuftraegen)
 }
 
 async function routeZeichnen({ hintergrund = false } = {}) {
@@ -1013,7 +1013,7 @@ async function routeZeichnen({ hintergrund = false } = {}) {
     standGeprueft();  // ein erfolgreicher Abruf gibt gesperrte Bestätigungen wieder frei
     const neuerTag = !hintergrund && beginntOben(r, zustand.letzteDaten?.route);
     // Unverändert seit dem Vorrat: nicht noch einmal zeichnen, sonst ginge ein Tipp in diesem Moment ins Leere.
-    const steht = vorab && zustand.letzteDaten?.daten === vorab.daten && !zustand.offlineAnzeige && !zustand.offeneAuftraege.size
+    const steht = vorab && zustand.letzteDaten?.daten === vorab.daten && !zustand.offlineAnzeige && !vorab.auftragOffen && !zustand.offeneAuftraege.size
       && daten.lesebetrieb === vorab.daten.lesebetrieb && gleicheAntwort(vorab, pfad);
     zustand.letzteDaten = { route: r, daten };
     zustand.letzterAbruf = new Date();
