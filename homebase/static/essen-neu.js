@@ -528,9 +528,8 @@ async function vorhabenLaden(v, aktuell) {
    steht die Woche höchstens direkt darunter. In einem niedrigen Fenster haftet er nicht, dann wird nur gescrollt, solange er ganz zu sehen ist. */
 function auswahlZeigen(block) {
   const kopf = $(".essen-neu-kopf"), hinweis = $("#essen-neu-hinweis").getBoundingClientRect(), woche = block.getBoundingClientRect();
-  // Am Handy schwebt die Zeile mit dem Zeitraum auf der Aktionsleiste: Verdeckt wird ab ihrer Oberkante.
-  const zeile = $("#wochenkarte"), unten = getComputedStyle(zeile).position === "fixed" ? zeile : document.querySelector("#essen-neu .auswahlleiste");
-  const leiste = unten?.getBoundingClientRect();
+  // Verdeckt wird ab der Oberkante der Aktionsleiste. Am Handy schwebt sie über der Zeile mit dem Zeitraum.
+  const leiste = document.querySelector("#essen-neu .auswahlleiste")?.getBoundingClientRect();
   const fehlt = woche.bottom + 8 - (leiste?.height ? Math.min(leiste.top, window.innerHeight) : window.innerHeight);
   const platz = getComputedStyle(kopf).position === "sticky" ? woche.top - hinweis.height - ergebnisHoehe() - 8 : hinweis.top - ergebnisHoehe() - 8;
   if (fehlt > 0 || platz < 0) window.scrollBy(0, Math.min(Math.max(fehlt, 0), platz));

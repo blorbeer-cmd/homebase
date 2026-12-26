@@ -313,3 +313,14 @@ Zeitraum in Daumennähe (Entscheidung des Nutzers vom 26.12.2026).
   schwebende Karte. Das Filterfeld öffnet nach oben, „Heute“ schwebt darüber. Am PC und in der Ansicht mit Detailtafel ändert sich nichts.
 - `--leiste-oben` gilt weiter: Darunter beginnt die Liste nach dem Blättern. Blendet eine App die Aktionsleiste aus, rundet sie die Zeile unten selbst ab.
 - Bei großer Schrift bleibt unter der Liste genau so viel Platz, wie die Karte braucht: Sie verdeckt weder angesprungene Tage noch die Legende.
+
+## 1.18.0
+
+Zeitraum und Auswahl als zwei Kästen (Entscheidung des Nutzers vom 26.12.2026).
+
+- Wochenliste am Handy: Die Zeile mit dem Zeitraum und die Aktionsleiste schweben als zwei getrennte Kästen. Ganz unten steht der Zeitraum, knapp darüber
+  (`--space-1`) die Aktionsleiste. Bisher bildeten beide eine Karte mit dem Zeitraum oben.
+- Das Filterfeld öffnet über beiden Kästen, die Zahlen der Auswahl bleiben beim Filtern sichtbar. Aktionsmenü und Filterfeld bleiben auch im niedrigen
+  Fenster unter einer festen Kopfzeile der App. Reicht der Platz über dem Knopf nicht für gut zwei Einträge, legt sich das Menü über die Kästen. Mit den Pfeiltasten bleibt
+  der gewählte Eintrag dabei im Bild.
+- Blendet eine App die Aktionsleiste aus, braucht die Zeile keine eigene Rundung mehr. Am PC und in der Ansicht mit Detailtafel ändert sich nichts.

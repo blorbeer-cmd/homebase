@@ -1,7 +1,7 @@
 /* „Heute“ in der Wochenliste (ohne Detailtafel): Der Knopf schwebt über der Leiste und erscheint nur, wenn die aktuelle Woche nicht zu sehen ist. */
 import {ruhig} from "./bewegung.js";
 import {$, dargestellt, el, montagVon, symbol} from "./grund.js";
-import {aktuellerZeitraum, zeileUnten} from "./zeitraum.js";
+import {aktuellerZeitraum} from "./zeitraum.js";
 import {heuteIso, zustand} from "./zustand.js";
 
 function heuteBlock() { return document.querySelector(`.wochenliste .wochenblock:has([data-montag="${montagVon(heuteIso())}"])`); }
@@ -17,16 +17,16 @@ export function heutePruefen() {
   const knopf = $("#heute-sprung");
   if (!knopf || !dargestellt(knopf.closest(".auswahlleiste"))) return;
   const block = heuteBlock()?.getBoundingClientRect();  // ohne Block: geblättert oder gesprungen, die Woche steht nicht in der Liste
-  const liste = document.querySelector(".wochenliste.ueberblick"), zeile = zeileUnten();
+  const liste = document.querySelector(".wochenliste.ueberblick");
   const oben = liste ? parseFloat(getComputedStyle(liste).scrollMarginTop) : 0;
-  const unten = Math.min(innerHeight, (zeile || knopf.closest(".auswahlleiste")).getBoundingClientRect().top);
+  const unten = Math.min(innerHeight, knopf.closest(".auswahlleiste").getBoundingClientRect().top);
   knopf.hidden = !!block && block.bottom >= oben + FREI && block.top <= unten - FREI;
   knopf.classList.toggle("nach-oben", block ? block.bottom < oben + FREI : zustand.von > heuteIso());
 }
 
 /* Nach jedem Aufbau der Liste: Auch aufgeklappte Wochen und eine höhere Leiste verschieben, was zu sehen ist. Gescrollt und in der Größe geändert: index.js. */
 const groesse = new ResizeObserver(() => { hoehenMerken(); heutePruefen(); });
-/* Am Handy steht die Zeile mit dem Zeitraum auf der Aktionsleiste: Beide Höhen (mit breiter Schrift mehr) braucht bestellung.css. */
+/* Am Handy schwebt die Aktionsleiste über der Zeile mit dem Zeitraum: Beide Höhen (mit breiter Schrift mehr) braucht bestellung.css. */
 function hoehenMerken() {
   const ansicht = document.querySelector(".wochenansicht");
   for (const [name, teil] of [["--leiste-hoehe", ".auswahlleiste"], ["--zeile-hoehe", ".woche.karte"]]) ansicht?.style.setProperty(name, `${ansicht.querySelector(teil)?.offsetHeight || 0}px`);

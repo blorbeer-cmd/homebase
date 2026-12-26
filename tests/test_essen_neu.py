@@ -1846,11 +1846,37 @@ class OberflaecheEssenNeu(EssenNeu):
                 navigation = seite.locator(".handy-nav")
                 self.assertEqual(navigation.is_visible(), person is not None)
                 unten = navigation.bounding_box()["y"] if person else 700
-                self.assertAlmostEqual(leiste["y"] + leiste["height"], unten - 8, delta=1)
+                # Ganz unten der Zeitraum, knapp darüber als eigener Kasten die Auswahl (Entscheidung des Nutzers vom 26.12.2026).
+                zeile = seite.locator("#wochenkarte").bounding_box()
+                self.assertAlmostEqual(zeile["y"] + zeile["height"], unten - 8, delta=1)
+                self.assertAlmostEqual(zeile["y"] - leiste["y"] - leiste["height"], 4, delta=1)
                 seite.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
                 ende = seite.locator(".ueberblick .karte").bounding_box()
                 self.assertLessEqual(ende["y"] + ende["height"], leiste["y"])  # die Leiste verdeckt das Ende der Ansicht nicht
                 self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    def test_datumszeile_der_uebersicht_liegt_und_sieht_aus_wie_der_zeitraum_in_essen(self):
+        # Entscheidung des Nutzers vom 26.12.2026: Beim Wechsel zwischen Übersicht und Essen bleibt die Zeile an derselben Stelle.
+        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+        messen = """([zeile, pfeil, datum]) => { const [z, p, d] = [zeile, pfeil, datum].map((w) => document.querySelector(w)), k = z.getBoundingClientRect(), b = p.getBoundingClientRect(), s = getComputedStyle(d);
+            return [...[k.x, k.y, k.width, k.height, b.x, b.y, b.width, b.height].map((w) => Math.round(w)), getComputedStyle(z).borderRadius, s.fontSize, s.fontWeight, s.color]; }"""
+        self.zustand.pruefer[f"{server.PERSONEN_ZUGANG}mama"] = server.zugang.Pruefer(code="ui-persoenlich-mama")  # die Datumskarte gibt es nur mit persönlichem Zugang
+        for breite in (320, 390):
+            with self.subTest(breite=breite):
+                seite = self.browser.new_page(viewport={"width": breite, "height": 700}, reduced_motion="reduce")
+                self.addCleanup(seite.close)
+                seite.goto(f"http://127.0.0.1:{self.port}/")
+                seite.get_by_label("Zugangscode").fill("ui-persoenlich-mama")
+                seite.get_by_role("button", name="Anmelden").click()
+                seite.locator(".handy-karte").wait_for()
+                ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
+                self.zelle(seite, "anna", MONTAG).wait_for()
+                essen = seite.evaluate(messen, ["#wochenkarte", "#wochenkarte .wochenwahl button", ".wochenwahl-mitte strong"])
+                zeichen = seite.locator("#abrufen svg path").evaluate_all("l => l.map((p) => p.getAttribute('d')).join('')")
+                for ziel in ("#/heute", f"#/tag/{DIENSTAG}", f"#/woche/{MONTAG + timedelta(weeks=1)}"):
+                    ansicht_oeffnen(seite, ziel)
+                    self.assertEqual(seite.evaluate(messen, [".handy-karte", ".handy-datumszeile > .handy-pfeil", ".handy-datumwahl strong"]), essen, ziel)
+                self.assertEqual(seite.locator("#stand-neu svg path").evaluate_all("l => l.map((p) => p.getAttribute('d')).join('')"), zeichen)
 
     def test_link_zeigt_tag_und_gericht_und_behaelt_die_auswahl(self):
         seite = self.seite(HANDY)
@@ -2029,9 +2055,9 @@ class OberflaecheEssenNeu(EssenNeu):
                     seite.evaluate("() => window.scrollBy(0, 400)")
                     seite.wait_for_function("""() => { const [a, b] = ['#ergebnis-hinweis', '#essen-neu-hinweis'].map((w) => document.querySelector(w).getBoundingClientRect());
                         return Math.round(a.top) === 0 && Math.abs(b.top - a.bottom) <= 1; }""")
-                    if groesse == HANDY:  # die Zeile mit dem Zeitraum liegt unten, bündig auf der Aktionsleiste
+                    if groesse == HANDY:  # die Zeile mit dem Zeitraum liegt ganz unten, die Aktionsleiste knapp darüber
                         seite.wait_for_function("""() => { const [b, c, d] = ['#essen-neu-hinweis', '#wochenkarte', '#essen-neu .auswahlleiste'].map((w) => document.querySelector(w).getBoundingClientRect());
-                            return c.top > b.bottom && Math.abs(c.bottom - d.top) <= 1; }""")
+                            return d.top > b.bottom && Math.abs(c.top - d.bottom - 4) <= 1; }""")
                     seite.locator("#ergebnis-hinweis").get_by_role("button", name="Ansehen").click()
                     seite.wait_for_function("() => Math.round(document.querySelector('#essen-neu-hinweis').getBoundingClientRect().top) === 0")
                 elif vorher:

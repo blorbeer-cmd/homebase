@@ -51,8 +51,8 @@ bestelltes Menü und die Kürzel in der Übersicht werden trotzdem angezeigt. De
 (`MENUEWAHL = False` in der Steuerung des Bestellkerns).
 
 **Ohne Detailtafel** (`detailtafel: false`) bleiben Zeitraum, Kalender, Pfeile, Kinder und Wochentage wie in der Tafel; „Heute“ schwebt über der
-Leiste, sobald die aktuelle Woche nicht zu sehen ist. Am Handy ist die Wahl eine flache Zeile mit Datum und Zahl der Wochen, die unten auf der Aktionsleiste
-schwebt; das Filterfeld öffnet nach oben. Darüber stehen statt
+Leiste, sobald die aktuelle Woche nicht zu sehen ist. Am Handy ist die Wahl eine flache Zeile mit Datum und Zahl der Wochen, die ganz unten
+schwebt, knapp unter der Aktionsleiste; das Filterfeld öffnet über beiden. Darüber stehen statt
 Tafel und Übersicht nur die Wochen des Zeitraums (Vorgabe: vier) als Liste. Der Kopf einer Woche klappt Gerichte, Preise und Hinweise auf
 (`zustand.offeneWochen`, Montage). Die Leiste meint ohne Haken die offenen Tage des Zeitraums, mit Haken nur die gewählten; was Kinder, Wochentage oder
 eigener Zeitraum ausschließen, ist blass. Zu einer anderen Woche springt die App mit `zustand.von` (Montag) und bei Bedarf `zustand.spanne` (Wochen, höchstens
@@ -113,8 +113,8 @@ Farben für hell und dunkel, Schriftgrößen, Abstände und Maße kommen aus der
 - Hauptfarbe: `--plum`, `--on-plum`, `--lilac`
 - Zustände: `--mint`, `--pine`, `--apricot`, `--alert`, `--rose`, `--berry`, `--stone`, `--stone-ink`, `--sq-rand`
 - Schrift und Maße: `--text-s`, `--text-m`, `--text-l`, `--text-xl`, `--space-1` bis `--space-5`, `--radius-s`, `--radius-m`, `--touch`, `--knopf`
-- Handy: `--leiste-unten`, die Höhe einer festen Leiste der App am unteren Rand (sonst `0px`); darüber schweben die Aktionsleiste und in der
-  Wochenliste darauf die Zeile mit dem Zeitraum; `--leiste-oben` ebenso am oberen Rand (sonst `0px`): Darunter beginnt die Liste nach dem Blättern.
+- Handy: `--leiste-unten`, die Höhe einer festen Leiste der App am unteren Rand (sonst `0px`); darüber schwebt in der Wochenliste
+  die Zeile mit dem Zeitraum und über ihr als eigener Kasten die Aktionsleiste; `--leiste-oben` ebenso am oberen Rand (sonst `0px`): Darunter beginnt die Liste nach dem Blättern.
   Die Höhen der beiden schwebenden Teile (`--leiste-hoehe`, `--zeile-hoehe`) misst die Oberfläche selbst, die App liefert sie nicht
 - `#ergebnis-hinweis` (Hinweis auf einen fertigen Auftrag, direkt nach `#banner`): Die App gestaltet ihn und hält ihn beim Scrollen sichtbar (`position: sticky`).
 
