@@ -6226,11 +6226,14 @@ async function zeichnePlanen(vorgabe = null, bereich = "ausnahmen") {
     const r = aktuelleRoute();
     // Gleiche Sitzung, gleiche vollständige Auswahl (Reiter und Vorgaben in der Adresse) und jüngster Abruf.
     return sitzung === zustand.sitzung && r.ansicht === "planen" && r.bereich === bereich
-      && abruf === planenAbruf && location.hash === adresse;
+      && abruf === planenAbruf && (location.hash === adresse || (adresse.includes("?") && location.hash === ausnahmenBereichPfad()));  // Schließen des Fensters nimmt die Vorgaben aus der Adresse
   };
   const vorab = bereich === "ausnahmen" && !inhalt.dataset.route && zeichenModul ? vorratHolen("/api/planung") : null;
-  if (vorab) planungZeichnen(vorab.daten, vorgabe, bereich);
-  else inhalt.replaceChildren(ladeText());
+  if (vorab) {
+    planungZeichnen(vorab.daten, vorgabe, bereich);
+    window.scrollTo(0, 0);  // sonst bliebe der Scrollstand der vorigen Ansicht
+    vorgabe = { ...vorgabe, art: undefined };  // ein schon geschlossenes Fenster geht nicht noch einmal auf
+  } else inhalt.replaceChildren(ladeText());
   let planung;
   try {
     [planung] = await Promise.all([api("/api/planung"), bereich === "ausnahmen" ? kinderzeichenLaden() : null]);
@@ -6250,7 +6253,7 @@ async function zeichnePlanen(vorgabe = null, bereich = "ausnahmen") {
   if (!nochAktuell()) return;
   if (vorab && gleicheAntwort(vorab, "/api/planung")) return;
   if (vorab && planung.aenderbar && ausnahmeBegonnen()) return ausnahmenAuffrischen(planung);
-  planungZeichnen(planung, vorab ? { ...vorgabe, art: undefined } : vorgabe, bereich);  // ein schon geschlossenes Fenster geht nicht noch einmal auf
+  planungZeichnen(planung, vorgabe, bereich);
 }
 const ausnahmeBegonnen = () => Boolean(document.querySelector("dialog[open]") || inhalt.querySelector("form[data-entwurf]"));
 // Neuer Stand unter einem offenen Fenster oder begonnenen Entwurf: nur Liste und Kalenderpunkte folgen, die Eingaben bleiben.

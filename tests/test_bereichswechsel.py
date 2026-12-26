@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 import threading
 import unittest
+from datetime import timedelta
 from unittest.mock import patch
 
 from . import test_essen_neu
@@ -224,6 +225,50 @@ class Bereichswechsel(test_essen_neu.EssenNeu):
         self.assertEqual(eintraege.filter(has_text="Anna").count(), 0)
         self.assertEqual(eintraege.count(), 2)
         self.assertTrue(seite.get_by_text("Ausnahme gelöscht.").is_visible())
+
+    def test_jeder_bereich_beginnt_oben(self):
+        # Review PR #97, Runde 3: Ausnahmen übernahm den Scrollstand der vorigen Ansicht.
+        for i in range(24):
+            self.ausnahme(art="krank", kind=("anna", "ben")[i % 2], datum=(MONTAG + timedelta(days=i)).isoformat())
+        for groesse in (HANDY, PC):
+            with self.subTest(groesse=groesse):
+                seite = self.seite(groesse, person="mama")
+                self.vorgeladen(seite)
+                gescrollt = None  # Essen vor dem ersten Wechsel zu Ausnahmen
+                for ziel in (ESSEN, AUSNAHMEN, HEUTE, AUSNAHMEN, ESSEN):
+                    seite.evaluate("() => window.scrollTo(0, 400)")
+                    if ziel == AUSNAHMEN and gescrollt is None:
+                        gescrollt = seite.evaluate("window.scrollY")
+                    self.assertTrue(self.wechseln(seite, ziel), ziel)
+                    self.assertEqual(seite.evaluate("window.scrollY"), 0, ziel)
+                self.assertGreater(gescrollt, 0)
+
+    def test_frueh_geschlossenes_fenster_verwirft_die_antwort_nicht(self):
+        # Review PR #97, Runde 3: Das Schließen nimmt die Vorgaben aus der Adresse; danach galt die Antwort als überholt.
+        for ausgang in ("antwort", "fehler"):
+            with self.subTest(ausgang):
+                seite = self.seite(HANDY, person="mama")
+                self.vorgeladen(seite)
+                if ausgang == "antwort":
+                    self.ausnahme(art="krank", kind="ben", datum=MONTAG.isoformat())
+                gehalten = []
+                seite.route(re.compile("/api/planung"), lambda anfrage: gehalten.append(anfrage))
+                seite.evaluate("(ziel) => { location.hash = ziel; }", f"{AUSNAHMEN}?art=krank&kind=anna&datum={FREITAG}")
+                fenster = seite.locator("#ausnahme-dialog")
+                fenster.wait_for()
+                seite.keyboard.press("Escape")
+                fenster.wait_for(state="hidden")
+                seite.wait_for_function("() => !location.hash.includes('?')")
+                if ausgang == "antwort":
+                    gehalten[0].fallback()
+                    seite.locator("#inhalt .ausnahmen li", has_text="Ben").wait_for()
+                else:
+                    gehalten[0].abort()
+                    seite.get_by_text("Keine Verbindung. Planen ist gerade nicht möglich.").wait_for()
+                    seite.unroute(re.compile("/api/planung"))
+                    seite.get_by_role("button", name="Erneut versuchen").click()
+                    seite.locator(".ausnahmen-seite").wait_for()
+                self.assertFalse(fenster.is_visible())  # es geht nicht noch einmal auf
 
     def test_abmelden_leert_den_vorrat(self):
         seite = self.seite(HANDY)
