@@ -526,9 +526,9 @@
     .auswahlleiste { position: fixed; z-index: 5; inset: auto var(--space-2) calc(var(--leiste-unten) + var(--space-2)); flex-wrap: nowrap; gap: var(--space-2); min-height: 0; padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); background: var(--sheet); border-color: var(--field-edge); border-radius: var(--radius-m); box-shadow: 0 4px 18px var(--schatten); }
     .ueberblick { margin-bottom: calc(var(--touch) + 3 * var(--space-3)); }
     :is(button, input, a) { scroll-margin-bottom: calc(var(--leiste-unten) + var(--touch) + 4 * var(--space-3)); }
-    /* Mit eigener Textzeile ist die Leiste höher: Es bleibt entsprechend mehr Platz frei. */
-    &:has(.auswahlleiste.zweizeilig) .ueberblick { margin-bottom: calc(3 * var(--touch) + 2 * var(--space-3)); }
-    &:has(.auswahlleiste.zweizeilig) :is(button, input, a) { scroll-margin-bottom: calc(var(--leiste-unten) + 3 * var(--touch) + 3 * var(--space-3)); }
+    /* Mit eigener Textzeile ist die Leiste höher: Es bleibt entsprechend mehr Platz frei. In der Wochenliste zählen die gemessenen Höhen von Leiste und Zeile. */
+    &:has(.auswahlleiste.zweizeilig):not(:has(.wochenansicht)) .ueberblick { margin-bottom: calc(3 * var(--touch) + 2 * var(--space-3)); }
+    &:has(.auswahlleiste.zweizeilig):not(:has(.wochenansicht)) :is(button, input, a) { scroll-margin-bottom: calc(var(--leiste-unten) + 3 * var(--touch) + 3 * var(--space-3)); }
     .wochenansicht > .ueberblick { margin-bottom: calc(var(--leiste-hoehe, 0px) + var(--zeile-hoehe, 0px) + 3 * var(--space-2)); }
     .wochenansicht :is(button, input, a) { scroll-margin-bottom: calc(var(--leiste-unten) + var(--leiste-hoehe, 0px) + var(--zeile-hoehe, 0px) + var(--touch) + 3 * var(--space-2)); }
     .auswahl-text { flex: 1 1 0; min-height: 0; gap: 0 var(--space-2); line-height: 1.2; }

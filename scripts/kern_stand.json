@@ -1,10 +1,10 @@
 {
   "quelle": "blorbeer-cmd/lunchloop",
-  "stand": "59ce83e",
-  "commit": "59ce83edcb6104b4fd7220fedf2f4ff73168b63f",
+  "stand": "baa9fdb",
+  "commit": "baa9fdbe7e211038603359d3459a258b6c3d3c61",
   "version": "1.17.0",
   "dateien": {
-    "homebase/bestellkern/AENDERUNGEN.md": "dfd850916396f07a526e8ef5a25fd7f175767d650c58d3ba58e3b783d0d0c433",
+    "homebase/bestellkern/AENDERUNGEN.md": "677f9efec13289ddd954d26501948a49a1469bdfe6bc5fff718e3e6468dde63a",
     "homebase/bestellkern/LICENSE": "a8950720278d9b8704d3f67d8efb3f20cff9c7a735d30651cb8d52efb97a6e66",
     "homebase/bestellkern/VERSION": "00afc49f1599e59129a59b64c2b019de3fe35300c05bb9d96cb25002576ff43b",
     "homebase/bestellkern/__init__.py": "807baea64f479e7a3818b1226c28873b635d97747d9bc07d6a6308090978474e",
@@ -30,7 +30,7 @@
     "homebase/static/bestellung/ansicht.js": "79ad2e84a2c26652cad1d5ba7ed5645c0d22f456ad7311e7ca59bb59b8f0aa6a",
     "homebase/static/bestellung/auftrag.js": "77ec76e6d7df88fea462f84996d6ad73eb3d3f6b81d30583f1c1342f96d50094",
     "homebase/static/bestellung/auswahl.js": "c69b3fd38c24096828b09557fbc69276654cdf5f1ea1767caaf7c574aeaaa39a",
-    "homebase/static/bestellung/bestellung.css": "b7988c0b1612ebef447c7046e0e4df64f0f13c4c233eb065466fd58b5d5e4b95",
+    "homebase/static/bestellung/bestellung.css": "fbde722601c50397fcb39bf3acf05f2e292dde146fff7e431a08172a17f0f1cc",
     "homebase/static/bestellung/bewegung.js": "2d77e3fef3b8ed671164ec84b0e585db97b6d7ef9d9286525cca5c403f4223da",
     "homebase/static/bestellung/ergebnis.js": "db06f6badbb890997d2904befdc8d71e0b14060c578367828bac959b66bfb32d",
     "homebase/static/bestellung/fenster.js": "b3ccbea0b692b77ed86410c638c0cc8f5ced99b10ce5cd5cd092279b9223491c",
