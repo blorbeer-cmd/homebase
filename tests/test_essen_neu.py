@@ -2074,6 +2074,8 @@ class OberflaecheEssenNeu(EssenNeu):
                     seite.locator("#abrufstand").get_by_text("Noch nicht abgerufen.").wait_for()
                     seite.evaluate("window.scrollTo(0, 0)")
                     self.assertEqual(seite.evaluate(titel), [0, 20, 20])
+                    logo = seite.locator("#essen-neu h1").evaluate("(h) => getComputedStyle(h, '::before').backgroundImage")
+                    self.assertEqual("icon.svg" in logo, "zurueck" not in ziel)  # mit Rücksprung steht dort der Pfeil
                     seite.evaluate("""() => { const h = document.querySelector("#essen-neu-hinweis"); h.textContent = "Hinweis"; h.hidden = false; }""")
                     self.assertEqual(seite.evaluate(titel), [0, 20, 20])
                     self.assertGreaterEqual(seite.locator("#essen-neu-hinweis").bounding_box()["y"], 40)
