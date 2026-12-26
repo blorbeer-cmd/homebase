@@ -2471,6 +2471,9 @@ class OberflaecheA6(unittest.TestCase):
                     lage = kopf.bounding_box()
                     self.assertEqual((round(lage["y"]), round(lage["height"])), (0, 40))
                     self.assertEqual(" ".join(kopf.locator("h1:not(.visually-hidden)").first.text_content().split()), titel)
+                    # Links steht das Logo, auf Unterseiten stattdessen der Pfeil zurück (Wunsch des Nutzers vom 26.12.2026).
+                    logo = kopf.locator("h1:not(.visually-hidden)").first.evaluate("(h) => getComputedStyle(h, '::before').backgroundImage")
+                    self.assertEqual("icon.svg" in logo, titel != "Wochenrhythmus")
                     self.assertEqual(leiste.locator("[aria-current=page]").all_inner_texts(), [eintrag])
                     self.assertEqual(seite.locator("main .unter-reiter").count(), reiter)
                     if reiter:

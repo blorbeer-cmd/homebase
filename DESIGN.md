@@ -12,8 +12,8 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
 
 - Bis 759 px stehen **Übersicht**, **Essen**, **Ausnahmen** und **Profil** als Symbole mit Kurzlabel
   unten (Entscheidung des Nutzers vom 24.12.2026; „Organisieren“ gibt es nur noch am PC und Küchentablet).
-- **Kopfzeile am Handy:** in jedem Bereich dieselbe flache Zeile, 40 px hoch, mit Linie darunter: links der Titel (`--handy-titel`, 700),
-  rechts die Knöpfe. Darüber stehen nie Reiter. Unterseiten haben links davor einen Pfeil zurück.
+- **Kopfzeile am Handy:** in jedem Bereich dieselbe flache Zeile, 40 px hoch, mit Linie darunter: links das Logo (`--handy-logo`, 26 px) und
+  der Titel (`--handy-titel`, 700), rechts die Knöpfe. Darüber stehen nie Reiter. Unterseiten haben statt des Logos einen Pfeil zurück.
 - **Übersicht am Handy** (Entscheidung des Nutzers vom 26.12.2026): Oben steht nur „Übersicht“ und rechts **„Stand 06:40“** mit dem Abrufknopf, wie in Essen.
   Eigene Aufgaben und Tagesablauf stehen in getrennten Flächen.
 - **Datumskarte:** schwebt am Handy in Daumennähe über der Fußleiste, in Tag und Woche gleich: ‹, Datum in zwei Zeilen („Heute“ über „Do., 3. Dez.“, sonst
@@ -183,7 +183,8 @@ den Fokus und reagieren auf Escape. Fehlt einem Browser eine Funktion für Beweg
 ## Logo
 
 „Licht an“ (Entscheidung des Nutzers vom 26.12.2026): ein weißes h als Haus, in dessen Tür Licht brennt und nach vorn fällt, auf einem Verlauf
-in Pflaume. Es sieht hell und dunkel gleich aus und steht in der Kopfzeile neben dem Namen, im Browser-Tab und als App-Symbol. Vorlagen:
+in Pflaume. Es sieht hell und dunkel gleich aus und steht in der Kopfzeile neben dem Namen (am Handy neben dem
+Titel), auf der Anmeldeseite, im Browser-Tab und als App-Symbol. Vorlagen:
 `homebase/static/icon.svg` und `icon-maskable.svg` (Vollfläche); die PNG-Dateien werden daraus erzeugt ([`docs/pwa.md`](docs/pwa.md), „Symbole“).
 
 ## Gestaltungswerte
