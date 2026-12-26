@@ -22,7 +22,7 @@ from homebase import daten, server, speicher, zugang
 from homebase.ansicht import ELTERN, FAMILIE
 from homebase.bestellkern import sim as mensamax_sim
 
-from .hilfen import ansicht_oeffnen, ausnahme_kinder, ausnahme_kinder_waehlen, ausnahme_tage_waehlen, beruehrhoehe, HANDY_TIPP
+from .hilfen import ansicht_oeffnen, ausnahme_formular, ausnahme_kinder, ausnahme_kinder_waehlen, ausnahme_loeschen, ausnahme_schliessen, ausnahme_tage_waehlen, beruehrhoehe, HANDY_TIPP
 
 try:
     from playwright.sync_api import sync_playwright
@@ -660,6 +660,7 @@ class OberflaecheA6(unittest.TestCase):
         for pfad, wurzel in (("#/organisieren/ausnahmen/neu", "form .zeitraum-monat"),):
             with self.subTest(pfad=pfad):
                 ansicht_oeffnen(seite, pfad)  # erst messen, wenn die Ansicht steht: Die vorige hat auch einen Kalender
+                ausnahme_formular(seite)
                 tag = seite.locator(f"{wurzel} .handy-datum").first
                 tag.wait_for()
                 box = tag.bounding_box()
@@ -703,8 +704,9 @@ class OberflaecheA6(unittest.TestCase):
     def test_zeitraumkalender_verlaesst_den_erlaubten_bereich_weder_per_pfeil_noch_per_wischen(self):
         seite = self.persoenliche_handyseite()
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen/neu")
+        ausnahme_formular(seite)
         seite.locator("#a-art").select_option("krank")
-        zeitraum = seite.get_by_role("group", name="Zeitraum", exact=True)
+        zeitraum = seite.get_by_role("group", name="Wann?", exact=True)
         zeitraum.wait_for()
         weiter = zeitraum.get_by_role("button", name="Nächster Monat")
         seite.evaluate("() => { const k = () => document.querySelector('.zeitraum-monat [aria-label=\"Nächster Monat\"]');"
@@ -1066,7 +1068,12 @@ class OberflaecheA6(unittest.TestCase):
         self.planen_einrichten()
         seite = self.seite(ELTERN, 1366, 900, "light")
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
-        for name in ("Vorschau anzeigen", "Zurücksetzen", "Speichern"):
+        ausnahme_formular(seite)
+        seite.locator("#a-art").select_option("krank")  # „Zurücksetzen“ gibt es erst mit einem Entwurf
+        for name in ("Weiter zur Vorschau", "Zurücksetzen", "Zurück", "Speichern"):
+            if name == "Zurück":
+                seite.get_by_role("button", name="Weiter zur Vorschau").click()
+                seite.locator("#ausnahme-vorschau-titel").wait_for()
             knopf = seite.get_by_role("button", name=name, exact=True)
             self.assertEqual(knopf.bounding_box()["height"], 40, name)
             self.assertGreaterEqual(beruehrhoehe(seite, knopf), 44, name)
@@ -1259,7 +1266,7 @@ class OberflaecheA6(unittest.TestCase):
         seite = self.persoenliche_handyseite()
         # Ausnahme, per Adresse vollständig vorausgefüllt: Vorschau ohne weitere Eingabe, danach Drehen.
         seite.evaluate("location.hash = '#/organisieren/ausnahmen?art=krank&kind=mila&datum=2026-12-08'")
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         speichern = seite.get_by_role("button", name="Speichern", exact=True)
         self.warte_bis(seite, lambda: not speichern.is_disabled(), "Vorschau da")
         seite.set_viewport_size({"width": 800, "height": 500})
@@ -1655,22 +1662,22 @@ class OberflaecheA6(unittest.TestCase):
         seite.evaluate("location.hash = '#/organisieren/ausnahmen/neu?art=krank&datum=2019-12-30'")
         seite.locator("#a-art").wait_for()
         self.assertNotEqual(seite.locator("#a-datum").input_value(), "2019-12-30")
-        self.assertNotIn("2019", seite.get_by_role("group", name="Zeitraum", exact=True).locator("h3").inner_text())
+        self.assertNotIn("2019", seite.get_by_role("group", name="Wann?", exact=True).locator("h3").inner_text())
 
-    def test_ausnahmen_am_handy_kalender_formular_und_liste_untereinander(self):
+    def test_ausnahmen_am_handy_liste_zuerst_und_eintragen_im_fenster(self):
         for schema in ("light", "dark"):
             with self.subTest(schema=schema):
                 seite = self.persoenliche_handyseite(schema=schema)
                 seite.evaluate("location.hash = '#/organisieren/ausnahmen'")
                 seite.get_by_role("heading", name="Ausnahmen", level=1).wait_for()
-                # Eine Seite wie am PC, nur untereinander: Kalender und Formular zuerst, darunter die Liste mit Filter.
-                seite.locator("#a-art").wait_for()
+                # Zuerst die Liste, das Formular öffnet sich erst auf Wunsch (Entscheidung des Nutzers vom 26.12.2026).
+                seite.locator("ul.ausnahmen > li").first.wait_for()
+                self.assertFalse(seite.locator("#a-art").is_visible())
+                self.assertFalse(seite.locator("#ausnahmen-filter").is_visible(), "Filter am Handy hinter dem Symbol")
                 self.assertEqual(seite.get_by_role("link", name="Ausnahmen", exact=True).first.get_attribute("aria-current"), "page")
-                kalender = seite.locator("form .zeitraum-monat").bounding_box()
-                liste = seite.locator("section[aria-labelledby='ausnahmen-titel']").bounding_box()
-                self.assertLess(kalender["y"], liste["y"], "Kalender steht über der Liste")
                 self.pruefe_ohne_ueberlauf(seite, f"Ausnahmen am Handy {schema}")
                 vorher = seite.locator("section[aria-labelledby='ausnahmen-titel'] ul.ausnahmen > li").count()
+                ausnahme_formular(seite)
                 # Datum nur über den Monatskalender; Einzeltag, nach Artwechsel Zeitraum.
                 seite.locator("#a-art").select_option("spaeter_bringen")
                 self.assertFalse(seite.locator("#a-datum").is_visible())
@@ -1683,72 +1690,148 @@ class OberflaecheA6(unittest.TestCase):
                                  ("2026-12-09", "2026-12-11"))
                 self.pruefe_ohne_ueberlauf(seite, f"Ausnahme-Formular am Handy {schema}")
                 # Vorschau vor dem Speichern, danach bleibt die Seite stehen und die Liste hat den neuen Eintrag.
-                seite.get_by_role("button", name="Vorschau anzeigen").click()
+                seite.get_by_role("button", name="Weiter zur Vorschau").click()
                 speichern = seite.get_by_role("button", name="Speichern", exact=True)
                 self.warte_bis(seite, lambda: not speichern.is_disabled(), "Vorschau da")
-                self.assertIn("das ändert sich", seite.locator(".vorschau-box").inner_text())
+                self.assertIn("Mi 9.12. bis Fr 11.12.", seite.locator(".vorschau-box").inner_text())
                 speichern.click()
                 seite.get_by_text("Gespeichert.", exact=False).first.wait_for()
-                liste = seite.locator("section[aria-labelledby='ausnahmen-titel'] ul.ausnahmen")
-                self.assertEqual(liste.locator("> li").count(), vorher + 1)
-                self.assertIn("9.12.–11.12. · Mila · Krank", liste.inner_text().replace("\n", " "))
+                liste = seite.locator("section[aria-labelledby='ausnahmen-titel'] ul.ausnahmen > li")
+                self.assertEqual(liste.count(), vorher + 1)
+                neu = liste.filter(has_text="Mi 9.12. bis Fr 11.12.")
+                self.assertIn("Krank", neu.inner_text())
+                self.assertIn("Mila", neu.get_by_role("button").get_attribute("aria-label"))
+                self.assertFalse(seite.locator("#ausnahme-dialog").evaluate("d => d.open"))
 
     def test_ausnahmen_liste_laesst_sich_nach_grund_person_und_zeitraum_filtern(self):
-        seite = self.persoenliche_handyseite(breite=1200, hoehe=900)
+        for breite, hoehe in ((1200, 900), (320, 640)):
+            with self.subTest(breite=breite):
+                self._filter_pruefen(self.persoenliche_handyseite(breite=breite, hoehe=hoehe), breite)
+
+    def _filter_pruefen(self, seite, breite):
         seite.evaluate("location.hash = '#/organisieren/ausnahmen'")
-        seite.locator("#f-art").wait_for()
         liste = seite.locator("section[aria-labelledby='ausnahmen-titel'] ul.ausnahmen > li")
+        liste.first.wait_for()
+        if breite == 320:
+            seite.locator("#ausnahmen-filterknopf").click()
+        wer, grund, tage = seite.locator("#f-wer"), seite.locator("#f-grund"), seite.locator("#f-zeitraum")
+        zurueck = seite.get_by_role("button", name="Filter zurücksetzen")
         gesamt = liste.count()
         self.assertGreaterEqual(gesamt, 2)
-        self.assertEqual(seite.get_by_role("button", name="Filter zurücksetzen").count(), 0 if not seite.get_by_role("button", name="Filter zurücksetzen").is_visible() else 1)
-        seite.locator("#f-art").select_option("krank")
+        self.assertFalse(zurueck.is_visible())
+        grund.get_by_label("Krank").check()
         self.assertLess(liste.count(), gesamt)
         self.assertEqual(seite.get_by_text(f"{liste.count()} von {gesamt} Ausnahmen").count(), 1)
         self.assertTrue(all("Krank" in t for t in liste.all_inner_texts()))
-        seite.get_by_role("button", name="Filter zurücksetzen").click()
+        zurueck.click()
         self.assertEqual(liste.count(), gesamt)
-        seite.locator("#f-wer").select_option("jonas")
-        self.assertTrue(all("Jonas" in t for t in liste.all_inner_texts()))
-        seite.get_by_role("button", name="Filter zurücksetzen").click()
+        # Personen: abgewählte Kinder fehlen in der Liste.
+        wer.get_by_label("Mila").uncheck()
+        namen = lambda: [k.get_attribute("aria-label") for k in liste.get_by_role("button").all()]  # noqa: E731
+        self.assertTrue(namen() and all("Jonas" in n for n in namen()), namen())
+        zurueck.click()
         # Zeitraum: nur was an diesen Tagen gilt.
-        seite.locator("#f-von").fill("2026-12-02")
-        seite.locator("#f-bis").fill("2026-12-02")
-        seite.locator("#f-bis").dispatch_event("change")
+        tage.get_by_role("button", name="Eigener Zeitraum", exact=False).click()
+        fenster = seite.get_by_role("dialog", name="Eigener Zeitraum")
+        tag = fenster.locator("[data-datum='2026-12-02']:not([data-nachbarmonat])")
+        if not tag.count():
+            fenster.get_by_role("button", name="Nächster Monat").click()
+        tag.click()
+        fenster.get_by_role("button", name="Übernehmen").click()
         self.assertEqual(liste.count(), 1)
-        self.assertIn("2.12. · Jonas", liste.first.inner_text())
-        seite.get_by_role("button", name="Filter zurücksetzen").click()
-        # Ein Ende vor dem Beginn ist kein Zeitraum (Review PR #44): Meldung an den Feldern, Tage werden nicht gefiltert.
-        seite.locator("#f-von").fill("2026-12-10")
-        seite.locator("#f-bis").fill("2026-12-03")
-        seite.locator("#f-bis").dispatch_event("change")
-        seite.get_by_text("Das Ende liegt vor dem Beginn.", exact=False).wait_for()
-        self.assertEqual(seite.locator("#f-bis").get_attribute("aria-invalid"), "true")
-        self.assertEqual(liste.count(), gesamt)
-        seite.locator("#f-bis").fill("2026-12-12")
-        seite.locator("#f-bis").dispatch_event("change")
-        self.assertEqual(seite.locator("#f-zeitraum-fehler").inner_text(), "")
-        self.assertIsNone(seite.locator("#f-bis").get_attribute("aria-invalid"))
-        seite.get_by_role("button", name="Filter zurücksetzen").click()
-        # Die gewählte Person bleibt im Feld, auch wenn ihre letzte Ausnahme gelöscht wird (Codex-Review PR #44).
-        seite.locator("#f-wer").select_option("jonas")
-        seite.once("dialog", lambda d: d.accept())
-        liste.first.get_by_role("button", name="Löschen", exact=False).click()
-        seite.get_by_text("Ausnahme gelöscht.").wait_for()
-        self.assertEqual(seite.locator("#f-wer").input_value(), "jonas")
-        self.assertEqual(liste.count(), 0)
-        seite.get_by_role("button", name="Filter zurücksetzen").click()
-        self.assertGreaterEqual(liste.count(), 1)
-        seite.locator("#f-von").fill("2026-12-02")
-        seite.locator("#f-bis").fill("2026-12-02")
-        seite.locator("#f-bis").dispatch_event("change")
-        # Kein Treffer: Text statt leerer Fläche; der Filter bleibt nach Neuzeichnen (Löschen etc.) bestehen.
-        seite.locator("#f-art").select_option("krank")
+        self.assertIn("Mi 2.12.", liste.first.inner_text())
+        self.assertIn("Jonas", namen()[0])
+        self.assertEqual(tage.get_by_role("button", name="Mi 2.12.", exact=True).get_attribute("aria-pressed"), "true")
+        # Kein Treffer: Text statt leerer Fläche.
+        grund.get_by_label("Krank").check()
         seite.get_by_text("Keine Ausnahme passt zu diesem Filter.").wait_for()
         self.pruefe_ohne_ueberlauf(seite, "Ausnahmen-Filter")
+        zurueck.click()
+        # Die Auswahl bleibt beim Neuzeichnen, auch wenn die letzte passende Ausnahme gelöscht wird (Codex-Review PR #44).
+        wer.get_by_label("Mila").uncheck()
+        vorher = liste.count()
+        for _ in range(vorher):
+            ausnahme_loeschen(seite, liste.first)
+            seite.get_by_text("Ausnahme gelöscht.").wait_for()
+        self.assertFalse(wer.get_by_label("Mila").is_checked())
+        self.assertEqual(liste.count(), 0)
+        zurueck.click()
+        self.assertEqual(liste.count(), gesamt - vorher)
+
+    def test_ausnahmen_fenster_behaelt_den_entwurf_und_verwirft_unveraenderte_vorgaben(self):
+        for breite, hoehe in ((1200, 900), (320, 640)):
+            with self.subTest(breite=breite):
+                seite = self.persoenliche_handyseite(breite=breite, hoehe=hoehe)
+                ansicht_oeffnen(seite, "#/organisieren/ausnahmen?art=krank&kind=jonas&datum=2026-12-08")
+                seite.locator("#ausnahme-titel").wait_for()  # aus einem Hinweis öffnet sich das Fenster selbst
+                ausnahme_schliessen(seite)
+                self.assertNotIn("?", seite.url)
+                ausnahme_formular(seite)
+                self.assertEqual((ausnahme_kinder(seite), seite.locator("#a-notiz").input_value()), ("mila", ""))
+                seite.locator("#a-art").select_option("krank")
+                seite.locator("#a-notiz").fill("Notiz (erfunden)")
+                seite.get_by_role("button", name="Weiter zur Vorschau").click()
+                seite.locator("#ausnahme-vorschau-titel").wait_for()
+                seite.get_by_role("button", name="Zurück", exact=True).click()
+                self.assertEqual(seite.locator("#a-notiz").input_value(), "Notiz (erfunden)")
+                seite.keyboard.press("Escape")
+                seite.wait_for_function("() => !document.querySelector('#ausnahme-dialog').open")
+                ausnahme_formular(seite)
+                self.assertEqual(seite.locator("#a-notiz").input_value(), "Notiz (erfunden)")
+                self.pruefe_ohne_ueberlauf(seite, "Ausnahme-Fenster")
+
+    def test_ausnahmen_fenster_bleibt_beim_speichern_offen_und_nennt_fehler(self):
+        seite = self.persoenliche_handyseite()
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen?art=krank&kind=mila&datum=2026-12-08")
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
+        angehalten = []
+        seite.route("**/api/ausnahmen", lambda route: angehalten.append(route))
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        self.warte_bis(seite, lambda: bool(angehalten), "Speichern unterwegs")
+        seite.keyboard.press("Escape")  # die Antwort gehört noch in dieses Fenster
+        self.assertTrue(seite.locator("#ausnahme-dialog").evaluate("d => d.open"))
+        angehalten[0].abort()
+        seite.get_by_text("Ob gespeichert wurde, ist unklar", exact=False).wait_for()
+        self.assertEqual(seite.get_by_text("Gespeichert.", exact=False).count(), 0)
+        self.assertTrue(seite.get_by_role("button", name="Speichern", exact=True).is_enabled())
+        seite.unroute("**/api/ausnahmen")
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("✓ Gespeichert.", exact=False).wait_for()
+
+    def test_ausnahmen_liste_nach_naehe_gruppiert_mit_farbe_je_kind_und_fehler_beim_loeschen(self):
+        self.planen_einrichten()
+        z = self.zustand
+        z.speicher.kinderzeichen_setzen("mila", {"farbe": "pink"})
+        for nummer, (kind, von, bis) in enumerate((("mila", "2026-11-30", "2026-11-30"), ("jonas", "2026-12-13", "2026-12-14"),
+                                                   ("mila", "2026-12-14", "2026-12-15"))):
+            z.speicher.ausnahme_anlegen({"art": "essen_verzicht", "kind": kind, "von": von, "bis": bis}, f"gruppe-{nummer}-0001", z.jetzt())
+        z.daten = z.speicher.daten()
+        for groesse in ("handy", "pc"):
+            with self.subTest(groesse=groesse):
+                seite = self.seite(ELTERN, *GROESSEN[groesse], "light")
+                ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+                gruppe = lambda name: seite.get_by_role("list", name=name, exact=True)  # noqa: E731
+                gruppe("Heute").locator("li", has_text="Isst nicht mit").get_by_text("Mo 30.11.", exact=True).wait_for()  # ein einzelner Tag steht nur einmal da
+                # Die Grenze ist der Sonntag der nächsten Woche.
+                self.assertEqual(gruppe("Diese und nächste Woche").get_by_text("So 13.12. bis Mo 14.12.").count(), 1)
+                self.assertEqual(gruppe("Später").get_by_text("Mo 14.12. bis Di 15.12.").count(), 1)
+                farbe = "e => getComputedStyle(e.closest('li').querySelector('.person-zeichen .kuerzel')).backgroundColor"
+                mila = gruppe("Später").get_by_text("Mo 14.12. bis Di 15.12.").evaluate(farbe)
+                jonas = gruppe("Diese und nächste Woche").get_by_text("So 13.12. bis Mo 14.12.").evaluate(farbe)
+                self.assertNotEqual(mila, jonas)
+                # Schlägt das Löschen fehl, bleibt das Fenster offen und die Ausnahme steht weiter da.
+                seite.route("**/api/ausnahmen/*", lambda route: route.fulfill(status=500, content_type="application/json",
+                                                                              body=json.dumps({"fehler": "Löschen ging nicht."})))
+                ausnahme_loeschen(seite, gruppe("Später").locator("li").first)
+                fenster = seite.get_by_role("dialog", name="Ausnahme löschen?")
+                fenster.get_by_text("Löschen ging nicht.").wait_for()
+                fenster.get_by_role("button", name="Behalten").click()
+                self.assertEqual(gruppe("Später").locator("li").count(), 1)
 
     def test_ausnahmen_kalender_beginnt_mit_frueherem_tag_neu_und_behaelt_den_fokus(self):
         seite = self.persoenliche_handyseite()
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen/neu")
+        ausnahme_formular(seite)
         seite.locator("#a-art").select_option("krank")
         kalender = seite.locator("form .zeitraum-monat")
         ausnahme_tage_waehlen(seite, "2026-12-08")
@@ -1769,6 +1852,7 @@ class OberflaecheA6(unittest.TestCase):
     def test_ausnahmen_kalender_markiert_tage_und_zeigt_die_ausnahmen_der_gewaehlten_tage(self):
         seite = self.persoenliche_handyseite(breite=1200, hoehe=900)
         seite.evaluate("location.hash = '#/organisieren/ausnahmen'")
+        ausnahme_formular(seite)
         seite.locator("#a-art").wait_for()
         kalender = seite.locator("form .zeitraum-monat")
         kalender.get_by_role("button", name="Nächster Monat").click()
@@ -1780,24 +1864,25 @@ class OberflaecheA6(unittest.TestCase):
         seite.locator("#a-art").select_option("spaeter_bringen")  # Einzeltag: jeder Tipp wählt genau einen Tag
         ausnahme_tage_waehlen(seite, "2026-12-02")
         im_zeitraum = seite.locator(".ausnahmen-im-zeitraum")
-        im_zeitraum.get_by_role("heading", name="Ausnahmen am 2.12.").wait_for()
+        im_zeitraum.get_by_role("heading", name="Schon eingetragen: Mi 2.12.").wait_for()
         self.assertIn("Jonas", im_zeitraum.inner_text())
         self.assertEqual(im_zeitraum.get_by_role("button", name="Löschen", exact=False).count(), 0)  # nur Anzeige, Löschen steht rechts
         ausnahme_tage_waehlen(seite, "2026-12-04")
-        im_zeitraum.get_by_text("Keine Ausnahme in diesen Tagen.").wait_for()
+        im_zeitraum.wait_for(state="hidden")  # ohne Treffer kein leerer Kasten
         # Zeitraum: die Ausnahmen aller Tage darin.
         seite.locator("#a-art").select_option("krank")
         ausnahme_tage_waehlen(seite, "2026-12-01", "2026-12-03")
-        im_zeitraum.get_by_role("heading", name="Ausnahmen vom 1.12. bis 3.12.").wait_for()
+        im_zeitraum.get_by_role("heading", name="Schon eingetragen: Di 1.12. bis Do 3.12.").wait_for()
         self.assertIn("Jonas", im_zeitraum.inner_text())
 
     def _krank_speichern(self, seite, wer="mila", von="2026-12-09", bis="2026-12-10"):
         seite.evaluate("location.hash = '#/organisieren/ausnahmen'")
+        ausnahme_formular(seite)
         seite.locator("#a-art").wait_for()
         seite.locator("#a-art").select_option("krank")
         ausnahme_kinder_waehlen(seite, wer)
         ausnahme_tage_waehlen(seite, von, bis)
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         speichern = seite.get_by_role("button", name="Speichern", exact=True)
         self.warte_bis(seite, lambda: not speichern.is_disabled(), "Vorschau da")
         speichern.click()
@@ -1824,6 +1909,7 @@ class OberflaecheA6(unittest.TestCase):
                 abrufe = []
                 seite.on("request", lambda r: abrufe.append(r) if r.method == "POST" and "/api/ausnahmen" in r.url else None)
                 seite.evaluate("location.hash = '#/organisieren/ausnahmen'")
+                ausnahme_formular(seite)
                 seite.locator("#a-art").wait_for()
                 seite.locator("#a-art").select_option("krank")
                 wer = seite.get_by_role("group", name="Wer?")
@@ -1833,10 +1919,11 @@ class OberflaecheA6(unittest.TestCase):
                 self.assertEqual(ausnahme_kinder(seite), "mila,jonas")
                 self.assertEqual(seite.locator("label[for='a-notiz']").inner_text(), "Notiz zu den Kindern (freiwillig)")
                 ausnahme_tage_waehlen(seite, "2026-12-09", "2026-12-10")
-                seite.get_by_role("button", name="Vorschau anzeigen").click()
+                seite.get_by_role("button", name="Weiter zur Vorschau").click()
                 vorschau = seite.locator(".vorschau-box")
-                vorschau.get_by_text("Mila: Krank", exact=False).first.wait_for()
-                self.assertIn("Jonas: Krank", vorschau.inner_text())
+                vorschau.get_by_text("Mila & Jonas · Krank").wait_for()
+                tag = vorschau.locator(".vorschau-tage > li").first.locator("li").all_inner_texts()
+                self.assertTrue(all(any(name in z and "Krank" in z for z in tag) for name in ("Mila", "Jonas")), tag)
                 speichern = seite.get_by_role("button", name="Speichern", exact=True)
                 self.warte_bis(seite, lambda: not speichern.is_disabled(), "Vorschau da")
                 speichern.click()
@@ -1844,19 +1931,19 @@ class OberflaecheA6(unittest.TestCase):
                 # Eine Anfrage mit beiden Kindern, nicht je Kind ein eigener Speichervorgang.
                 gesendet = [json.loads(r.post_data)["ausnahme"] for r in abrufe if r.url.endswith("/api/ausnahmen")]
                 self.assertEqual([a.get("kinder") for a in gesendet], [["mila", "jonas"]])
-                liste = seite.locator("section[aria-labelledby='ausnahmen-titel']").inner_text().replace("\n", " ")
-                self.assertIn("Mila · Krank", liste)
-                self.assertIn("Jonas · Krank", liste)
+                liste = seite.locator("section[aria-labelledby='ausnahmen-titel']").locator("li", has_text="Mi 9.12. bis Do 10.12.")
+                self.assertEqual(liste.filter(has_text="Krank").count(), 2)
                 self.assertEqual(seite.get_by_role("link", name="Dieselbe Ausnahme für", exact=False).count(), 0)
 
     def test_ausnahme_ohne_angekreuztes_kind_wird_nicht_vorgeschaut(self):
         seite = self.persoenliche_handyseite(breite=320, hoehe=640)
         seite.evaluate("location.hash = '#/organisieren/ausnahmen'")
+        ausnahme_formular(seite)
         seite.locator("#a-art").wait_for()
         ausnahme_kinder_waehlen(seite)
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         seite.get_by_text("Bitte mindestens ein Kind wählen.").wait_for()
-        self.assertTrue(seite.get_by_role("button", name="Speichern", exact=True).is_disabled())
+        self.assertEqual(seite.get_by_role("button", name="Speichern", exact=True).count(), 0)
         # Zurücksetzen wählt wieder das erste Kind vor.
         seite.get_by_role("button", name="Zurücksetzen").click()
         self.warte_bis(seite, lambda: ausnahme_kinder(seite) == "mila", "erstes Kind vorgewählt")
@@ -1865,11 +1952,12 @@ class OberflaecheA6(unittest.TestCase):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        ausnahme_formular(seite)
         seite.locator("#a-art").select_option("frueher_abholen")
         ausnahme_kinder_waehlen(seite, "jonas")
         ausnahme_tage_waehlen(seite, "2026-12-03")
         seite.locator("#a-uhrzeit").fill("12:00")
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         vorschau = seite.locator(".vorschau-box")
         vorschau.get_by_text("Neu zu klären", exact=False).first.wait_for()
         speichern = seite.get_by_role("button", name="Speichern", exact=True)
@@ -1896,20 +1984,21 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("group", name="Nächste Schritte").get_by_role("link", name="Dieselbe Ausnahme für Jonas").click()
         seite.get_by_text("Wie die eben gespeicherte Ausnahme", exact=False).wait_for()
         im_zeitraum = seite.locator(".ausnahmen-im-zeitraum")
-        im_zeitraum.get_by_role("heading", name="Ausnahmen vom 9.12. bis 10.12.").wait_for()
-        self.assertIn("10.12. · Jonas · Krank", im_zeitraum.inner_text().replace("\n", " "))
+        im_zeitraum.get_by_role("heading", name="Schon eingetragen: Mi 9.12. bis Do 10.12.").wait_for()
+        self.assertIn("Jonas · Krank · Do 10.12.", im_zeitraum.inner_text().replace("\n", " "))
         self.assertEqual((seite.locator("#a-art").input_value(), ausnahme_kinder(seite)), ("krank", "jonas"))
         self.assertEqual((seite.locator("#a-datum").input_value(), seite.locator("#a-bis").input_value()), ("2026-12-09", "2026-12-10"))
         self.assertIn("Wie die eben gespeicherte Ausnahme", seite.locator("form[aria-labelledby='ausnahme-titel'] .ok-text").inner_text())
-        self.assertTrue(seite.get_by_role("button", name="Speichern", exact=True).is_disabled())  # erst die Vorschau
+        self.assertEqual(seite.get_by_role("button", name="Speichern", exact=True).count(), 0)  # erst die Vorschau
 
     def test_spaeter_bringen_schlaegt_kein_abbestellen_vor_und_uebernimmt_die_uhrzeit(self):
         seite = self.persoenliche_handyseite(breite=1200, hoehe=900)
         seite.evaluate("location.hash = '#/organisieren/ausnahmen'")
+        ausnahme_formular(seite)
         seite.locator("#a-art").select_option("spaeter_bringen")
         ausnahme_tage_waehlen(seite, "2026-12-09")
         seite.locator("#a-uhrzeit").fill("9:15")
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         speichern = seite.get_by_role("button", name="Speichern", exact=True)
         self.warte_bis(seite, lambda: not speichern.is_disabled(), "Vorschau da")
         speichern.click()
@@ -1929,8 +2018,12 @@ class OberflaecheA6(unittest.TestCase):
                 liste = seite.locator("section[aria-labelledby='ausnahmen-titel'] ul.ausnahmen > li")
                 liste.first.wait_for()
                 seite.evaluate("() => { zustand.buchen = true; }")  # den Vorschlag gibt es nur, wenn homebase bestellen darf
-                seite.once("dialog", lambda d: d.accept())
-                liste.filter(has_text="Mila · Krank").get_by_role("button", name="Löschen", exact=False).focus()
+                liste.filter(has_text="Krank").get_by_role("button", name="Löschen", exact=False).focus()
+                seite.keyboard.press("Enter")
+                fenster = seite.get_by_role("dialog", name="Ausnahme löschen?")
+                fenster.wait_for()
+                self.assertEqual(seite.evaluate("document.activeElement.textContent"), "Behalten")  # Enter löscht nicht aus Versehen
+                fenster.get_by_role("button", name="Löschen", exact=True).focus()
                 seite.keyboard.press("Enter")
                 seite.get_by_text("Ausnahme gelöscht.").wait_for()
                 self.assertEqual(seite.evaluate("document.activeElement.textContent"), "Ausnahme gelöscht.")
@@ -1944,12 +2037,12 @@ class OberflaecheA6(unittest.TestCase):
         seite = self.persoenliche_handyseite()
         seite.evaluate("location.hash = '#/organisieren/ausnahmen?art=krank&kind=mila&datum=2026-12-08'")
         seite.locator("#a-art").wait_for()
-        zeitraum = seite.get_by_role("group", name="Zeitraum", exact=True)
+        zeitraum = seite.get_by_role("group", name="Wann?", exact=True)
         # Auswahl und Monat folgen der Vorgabe (Codex-Review PR #7): 8.12. im Dezember, nicht „heute“ im November.
         self.assertEqual(zeitraum.locator("h3").inner_text(), "Dezember 2026")
         self.assertEqual(zeitraum.locator("[data-ausgewaehlt]").get_attribute("data-datum"), "2026-12-08")
-        self.assertIn("8. Dez.", zeitraum.get_by_role("status").inner_text())
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        self.assertIn("Di 8.12.", zeitraum.get_by_role("status").inner_text())
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         speichern = seite.get_by_role("button", name="Speichern", exact=True)
         self.warte_bis(seite, lambda: not speichern.is_disabled(), "Vorschau da")
         speichern.click()
@@ -1960,7 +2053,8 @@ class OberflaecheA6(unittest.TestCase):
     def test_ausnahme_am_handy_zuruecksetzen_beginnt_neu(self):
         seite = self.persoenliche_handyseite()
         seite.evaluate("location.hash = '#/organisieren/ausnahmen/neu'")
-        zeitraum = seite.get_by_role("group", name="Zeitraum", exact=True)
+        ausnahme_formular(seite)
+        zeitraum = seite.get_by_role("group", name="Wann?", exact=True)
         zeitraum.get_by_role("button", name="Nächster Monat").click()
         zeitraum.locator("[data-datum='2026-12-08']").click()
         self.assertIn("Ende antippen", zeitraum.get_by_role("status").inner_text())
@@ -1976,6 +2070,7 @@ class OberflaecheA6(unittest.TestCase):
     def test_ausnahme_entwurf_ueberlebt_breitenwechsel(self):
         seite = self.persoenliche_handyseite()
         seite.evaluate("location.hash = '#/organisieren/ausnahmen/neu'")
+        ausnahme_formular(seite)
         seite.locator("#a-notiz").fill("Notiz (erfunden)")
         # Codex-Review PR #7: Drehen ins Querformat verwirft keine Eingaben.
         self.breite_setzen(seite, 800, 400)
@@ -1989,16 +2084,17 @@ class OberflaecheA6(unittest.TestCase):
             with self.subTest(start_schmal=start_schmal):
                 seite = self.persoenliche_handyseite(breite=320 if start_schmal else 1000, hoehe=640 if start_schmal else 800)
                 seite.evaluate("location.hash = '#/organisieren/ausnahmen'")
+                ausnahme_formular(seite)
                 seite.locator("#a-art").wait_for()
                 ausnahme_tage_waehlen(seite, "2026-11-30" if start_schmal else "2026-12-08")
                 seite.locator("#a-notiz").fill("Notiz (erfunden)")
-                seite.get_by_role("button", name="Vorschau anzeigen").click()
+                seite.get_by_role("button", name="Weiter zur Vorschau").click()
                 speichern = seite.get_by_role("button", name="Speichern", exact=True)
                 self.warte_bis(seite, lambda: not speichern.is_disabled(), "Vorschau da")
                 self.breite_setzen(seite, *((1000, 800) if start_schmal else (320, 640)))
                 speichern.click()
                 seite.get_by_text("Gespeichert.", exact=False).wait_for()
-                self.assertTrue(seite.locator("section[aria-labelledby='ausnahmen-titel'] ul.ausnahmen").is_visible())
+                self.assertTrue(seite.locator("section[aria-labelledby='ausnahmen-titel'] ul.ausnahmen").first.is_visible())
 
     def pruefe_persoenliche_handyansicht(self, seite, ist_mama):
         self.assertEqual(seite.locator("#morgen-titel").count(), 0)
@@ -2543,17 +2639,19 @@ class OberflaecheA6(unittest.TestCase):
     def test_ausnahmen_adresse_mit_datum_und_neu(self):
         seite = self.persoenliche_handyseite()
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen/2026-12-03/neu")
+        ausnahme_formular(seite)
         seite.locator("#a-datum").wait_for(state="attached")
         self.assertEqual(seite.locator("#a-datum").input_value(), "2026-12-03")
 
     def test_ausnahmen_am_handy_behalten_das_datum_in_der_adresse_auch_nach_neuladen(self):
         seite = self.persoenliche_handyseite()
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen/2026-12-03")
+        ausnahme_formular(seite)
         seite.locator("#a-art").wait_for()
         self.assertEqual(seite.get_by_role("link", name="Ausnahmen", exact=True).first.get_attribute("href"),
                          "#/organisieren/ausnahmen/2026-12-03")
         seite.reload()  # das gemeinsame Datum kommt dann nur noch aus der Adresse
-        seite.locator("#a-art").wait_for()
+        ausnahme_formular(seite)
         self.assertEqual(seite.locator("#a-datum").input_value(), "2026-12-03")
         self.assertEqual(seite.locator("header a[data-nav=organisieren], #handy-nav a[data-nav=essen]").first.get_attribute("href"),
                          "#/organisieren/essen/2026-12-03")
@@ -2707,21 +2805,21 @@ class OberflaecheA6(unittest.TestCase):
         seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
         seite.get_by_role("link", name="Organisieren").click()
         seite.get_by_role("link", name="Ausnahmen", exact=True).click()
-        seite.get_by_role("heading", name="Ausnahme eintragen").wait_for()
+        ausnahme_formular(seite)
         self.pruefe_ohne_ueberlauf(seite, "Planen Handy")
-        seite.get_by_label("Art").select_option("krank")
+        seite.get_by_label("Was ist los?").select_option("krank")
         ausnahme_kinder_waehlen(seite, "jonas")
         ausnahme_tage_waehlen(seite, "2026-12-03")
         speichern = seite.get_by_role("button", name="Speichern", exact=True)
-        self.assertTrue(speichern.is_disabled(), "Speichern erst nach der Vorschau")
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        self.assertEqual(speichern.count(), 0, "Speichern erst nach der Vorschau")
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         vorschau = seite.locator(".vorschau-box")
         vorschau.get_by_text("Jonas: Krank · bleibt zu Hause").wait_for()
         self.assertIn("Erledigt: Jonas · 14:30 · Abholung offen", vorschau.inner_text())
         self.foto(seite, "planen-vorschau-handy.png")
         speichern.click()
         seite.get_by_text("Gespeichert.", exact=False).first.wait_for()
-        self.assertIn("3.12. · Jonas · Krank / bleibt zu Hause", seite.locator("section[aria-labelledby='ausnahmen-titel'] ul.ausnahmen").inner_text())
+        self.assertEqual(seite.locator("ul.ausnahmen > li", has_text="Do 3.12.").filter(has_text="Krank").count(), 1)
         ansicht_oeffnen(seite, "#/woche/2026-11-30")
         donnerstag = seite.locator(".woche > li").nth(3)
         donnerstag.get_by_text("Krank · bleibt zu Hause").wait_for()
@@ -3025,12 +3123,13 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.locator("input[type=time]").count(), 0)
         # Ausnahmen: später bringen mit Uhrzeit, ohne Browser-Zeitfeld; „815“ wird beim Vorschauen als 08:15 gesendet.
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
-        seite.get_by_label("Art", exact=True).select_option("spaeter_bringen")
+        ausnahme_formular(seite)
+        seite.get_by_label("Was ist los?").select_option("spaeter_bringen")
         feld = seite.get_by_label("Betreuung ab")
         self.assertEqual(feld.get_attribute("class"), "zeitfeld")
         feld.fill("815")
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
-        seite.locator(".vorschau-box").get_by_text("Vorschau:", exact=False).wait_for()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
+        seite.locator("#ausnahme-vorschau-titel").wait_for()
         self.assertEqual(feld.input_value(), "08:15")
         self.assertEqual(seite.locator(".zeit-fehler").count(), 0)
         self.assertEqual(seite.locator("input[type=time]").count(), 0)
@@ -3052,11 +3151,11 @@ class OberflaecheA6(unittest.TestCase):
         self.assertIn("Kinderarzt (Vorsorge, erfunden)", hinweis.inner_text())
         hinweis.get_by_role("link", name="Ausnahme eintragen").click()
         seite.get_by_text("Aus dem Hinweis vorausgefüllt", exact=False).wait_for()
-        self.assertEqual(seite.get_by_label("Art").input_value(), "frueher_abholen")
+        self.assertEqual(seite.get_by_label("Was ist los?").input_value(), "frueher_abholen")
         self.assertEqual(ausnahme_kinder(seite), "jonas")
         self.assertEqual(seite.locator("#a-datum").input_value(), "2026-12-01")
         self.assertEqual(seite.locator("#a-uhrzeit").input_value(), "10:00")
-        optionen = seite.get_by_label("Art").locator("option").all_inner_texts()
+        optionen = seite.get_by_label("Was ist los?").locator("option").all_inner_texts()
         self.assertNotIn("Länger arbeiten", optionen)
         self.pruefe_ohne_ueberlauf(seite, "Planen vorausgefüllt")
 
@@ -3067,11 +3166,11 @@ class OberflaecheA6(unittest.TestCase):
         hinweis = seite.locator(".hinweis", has_text="Abholung offen")
         hinweis.get_by_role("link", name="Wer übernimmt?").click()
         seite.get_by_text("Bitte wählen, wer abholt", exact=False).wait_for()
-        self.assertEqual(seite.get_by_label("Art").input_value(), "zustaendigkeit")
+        self.assertEqual(seite.get_by_label("Was ist los?").input_value(), "zustaendigkeit")
         self.assertEqual(ausnahme_kinder(seite), "jonas")
         self.assertEqual(seite.evaluate("document.activeElement.id"), "a-holt")
         seite.locator("#a-holt").select_option("papa")
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         vorschau = seite.locator(".vorschau-box")
         vorschau.get_by_text("Erledigt: Jonas · 14:30 · Abholung offen").wait_for()
         self.assertIn("Kalender Papa: „Jonas abholen 14:30“", vorschau.inner_text())
@@ -3232,17 +3331,19 @@ class OberflaecheA6(unittest.TestCase):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        ausnahme_formular(seite)
         seite.get_by_role("heading", name="Ausnahme eintragen").wait_for()
         ausnahme_kinder_waehlen(seite, "jonas")
         angehalten = []
         seite.route("**/api/ausnahmen/vorschau", lambda route: angehalten.append(route))
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
         ausnahme_kinder_waehlen(seite, "mila")  # Auswahl ändert sich, während die Antwort unterwegs ist
         angehalten[0].continue_()
         seite.wait_for_load_state("networkidle")
         seite.wait_for_timeout(200)
-        self.assertTrue(seite.get_by_role("button", name="Speichern", exact=True).is_disabled())
+        self.assertEqual(seite.get_by_role("button", name="Speichern", exact=True).count(), 0)
+        self.assertTrue(seite.get_by_role("button", name="Weiter zur Vorschau").is_enabled())  # die neue Auswahl braucht ihre eigene Vorschau
 
     def test_kita_umschalten_behaelt_tastaturfokus(self):
         self.planen_einrichten()
@@ -3354,6 +3455,7 @@ class OberflaecheA6(unittest.TestCase):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen/neu")
+        ausnahme_formular(seite)
         feld = seite.get_by_role("group", name="Wer?").get_by_label("Jonas")
         zeile = feld.locator("xpath=..")
         zeile.scroll_into_view_if_needed()
@@ -3666,7 +3768,7 @@ class OberflaecheA6(unittest.TestCase):
                 with self.subTest(breite=breite, ziel=ziel):
                     ansicht_oeffnen(seite, ziel)
                     if "ausnahmen" in ziel:
-                        seite.get_by_role("button", name="Vorschau anzeigen").wait_for()
+                        ausnahme_formular(seite)
                     elif "essen" in ziel:
                         seite.get_by_role("heading", name="Mehrere Tage bestellen").wait_for()
                     else:
@@ -3834,7 +3936,7 @@ class OberflaecheA6(unittest.TestCase):
         z = self.zustand
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen?art=krank&kind=mila&datum=2026-12-07")
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         speichern = seite.get_by_role("button", name="Speichern", exact=True)
         self.warte_bis(seite, lambda: not (speichern.is_disabled()), 'speichern.is_disabled()')
         # Ein zweites Gerät bestellt inzwischen Milas Essen.
@@ -3843,7 +3945,7 @@ class OberflaecheA6(unittest.TestCase):
         anzahl = len(z.daten["ausnahmen"])
         speichern.click()
         seite.get_by_text("Die Folgen haben sich seit der Vorschau geändert").wait_for()
-        self.assertIn("Bitte abbestellen", seite.locator("form .vorschau-box").inner_text())
+        self.assertIn("Bitte abbestellen", seite.locator("#ausnahme-dialog .vorschau-box").inner_text())
         self.assertEqual(len(z.speicher.daten()["ausnahmen"]), anzahl)  # noch nicht gespeichert
         speichern.click()
         seite.get_by_text("✓ Gespeichert.").wait_for()
@@ -3870,22 +3972,23 @@ class OberflaecheA6(unittest.TestCase):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen?art=krank&kind=mila&datum=2026-12-07")
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         speichern = seite.get_by_role("button", name="Speichern", exact=True)
         self.warte_bis(seite, lambda: not (speichern.is_disabled()), 'speichern.is_disabled()')
         angehalten = []
         seite.route("**/api/ausnahmen", lambda route: angehalten.append(route))
         speichern.click()
         self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        seite.get_by_role("button", name="Zurück", exact=True).click()  # während die Antwort noch unterwegs ist
         ausnahme_kinder_waehlen(seite, "jonas")
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
-        seite.locator("form .vorschau-box").get_by_text("Jonas").first.wait_for()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
+        seite.locator("#ausnahme-dialog .vorschau-box").get_by_text("Jonas").first.wait_for()
         angehalten[0].fulfill(status=409, content_type="application/json", body=json.dumps({
             "fehler": "Die Folgen haben sich seit der Vorschau geändert.", "vorschau_stand": "alt",
             "vorschau": {"anzahl": 1, "tage": [{"datum": "2026-12-07", "titel": "Montag, 7. Dezember",
                                                 "aenderungen": ["Mila: Mittagessen ist bestellt. Bitte abbestellen"]}]}}))
         seite.wait_for_timeout(300)
-        self.assertNotIn("Mila: Mittagessen ist bestellt", seite.locator("form .vorschau-box").inner_text())
+        self.assertNotIn("Mila: Mittagessen ist bestellt", seite.locator("#ausnahme-dialog .vorschau-box").inner_text())
         self.assertEqual(ausnahme_kinder(seite), "jonas")
 
     def test_sperre_gehoert_zum_auftrag_und_zur_sitzung(self):
@@ -3909,20 +4012,21 @@ class OberflaecheA6(unittest.TestCase):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen?art=krank&kind=mila&datum=2026-12-07")
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         speichern = seite.get_by_role("button", name="Speichern", exact=True)
         self.warte_bis(seite, lambda: not (speichern.is_disabled()), 'speichern.is_disabled()')
         angehalten = []
         seite.route("**/api/ausnahmen", lambda route: angehalten.append(route))
         speichern.click()
         self.warte_bis(seite, lambda: not (not angehalten), 'not angehalten')
+        seite.get_by_role("button", name="Zurück", exact=True).click()  # während die Antwort noch unterwegs ist
         ausnahme_kinder_waehlen(seite, "jonas")
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
-        seite.locator("form .vorschau-box").get_by_text("Jonas").first.wait_for()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
+        seite.locator("#ausnahme-dialog .vorschau-box").get_by_text("Jonas").first.wait_for()
         angehalten[0].continue_()
         seite.get_by_text("Die vorherige Ausnahme ist gespeichert").wait_for()
         self.assertEqual(ausnahme_kinder(seite), "jonas")
-        self.assertIn("Jonas", seite.locator("form .vorschau-box").inner_text())
+        self.assertIn("Jonas", seite.locator("#ausnahme-dialog .vorschau-box").inner_text())
         liste = seite.locator("section[aria-labelledby='ausnahmen-titel']")
         self.assertIn("Mila", liste.inner_text())
 
@@ -4057,22 +4161,24 @@ class OberflaecheA6(unittest.TestCase):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        ausnahme_formular(seite)
         seite.get_by_role("heading", name="Ausnahme eintragen").wait_for()
         ausnahme_kinder_waehlen(seite, "jonas")
         ausnahme_tage_waehlen(seite, "2026-12-07")
         seite.locator("#a-notiz").fill("Notiz (erfunden)")
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         speichern = seite.get_by_role("button", name="Speichern", exact=True)
         self.warte_bis(seite, lambda: not (speichern.is_disabled()), 'speichern.is_disabled()')
-        seite.once("dialog", lambda d: d.accept())
-        seite.locator("section[aria-labelledby='ausnahmen-titel'] li").first.get_by_role("button", name="Löschen", exact=False).click()
+        ausnahme_schliessen(seite)
+        ausnahme_loeschen(seite, seite.locator("section[aria-labelledby='ausnahmen-titel'] li").first)
         seite.get_by_text("Ausnahme gelöscht.").wait_for()
+        ausnahme_formular(seite)
         self.assertEqual(ausnahme_kinder(seite), "jonas")
         self.assertEqual(seite.locator("#a-datum").input_value(), "2026-12-07")
         self.assertEqual(seite.locator("#a-notiz").input_value(), "Notiz (erfunden)")
-        self.assertTrue(speichern.is_disabled())  # Vorschau überholt: neue Vorschau aus dem Entwurf
-        self.assertIn("Bitte die Vorschau neu anzeigen", seite.locator("form").first.inner_text())
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        self.assertEqual(speichern.count(), 0)  # Vorschau überholt: neue Vorschau aus dem Entwurf
+        self.assertIn("Bitte die Vorschau neu anzeigen", seite.locator("#ausnahme-dialog form").inner_text())
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         self.warte_bis(seite, lambda: not (speichern.is_disabled()), 'speichern.is_disabled()')
 
     def test_loeschbestaetigung_nennt_weiter_wirksame_ausnahme(self):
@@ -4085,14 +4191,18 @@ class OberflaecheA6(unittest.TestCase):
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
         liste = seite.locator("section[aria-labelledby='ausnahmen-titel']")
-        eintrag = liste.locator("li", has_text="Betreuung ab 09:00").filter(has_text="Mila")
-        meldungen = []
-        seite.once("dialog", lambda d: (meldungen.append(d.message), d.dismiss()))
-        eintrag.get_by_role("button", name="Löschen", exact=False).click()
-        seite.wait_for_timeout(200)
-        self.assertIn("gelten weiter", meldungen[0])
-        self.assertIn("Betreuung ab 08:30", meldungen[0].replace("\n", " ") + " ".join(liste.locator("li").all_inner_texts()))
-        self.assertNotIn("Danach gilt an diesen Tagen wieder der Wochenrhythmus", meldungen[0])
+        eintrag = liste.locator("li", has_text="ab 09:00").filter(has_text="Mila")
+        vorher = liste.locator("li").count()
+        eintrag.get_by_role("button", name="Ausnahme löschen", exact=False).click()
+        fenster = seite.get_by_role("dialog", name="Ausnahme löschen?")
+        text = fenster.inner_text()
+        self.assertIn("gelten weiter", text)
+        self.assertIn("Mila", fenster.locator("li").inner_text())
+        self.assertNotIn("Danach gilt", text)
+        fenster.get_by_role("button", name="Behalten").click()
+        fenster.wait_for(state="hidden")
+        self.assertEqual(liste.locator("li").count(), vorher)  # „Behalten“ löscht nichts
+        self.assertEqual(len(z.speicher.daten()["ausnahmen"]), len(z.daten["ausnahmen"]))
 
     def test_alte_antwort_401_beendet_neue_anmeldung_nicht(self):
         self.planen_einrichten()
@@ -4373,7 +4483,7 @@ class OberflaecheA6(unittest.TestCase):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen?art=krank&kind=mila&datum=2026-12-09")
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         seite.get_by_role("button", name="Speichern", exact=True).click()
         status = seite.get_by_text("✓ Gespeichert.")
         status.wait_for()
@@ -4390,15 +4500,15 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.get_by_role("button", name="Tag bearbeiten").count(), 1)
         seite.get_by_role("link", name="Organisieren").click()
         seite.get_by_role("link", name="Ausnahmen", exact=True).click()
-        seite.get_by_role("heading", name="Ausnahme eintragen").wait_for()
-        seite.get_by_label("Art").select_option("krank")
+        ausnahme_formular(seite)
+        seite.get_by_label("Was ist los?").select_option("krank")
         ausnahme_kinder_waehlen(seite, "jonas")
         ausnahme_tage_waehlen(seite, "2026-12-03")
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         seite.locator(".vorschau-box").get_by_text("Jonas: Krank · bleibt zu Hause").wait_for()
         seite.get_by_role("button", name="Speichern", exact=True).click()
         seite.get_by_text("Gespeichert.", exact=False).first.wait_for()
-        self.assertIn("3.12. · Jonas · Krank / bleibt zu Hause", seite.locator("section[aria-labelledby='ausnahmen-titel'] ul.ausnahmen").inner_text())
+        self.assertEqual(seite.locator("ul.ausnahmen > li", has_text="Do 3.12.").filter(has_text="Krank").count(), 1)
         ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
         seite.get_by_text("Den Wochenrhythmus ändern die Eltern", exact=False).wait_for()
         self.assertEqual(seite.get_by_role("button", name="Woche speichern").count(), 0)
@@ -4445,6 +4555,7 @@ class OberflaecheA6(unittest.TestCase):
                 seite = self.seite(FAMILIE, breite, hoehe, "light")
                 seite.get_by_role("heading", name="Heute").wait_for()
                 seite.evaluate("location.hash = '#/organisieren/ausnahmen'")
+                ausnahme_formular(seite)
                 seite.locator("#a-art").wait_for()
                 seite.locator("#a-art").select_option("krank")
                 feld = seite.locator("#a-notiz").locator("xpath=..")
@@ -4452,10 +4563,12 @@ class OberflaecheA6(unittest.TestCase):
                 seite.locator("#a-art").select_option("frueher_abholen")
                 self.assertIn("auf dem Küchentablet", feld.inner_text())
                 seite.locator("#a-notiz").fill("Notiz (erfunden)")
+                ausnahme_schliessen(seite)
                 knopf = seite.get_by_role("button", name="Dashboard")
                 vorher = knopf.get_attribute("aria-pressed")
                 knopf.click()
                 self.assertNotEqual(knopf.get_attribute("aria-pressed"), vorher)
+                ausnahme_formular(seite)
                 self.assertEqual(seite.locator("#a-notiz").input_value(), "Notiz (erfunden)")
                 self.assertEqual(seite.locator("#a-art").input_value(), "frueher_abholen")
 

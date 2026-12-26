@@ -803,11 +803,6 @@ input[type="text"] {
 .vorschau-liste { margin: var(--space-2) 0; padding-left: var(--space-4); display: grid; gap: var(--space-2); }
 .vorschau-liste ul { margin: var(--space-1) 0 0; padding-left: var(--space-4); }
 .vorschau-liste .neu-offen { color: var(--alert); font-weight: 650; }
-.ausnahmen { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
-.ausnahmen > li {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2);
-  padding: var(--space-2) var(--space-3); border: 1px solid var(--edge); border-radius: var(--radius-s); background: var(--paper);
-}
 .rhythmus { margin-top: var(--space-4); }
 .rhythmus-tag { display: grid; gap: var(--space-3); }
 @media (min-width: 760px) { .rhythmus-tag { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -872,8 +867,6 @@ input[type="text"] {
 }
 
 /* Auswahl als Kästchen, Vorschau */
-.haken-gruppe { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0 var(--space-4); }
-.haken-gruppe legend { font-weight: 600; padding: 0; margin-bottom: var(--space-1); }
 .vorschau-box details { margin-top: var(--space-1); }
 .vorschau-box summary { cursor: pointer; min-height: var(--touch); display: flex; align-items: center; color: var(--plum); font-weight: 600; }
 
@@ -1102,22 +1095,9 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
   .handy-woche .handy-wochentag > span:last-child { display: grid; }
   .handy-woche .handy-wochentag > span:last-child small { color: var(--muted-ink); font-size: 0.75rem; }
   .handy-woche .handy-wochentag > span:last-child small.handy-wochen-aenderung { color: var(--alert); }
-  /* Auf 320 px bleiben die Tage mit 308 px Raster mindestens 44 px breit (Seitenrand 12 px, Raster darf 6 px hinein). */
-  .zeitraum-monat { margin: 0 -6px; padding: 0; border: 0; }
-  /* Nur das Raster darf in den Rand: Beschriftung, Anzeige und Hinweis stehen bündig mit den anderen Feldern (14.12.2026). */
-  .zeitraum-monat > :is(legend, .zeitraum-anzeige, .handy-monatskopf, p) { padding-inline: 6px; }
-  .zeitraum-monat > legend { font-weight: 600; margin-bottom: var(--space-1); }
-  .zeitraum-monat .handy-monatskopf h3 { flex: 1; margin: 0; font-size: 0.9375rem; }
-  .zeitraum-anzeige { margin: 0 0 var(--space-1); font-weight: 600; }
-  .zeitraum-monat .handy-monatstage { touch-action: pan-y pinch-zoom; user-select: none; }
-  .zeitraum-monat .handy-datum[data-im-zeitraum] { background: var(--lilac); color: var(--plum); border-radius: 0; }
   .persoenlicher-zugang main > .panel { padding: 0; border: 0; background: transparent; box-shadow: none; }
-  .persoenlicher-zugang .ausnahmen { gap: 0; }
-  .persoenlicher-zugang .ausnahmen > li { padding: var(--space-2) 0; border: 0; border-top: 1px solid var(--edge); border-radius: 0; background: transparent; }
-  .persoenlicher-zugang .panel > h2#ausnahmen-titel { font-size: 0.9375rem; margin: var(--space-2) 0 0; }
   .persoenlicher-zugang .panel > .form-meldung:empty, .persoenlicher-zugang .panel > .ok-text:empty { display: none; }
   .handy-kopf > .handy-zurueck { flex: none; justify-content: center; margin-inline-start: calc(var(--space-3) * -1); }
-  /* Die Überschrift der Seite steht im Kopf; im Formular bleibt sie nur für Sprachausgabe */
   /* Profil: flache Abschnitte statt Karten, Kopf nur mit Titel */
   .persoenlicher-zugang main:has(> .profil-kopf) .panel {
     padding: var(--space-3) 0 0; border: 0; border-top: 1px solid var(--edge); border-radius: 0; background: transparent;
@@ -1135,9 +1115,6 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
     padding: var(--space-2) var(--space-3); background: var(--sheet); border-top: 1px solid var(--edge);
   }
   .persoenlicher-zugang #rhythmus-titel, .persoenlicher-zugang .rhythmus form > .small.muted:first-of-type {
-    position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
-  }
-  .persoenlicher-zugang #ausnahme-titel {
     position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
   }
 }
@@ -1224,29 +1201,94 @@ input.zeitfeld { font-variant-numeric: tabular-nums; }
 .rhythmus-tageliste { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
 .rhythmus-tag > .rhythmus-gruppe { grid-column: 1 / -1; margin: var(--space-2) 0 0; font-size: var(--text-m, 1rem); color: var(--muted-ink); }
 
-/* Ausnahmen (Wunsch des Nutzers vom 09.12.2026): Kalender, Ausnahmen der gewählten Tage und Filter der Liste */
-@media (min-width: 760px) {
-  .zeitraum-monat { margin: 0; padding: 0; border: 0; max-width: 26rem; }
-  .zeitraum-monat .handy-monatskopf h3 { flex: 1; margin: 0; font-size: 0.9375rem; }
-  .zeitraum-anzeige { margin: 0 0 var(--space-1); font-weight: 600; }
-  .zeitraum-monat .handy-datum[data-im-zeitraum] { background: var(--lilac); color: var(--plum); border-radius: 0; }
+/* Ausnahmen (Entscheidung des Nutzers vom 26.12.2026): Liste zuerst, Eintragen und Löschen in Fenstern, Aussehen wie Essen */
+.ausnahmen-seite { display: grid; gap: var(--space-3); min-width: 0; }
+.ausnahmen-seite > :is(p, .ok-text) { margin: 0; min-height: 0; }
+.ausnahmen-seite > .ok-text:empty { display: none; }
+.ausnahmen-seite > .ausnahme-folgen { margin: 0; }
+.ausnahmen-kopf { align-items: center; flex-direction: row; margin-bottom: var(--space-4); }
+.ausnahmen-gruppen { display: grid; gap: var(--space-4) var(--space-5); align-items: start; }
+@media (min-width: 900px) { .ausnahmen-gruppen { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ausnahmen-gruppen h3 { margin: 0 0 var(--space-2); color: var(--muted-ink); font-size: var(--text-s); }
+.ausnahmen { list-style: none; margin: 0; padding: 0; border: 1px solid var(--edge); border-radius: var(--radius-m); background: var(--sheet); }
+.ausnahmen > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); }
+.ausnahmen > li + li { border-top: 1px solid var(--edge); }
+:is(.ausnahmen, .ausnahme-worum) .t-text { display: grid; min-width: 0; line-height: 1.35; }
+.neu-offen { color: var(--alert); font-weight: 650; }
+.ausnahme-weg { border-color: transparent; background: transparent; color: var(--muted-ink); }
+.ausnahme-weg::before { content: none; }  /* ist selbst schon --touch groß */
+.person-zeichen { display: inline-grid; flex: none; }
+.person-zeichen > :is(.kuerzel, .familie-zeichen) { width: 32px; height: 32px; font-size: var(--text-s); }
+.person-zeichen.mini > :is(.kuerzel, .familie-zeichen) { width: 22px; height: 22px; font-size: 0.6875rem; }
+/* Filter: am PC und Küchentablet eine Karte über der Liste, am Handy hinter dem Zeichen im Kopf */
+.ausnahmen-filter { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); padding: var(--space-3) var(--space-4); border: 1px solid var(--edge); border-radius: var(--radius-m); background: var(--sheet); }
+.ausnahmen-filter button.chip { background: transparent; color: var(--ink); }
+.ausnahmen-filter button.chip::before { content: none; }
+.ausnahmen-filter button.chip[aria-pressed="true"] { background: var(--lilac); border-color: var(--plum); color: var(--plum); }
+.ausnahmen-filter button.chip[aria-pressed="true"]::before {
+  content: ""; width: 0.95rem; height: 0.55rem; border: solid currentColor; border-width: 0 0 2.5px 2.5px; border-radius: 0; transform: rotate(-45deg) translate(1px, -2px);
 }
-.ausnahmen-im-zeitraum { display: grid; gap: var(--space-2); }
-.ausnahmen-im-zeitraum h3 { margin: 0; }
-.ausnahmen-filter { display: grid; gap: var(--space-2) var(--space-3); grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: var(--space-3); }
-.ausnahmen-filter-fuss { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
-.ausnahmen-filter-fuss p { margin: 0; }
-.ausnahmen-filter .feld > :is(input, select) { min-width: 0; max-width: 100%; }
-@media (max-width: 359px) { .ausnahmen-filter { grid-template-columns: minmax(0, 1fr); } }
-section[aria-labelledby="ausnahmen-titel"] :is(.form-meldung, .ok-text) { min-height: 0; }
-/* Am Handy steht das Formular ohne Rahmen im Seitenrand: nur so bleiben die Kalendertage bei 320 px mindestens 44 px breit. */
+.ausnahmen-filter-fuss { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-inline-start: auto; }
+.ausnahmen-filter-fuss:not(:has(button:not([hidden]))) { display: none; }
+/* Fenster „Ausnahme eintragen“, „Das ändert sich“, „Ausnahme löschen?“ und „Eigener Zeitraum“: Die Knöpfe bleiben beim Scrollen unten stehen. */
+.fenster-fuss {
+  position: sticky; z-index: 2; bottom: calc(-1 * var(--space-4)); display: flex; flex-wrap: wrap; gap: var(--space-2);
+  margin: var(--space-3) 0 calc(-1 * var(--space-4)); padding: var(--space-3) 0 var(--space-4); border-top: 1px solid var(--edge); background: var(--sheet);
+}
+.fenster-fuss > .form-meldung { flex: 1 0 100%; margin: 0; min-height: 0; }
+.fenster-fuss > .form-meldung:empty { display: none; }
+.fenster-fuss > :is(.primary, .abbestellen) { flex: 1 1 auto; }
+#ausnahme-dialog :is(input, select, button) { scroll-margin-block: var(--space-3) calc(var(--touch) + 3 * var(--space-4)); }  /* mit der Tastatur nie hinter den Knöpfen */
+#ausnahme-dialog .einstellungen { gap: var(--space-3); }
+#ausnahme-dialog .dialog-head { margin-bottom: 0; }
+#ausnahme-dialog h2:focus { outline: none; }
+#ausnahme-dialog .ok-text { margin: 0; }
+#ausnahme-dialog .ok-text:empty { display: none; }
+#ausnahme-dialog :is(.feld > label, #a-wer > legend, .zeitraum-monat > legend) { font-size: var(--text-m); font-weight: 600; color: var(--ink); }
+#a-wer > legend { margin-bottom: var(--space-1); }
+#a-wer > .chip { flex: 1 1 8rem; justify-content: center; }
+.ausnahme-worum { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
+.vorschau-tage { list-style: none; margin: 0 0 var(--space-3); padding: 0; border: 1px solid var(--edge); border-radius: var(--radius-m); overflow: hidden; }
+.vorschau-tage > li > strong { display: block; padding: var(--space-2) var(--space-3); background: var(--paper); border-bottom: 1px solid var(--edge); }
+.vorschau-tage > li + li > strong { border-top: 1px solid var(--edge); }
+.vorschau-tage ul { list-style: none; display: grid; gap: var(--space-2); margin: 0; padding: var(--space-2) var(--space-3); }
+.vorschau-tage ul > li { display: flex; align-items: flex-start; gap: var(--space-2); }
+#ausnahme-dialog .vorschau-box { padding: 0; border-radius: 0; background: transparent; }
+#ausnahme-dialog .vorschau-box p { margin: 0; }
+/* Monatskalender im Fenster, Bedienung und Aussehen wie „Eigener Zeitraum“ in Essen */
+.zeitraum-monat { margin: 0; padding: 0; border: 0; min-width: 0; }
+.zeitraum-monat > legend { float: left; margin-inline-end: var(--space-1); padding: 0; font-weight: 600; }
+.zeitraum-anzeige { margin: 0 0 var(--space-2); font-weight: 600; }
+.zeitraum-kopf { clear: left; display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-1); }
+.zeitraum-kopf h3 { margin: 0; font-size: var(--text-m); }
+.zeitraum-kopf .handy-pfeil { border: 1px solid var(--field-edge); background: var(--sheet); }
+.zeitraum-monat .handy-datum[aria-current="date"] { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.zeitraum-monat .handy-datum[aria-current="date"] strong { text-decoration: none; }
+.zeitraum-monat .handy-datum[data-im-zeitraum] { background: var(--lilac); color: var(--plum); border-radius: 0; }
+.ausnahmen-im-zeitraum { padding: var(--space-2) var(--space-3); border-radius: var(--radius-s); background: var(--lilac); }
+.ausnahmen-im-zeitraum h3 { margin: 0; font-size: inherit; }
+.ausnahmen-im-zeitraum ul { margin: var(--space-1) 0 0; padding-inline-start: var(--space-4); }
+.ausnahmen-im-zeitraum li > .t-meta { display: block; }
 @media (max-width: 759px) {
-  .ausnahmen-seite > .panel:first-child { padding: 0; border: 0; background: transparent; box-shadow: none; }
+  .persoenlicher-zugang .ausnahmen-filter:not(.offen) { display: none; }
+  .persoenlicher-zugang .ausnahmen-filter { display: grid; gap: var(--space-3); padding: var(--space-3); }
+  .persoenlicher-zugang .ausnahmen-filter-fuss { margin: 0; }
+  .persoenlicher-zugang #f-zeitraum > .chip { flex: 1 1 8rem; }
+  .ausnahmen-filterknopf { position: relative; margin-inline-start: auto; }
+  .ausnahmen-filterknopf[aria-expanded="true"] { background: var(--lilac); }
+  .ausnahmen-filterknopf[data-aktiv]::after { content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--plum); }
+  /* Schwebt wie die Bestellleiste in Essen über der Fußleiste; darunter bleibt am Ende der Liste Platz. */
+  .ausnahmen-leiste {
+    position: fixed; z-index: 13; inset: auto var(--space-2) calc(var(--handy-nav-hoehe) + var(--space-2)); display: flex; align-items: center; justify-content: space-between;
+    gap: var(--space-2); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); border: 1px solid var(--field-edge); border-radius: var(--radius-m);
+    background: var(--sheet); box-shadow: 0 4px 18px var(--schatten);
+  }
+  .ausnahmen-leiste > p { margin: 0; }
+  .persoenlicher-zugang .ausnahmen-seite { padding-bottom: calc(var(--touch) + 3 * var(--space-3)); }
+  .persoenlicher-zugang .ausnahmen-seite :is(button, a) { scroll-margin-bottom: calc(var(--handy-nav-hoehe) + var(--touch) + 4 * var(--space-3)); }
 }
 /* Folge-Aktionen nach dem Speichern oder Löschen einer Ausnahme (nur Vorschläge) */
 .ausnahme-folgen { margin: var(--space-3) 0 0; padding: var(--space-3); border: 1px solid var(--edge); border-radius: var(--radius-s); background: var(--lilac); }
 .ausnahme-folgen h3 { margin: 0 0 var(--space-1); }
 .ausnahme-folgen .actions { flex-wrap: wrap; margin-top: var(--space-2); }
-.ausnahmen-filter > .problem { grid-column: 1 / -1; margin: 0; color: var(--berry); font-weight: 600; }
-.ausnahmen-filter > .problem:empty { display: none; }
 .warnung-frist { display: block; }

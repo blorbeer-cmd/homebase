@@ -22,7 +22,7 @@ from unittest.mock import patch
 from homebase import abruf, server
 
 from . import test_api
-from .hilfen import ansicht_oeffnen, ausnahme_kinder_waehlen, ausnahme_tage_waehlen, HANDY_TIPP
+from .hilfen import ansicht_oeffnen, ausnahme_formular, ausnahme_kinder_waehlen, ausnahme_loeschen, ausnahme_tage_waehlen, HANDY_TIPP
 from .test_bestellkern_server import UNGELESEN, KernServer
 from .test_buchen import DIENSTAG, FREITAG, HANDY, MONTAG, PC, PFLICHT, browser_starten, sync_playwright
 from .test_quellen import MO
@@ -682,10 +682,11 @@ class OberflaecheEssenNeu(EssenNeu):
         self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
         seite = self.seite(HANDY)
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        ausnahme_formular(seite)
         seite.locator("#a-art").select_option("krank")
         ausnahme_kinder_waehlen(seite, "anna")
         ausnahme_tage_waehlen(seite, MONTAG.isoformat(), DIENSTAG.isoformat())
-        seite.get_by_role("button", name="Vorschau anzeigen").click()
+        seite.get_by_role("button", name="Weiter zur Vorschau").click()
         seite.get_by_role("button", name="Speichern", exact=True).click()
         seite.get_by_role("button", name="Abbestellung prüfen: Anna").click()
         seite.locator("#essen-neu-hinweis").get_by_text("2 Tage sind zum Abbestellen angehakt", exact=False).wait_for()
@@ -699,8 +700,7 @@ class OberflaecheEssenNeu(EssenNeu):
         self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
         seite = self.seite(HANDY)
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
-        seite.once("dialog", lambda d: d.accept())
-        seite.locator("ul.ausnahmen > li", has_text="Krank").get_by_role("button", name="Löschen", exact=False).first.click()
+        ausnahme_loeschen(seite, seite.locator("ul.ausnahmen > li", has_text="Krank").first)
         seite.get_by_role("button", name="Essen wieder bestellen: Anna").click()
         self.zelle(seite, "anna", MONTAG).wait_for()
         seite.locator("#essen-neu-hinweis").wait_for()
@@ -1437,7 +1437,7 @@ class OberflaecheEssenNeu(EssenNeu):
             with self.subTest(bereich=bereich):
                 if bereich == "Ausnahmen":
                     seite.locator(".unter-reiter").get_by_text(bereich).click()
-                    seite.locator("#a-art").wait_for()
+                    seite.locator("#ausnahme-neu").wait_for()
                     seite.locator(".unter-reiter").get_by_text("Essen").click()
                 else:
                     seite.locator(bereich).first.click()

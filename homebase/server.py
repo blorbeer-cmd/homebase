@@ -1314,6 +1314,7 @@ def planung_als_json(z: "Zustand", person: str | None, rolle: str = ELTERN) -> d
         "heute": heute,
         "kinder": [{"id": k["id"], "name": k["name"], "essen_aktiv": k.get("essen", True)} for k in roh["kinder"]],
         "personen": [{"id": p["id"], "name": p["name"], "art": p["art"]} for p in roh["personen"]],
+        "zeichen": z.kinderzeichen(),  # Farbe und Foto je Kind, wie in der Essen-Ansicht
         "rhythmus": bearbeiten,
         "rhythmen": versionen,  # alle Versionen: Vorlage passend zum gewählten Gültigkeitsdatum
         "rhythmus_stand": speicher_modul.rhythmus_stand(roh["wochenrhythmus"]),

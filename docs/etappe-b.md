@@ -39,7 +39,7 @@ Datenbank `homebase.sqlite3`. Danach ist die Datenbank maßgeblich.
   lässt sich nicht abbrechen.
 
 - **Ausnahme eintragen:** Art, wer betroffen ist (ein oder mehrere Kinder ankreuzen), Datum oder Zeitraum und die passenden Uhrzeiten
-  wählen. „Vorschau anzeigen“ listet je Tag die Änderungen: Kita, Bringen, Abholen, Essen, neu zu
+  wählen. „Weiter zur Vorschau“ listet je Tag die Änderungen: Kita, Bringen, Abholen, Essen, neu zu
   klärende und erledigte Punkte sowie Bring- oder Abholdienste während der eigenen Arbeitszeit.
   Würde ein Kind an einem Tag erst nach dem Abholen gebracht (auch aus zwei Ausnahmen zusammen),
   lehnt homebase die Ausnahme mit einer Meldung ab. Das gilt auch für das Löschen einer Ausnahme und für einen neuen
