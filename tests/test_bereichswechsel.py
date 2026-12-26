@@ -279,6 +279,27 @@ class Bereichswechsel(test_essen_neu.EssenNeu):
                 seite.get_by_text("noch nicht bestätigt").wait_for(state="detached", timeout=3000)
                 self.assertEqual(seite.locator("#inhalt").get_by_text("wird geklärt").count(), 0)
 
+    def test_bestellknoepfe_folgen_dem_schalter_fuer_das_buchen(self):
+        # Review PR #97, Runde 6: homebase wird mit geändertem HOMEBASE_BUCHEN neu gestartet, während die Seite in Ausnahmen steht.
+        for groesse in (HANDY, PC):
+            for buchen in (True, False):
+                with self.subTest(groesse=groesse, buchen=buchen):
+                    self.anbieter.bestellt = set()
+                    self.stand_lesen(self.zustand.jetzt())
+                    self.zustand.buchen = not buchen
+                    seite = self.seite(groesse)
+                    ansicht_oeffnen(seite, f"#/tag/{FREITAG}")
+                    knopf = seite.get_by_role("button", name="Für beide bestellen am Freitag, 4. Dezember")
+                    knopf.wait_for(state="detached" if buchen else "visible")
+                    self.wechseln(seite, AUSNAHMEN)
+                    self.zustand.buchen = buchen
+                    pfad = f"/api/tag?datum={FREITAG}"
+                    seite.evaluate("async () => { vorratLeeren(); await vorratLaden(); }")
+                    self.assertTrue(seite.evaluate("(p) => vorrat.has(p)", pfad))
+                    with seite.expect_response(re.compile("/api/tag")):
+                        seite.evaluate("(ziel) => { location.hash = ziel; }", f"#/tag/{FREITAG}")
+                    knopf.wait_for(state="visible" if buchen else "detached", timeout=3000)
+
     def test_abmelden_leert_den_vorrat(self):
         seite = self.seite(HANDY)
         self.vorgeladen(seite)

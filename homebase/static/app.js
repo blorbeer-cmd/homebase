@@ -945,7 +945,8 @@ function ausVorratZeichnen(r) {
   zeichnen(r, da.daten);
   if (oben) window.scrollTo(0, 0);
   ruecksprungZeigen(location.hash);
-  return { ...da, auftragOffen: Boolean(zustand.offeneAuftraege.size) };  // solche Tage stehen im Bild als „Stand unbekannt“ (mitOffenenAuftraegen)
+  // Womit das Bild gezeichnet ist: offene Aufträge (stehen als „Stand unbekannt“ da, mitOffenenAuftraegen) und ob homebase bucht (Bestellknöpfe).
+  return { ...da, auftragOffen: Boolean(zustand.offeneAuftraege.size), lesebetrieb: zustand.lesebetrieb, buchen: zustand.buchen };
 }
 
 async function routeZeichnen({ hintergrund = false } = {}) {
@@ -1014,7 +1015,7 @@ async function routeZeichnen({ hintergrund = false } = {}) {
     const neuerTag = !hintergrund && beginntOben(r, zustand.letzteDaten?.route);
     // Unverändert seit dem Vorrat: nicht noch einmal zeichnen, sonst ginge ein Tipp in diesem Moment ins Leere.
     const steht = vorab && zustand.letzteDaten?.daten === vorab.daten && !zustand.offlineAnzeige && !vorab.auftragOffen && !zustand.offeneAuftraege.size
-      && daten.lesebetrieb === vorab.daten.lesebetrieb && gleicheAntwort(vorab, pfad);
+      && zustand.lesebetrieb === vorab.lesebetrieb && zustand.buchen === vorab.buchen && gleicheAntwort(vorab, pfad);
     zustand.letzteDaten = { route: r, daten };
     zustand.letzterAbruf = new Date();
     standSpeichern(r, daten);
