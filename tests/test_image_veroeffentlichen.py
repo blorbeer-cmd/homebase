@@ -23,7 +23,8 @@ FAKE_DOCKER = textwrap.dedent(
     ziel="${@: -1}"
     case "$ziel" in *:main) zustand="$FAKE_MAIN" ;; *) zustand="$FAKE_VERSION" ;; esac
     case "$1" in
-      login|logout|push|tag) exit 0 ;;
+      login) cat >/dev/null; exit 0 ;;  # liest das Token wie die echte CLI; sonst bricht printf davor zufällig mit SIGPIPE (141) ab
+      logout|push|tag) exit 0 ;;
       manifest)
         # Löst wie die echte CLI auch verlinkte Manifeste auf (TEILMANIFEST: eines fehlt).
         case "$zustand" in

@@ -1,4 +1,5 @@
 """Die Aufteilung der Tests auf parallele CI-Läufe (tests/teilen.py) lässt keinen Test aus und doppelt keinen."""
+import collections
 import contextlib
 import io
 import subprocess
@@ -80,6 +81,11 @@ class Aufteilung(unittest.TestCase):
             ausgabe.flush()
         self.assertEqual(ausgabe.buffer.getvalue().decode().split("\n")[:3], ["Ausgabe 1", "Ausgabe 2", "Ausgabe 3"])
         self.assertTrue(all(prozess.poll() is not None for prozess in gestartet))
+
+    def test_kein_test_wird_zweimal_gefunden(self):
+        """Eine Testklasse, die ein anderes Testmodul mit ``from … import`` holt, findet unittest dort noch einmal."""
+        namen = [test.id() for test in teilen.einzeltests(unittest.defaultTestLoader.discover("tests", top_level_dir="."))]
+        self.assertEqual(sorted(name for name, anzahl in collections.Counter(namen).items() if anzahl > 1), [])
 
     def test_mit_modul_zaehlen_nur_dessen_tests(self):
         ausgabe = io.StringIO()
