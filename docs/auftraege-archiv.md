@@ -2,6 +2,12 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Schnellere CI, erledigt (PR #98)
+
+**26.12.2026** · Frage des Nutzers, ob Tests und CI schneller gehen, und sein „Ja“ zum Vorschlag: Die Browsertests laufen auf vier Rechnern mit je drei Prozessen, und 78
+Browsertests zum Bestellen, die inhaltlich gleich im gemeinsamen Kern stehen (`tests/kern/`), laufen nur noch einmal. App und Bestellkern bleiben
+unverändert. LunchLoop folgt demselben Weg (LunchLoop PR #68). Kein Merge durch Claude.
+
 ## Flüssiger Wechsel zwischen den Bereichen, erledigt (PR #97)
 
 **26.12.2026** · Rückmeldung des Nutzers: Der Wechsel von einem Bereich zum anderen dauert zu lange und lädt jedes Mal kurz. Übersicht, Essen und Ausnahmen stehen

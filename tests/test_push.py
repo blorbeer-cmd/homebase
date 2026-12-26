@@ -22,10 +22,10 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from homebase import einrichten, push, server, zugang
 from homebase.bestellkern import ablauf, automatik, mensamax
 
-from . import test_api, test_bestellkern_server
+from . import test_api, test_bestellkern_server, test_buchen
 from .hilfen import ansicht_oeffnen
 from .test_automatik import AutomatikBasis
-from .test_buchen import DIENSTAG, FREITAG, HANDY, MONTAG, PC, PFLICHT, BuchenBasis, OberflaecheBuchen, sync_playwright
+from .test_buchen import DIENSTAG, FREITAG, HANDY, MONTAG, PC, PFLICHT, BuchenBasis, sync_playwright
 
 DIENST = "https://fcm.googleapis.com/fcm/send/"
 
@@ -501,9 +501,9 @@ PUSH_ERSATZ = """(erlaubnis) => {
 
 @unittest.skipIf(sync_playwright is None and not PFLICHT, "Playwright nicht installiert")
 class PushOberflaeche(PushBasis):
-    setUpClass = classmethod(OberflaecheBuchen.setUpClass.__func__)
-    tearDownClass = classmethod(OberflaecheBuchen.tearDownClass.__func__)
-    ohne_ueberlauf = OberflaecheBuchen.ohne_ueberlauf
+    setUpClass = classmethod(test_buchen.OberflaecheBuchen.setUpClass.__func__)
+    tearDownClass = classmethod(test_buchen.OberflaecheBuchen.tearDownClass.__func__)
+    ohne_ueberlauf = test_buchen.OberflaecheBuchen.ohne_ueberlauf
 
     def seite(self, groesse, erlaubnis="default"):
         original = self.browser.new_context
@@ -513,7 +513,7 @@ class PushOberflaeche(PushBasis):
             kontext.add_init_script(f"({PUSH_ERSATZ})({json.dumps(erlaubnis)})")
             return kontext
         with patch.object(self.browser, "new_context", mit_ersatz):
-            seite = OberflaecheBuchen.seite(self, groesse)
+            seite = test_buchen.OberflaecheBuchen.seite(self, groesse)
         ansicht_oeffnen(seite, "#/profil")
         return seite, seite.locator("#push-karte")
 

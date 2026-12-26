@@ -1,8 +1,8 @@
-# Aktueller Auftrag: Schnellere CI
+# Aktueller Auftrag: Doppelt laufende Browsertests entfernen
 
-**26.12.2026** · Frage des Nutzers, ob Tests und CI schneller gehen, und sein „Ja“ zum Vorschlag: Die Browsertests laufen auf vier Rechnern mit je drei Prozessen, und 78
-Browsertests zum Bestellen, die inhaltlich gleich im gemeinsamen Kern stehen (`tests/kern/`), laufen nur noch einmal. App und Bestellkern bleiben
-unverändert. LunchLoop folgt demselben Weg (LunchLoop PR #68). Kein Merge durch Claude.
+**26.12.2026** · Auftrag des Nutzers („Entferne sie“) nach einem Hinweis aus dem Review von PR #98: 31 Browsertests liefen je Durchgang zweimal, weil `tests/test_push.py` und
+`tests/test_entfaellt.py` ganze Testklassen aus anderen Testmodulen importierten. Jeder Test läuft jetzt einmal, ein neuer Test verhindert die Wiederholung. App und Bestellkern
+bleiben unverändert. Kein Merge durch Claude.
 
 ## Frühere Aufträge
 

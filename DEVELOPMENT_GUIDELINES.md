@@ -96,6 +96,8 @@ Zustimmung des Nutzers.
   Merge-Voraussetzung. Ein roter nächtlicher Windows-Lauf wird wie ein Fehler auf `main`
   behandelt und vor weiterer Arbeit behoben.
 - Was der gemeinsame Kern schon prüft (`tests/kern/`: Klickablauf und Testportal), wird in `tests/` nicht noch einmal geprüft.
+- Braucht ein Testmodul etwas aus einer Testklasse eines anderen Moduls, importiert es das Modul (`from . import test_buchen`), nicht die Klasse;
+  sonst laufen deren Tests doppelt (`tests/test_teilen.py` prüft das).
 - Test-Server beenden sich in den Tests sofort (`tests/__init__.py`); neue Tests mit eigenem Server
   brauchen dafür nichts Zusätzliches. Feste Wartezeiten (`wait_for_timeout`, `sleep`) nur, wenn es
   kein Ereignis gibt, auf das gewartet werden kann.
