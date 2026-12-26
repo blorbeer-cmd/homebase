@@ -20,6 +20,7 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+import http.client
 import json
 import re
 import sys
@@ -228,7 +229,7 @@ class Push:
                 "Authorization": f"vapid t={self._ausweis(privat, oeffentlich, f'https://{teile.netloc}')}, k={oeffentlich}"}
         try:
             status = self.post_fn(geraet["endpunkt"], koerper, kopf)
-        except OSError as fehler:  # Netz, TLS, Zeitüberschreitung
+        except (OSError, http.client.HTTPException) as fehler:  # Netz, TLS, Zeitüberschreitung, unlesbare Antwort
             raise Stoerung(f"Push-Dienst nicht erreichbar ({type(fehler).__name__}).") from None
         if status in (404, 410):
             raise GeraetWeg
@@ -385,10 +386,24 @@ def bestell_nachricht(eingabe, status: int, daten, dauer: float) -> dict | None:
 
 
 def automatik_nachricht(ergebnis: dict | None, ziel: date) -> dict | None:
-    """Meldung zu einem abgeschlossenen Lauf der automatischen Wochenbestellung. Einzelheiten stehen unter Profil → Einstellungen."""
+    """Meldung zu einem abgeschlossenen Lauf der automatischen Wochenbestellung, eingeordnet wie im Profil. Einzelheiten stehen unter Profil → Einstellungen."""
     if not ergebnis:
         return None
     if ergebnis.get("fehler"):
         return {"problem": True, "titel": "Automatische Bestellung hat nicht geklappt", "ziel": "#/profil/einstellungen",
                 "text": f"Für die Woche ab {ziel:%d.%m.} wurde nichts bestellt. Den Grund zeigt homebase unter Profil → Einstellungen."}
     return ergebnis_nachricht([("bestellen", ergebnis, None)], "#/profil/einstellungen", automatisch=True)
+
+
+def reihe_angehalten(meldung: dict | None) -> dict | None:
+    """Ergänzt eine Störung: Weitere Bestellungen starten erst, wenn jemand die Reihe fortsetzt (Kern 1.16.0)."""
+    if meldung is None or not meldung["problem"]:
+        return meldung
+    return {**meldung, "text": f"{meldung['text']} Weitere Bestellungen warten, bis du sie dort fortsetzt."}
+
+
+def neustart_nachricht(anzahl: int) -> dict:
+    """Bestellungen, die beim Ende von homebase noch warteten. Sie werden nie nachgeholt."""
+    wer = "eine wartende Bestellung an der Reihe war" if anzahl == 1 else f"{anzahl} wartende Bestellungen an der Reihe waren"
+    return {"problem": True, "titel": "Bestellung nicht gesendet", "ziel": "#/organisieren/essen",
+            "text": f"homebase wurde neu gestartet, bevor {wer}. Dafür wurde nichts gesendet. Bitte bei Bedarf neu bestellen."}

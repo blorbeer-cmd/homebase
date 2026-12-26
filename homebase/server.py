@@ -380,10 +380,20 @@ class Zustand(steuerung.Bestellsteuerung):
             return konto == ELTERN and ELTERN in self.pruefer
         return (self.daten["personen"].get(person) or {}).get("art") == "elternteil"
 
+    def _push_stoerung(self, meldung: dict | None, kennung: str) -> None:
+        """Steht wegen dieses Auftrags die Reihe, sagt die Nachricht das mit: Die übrigen Bestellungen starten nicht von selbst."""
+        self.push.senden(push_modul.reihe_angehalten(meldung) if self.reihe_steht() else meldung, kennung)
+
+    def push_neustart(self) -> None:
+        """Nach dem Start: wartende Bestellungen, die nicht gesendet wurden und die noch niemand in homebase gesehen hat."""
+        if offen := self._reihe.nachzumelden:
+            self.push.senden(push_modul.neustart_nachricht(len(offen)), offen[0][0])
+
     def push_automatik(self, kennung: str, ziel: date) -> None:
         """Nach einem abgeschlossenen Lauf der Automatik. Scheitert die Nachricht, bleibt der Lauf trotzdem abgeschlossen."""
         try:
-            self.push.senden(push_modul.automatik_nachricht(self.speicher.bestellanfrage_laden(kennung), ziel), kennung)
+            ergebnis = self._automatik_einordnen(kennung, self.speicher.bestellanfrage_laden(kennung) or {})
+            self._push_stoerung(push_modul.automatik_nachricht(ergebnis, ziel), kennung)
         except Exception as fehler:  # noqa: BLE001
             print(f"Pushnachricht nicht verschickt: {type(fehler).__name__}", file=sys.stderr, flush=True)
 
@@ -392,7 +402,7 @@ class Zustand(steuerung.Bestellsteuerung):
         if not isinstance(eingabe, dict):
             return
         try:
-            self.push.senden(push_modul.bestell_nachricht(eingabe, status, ergebnis, dauer), str(eingabe.get("anfrage_id")))
+            self._push_stoerung(push_modul.bestell_nachricht(eingabe, status, ergebnis, dauer), str(eingabe.get("anfrage_id")))
         except Exception as fehler:  # noqa: BLE001
             print(f"Pushnachricht nicht verschickt: {type(fehler).__name__}", file=sys.stderr, flush=True)
 
@@ -434,6 +444,7 @@ class Zustand(steuerung.Bestellsteuerung):
         if not self.echt or self.speicher is None or self._hintergrund is not None:
             return
         self.wartende_abschliessen()  # vor der ersten Anfrage: nie nachholen, was beim Ende noch in der Reihe wartete
+        self.push_neustart()
         self._ende = threading.Event()
 
         def lauf() -> None:
@@ -823,45 +834,50 @@ class Zustand(steuerung.Bestellsteuerung):
             if ergebnis.get("wiederholen") or woche in gesehen or len(gesehen) == 4:
                 continue
             gesehen.add(woche)
-            unbekannt = ergebnis.get("unklar", []) + ergebnis.get("stand_unbekannt", [])
-            ueber = ergebnis.get("uebersprungen", [])
-            # Gesendet und als nicht bestellt geschlossen, ohne dass MensaMax das Ergebnis dieser Bestellung belegt: nie als „nicht
-            # bestellt“ anzeigen, sondern als Stand unbekannt mit Grund. Das gilt, wenn der Ausgang nur in MensaMax zu klären ist
-            # (weitere Tage geändert, MensaMax-Konto nach dem Senden gewechselt – der Stand des neuen Kontos sagt nichts darüber)
-            # oder MensaMax das Essen inzwischen als bestellt zeigt.
-            zeilen = self.speicher.buchungen(kennung)
-            gesendet = {(b["kind"], b["datum"]): b for b in zeilen if b["gesendet"]}
-            # Läuft der Versuch noch (oder brach er ab und ist noch nicht geklärt), steht die gespeicherte Grundlage schon da; offene
-            # Aufträge, die sie noch nicht nennt, erscheinen als „Stand unbekannt“, nie als fehlend oder „nicht bestellt“.
-            genannt = {(z["kind"], z["datum"]) for liste in ("gebucht", "nicht_gebucht", "unklar", "stand_unbekannt", "uebersprungen")
-                       for z in ergebnis.get(liste, [])}
-            unbekannt = unbekannt + [{**buchen_modul._zeile(self.daten, b), "grund": "Bestellung läuft oder ist noch nicht von "
-                                      "MensaMax bestätigt – homebase liest nach."}
-                                     for b in zeilen if b["zustand"] in speicher_modul.BUCHUNG_OFFEN
-                                     and (b["kind"], b["datum"]) not in genannt]
-            for z in ergebnis.get("nicht_gebucht", []):
-                zeile = gesendet.get((z["kind"], z["datum"]))
-                if zeile is None:  # nie gesendet: sicher nicht von der Automatik bestellt
-                    # Versuch nie zu Ende gelaufen (Abbruch vor der Nachbereitung): Ohne lesbaren Stand heißt der Tag „Stand
-                    # unbekannt“, wie es die Nachbereitung eingeordnet hätte. Nur in der Anzeige: Der Versuch bleibt wiederholbar.
-                    if not ergebnis.get("lauf_fertig"):
-                        eintrag = regeln.essen_eintrag(self.daten, z["kind"], date.fromisoformat(z["datum"]))
-                        if eintrag is None or eintrag.get("abruf_fehler") or "status" not in eintrag:
-                            unbekannt = unbekannt + [{**z, "grund": f"{automatik_modul.UNLESBAR} – {z['grund']}"}]
-                    continue
-                if zeile["manuell"]:
-                    unbekannt = unbekannt + [{**z, "grund": f"{automatik_modul.UNLESBAR} – {z['grund']}"}]
-                    continue
-                eintrag = regeln.essen_eintrag(self.daten, z["kind"], date.fromisoformat(z["datum"]))
-                if eintrag is not None and not eintrag.get("abruf_fehler") and eintrag.get("status") == regeln.BESTELLT:
-                    unbekannt = unbekannt + [{**z, "grund": "MensaMax zeigt das Essen als bestellt; ob die Automatik es bestellt hat, ist "
-                                                            f"unklar ({z['grund']}) – bitte in MensaMax prüfen."}]
-            anders = {(z["kind"], z["datum"]) for z in unbekannt + ueber}
-            antwort["ergebnisse"].append({
-                "woche": woche, "stand": erstellt, "fehler": ergebnis.get("fehler"), "gebucht": ergebnis.get("gebucht", []),
-                "nicht_gebucht": [z for z in ergebnis.get("nicht_gebucht", []) if (z["kind"], z["datum"]) not in anders],
-                "unklar": unbekannt, "summe_cent": ergebnis.get("summe_cent", 0), "uebersprungen": ueber})
+            antwort["ergebnisse"].append({"woche": woche, "stand": erstellt, **self._automatik_einordnen(kennung, ergebnis)})
         return antwort
+
+    def _automatik_einordnen(self, kennung: str, ergebnis: dict) -> dict:
+        """Ergebnis eines Laufs, wie Profil und Pushnachricht es zeigen: Jeder Tag steht in genau einer Liste, und ein nicht belegter Stand
+        heißt nie „nicht bestellt“. Im gespeicherten Ergebnis stehen solche Tage zusätzlich unter „nicht_gebucht“."""
+        unbekannt = ergebnis.get("unklar", []) + ergebnis.get("stand_unbekannt", [])
+        ueber = ergebnis.get("uebersprungen", [])
+        # Gesendet und als nicht bestellt geschlossen, ohne dass MensaMax das Ergebnis dieser Bestellung belegt: nie als „nicht
+        # bestellt“ anzeigen, sondern als Stand unbekannt mit Grund. Das gilt, wenn der Ausgang nur in MensaMax zu klären ist
+        # (weitere Tage geändert, MensaMax-Konto nach dem Senden gewechselt – der Stand des neuen Kontos sagt nichts darüber)
+        # oder MensaMax das Essen inzwischen als bestellt zeigt.
+        zeilen = self.speicher.buchungen(kennung)
+        gesendet = {(b["kind"], b["datum"]): b for b in zeilen if b["gesendet"]}
+        # Läuft der Versuch noch (oder brach er ab und ist noch nicht geklärt), steht die gespeicherte Grundlage schon da; offene
+        # Aufträge, die sie noch nicht nennt, erscheinen als „Stand unbekannt“, nie als fehlend oder „nicht bestellt“.
+        genannt = {(z["kind"], z["datum"]) for liste in ("gebucht", "nicht_gebucht", "unklar", "stand_unbekannt", "uebersprungen")
+                   for z in ergebnis.get(liste, [])}
+        unbekannt = unbekannt + [{**buchen_modul._zeile(self.daten, b), "grund": "Bestellung läuft oder ist noch nicht von "
+                                  "MensaMax bestätigt – homebase liest nach."}
+                                 for b in zeilen if b["zustand"] in speicher_modul.BUCHUNG_OFFEN
+                                 and (b["kind"], b["datum"]) not in genannt]
+        for z in ergebnis.get("nicht_gebucht", []):
+            zeile = gesendet.get((z["kind"], z["datum"]))
+            if zeile is None:  # nie gesendet: sicher nicht von der Automatik bestellt
+                # Versuch nie zu Ende gelaufen (Abbruch vor der Nachbereitung): Ohne lesbaren Stand heißt der Tag „Stand
+                # unbekannt“, wie es die Nachbereitung eingeordnet hätte. Nur in der Anzeige: Der Versuch bleibt wiederholbar.
+                if not ergebnis.get("lauf_fertig"):
+                    eintrag = regeln.essen_eintrag(self.daten, z["kind"], date.fromisoformat(z["datum"]))
+                    if eintrag is None or eintrag.get("abruf_fehler") or "status" not in eintrag:
+                        unbekannt = unbekannt + [{**z, "grund": f"{automatik_modul.UNLESBAR} – {z['grund']}"}]
+                continue
+            if zeile["manuell"]:
+                unbekannt = unbekannt + [{**z, "grund": f"{automatik_modul.UNLESBAR} – {z['grund']}"}]
+                continue
+            eintrag = regeln.essen_eintrag(self.daten, z["kind"], date.fromisoformat(z["datum"]))
+            if eintrag is not None and not eintrag.get("abruf_fehler") and eintrag.get("status") == regeln.BESTELLT:
+                unbekannt = unbekannt + [{**z, "grund": "MensaMax zeigt das Essen als bestellt; ob die Automatik es bestellt hat, ist "
+                                                        f"unklar ({z['grund']}) – bitte in MensaMax prüfen."}]
+        anders = {(z["kind"], z["datum"]) for z in unbekannt + ueber}
+        return {
+            "fehler": ergebnis.get("fehler"), "gebucht": ergebnis.get("gebucht", []),
+            "nicht_gebucht": [z for z in ergebnis.get("nicht_gebucht", []) if (z["kind"], z["datum"]) not in anders],
+            "unklar": unbekannt, "summe_cent": ergebnis.get("summe_cent", 0), "uebersprungen": ueber}
 
     def frist_gemeldet(self) -> frozenset[tuple[str, str]]:
         """(Kind, ISO-Datum), für die MensaMax beim Abbestellen nach der abgelaufenen Bestellfrist gefragt hat: Die Vorschau warnt

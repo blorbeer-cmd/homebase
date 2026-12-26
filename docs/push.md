@@ -23,13 +23,19 @@ nichts und spricht keinen Push-Dienst an. Im Beispielbetrieb und am Küchentable
 | MensaMax hat Tage nicht bestätigt | „Stand unbekannt“ mit den Tagen, nie „nicht bestellt“ |
 | Bestellung nach mehr als 20 Sekunden abgelehnt (z. B. Stand geändert) | „Bestellung nicht gesendet“ |
 | Automatische Wochenbestellung mit fehlenden Tagen oder nach dem letzten vergeblichen Versuch | „Automatische Bestellung …“ |
+| Neustart von homebase, während Bestellungen warteten | „Bestellung nicht gesendet“ mit der Anzahl; bei jedem weiteren Neustart erneut, bis jemand die Meldung in homebase gesehen hat |
 | Alles geklappt | nur mit „Auch melden, wenn alles geklappt hat“ |
 
+Die Automatik ordnet die Tage dabei genauso ein wie unter Profil → Einstellungen. Tage, die sie absichtlich auslässt (z. B. krank, schon bestellt oder über der
+Preisgrenze), stehen nur dort.
+
 Keine Nachricht kommt zu selbst abgebrochenen Tagen, zu Tagen, die schon die Vorschau ausgeschlossen hat, und zu einer wiederholten Anfrage desselben Auftrags.
+Hält wegen einer Störung die Reihe wartender Bestellungen an, steht das mit in der Nachricht: Sie starten erst nach „Fortsetzen“ in Essen.
+
 Alle Geräte der Eltern bekommen dieselbe Nachricht, egal wer bestellt hat. Antippen öffnet die Woche in Essen, bei der Automatik Profil → Einstellungen. Ein offenes
 Fenster in homebase (z. B. eine Bestellvorschau) bleibt dabei stehen.
 
-Endet homebase mitten in einer Bestellung (z. B. durch ein Update), kommt dazu keine Nachricht. Der Stand steht wie bisher in Essen.
+Endet homebase, während eine Bestellung schon gesendet wird (z. B. durch ein Update), kommt zu dieser keine Nachricht. Der Stand steht wie bisher in Essen.
 
 Tage mit „Stand unbekannt“ liest homebase danach wie bisher selbst nach. Bestätigt MensaMax sie dabei, kommt keine zweite Nachricht; Essen zeigt den neuesten Stand.
 

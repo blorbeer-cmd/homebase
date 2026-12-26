@@ -4,8 +4,11 @@ Kein Test spricht einen Push-Dienst an: Der Versand (`post_fn`) ist ersetzt, im 
 """
 
 import base64
+import http.client
 import json
 import struct
+import threading
+import time
 import unittest
 from datetime import date, timedelta
 from unittest.mock import patch
@@ -17,7 +20,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from homebase import einrichten, push, server, zugang
-from homebase.bestellkern import ablauf, automatik
+from homebase.bestellkern import ablauf, automatik, mensamax
 
 from . import test_api
 from .hilfen import ansicht_oeffnen
@@ -233,6 +236,7 @@ class Bestellungen(PushBasis):
         self.assertIn("Nicht bestellt: Mo 07.12. (2 Kinder).", n["text"])
         self.assertIn("Stand unbekannt (Bestellung): Fr 04.12.", n["text"])
         self.assertEqual(n["ziel"], "#/organisieren/essen/2026-12-04")
+        self.assertNotIn("Weitere Bestellungen", n["text"])  # es wartet keine
         for geheim in ("Anna", "Ben", "€", "3,80", "MensaMax zeigt"):
             self.assertNotIn(geheim, json.dumps(n, ensure_ascii=False))
 
@@ -255,7 +259,7 @@ class Bestellungen(PushBasis):
     def test_stoerung_beim_push_dienst_aendert_das_ergebnis_nicht_und_wird_wiederholt(self):
         self.einschalten_push(self.mama, auch_fertig=True)
         self.einschalten_push(self.papa, auch_fertig=True)
-        self.antworten = {self.mama.endpunkt: [503, OSError("weg"), 201], self.papa.endpunkt: OSError("weg")}
+        self.antworten = {self.mama.endpunkt: [503, http.client.BadStatusLine("kaputt"), 201], self.papa.endpunkt: OSError("weg")}
         status, e = self.senden(("anna", FREITAG))
         self.assertEqual((status, len(e["gebucht"])), (201, 1))
         self.assertEqual((len(self.nachrichten(self.mama)), len(self.nachrichten(self.papa))), (3, 3))
@@ -288,6 +292,65 @@ class Bestellungen(PushBasis):
         n, = self.nachrichten(self.mama)
         self.assertEqual(n["titel"], "Abbestellung: nicht alles hat geklappt")
         self.assertIn("Nicht abbestellt: Di 08.12.", n["text"])
+
+
+class Reihe(PushBasis):
+    """Eingereihte Bestellungen (Kern 1.16.0): Steht die Reihe, sagt die Nachricht das dazu."""
+
+    def setUp(self):
+        super().setUp()
+        self.begonnen, self.weiter, self.antwort, self.faeden_auftrag = threading.Event(), threading.Event(), {}, []
+        self.addCleanup(self.fertig)
+
+        def buchen(*angaben, **weitere):  # der erste Browserlauf hängt, bis die zweite Bestellung wartet
+            if not self.begonnen.is_set():
+                self.begonnen.set()
+                self.weiter.wait(20)
+            return self.anbieter(*angaben, **weitere)
+        self.zustand.buchen_fn = buchen
+        self.einschalten_push(self.mama)
+
+    def fertig(self):
+        self.weiter.set()
+        for faden in self.faeden_auftrag:
+            faden.join(20)
+            self.assertFalse(faden.is_alive())
+
+    def bis(self, bedingung):
+        ende = time.monotonic() + 15
+        while not bedingung():
+            self.assertLess(time.monotonic(), ende)
+            time.sleep(0.01)
+
+    def eins_und_zwei(self):
+        for kennung, paar in (("reihe-0001", ("anna", FREITAG)), ("reihe-0002", ("ben", MONTAG))):
+            faden = threading.Thread(target=lambda k=kennung, p=paar: self.antwort.update({k: self.senden(p, anfrage_id=k)}), daemon=True)
+            self.faeden_auftrag.append(faden)
+            faden.start()
+            self.assertTrue(self.begonnen.wait(15))
+        self.bis(lambda: any(e.wartet for e in self.zustand.eingereihte()))
+        self.weiter.set()
+        self.bis(lambda: "reihe-0001" in self.antwort)
+
+    def test_stoerung_nennt_die_angehaltene_reihe_und_selbst_abgebrochene_melden_nichts(self):
+        self.anbieter.nach_senden_defekt = {("anna", FREITAG)}
+        with patch.object(push, "ABLEHNUNG_AB", 0):
+            self.eins_und_zwei()
+            self.assertEqual(self.api("POST", "/api/essen/abbrechen", {"anfrage_id": "reihe-0002"})[0], 200)
+            self.fertig()
+        self.assertEqual(self.antwort["reihe-0002"][0], 409)
+        n, = self.nachrichten(self.mama)
+        self.assertIn("Stand unbekannt", n["text"])
+        self.assertTrue(n["text"].endswith("Weitere Bestellungen warten, bis du sie dort fortsetzt."), n["text"])
+
+    def test_neustart_meldet_wartende_bestellungen(self):
+        self.zustand.speicher.warteschlange_setzen([["reihe-0001"], ["reihe-0002"]])  # so endete der Prozess
+        self.zustand.hintergrund_starten()
+        self.addCleanup(self.zustand.hintergrund_beenden)
+        n, = self.nachrichten(self.mama)
+        self.assertEqual(n["titel"], "Bestellung nicht gesendet")
+        self.assertIn("bevor 2 wartende Bestellungen an der Reihe waren", n["text"])
+        self.assertEqual(self.anbieter.gesendet, [])
 
 
 class Inhalte(unittest.TestCase):
@@ -338,6 +401,35 @@ class Automatik(PushBasis, AutomatikBasis):
         n, = self.nachrichten(self.mama)
         self.assertEqual((n["titel"], n["ziel"]), ("Automatische Bestellung: nicht alles hat geklappt", "#/profil/einstellungen"))
         self.assertIn("Nicht bestellt: Di 29.12.", n["text"])
+
+    # Review PR #91, Runde 1: Die Nachricht nannte diese Tage „Nicht bestellt“, das Profil dagegen richtig.
+    def test_nicht_lesbarer_stand_heisst_nie_nicht_bestellt(self):
+        self.einschalten_push(self.mama)
+        self.einschalten()
+        self.anbieter.seitenfehler = "Unbekannter Seitenaufbau."
+        for _ in range(automatik.VERSUCHE):
+            self.zustand.automatik_pruefen()
+            self.spaeter(31)
+        n, = self.nachrichten(self.mama)
+        self.assertEqual(n["titel"], "Automatische Bestellung nicht bestätigt")
+        self.assertIn("Stand unbekannt (Bestellung): Mo 28.12. (2 Kinder)", n["text"])
+        self.assertNotIn("Nicht bestellt", n["text"])
+
+    def test_zwischen_lesen_und_klick_schon_bestellt_ist_keine_stoerung(self):
+        self.einschalten_push(self.mama)
+        self.einschalten_push(self.papa, auch_fertig=True)
+        self.einschalten()
+        lesen = self.anbieter.lesen
+
+        def danach_anderswo_bestellt(*args, **kwargs):
+            ergebnis = lesen(*args, **kwargs)
+            self.anbieter.bestellt.add(("anna", date(2026, 12, 28)))
+            return ergebnis
+        with patch.object(mensamax, "lesen", danach_anderswo_bestellt):
+            self.zustand.automatik_pruefen()
+        self.assertEqual(self.nachrichten(self.mama), [])
+        n, = self.nachrichten(self.papa)
+        self.assertEqual((n["titel"], n["text"]), ("Automatische Bestellung fertig", "9 Essen bestellt, von MensaMax bestätigt."))
 
     def test_erst_der_letzte_vergebliche_versuch_meldet_sich(self):
         self.einschalten_push(self.mama)
