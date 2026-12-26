@@ -455,8 +455,14 @@ class Speicher:
 
     def kinderzeichen(self) -> dict[str, dict]:
         """Farbe und Foto (data:-Adresse) je Kind, soweit eingestellt (bestellkern.kinderzeichen)."""
-        with self._verbindung() as db:
-            return {kind: {"farbe": farbe, "foto": foto} for kind, farbe, foto in db.execute("SELECT kind, farbe, foto FROM kinderzeichen")}
+        abfrage = "SELECT kind, farbe, foto FROM kinderzeichen"
+        offen = getattr(self._offen, "db", None)
+        if offen is not None:
+            zeilen = offen.execute(abfrage).fetchall()
+        else:  # nur lesen, ohne Schreibsperre: Tag und Woche warten sonst, bis eine laufende Bestellung gespeichert ist
+            with closing(sqlite3.connect(self.pfad, timeout=10, isolation_level=None)) as db:
+                zeilen = db.execute(abfrage).fetchall()
+        return {kind: {"farbe": farbe, "foto": foto} for kind, farbe, foto in zeilen}
 
     def kinderzeichen_setzen(self, kind: str, werte: dict) -> bool:
         """Setzt die genannten Angaben (farbe, foto; schon geprüft), die andere bleibt. False: Das Kind gibt es nicht (mehr)."""

@@ -2337,7 +2337,7 @@ class OberflaecheBuchen(BuchenBasis):
         seite.get_by_role("button", name="Tag bearbeiten").click()
         dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 4. Dezember")
         self.assertNotIn("liest MensaMax nur", dialog.inner_text())
-        zeile = dialog.locator(".schnell > li", has_text="Anna: Nicht bestellt")
+        zeile = dialog.locator(".schnell > li", has_text=re.compile("Anna: (Nicht bestellt|Essen fehlt)"))
         zeile.get_by_role("button", name="Bestellen", exact=True).click()
         dialog.get_by_text("Anna · Freitag, 4. Dezember · 3,80 €", exact=True).wait_for()
         self.ohne_ueberlauf(seite, "Tag bearbeiten Bestätigung (Handy)")
@@ -2346,13 +2346,13 @@ class OberflaecheBuchen(BuchenBasis):
         self.assertEqual(self.anbieter.bestellt, {("anna", FREITAG)})
         # Ben: MensaMax-Seite danach nicht lesbar -> unklar, Stand unbekannt, keine Bestellung behauptet
         self.anbieter.nach_senden_defekt = {("ben", FREITAG)}
-        zeile = dialog.locator(".schnell > li", has_text="Ben: Nicht bestellt")
+        zeile = dialog.locator(".schnell > li", has_text=re.compile("Ben: (Nicht bestellt|Essen fehlt)"))
         zeile.get_by_role("button", name="Bestellen", exact=True).click()
         zeile.get_by_role("button", name="Jetzt bestellen").click()
         dialog.get_by_text("Unklar:").wait_for()
         text = dialog.inner_text()
-        self.assertRegex(text, r"Ben: (Auftrag unklar – )?Stand unbekannt")  # sofort oder nach dem Nachladen des Servers
-        self.assertNotIn("Ben: Bestellt", text)
+        self.assertRegex(text, r"Ben:\s+(Auftrag unklar – )?Stand unbekannt")  # sofort oder nach dem Nachladen des Servers
+        self.assertNotRegex(text, r"Ben:\s+Bestellt")
         self.assertEqual(self.zustaende(), {("anna", "2026-12-04"): "bestaetigt", ("ben", "2026-12-04"): "unklar"})
         self.ohne_ueberlauf(seite, "Tag bearbeiten unklar (Handy)")
 
@@ -2363,7 +2363,7 @@ class OberflaecheBuchen(BuchenBasis):
         seite.get_by_role("button", name="Tag bearbeiten").click()
         dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 4. Dezember")
         seite.evaluate("() => { zustand.buchen = false; }")
-        zeile = dialog.locator(".schnell > li", has_text="Anna: Nicht bestellt")
+        zeile = dialog.locator(".schnell > li", has_text=re.compile("Anna: (Nicht bestellt|Essen fehlt)"))
         zeile.get_by_role("button", name="Bestellen", exact=True).click()
         dialog.get_by_text("Anna · Freitag, 4. Dezember · 3,80 €", exact=True).wait_for()
         self.assertNotIn("(Simulation)", dialog.inner_text())
@@ -2550,7 +2550,7 @@ class OberflaecheBuchen(BuchenBasis):
         seite.keyboard.press("Escape")
         seite.get_by_role("button", name="Tag bearbeiten").click()
         dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 4. Dezember")
-        dialog.locator(".schnell > li", has_text="Ben: Nicht bestellt").get_by_role("button", name="Bestellen", exact=True).click()
+        dialog.locator(".schnell > li", has_text=re.compile("Ben: (Nicht bestellt|Essen fehlt)")).get_by_role("button", name="Bestellen", exact=True).click()
         jetzt = dialog.get_by_role("button", name="Jetzt bestellen")
         jetzt.wait_for()
         self.anbieter.bestellt.add(("ben", FREITAG))

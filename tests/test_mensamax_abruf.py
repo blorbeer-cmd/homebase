@@ -1023,7 +1023,7 @@ class MensaMaxImBrowser(MensaMaxBasis):
                 knopf.focus()
                 seite.keyboard.press("Enter")  # Tastatur, kein Mausklick
                 self.assertTrue(laeuft.wait(10))
-                seite.get_by_role("button", name="Wird abgerufen …").wait_for()
+                seite.locator("#stand-mensa-abruf").get_by_role("button", name="Wird abgerufen …").wait_for()
                 self.assertEqual(knopf.get_attribute("aria-busy"), "true")
                 self.assertEqual(knopf.get_attribute("aria-disabled"), "true")
                 self.assertIn("wird gelesen", seite.locator("#stand-mensa-abruf-status").inner_text())  # Ladezustand als Text
@@ -1069,7 +1069,7 @@ class MensaMaxImBrowser(MensaMaxBasis):
         self.assertTrue(laeuft.wait(10))
         seite = self.seite(test_api.ELTERN, "handy")
         self.datenstand_oeffnen(seite)
-        seite.get_by_role("button", name="Wird abgerufen …").wait_for()
+        seite.locator("#stand-mensa-abruf").get_by_role("button", name="Wird abgerufen …").wait_for()
         weiter.set()
         seite.locator("#stand-mensa-abruf-status").get_by_text("abgerufen für die Woche ab 30.11.2026").wait_for()
 
@@ -1183,7 +1183,7 @@ class MensaMaxImBrowser(MensaMaxBasis):
         self.lesen.fehler[("anna", NAECHSTE)] = "MensaMax nicht eindeutig erreichbar."
         seite = self.seite(test_api.ELTERN, "handy", adresse="#/woche/2026-12-09")
         seite.get_by_role("button", name="Essen von Anna & Ben am 08.12.2026 neu abrufen").click()
-        seite.locator("main").get_by_text("mit Problemen").first.wait_for()  # Text am Knopf, nicht nur Farbe
+        seite.locator("main").get_by_text("mit Problemen").locator("visible=true").first.wait_for()  # Text am Knopf, nicht nur Farbe
         self.assertIn("Stand unbekannt", seite.locator("main").inner_text())
         self.assertEqual(self.essen("anna", "2026-12-08", "2026-12-07")["status"], "unbekannt")  # nie "nicht bestellt"
 
@@ -1242,7 +1242,7 @@ class MensaMaxImBrowser(MensaMaxBasis):
         seite = self.seite(test_api.ELTERN, "handy", adresse="#/woche/2026-12-09")
         seite.get_by_role("button", name="Essen von Anna & Ben am 08.12.2026 neu abrufen").click()
         seite.get_by_role("button", name="Essen von Anna & Ben am 08.12.2026 neu abrufen").wait_for(state="detached")
-        ergebnis = seite.locator("#inhalt").get_by_text("abgerufen für die Woche ab 07.12.2026 (Kinder: 2)")
+        ergebnis = seite.locator("#inhalt").get_by_text("abgerufen für die Woche ab 07.12.2026 (Kinder: 2)").locator("visible=true")
         ergebnis.first.wait_for()
         self.assertEqual(ergebnis.count(), 1)  # nur am angeklickten Tag, nicht an allen Tagen der Woche
         self.assertIn("Anna & Ben", seite.locator("#inhalt .hinweis", has_text="abgerufen für die Woche").inner_text())
@@ -1253,15 +1253,15 @@ class MensaMaxImBrowser(MensaMaxBasis):
         seite = self.seite(test_api.ELTERN, "pc", adresse="#/tag/2026-12-08")
         knopf = seite.locator("#inhalt").get_by_role("button", name="Kalender abrufen")
         knopf.click()
-        seite.locator("#inhalt").get_by_text("Kalender abgerufen um").wait_for()
+        seite.locator("#inhalt").get_by_text("Kalender abgerufen um").locator("visible=true").wait_for()
         ende = time.monotonic() + 10
         while "Termine" not in seite.locator("#stand-abrufen-status").inner_text() and "Kalender abgerufen" not in seite.locator("#stand-abrufen-status").inner_text() and time.monotonic() < ende:
             time.sleep(0.1)
         seite.wait_for_timeout(1500)  # Daten sind neu geladen; die Rückmeldung bleibt an ihrem Platz stehen
-        self.assertEqual(seite.locator("#inhalt").get_by_text("Kalender abgerufen um").count(), 1)
+        self.assertEqual(seite.locator("#inhalt").get_by_text("Kalender abgerufen um").locator("visible=true").count(), 1)
         # Wer die Ansicht wechselt, sieht die Rückmeldung nicht mehr (sie gilt für diesen Abruf an diesem Ort).
         ansicht_oeffnen(seite, "#/tag/2026-12-09")
-        self.assertEqual(seite.locator("#inhalt").get_by_text("Kalender abgerufen um").count(), 0)
+        self.assertEqual(seite.locator("#inhalt").get_by_text("Kalender abgerufen um").locator("visible=true").count(), 0)
 
     def test_tastaturfokus_im_essensdialog_bleibt_beim_nachladen_erhalten(self):
         # Review PR #14 (Codex-Skill, Runde 2): essenDetailsInhalt ersetzt den Inhalt, der Fokus geht zum Nachfolger.

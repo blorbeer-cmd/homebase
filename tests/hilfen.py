@@ -86,6 +86,26 @@ def beruehrhoehe(seite, ort):
     return kasten["height"] + treffer[0] + treffer[1]
 
 
+def ausnahme_formular(seite) -> None:
+    """Öffnet das Fenster „Ausnahme eintragen“, falls es noch zu ist (aus einem Hinweis vorausgefüllt ist es schon offen)."""
+    seite.locator("#ausnahme-dialog").wait_for(state="attached")
+    if not seite.locator("#ausnahme-dialog").evaluate("d => d.open"):
+        seite.locator("#ausnahme-neu").click()
+    seite.locator("#ausnahme-titel").wait_for()
+
+
+def ausnahme_schliessen(seite) -> None:
+    """Schließt das Fenster „Ausnahme eintragen“; ein begonnener Entwurf bleibt erhalten."""
+    seite.locator("#ausnahme-dialog").get_by_role("button", name="Schließen").click()
+    seite.wait_for_function("() => !document.querySelector('#ausnahme-dialog')?.open")
+
+
+def ausnahme_loeschen(seite, eintrag) -> None:
+    """Löscht eine Ausnahme der Liste (``eintrag`` ist ihre Zeile) und bestätigt das im Fenster „Ausnahme löschen?“."""
+    eintrag.get_by_role("button", name="Ausnahme löschen", exact=False).first.click()
+    seite.get_by_role("dialog", name="Ausnahme löschen?").get_by_role("button", name="Löschen", exact=True).click()
+
+
 def ausnahme_tage_waehlen(seite, von: str, bis: str | None = None) -> None:
     """Wählt im Monatskalender des Ausnahmeformulars einen Tag (``von``) oder einen Zeitraum (``von`` bis ``bis``).
 

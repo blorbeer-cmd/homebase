@@ -81,10 +81,10 @@ Der bisherige Lesepilot mit echten Daten bleibt an das lokale Gerät gebunden.
    drei Zugängen erkennbar. Der private Anlass erscheint nur im zugeordneten Elternkonto.
 3. Am Tablet in Hoch- und Querformat nach Abholung und Essensstatus für heute und morgen
    schauen. Den Status „Stand unbekannt“ und das Essensdetail prüfen.
-4. Am Handy beim Tagesablauf die Essenskürzel und bei einem Termin Endzeit und Kalenderetikett
-   prüfen. Die Datumsleiste unten wischen und einen Tag antippen. Oben zwischen „Tag“ und
-   „Woche“ wechseln, das Datum für den Monatskalender antippen und die Rauten für die eigenen
-   Änderungen prüfen. In der Woche die Essenskürzel je Tag prüfen, über die Liste wischen
+4. Am Handy beim Tagesablauf die Zeichen der Kinder und bei einem Termin Endzeit und Kalenderetikett
+   prüfen. In der Datumskarte unten mit den Pfeilen blättern, mit dem Knopf „Tag“ bzw. „Woche“ die Ansicht
+   wechseln, das Datum für den Monatskalender antippen (er bleibt offen) und die Rauten für die eigenen
+   Änderungen prüfen. In der Woche die Zeichen je Tag prüfen, über die Liste wischen
    (andere Woche) und einen Tag öffnen. Beide Eltern und das Küchentablet können eine Ausnahme
    für ein Kind planen. Den Wochenrhythmus und die Einstellungen ändern nur die Eltern: Die
    Tablet-Sitzung erhält dafür auch bei einem direkten Serveraufruf eine Ablehnung (403). Eine

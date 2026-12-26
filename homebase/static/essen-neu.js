@@ -5,10 +5,9 @@ import { $, ansicht, ansichtAbgleichen, ansichtAufgebaut, auswahlLeeren, datumKu
 import { abrufText } from "./bestellung/abruf.js";
 import { KUERZEL_TAG } from "./bestellung/grund.js";
 import { waehlbar } from "./bestellung/tage.js";
-import { grundspanne } from "./bestellung/zeitraum.js";
 
 const ABGLEICH_MS = 30 * 1000;
-const WOCHEN = 12;  // so viele Wochen kann die Liste zeigen
+const WOCHEN = 12;  // so viele Wochen kann die Liste zeigen, und so viele zeigt sie zuerst (Wunsch des Nutzers vom 26.12.2026)
 const WAHL_SCHLUESSEL = "homebase-essen-wahl";  // auch in app.js (sitzungAusblenden) und sw.js (LOESCHSEITE)
 const RUECKSPRUNG = { heute: "Zurück zu Heute", tag: "Zurück zum Tag", woche: "Zurück zur Woche" };
 
@@ -31,6 +30,7 @@ let vorherigeWahl = null;  // Zeitraum und Filter vor einer Prüfung nach einer 
 /* Einmal je Seitenaufruf. */
 export function starten(anbindung) {
   homebase = anbindung;
+  zustand.spanne = WOCHEN;
   anfang = structuredClone(zustand);
   wahlLaden();
   // Beim Neuladen und bevor das Handy die Seite im Hintergrund verwirft
@@ -254,6 +254,7 @@ function neuLaden(oeffnen = false, wieder = false) {
     const ziel = $("#essen-neu");
     if (!ziel || !homebase.sichtbar()) return;
     umbauen = false;
+    zustand.spanne ||= WOCHEN;  // nach einem abgelehnten Zeitraum
     await ansicht(ziel);
     aktionenSperren(document.body.classList.contains("ohneverbindung"));
     if (!zustand.von || unfertig) return;  // ein unterbrochener Aufruf hat sein Ziel noch nicht gezeigt: Das Datum bleibt
@@ -325,16 +326,16 @@ export async function zeigen(inhalt, { datum, kind, zurueck, vorhaben }) {
 /* Erster und letzter Tag des gewählten Zeitraums; ein eigener beginnt nicht immer an einem Montag. */
 const zeitraum = () => zustand.eigen ? [zustand.eigen.von, zustand.eigen.bis] : [zustand.von, homebase.plusTage(zustand.von, 7 * zustand.spanne - 1)];
 
-/* Zeigt der gewählte Zeitraum den Tag schon, bleibt er. Er bleibt auch bei einem vergangenen Tag, den die Liste ohnehin nicht zeigt. Sonst beginnt die Liste mit der laufenden Woche, wenn der Tag dort hineinpasst, und erst danach mit
-   der Woche des Tages. Die Zahl der Wochen bleibt. Eine Auswahl an anderen Tagen steht in der Leiste in Klammern. */
+/* Zeigt der gewählte Zeitraum den Tag schon, bleibt er. Er bleibt auch bei einem vergangenen Tag, den die Liste ohnehin nicht zeigt. Sonst, also auch beim ersten Öffnen,
+   beginnt die Liste mit der Woche des Tages aus der Übersicht, ohne Wahl mit der laufenden. Die Zahl der Wochen bleibt. Eine Auswahl an anderen Tagen steht in der Leiste in Klammern. */
 function springen(datum) {
   const start = homebase.montagVon(zustand.status.jetzt.slice(0, 10)), montag = homebase.montagVon(datum);
-  zustand.spanne ||= grundspanne();
+  zustand.spanne ||= WOCHEN;
   if (zustand.von) {
     const [von, bis] = zeitraum();
     if ((von <= datum && datum <= bis) || (datum < start && bis >= start)) return;
   }
-  Object.assign(zustand, { von: montag > start && datum > homebase.plusTage(start, 7 * zustand.spanne - 1) ? montag : start, eigen: null, fensterVon: null, wochen: WOCHEN });
+  Object.assign(zustand, { von: montag > start ? montag : start, eigen: null, fensterVon: null, wochen: WOCHEN });
 }
 
 /* Der Tag und das Kind, von denen aus die Ansicht geöffnet wurde, sind immer wählbar, auch wenn ihr Wochentag oder das Kind vorher abgewählt war. Andere
@@ -381,7 +382,7 @@ function tagZeigen(kind, datum) {
   if (quadrat?.tabIndex === 0) quadrat.focus({ preventScroll: true });
 }
 
-/* haftet: Der Hinweis bleibt beim Scrollen oben stehen, am Handy darunter die Zeile mit dem Zeitraum (--leiste-oben in essen-neu.css). */
+/* haftet: Der Hinweis bleibt beim Scrollen oben stehen; die Liste beginnt nach dem Blättern darunter (--leiste-oben in essen-neu.css). */
 const pruefGroesse = new ResizeObserver(([e]) => document.documentElement.style.setProperty("--pruef-hoehe", `${e.target.offsetHeight}px`));
 function melden(text, knopf = null, haftet = false) {
   const hinweis = $("#essen-neu-hinweis");
@@ -527,10 +528,11 @@ async function vorhabenLaden(v, aktuell) {
    steht die Woche höchstens direkt darunter. In einem niedrigen Fenster haftet er nicht, dann wird nur gescrollt, solange er ganz zu sehen ist. */
 function auswahlZeigen(block) {
   const kopf = $(".essen-neu-kopf"), hinweis = $("#essen-neu-hinweis").getBoundingClientRect(), woche = block.getBoundingClientRect();
-  const leiste = document.querySelector("#essen-neu .auswahlleiste")?.getBoundingClientRect();
+  // Am Handy schwebt die Zeile mit dem Zeitraum auf der Aktionsleiste: Verdeckt wird ab ihrer Oberkante.
+  const zeile = $("#wochenkarte"), unten = getComputedStyle(zeile).position === "fixed" ? zeile : document.querySelector("#essen-neu .auswahlleiste");
+  const leiste = unten?.getBoundingClientRect();
   const fehlt = woche.bottom + 8 - (leiste?.height ? Math.min(leiste.top, window.innerHeight) : window.innerHeight);
-  const zeile = $("#wochenkarte"), zeitraum = getComputedStyle(zeile).position === "sticky" ? zeile.offsetHeight + 4 : 0;
-  const platz = getComputedStyle(kopf).position === "sticky" ? woche.top - hinweis.height - ergebnisHoehe() - zeitraum - 8 : hinweis.top - ergebnisHoehe() - 8;
+  const platz = getComputedStyle(kopf).position === "sticky" ? woche.top - hinweis.height - ergebnisHoehe() - 8 : hinweis.top - ergebnisHoehe() - 8;
   if (fehlt > 0 || platz < 0) window.scrollBy(0, Math.min(Math.max(fehlt, 0), platz));
 }
 
