@@ -359,7 +359,7 @@ Entscheidung des Nutzers vom 24.12.2026: Die Aktionsleiste nahm am Handy zu viel
 | Thema | Umsetzung | Grund |
 |---|---|---|
 | Aktionsleiste | ohne Zeitraum und ohne „noch nicht bestellbar“, Knöpfe in `--knopf`; in beiden Apps | Beides steht schon an anderer Stelle. |
-| Zeitraum in der Wochenliste | flache Zeile, bleibt beim Scrollen oben stehen; nur ohne Detailtafel, also in homebase | In LunchLoop scrollt die Tafel im selben Rahmen, dort bleibt der Kopf wie bisher. |
+| Zeitraum in der Wochenliste | flache Zeile, blieb beim Scrollen oben stehen (seit Kern 1.17.0 unten, siehe „Zeitraum in Daumennähe“); nur ohne Detailtafel, also in homebase | In LunchLoop scrollt die Tafel im selben Rahmen, dort bleibt der Kopf wie bisher. |
 | Zahl der Wochen (Kern 1.10.1) | steht klein hinter dem Datum in der flachen Zeile | Wunsch des Nutzers vom 24.12.2026; sonst zeigt sie erst das Filterfeld. |
 | Vorschau als Wochenliste (Kern 1.11.0) | dieselben Wochenblöcke wie in der Übersicht, nur mit den Tagen der Aktion; Abweichungen stehen unter der Woche | Entscheidung des Nutzers vom 24.12.2026 (Entwurf B); vorher brauchte jedes Essen am Handy fünf Zeilen. |
 | Zeitraum durch Wischen blättern (Kern 1.12.0) | Wochenliste bzw. Tafel folgt dem Finger und gleitet hinaus, Schrittweite wie die Pfeile; in beiden Apps | Wunsch des Nutzers vom 24.12.2026; Tag und Woche in homebase lassen sich schon so blättern. |
