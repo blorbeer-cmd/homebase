@@ -129,18 +129,20 @@ a { color: var(--plum); }
   .appbar-rechts { grid-column: 3; }
 }
 
-/* Datenstand: nur ein Symbol, amber mit Warnzeichen, wenn der Stand veraltet oder unklar ist; Text erst im Fenster */
-.stand-wrap { position: relative; }
+/* Datenstand im Kopf der Übersicht: „Stand 06:40“ und der Abrufknopf, wie in Essen. Amber mit Warnzeichen, wenn der Stand veraltet oder unklar ist. */
+.stand-wrap { position: relative; display: flex; align-items: center; }
+.stand-wrap[hidden] { display: none; }
 .stand-knopf {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1);
   min-width: var(--touch); min-height: var(--touch); padding: 0 var(--space-2);
   border: 0; border-radius: var(--radius-s); background: transparent; color: var(--muted-ink); cursor: pointer;
-  font-size: var(--text-s); font-weight: 650;
+  font-size: var(--text-s); font-weight: 400; white-space: nowrap; font-variant-numeric: tabular-nums;
 }
 .stand-knopf:hover { background: var(--lilac); }
 .stand-symbol { display: inline-flex; }
+.stand-symbol:empty { display: none; }
 .stand-wrap[data-stand="veraltet"] .stand-knopf,
-.stand-wrap[data-stand="unbekannt"] .stand-knopf { color: var(--alert); background: var(--apricot); }
+.stand-wrap[data-stand="unbekannt"] .stand-knopf { color: var(--alert); font-weight: 650; }
 .stand-info {
   display: none; position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: 20;
   width: max-content; max-width: min(340px, calc(100vw - 2 * var(--space-3)));
@@ -220,7 +222,7 @@ main:focus { outline: none; }
 /* Beim Wischen gleitet Inhalt seitlich hinaus: nichts davon darf die Seite waagerecht verbreitern (kein Scrollcontainer, sticky bleibt). */
 main { overflow-x: clip; }
 /* Karussell: Der Nachbar (Tag, Woche, Monat) hängt beim Wischen neben dem Gezeigten. Nur solange es ihn gibt, ist sein Rahmen der Bezugspunkt. */
-:is(main, .handy-monat, .zeitraum-monat, .handy-tagauswahl):has(> .wisch-nachbar) { position: relative; overflow-x: clip; }
+:is(main, .handy-monat, .zeitraum-monat):has(> .wisch-nachbar) { position: relative; overflow-x: clip; }
 .wisch-nachbar { position: absolute; pointer-events: none; }
 .wisch-laedt { position: absolute; right: var(--space-4); z-index: 1; margin: var(--space-1) 0 0; font-size: 0.875rem; padding: var(--space-1) var(--space-3); border: 1px solid var(--edge); border-radius: var(--radius-m); background: var(--sheet); white-space: nowrap; }
 .wisch-nachbar:has(.nachbar-laedt) + .wisch-laedt { display: none; }
@@ -297,11 +299,11 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   min-height: var(--touch); padding: 0; border: 0; border-radius: var(--radius-s);
   background: transparent; color: var(--ink); cursor: pointer; text-decoration: none;
 }
-.handy-monatskopf { display: flex; align-items: center; padding-inline-start: var(--space-2); }
-.handy-monatskopf h2 { flex: 1; margin: 0; font-size: 0.9375rem; }
+.handy-monatskopf { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-1); }
+.handy-monatskopf h2 { margin: 0; font-size: 0.9375rem; text-align: center; }
+.handy-monatskopf .handy-pfeil { border: 1px solid var(--field-edge); background: var(--sheet); }
 .handy-pfeil { display: grid; place-items: center; min-width: var(--touch); color: var(--plum); font-size: var(--text-s); }
-.handy-pfeil:disabled, .handy-datum:disabled { opacity: 0.45; cursor: not-allowed; color: var(--muted-ink); background: var(--paper); }
-.handy-monat-heute { padding-inline: var(--space-2); font-size: var(--text-s); }
+.handy-pfeil:is(:disabled, [aria-disabled="true"]), .handy-datum:disabled { opacity: 0.45; cursor: not-allowed; color: var(--muted-ink); background: var(--paper); }
 .handy-monatswochentage, .handy-monatstage { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .handy-monatswochentage { color: var(--muted-ink); text-align: center; font-size: 0.75rem; }
 .handy-datum {
@@ -312,7 +314,8 @@ input.datum-wahl { width: auto; background: var(--sheet); }
 .handy-datum[data-nachbarmonat] { color: var(--muted-ink); }
 :is(.handy-datumwahl, .handy-pfeil, .handy-datum):hover:not(:disabled) { background: var(--lilac); }
 .handy-datum[data-ausgewaehlt], .handy-datum[data-ausgewaehlt]:hover { background: var(--plum); color: var(--on-plum); }
-.handy-datum[aria-current="date"] strong { text-decoration: underline; text-underline-offset: 2px; }
+.handy-datum[aria-current="date"] { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.handy-datum[data-im-zeitraum] { background: var(--lilac); color: var(--plum); border-radius: 0; }
 .handy-datum:focus-visible, .handy-pfeil:focus-visible { outline: 3px solid var(--plum); outline-offset: 2px; }
 .handy-datum[data-aenderung]::after, .handy-rautenlegende::before {
   content: ""; display: inline-block; width: 5px; height: 5px; background: var(--alert); transform: rotate(45deg);
@@ -335,20 +338,15 @@ input.datum-wahl { width: auto; background: var(--sheet); }
     --handy-kopf-hoehe: 40px;
     --handy-titel: 1rem;
     --handy-nav-hoehe: calc(46px + env(safe-area-inset-bottom, 0px));
-    --handy-leisten-hoehe: calc(44px + var(--handy-markier-platz, 0px));
   }
-  html:has(.handy-datumsleiste:not([hidden]) > .handy-markierstatus:not(:empty)) {
-    --handy-markier-platz: 2.5rem;
-  }
-  html:has(.handy-nav:not([hidden])) { scroll-padding-bottom: calc(96px + var(--handy-markier-platz, 0px)); }
+  html:has(.handy-nav:not([hidden])) { scroll-padding-bottom: 96px; }
+  html:has(.handy-datumskarte) { scroll-padding-bottom: calc(var(--handy-nav-hoehe) + var(--handy-karte, 46px) + 2 * var(--space-3)); }
   .persoenlicher-zugang .appbar { display: block; padding-block: 0; }
   .persoenlicher-zugang .appbar:not(:has(.stand-wrap:not([hidden]))) { display: none; }
   .persoenlicher-zugang .appbar :is(.brand, nav, .profil-link, .dashboard-knopf) { display: none; }
   .persoenlicher-zugang main { padding-bottom: calc(var(--handy-nav-hoehe) + var(--space-3)); }
   .persoenlicher-zugang main:has(> .handy-kopf) { padding: 0 var(--space-3) calc(var(--handy-nav-hoehe) + var(--space-3)); }
-  .persoenlicher-zugang main:has(> .handy-datumsleiste:not([hidden])) {
-    padding-bottom: calc(var(--handy-nav-hoehe) + var(--handy-leisten-hoehe) + var(--space-3));
-  }
+  .persoenlicher-zugang main:has(> .handy-datumskarte) { padding-bottom: calc(var(--handy-nav-hoehe) + var(--handy-karte, 46px) + 3 * var(--space-2)); }
   .handy-nav {
     position: fixed; z-index: 15; inset: auto 0 0;
     display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-1);
@@ -369,64 +367,43 @@ input.datum-wahl { width: auto; background: var(--sheet); }
     position: relative; display: flex; align-items: center; gap: var(--space-1); min-height: var(--handy-kopf-hoehe);
     margin-bottom: var(--space-2); border-bottom: 1px solid var(--edge);
   }
-  .handy-datumkopf { touch-action: manipulation; }
-  .handy-luecke { margin-inline-start: auto; }
-  /* „Heute“ steht rechts neben Tag/Woche (bzw. neben dem Datenstand): Ein längeres oder kürzeres Datum verschiebt es nicht */
+  /* Datumskarte: schwebt wie die Bestellleiste in Essen über der Fußleiste. Der Kalender klappt darin nach oben auf, die Zeile bleibt unten stehen. */
+  .handy-datumskarte { position: fixed; z-index: 14; inset: auto var(--space-2) calc(var(--handy-nav-hoehe) + var(--space-2)); }
+  .handy-karte { border: 1px solid var(--field-edge); border-radius: var(--radius-m); background: var(--sheet); box-shadow: 0 4px 18px var(--schatten); }
+  .handy-datumszeile { display: flex; align-items: center; padding: 3px; }
+  .handy-datumszeile > .handy-pfeil { flex: none; width: calc(var(--touch) + 4px); min-height: calc(var(--touch) + 4px); }
+  .handy-datumwahl { flex: 1 1 0; display: flex; align-items: center; justify-content: center; gap: var(--space-2); min-width: 0; min-height: calc(var(--touch) + 4px); }
+  .handy-datumwahl > span { display: grid; min-width: 0; line-height: 1.2; text-align: center; }
+  .handy-datumwahl strong { font-size: var(--text-m); }
+  .handy-datumwahl small { color: var(--muted-ink); font-size: 0.75rem; font-weight: 400; font-variant-numeric: tabular-nums; }
+  .handy-datumwahl .icon { flex: none; width: 14px; height: 14px; color: var(--plum); transform: rotate(180deg); }  /* zeigt dorthin, wo der Kalender aufgeht */
+  .handy-datumwahl[aria-expanded="true"] .icon { transform: none; }
+  .handy-ansicht {
+    flex: none; display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--touch); margin-inline: var(--space-1) 1px; padding: 0 var(--space-2);
+    border: 1px solid var(--plum); border-radius: var(--radius-s); background: var(--lilac); color: var(--plum); font-size: var(--text-s); font-weight: 650;
+  }
+  .handy-ansicht .icon { width: 14px; height: 14px; }
+  .ansicht-worte { display: grid; justify-items: center; }
+  .ansicht-worte > span { grid-area: 1 / 1; }
+  .ansicht-worte > span:not([data-gewaehlt]) { visibility: hidden; }
   .handy-heute {
-    flex: none; min-width: var(--touch); padding-inline: var(--space-1);
-    color: var(--plum); font-size: var(--text-s); font-weight: 650;
+    position: absolute; right: 0; bottom: calc(100% + var(--space-2)); display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--touch);
+    padding: 0 var(--space-3); border: 1px solid var(--field-edge); border-radius: 999px; background: var(--sheet); color: var(--plum);
+    box-shadow: 0 4px 18px var(--schatten); font-size: var(--text-s); font-weight: 650;
   }
-  .handy-datumwahl {
-    display: flex; align-items: center; gap: var(--space-1); min-width: 0; text-align: left;
-    font-weight: 700; font-size: var(--handy-titel);
-  }
-  .handy-datumwahl > span { overflow-wrap: normal; }
-  .handy-wochenpfeil + .handy-datumwahl > span { white-space: nowrap; }
-  .ohne-wochenpfeile .handy-datumwahl > span { white-space: normal; }
-  @media (max-width: 359px) {
-    .handy-datumwahl { font-size: var(--text-s); }
-  }
-  .handy-datumwahl .icon { width: 14px; height: 14px; color: var(--plum); }
-  .handy-datumwahl[aria-expanded="true"] .icon { transform: rotate(180deg); }
-  :is(.appbar, .handy-kopf) .stand-knopf { width: var(--touch); padding: 0; }
+  .handy-heute .icon { width: 14px; height: 14px; }
   .handy-kopf .stand-info { inset-inline: 0; }
-  .handy-umschalter { display: flex; min-width: 0; flex: none; border: 0; padding: 0; margin: 0; }
-  .handy-umschalter label { display: grid; place-items: center; min-height: var(--touch); min-width: var(--touch); cursor: pointer; }
-  .handy-umschalter label > span {
-    padding: var(--space-1); border-radius: 6px; font-size: var(--text-s); text-align: center; line-height: 1.25;
+  .handy-monat:not(.fest) {
+    max-height: calc(100dvh - var(--handy-nav-hoehe) - var(--handy-kopf-hoehe) - var(--touch) - 5 * var(--space-3)); overflow-y: auto; overscroll-behavior: contain;
+    padding: var(--space-2); border-bottom: 1px solid var(--edge);
   }
-  .handy-umschalter input:checked + span { background: var(--lilac); color: var(--plum); }
-  .handy-umschalter input:focus-visible + span { outline: 3px solid var(--plum); outline-offset: 2px; }
-  .handy-monat {
-    padding: 0 5px var(--space-2); margin: 0 calc(-1 * var(--space-3)) var(--space-3);
-    background: var(--paper); border-block: 1px solid var(--edge);
-  }
-  :is(.handy-monatstage, .handy-streifentage, .handy-wischflaeche) { touch-action: pan-y pinch-zoom; }
-  .vergroessert :is(.handy-monatstage, .handy-streifentage, .handy-wischflaeche) { touch-action: auto; }  /* der Finger verschiebt den Ausschnitt */
+  :is(.handy-monatstage, .handy-wischflaeche) { touch-action: pan-y pinch-zoom; }
+  .vergroessert :is(.handy-monatstage, .handy-wischflaeche) { touch-action: auto; }  /* der Finger verschiebt den Ausschnitt */
   /* Gewischt wird überall dort, wo Tag oder Woche stehen könnten: Die Wischfläche reicht bis zur unteren Leiste, auch wenn
      wenig darin steht (Wunsch des Nutzers vom 07.12.2026). Der leere Teil ist unsichtbar und gleitet mit. */
   body.persoenlicher-zugang:has(main > .handy-wischflaeche) { display: flex; flex-direction: column; min-height: 100dvh; }
   .persoenlicher-zugang main:has(> .handy-wischflaeche) { display: flex; flex-direction: column; flex: 1 0 auto; width: 100%; }
   .persoenlicher-zugang main > .handy-wischflaeche { flex: 1 0 auto; margin-bottom: calc(var(--space-3) * -1); }
-  .handy-datumsleiste { overflow-x: clip; }  /* Wischen: die Tage gleiten seitlich hinaus, ohne die Seite zu verbreitern */
-  :is(.handy-monatstage, .handy-streifentage) { user-select: none; }
-  .handy-streifentage .handy-datum[data-aenderung]::after { inset: 8px 7px auto auto; }
-  .handy-datum[data-stand-unklar]::before {
-    content: "?"; position: absolute; inset: 5px auto auto 5px; font-size: 0.6875rem; font-weight: 650;
-  }
-  .handy-datumsleiste {
-    position: fixed; inset: auto 0 var(--handy-nav-hoehe); z-index: 14;
-    background: var(--sheet); border-top: 1px solid var(--edge); padding: 3px var(--space-1);
-  }
-  .handy-datumsleiste > .handy-markierstatus { color: var(--alert); }
-  .handy-tagauswahl { display: grid; grid-template-columns: var(--touch) minmax(0, 1fr) var(--touch); }
-  .handy-streifentage { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  .handy-tagauswahl > .handy-pfeil { position: relative; z-index: 1; background: var(--sheet); }  /* beim Wischen gleiten die Tage darunter durch */
-  /* Wochenpfeile neben dem Datum (volle Berührungsfläche): nur wenn der Titel daneben passt (app.js prüft das). */
-  /* Bleibt kein Platz, verschwinden die Pfeile nur optisch; für Tastatur und Screenreader bleiben sie erreichbar und erscheinen mit Fokus. */
-  .handy-kopf.ohne-wochenpfeile .handy-wochenpfeil:not(:focus-visible) {
-    position: absolute; width: 1px; height: 1px; min-width: 0; min-height: 0; overflow: hidden; clip-path: inset(50%);
-  }
   .handy-woche {
     list-style: none; margin: 0; padding: 0 var(--space-1); font-size: 0.875rem;
     background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m);
@@ -442,7 +419,6 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   }
   .handy-wochendatum { font-weight: 600; }
   .handy-wochentag small { display: block; color: var(--muted-ink); font-weight: 400; }
-  .handy-wochentag[aria-current="date"] .handy-wochendatum { color: var(--plum); font-weight: 700; }
   .handy-wochentag:hover { background: var(--lilac); }
   .handy-wochenzeile[data-stand-unklar] .handy-wochentag::before {
     content: "?"; position: absolute; inset: var(--space-1) auto auto 2px; font-size: 0.6875rem; font-weight: 650;
@@ -467,20 +443,18 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   .handy-wochenlinks { display: flex; flex-direction: column; align-items: flex-start; padding: var(--space-1) 0 var(--space-1) 14px; }
   .handy-wochenlinks > .handy-wochendatum { color: var(--ink); text-decoration: none; font-weight: 600; white-space: nowrap; }
   .handy-wochenlinks > .handy-wochendatum small { display: block; color: var(--muted-ink); font-weight: 400; }
-  .handy-wochenlinks > .handy-wochendatum[data-heute] { color: var(--plum); font-weight: 700; }
   .uebersicht-zeile[data-stand-unklar]::before {
     content: "?"; position: absolute; inset: var(--space-1) auto auto 2px; font-size: 0.6875rem; font-weight: 650;
   }
   .uebersicht-zeile[data-stand-unklar] .handy-wochentag::before { content: none; }
   /* Kleine Kürzel, aber 44 px hohe Berührungsfläche; sie beginnt unter dem Datum (keine Überlappung) und ragt nur nach unten in den Zeilenabstand */
   .kuerzel-mini {
-    display: flex; flex-wrap: wrap; align-content: center; gap: 3px; min-width: var(--touch); min-height: var(--touch);
-    margin: 2px 0 -8px -4px; padding: 0 4px; border: 0; border-radius: var(--radius-s); background: transparent; cursor: pointer;
+    display: flex; flex-wrap: wrap; align-content: center; gap: 6px; min-width: var(--touch); min-height: var(--touch);
+    margin: 2px 0 -2px -4px; padding: 0 4px; border: 0; border-radius: var(--radius-s); background: transparent; cursor: pointer;
   }
-  .kuerzel-mini:hover .marke { box-shadow: 0 0 0 2px var(--plum); }
+  .kuerzel-mini:hover .kreis { box-shadow: 0 0 0 2px var(--plum); }
   .kuerzel-mini:focus-visible { outline: 3px solid var(--plum); outline-offset: -2px; }
-  .kuerzel-mini .marke { min-width: 0; height: 20px; padding: 0 4px; border-width: 1.5px; font-size: 0.6875rem; }
-  .kuerzel-mini .marke .zeichen { font-size: 0.625rem; }
+  .kuerzel-mini .marke { --kreis: 23px; }
   .handy-wochenhinweis { margin-top: var(--space-2); }
   .handy-tag { display: grid; align-content: start; gap: var(--space-3); font-size: var(--text-m); }
   .handy-tag > .panel { padding: var(--space-3); }
@@ -580,6 +554,8 @@ input.datum-wahl { width: auto; background: var(--sheet); }
 .timeline > li:only-child .t-achse::before { display: none; }
 .t-karte { margin: var(--space-1) 0 var(--space-2); }
 .timeline > li.offen .t-karte { background: var(--apricot); border-color: var(--alert); }
+/* In der Wochenkarte steht Offenes schon amber unter „Zu klären“: hier nur als farbiger Text, ohne zweiten Kasten */
+.tag .timeline > li.offen .t-karte { background: transparent; border-color: transparent; }
 /* Offenes steht als Karte nur unter „Zu klären“; im Tagesablauf des Tages bleibt es als farbiger Text ohne zweiten Kasten */
 .panel:not(.tag) .timeline > li.offen .t-karte { background: transparent; border-color: transparent; }
 /* Im Panel liegt der Tagesablauf auf der Fläche selbst: eine Linie je Eintrag statt Kasten im Kasten (offene bleiben amber) */
@@ -633,18 +609,22 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   display: inline-grid; place-items: center; width: var(--touch); height: var(--touch);
   padding: 0; border: 0; background: transparent; cursor: pointer; border-radius: var(--radius-s);
 }
-.kuerzel:hover .marke { filter: brightness(0.95); box-shadow: 0 0 0 2px var(--plum); }
-.marke {
-  display: inline-flex; align-items: center; justify-content: center; gap: 1px;
-  min-width: 32px; height: 28px; padding: 0 5px; border-radius: 999px;
-  font-size: 0.75rem; font-weight: 700; line-height: 1; border: 2px solid transparent;
+.kuerzel:hover .kreis { box-shadow: 0 0 0 2px var(--plum); }
+/* Ein Zeichen je Kind: Farbe oder Foto (bestellung.css) sagt, wer es ist, die Plakette, wie es um das Essen steht; blass ohne Plakette = kein Essen geplant */
+.marke { --kreis: 30px; position: relative; display: inline-grid; flex: none; width: var(--kreis); height: var(--kreis); }
+.marke > .kreis {
+  display: grid; place-items: center; border-radius: 50%; overflow: hidden; color: #fff; font-size: calc(var(--kreis) * 0.45); font-weight: 700; line-height: 1;
 }
-.marke .zeichen { font-size: 0.7rem; }
-.k-bestellt { background: var(--mint); color: var(--pine); border-color: var(--pine); }
-.k-fehlt { background: var(--rose); color: var(--berry); border-color: var(--berry); text-decoration: underline; text-underline-offset: 2px; }
-.k-klaeren { background: var(--apricot); color: var(--alert); border-color: var(--alert); }
-.k-neutral { background: transparent; color: var(--muted-ink); border-color: var(--edge); }
-.k-unbekannt { background: transparent; color: var(--ink); border: 2px dashed var(--muted-ink); }
+.marke > .kreis img { width: 100%; height: 100%; object-fit: cover; }
+.marke.k-neutral > .kreis { opacity: 0.35; }
+.marke > .plakette {
+  position: absolute; right: -4px; bottom: -4px; display: grid; place-items: center; width: calc(var(--kreis) * 0.34 + 5px); height: calc(var(--kreis) * 0.34 + 5px);
+  border-radius: 50%; box-shadow: 0 0 0 1.5px var(--sheet); color: #fff; font-size: calc(var(--kreis) * 0.2 + 4px); font-weight: 800; line-height: 1;
+}
+.k-bestellt > .plakette { background: #1f6b4a; }
+:is(.k-fehlt, .k-klaeren) > .plakette { background: #a35a00; }
+:is(.k-laeuft, .k-unbekannt) > .plakette { background: var(--stone-ink); color: var(--stone); }
+.heute-marke { padding: 1px 7px; border-radius: 6px; background: var(--ink); color: var(--sheet); }
 
 /* Woche */
 .woche { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); grid-template-columns: minmax(0, 1fr); }
@@ -676,7 +656,8 @@ a.tag-link:hover { background: var(--lilac); color: var(--plum); }
 .tag :is(button, a:not(.tag-link), summary, input, select, label) { position: relative; z-index: 1; }
 .nav-btn[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 .tag-link .wt { font-size: var(--text-s); color: var(--muted-ink); font-weight: 600; white-space: nowrap; }
-.tag-link .heute-marke { color: var(--plum); }
+.tag-link .heute-marke .wt { color: inherit; }
+.tag-link .heute-marke { padding: 3px 8px; }
 .tag-link .dt { font-size: var(--text-l); font-weight: 700; white-space: nowrap; }
 .tag .hinweise { margin: 0; }
 .tag .hinweis { padding: var(--space-2) var(--space-3); font-size: var(--text-s); }
@@ -755,7 +736,7 @@ dialog dd { margin: 0; font-weight: 600; }
 #essen-inhalt > * + * { margin-top: var(--space-4); }
 
 @media (prefers-reduced-motion: no-preference) {
-  .kuerzel .marke, .appbar nav a, .profil-link, .tag-link, .stand-knopf { transition: background-color 0.15s, box-shadow 0.15s; }
+  .kuerzel .kreis, .appbar nav a, .profil-link, .tag-link, .stand-knopf { transition: background-color 0.15s, box-shadow 0.15s; }
 }
 .einstellungen .form-meldung, .einstellungen .ok-text { min-height: 0; }
 .automatik-warnungen .hinweis-liste { list-style: none; padding: 0; margin: 0; }
@@ -884,7 +865,7 @@ input[type="text"] {
   white-space: nowrap;
 }
 /* Gleitende Markierung (app.js, reiterGleiten): liegt nur während der Bewegung unter den Einträgen */
-:is(.unter-reiter, .handy-umschalter) { position: relative; isolation: isolate; }
+.unter-reiter { position: relative; isolation: isolate; }
 .gleiter { position: absolute; z-index: -1; pointer-events: none; }
 .ankommend.ankommend.ankommend { background: transparent; box-shadow: none; }
 /* Rahmen, der zwischen Woche und Tag aus der Zeile wächst oder auf sie schrumpft (app.js, rahmenBewegen) */
@@ -906,6 +887,14 @@ input[type="text"] {
 .dialog-abschnitt .hinweise { margin: 0; }
 .schnell { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
 .schnell > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.essen-zeilen > li { flex-wrap: nowrap; justify-content: flex-start; gap: var(--space-3); }
+.essen-zeilen > li > .t-text { flex: 1; min-width: 0; display: grid; }
+.essen-zeilen > li:has(.essen-punkt) .t-titel { color: var(--alert); }
+.essen-zeilen .essen-punkt { color: var(--alert); }
+.ausnahme-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.ausnahme-chips .chip { color: var(--ink); text-decoration: none; }
+.ausnahme-chips .chip::before { content: none; }
+.ausnahme-chips .chip:hover { background: var(--lilac); color: var(--plum); }
 .schnell-knoepfe { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .klein { min-height: var(--knopf-klein); padding: 0 var(--space-3); font-size: var(--text-s); }
 .klein::before { inset: calc((var(--touch) - var(--knopf-klein)) / -2 - 1px) -1px; }
@@ -945,9 +934,7 @@ input[type="text"] {
 .dialog-kreuz:hover { background: var(--lilac); color: var(--plum); }
 .dialog-kreuz .icon { width: 20px; height: 20px; }
 
-/* Datumsleiste: "Heute" bzw. "Diese Woche" steht immer links und springt nicht */
 .datum-nav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.nav-btn.jetzt[aria-current="date"] { border-color: var(--plum); color: var(--plum); background: var(--lilac); }
 .neue-version {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-3);
   padding: var(--space-2) var(--space-4); background: var(--lilac); color: var(--plum); font-weight: 600;
@@ -956,19 +943,18 @@ input[type="text"] {
   .umschalter-option { padding: 0 var(--space-3); font-size: var(--text-s); }
 }
 
-/* Kopf jeder Ansicht: Titel oben, darunter immer links die Datumsleiste. Pfeile nur als Symbol und
-   "Heute"/"Diese Woche" gleich breit, damit ‹ und › in allen Bereichen an derselben Stelle liegen. */
+/* Kopf jeder Ansicht: Titel oben, Pfeile nur als Symbol. */
 .view-head { flex-direction: column; align-items: flex-start; }
 .view-nav { width: 100%; order: -1; }
 /* Passt die Leiste nicht (z. B. große Schrift), bricht sie um statt aus dem Bildschirm zu ragen. */
 .datum-nav { flex-wrap: wrap; max-width: 100%; row-gap: var(--space-1); }
 .nav-btn.pfeil { width: var(--touch); justify-content: center; padding: 0; flex: none; }
 .nav-btn.pfeil span { display: none; }
-.nav-btn.jetzt { width: 8.5rem; justify-content: center; flex: none; }
+.nav-btn.jetzt { flex: none; padding-inline: var(--space-3); border-radius: 999px; color: var(--plum); }
+.nav-btn.jetzt.spaeter { flex-direction: row-reverse; }  /* heute liegt später: der Pfeil steht rechts */
 .datum-wahl { flex: none; width: 10rem; min-width: 0; }
 input.datum-wahl { width: 10rem; }
 @media (max-width: 479px) {
-  .nav-btn.jetzt { width: auto; padding-inline: var(--space-2); }
   .datum-wahl, input.datum-wahl { width: 9.75rem; padding: 0 6px; }
 }
 @media (max-width: 359px) {
@@ -982,8 +968,9 @@ input.datum-wahl { width: 10rem; }
 /* Feld und Zeitraumtext teilen sich eine Zelle: Der Text bestimmt die Breite, damit nichts abgeschnitten wird. */
 .datum-huelle input.datum-wahl { grid-area: 1 / 1; width: 0; min-width: 100%; color: transparent; }
 .datum-huelle input.datum-wahl::-webkit-datetime-edit { color: transparent; }
-.datum-anzeige { grid-area: 1 / 1; display: flex; align-items: center; padding: 0 2rem 0 var(--space-3); pointer-events: none;
-  color: var(--ink); white-space: nowrap; }
+.datum-anzeige { grid-area: 1 / 1; padding: 0 2rem 0 var(--space-3); pointer-events: none;
+  color: var(--ink); white-space: nowrap; display: grid; align-content: center; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.datum-anzeige small { color: var(--muted-ink); font-size: 0.75rem; }
 /* Beim Tippen: das echte Feld sichtbar, der Zeitraumtext ausgeblendet. */
 .datum-huelle.tippt input.datum-wahl, .datum-huelle.tippt input.datum-wahl::-webkit-datetime-edit { color: var(--ink); }
 .datum-huelle.tippt .datum-anzeige { visibility: hidden; }
@@ -1125,6 +1112,24 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
 .kopfzeile > .view-head > div:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
 .kopfzeile .view-head .sub { margin: 0; }
 .kopfzeile > .view-head > .view-nav { order: -1; width: auto; }
+.kopfzeile:has(+ .uebersicht-kopf) { margin-bottom: var(--space-3); }
+.uebersicht-kopf { flex-direction: row; align-items: center; margin-bottom: var(--space-4); }
+.uebersicht-kopf .sub { margin: 0; }
+.kopf-rechts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2) var(--space-3); margin-inline-start: auto; min-width: 0; max-width: 100%; }
+.kopf-rechts .stand-info { font-weight: 400; }
+/* Datumszeile in einem Rahmen: ‹ Datum › */
+.kopf-rechts .datum-nav { flex-wrap: nowrap; gap: 0; min-height: calc(var(--touch) + 2px); border: 1px solid var(--field-edge); border-radius: var(--radius-m); background: var(--sheet); }
+.kopf-rechts .datum-nav :is(.nav-btn, input) { border: 0; background: transparent; }
+.kopf-rechts .datum-nav > * { height: auto; align-self: stretch; }  /* große Schrift: die Zeile wächst mit */
+.kopf-rechts .datum-huelle { border-inline: 1px solid var(--edge); }
+/* Schmal (gemeinsamer Zugang am Handy): Datumszeile zuerst und in voller Breite. So verschieben „Heute“ und der Titel die Pfeile nicht. */
+@media (max-width: 759px) {
+  .kopf-rechts { order: -1; width: 100%; }
+  .kopf-rechts .datum-nav { order: -1; flex: 1 0 100%; }
+  .kopf-rechts .datum-huelle { flex: 1 1 0; min-width: 0; }
+  .kopf-rechts .datum-anzeige { white-space: normal; overflow-wrap: anywhere; }
+}
+.wochen-inhalt { display: grid; gap: var(--space-3); min-width: 0; }
 .mit-kalender { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); align-items: start; }
 .mit-kalender > * { min-width: 0; }
 .kalender-spalte { display: none; }
@@ -1235,16 +1240,19 @@ input.zeitfeld { font-variant-numeric: tabular-nums; }
   position: sticky; z-index: 2; bottom: calc(-1 * var(--space-4)); display: flex; flex-wrap: wrap; gap: var(--space-2);
   margin: var(--space-3) 0 calc(-1 * var(--space-4)); padding: var(--space-3) 0 var(--space-4); border-top: 1px solid var(--edge); background: var(--sheet);
 }
+.wer-grund { padding: var(--space-2) var(--space-3); border: 1px solid var(--alert); border-radius: var(--radius-s); background: var(--apricot); }
+#wer-dialog .einstellungen > :is(p, .bestellung) { margin: 0; }
 .fenster-fuss > .form-meldung { flex: 1 0 100%; margin: 0; min-height: 0; }
 .fenster-fuss > .form-meldung:empty { display: none; }
 .fenster-fuss > :is(.primary, .abbestellen) { flex: 1 1 auto; }
-#ausnahme-dialog :is(input, select, button) { scroll-margin-block: var(--space-3) calc(var(--touch) + 3 * var(--space-4)); }  /* mit der Tastatur nie hinter den Knöpfen */
-#ausnahme-dialog .einstellungen { gap: var(--space-3); }
-#ausnahme-dialog .dialog-head { margin-bottom: 0; }
-#ausnahme-dialog h2:focus { outline: none; }
-#ausnahme-dialog .ok-text { margin: 0; }
-#ausnahme-dialog .ok-text:empty { display: none; }
-#ausnahme-dialog :is(.feld > label, #a-wer > legend, .zeitraum-monat > legend) { font-size: var(--text-m); font-weight: 600; color: var(--ink); }
+:is(#ausnahme-dialog, #wer-dialog) :is(input, select, button) { scroll-margin-block: var(--space-3) calc(var(--touch) + 3 * var(--space-4)); }  /* mit der Tastatur nie hinter den Knöpfen */
+:is(#ausnahme-dialog, #wer-dialog) .einstellungen { gap: var(--space-3); }
+:is(#ausnahme-dialog, #wer-dialog) .dialog-head { margin-bottom: 0; }
+#wer-dialog > .dialog-head { margin-bottom: var(--space-3); }
+:is(#ausnahme-dialog, #wer-dialog) h2:focus { outline: none; }
+:is(#ausnahme-dialog, #wer-dialog) .ok-text { margin: 0; }
+:is(#ausnahme-dialog, #wer-dialog) .ok-text:empty { display: none; }
+:is(#ausnahme-dialog, #wer-dialog) :is(.feld > label, #a-wer > legend, .zeitraum-monat > legend) { font-size: var(--text-m); font-weight: 600; color: var(--ink); }
 #a-wer > legend { margin-bottom: var(--space-1); }
 #a-wer > .chip { flex: 1 1 8rem; justify-content: center; }
 .ausnahme-worum { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
@@ -1253,8 +1261,8 @@ input.zeitfeld { font-variant-numeric: tabular-nums; }
 .vorschau-tage > li + li > strong { border-top: 1px solid var(--edge); }
 .vorschau-tage ul { list-style: none; display: grid; gap: var(--space-2); margin: 0; padding: var(--space-2) var(--space-3); }
 .vorschau-tage ul > li { display: flex; align-items: flex-start; gap: var(--space-2); }
-#ausnahme-dialog .vorschau-box { padding: 0; border-radius: 0; background: transparent; }
-#ausnahme-dialog .vorschau-box p { margin: 0; }
+:is(#ausnahme-dialog, #wer-dialog) .vorschau-box { padding: 0; border-radius: 0; background: transparent; }
+:is(#ausnahme-dialog, #wer-dialog) .vorschau-box p { margin: 0; }
 /* Monatskalender im Fenster, Bedienung und Aussehen wie „Eigener Zeitraum“ in Essen */
 .zeitraum-monat { margin: 0; padding: 0; border: 0; min-width: 0; }
 .zeitraum-monat > legend { float: left; margin-inline-end: var(--space-1); padding: 0; font-weight: 600; }
@@ -1262,9 +1270,6 @@ input.zeitfeld { font-variant-numeric: tabular-nums; }
 .zeitraum-kopf { clear: left; display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-1); }
 .zeitraum-kopf h3 { margin: 0; font-size: var(--text-m); }
 .zeitraum-kopf .handy-pfeil { border: 1px solid var(--field-edge); background: var(--sheet); }
-.zeitraum-monat .handy-datum[aria-current="date"] { box-shadow: inset 0 0 0 1.5px var(--ink); }
-.zeitraum-monat .handy-datum[aria-current="date"] strong { text-decoration: none; }
-.zeitraum-monat .handy-datum[data-im-zeitraum] { background: var(--lilac); color: var(--plum); border-radius: 0; }
 .ausnahmen-im-zeitraum { padding: var(--space-2) var(--space-3); border-radius: var(--radius-s); background: var(--lilac); }
 .ausnahmen-im-zeitraum h3 { margin: 0; font-size: inherit; }
 .ausnahmen-im-zeitraum ul { margin: var(--space-1) 0 0; padding-inline-start: var(--space-4); }

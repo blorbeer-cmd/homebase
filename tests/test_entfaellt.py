@@ -1,6 +1,7 @@
 """Abgesagte Vorkommen von Google-Serien ("Entfällt: …"): Lesen, Speichern, Rechte und Anzeige. Nur Simulator, erfundene Daten."""
 
 import json
+import re
 import tempfile
 import threading
 import unittest
@@ -453,7 +454,7 @@ class AbsageMitOffenerVorschau(unittest.TestCase):
         dialog.get_by_text("Entfällt: Probetraining (15:00)").wait_for()
         angehalten = []
         seite.route("**/api/essen/vorschau", lambda route: angehalten.append(route))
-        dialog.locator(".schnell > li", has_text="Mila: Nicht bestellt").get_by_role("button", name="Bestellen").click()
+        dialog.locator(".schnell > li", has_text=re.compile("Mila: (Nicht bestellt|Essen fehlt)")).get_by_role("button", name="Bestellen").click()
         for _ in range(300):
             if angehalten:
                 break

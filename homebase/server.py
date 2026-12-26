@@ -1323,6 +1323,13 @@ def planung_als_json(z: "Zustand", person: str | None, rolle: str = ELTERN) -> d
     }
 
 
+def _kinderzeichen_ergaenzen(antwort: dict, zeichen: dict[str, dict]) -> None:
+    """Farbe und Foto je Kind an jedem Tag einer Tages- oder Wochenantwort, wie in der Essen-Ansicht."""
+    for tag in [antwort.get("tag"), antwort.get("morgen"), *(antwort.get("tage") or []), *(antwort.get("feed") or [])]:
+        for kind in (tag or {}).get("kinder", []):
+            kind.update(zeichen.get(kind["id"], {"farbe": None, "foto": None}))
+
+
 def bestell_aktion(eingabe) -> str:
     aktion = eingabe.get("aktion", "bestellen") if isinstance(eingabe, dict) else "bestellen"
     if aktion not in ("bestellen", "abbestellen"):
@@ -2842,6 +2849,8 @@ class Anfrage(BaseHTTPRequestHandler):
                 daten = z.daten
                 erzeugen = ansicht.tagesansicht if pfad == "/api/tag" else ansicht.wochenansicht
                 antwort = erzeugen(daten, tag, z.jetzt(), z.einstellungen, rolle, z.person(konto))
+                if z.speicher is not None:
+                    _kinderzeichen_ergaenzen(antwort, z.kinderzeichen())
                 antwort["beispieldaten"] = not z.echt
                 antwort["lesebetrieb"] = z.echt
                 antwort["buchen"] = z.buchen

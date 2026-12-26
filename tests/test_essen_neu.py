@@ -762,7 +762,7 @@ class OberflaecheEssenNeu(EssenNeu):
         ansicht_oeffnen(tag, f"#/tag/{FREITAG}")
         tag.get_by_role("button", name="Tag bearbeiten").click()
         dialog = tag.get_by_role("dialog", name="Tag bearbeiten · Freitag, 4. Dezember")
-        dialog.locator(".schnell > li", has_text="Anna: Nicht bestellt").get_by_role("button", name="Bestellen", exact=True).click()
+        dialog.locator(".schnell > li", has_text=re.compile("Anna: (Nicht bestellt|Essen fehlt)")).get_by_role("button", name="Bestellen", exact=True).click()
         dialog.get_by_role("button", name="Jetzt bestellen").click()
         dialog.get_by_text("Anna: Wartet, bis die vorige Bestellung fertig ist").wait_for()
         seite = self.seite(HANDY)
@@ -814,7 +814,7 @@ class OberflaecheEssenNeu(EssenNeu):
                     if ort == "tag":
                         seite.get_by_role("button", name="Tag bearbeiten").click()
                         fenster = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 4. Dezember")
-                        fenster.locator(".schnell > li", has_text="Anna: Nicht bestellt").get_by_role("button", name="Bestellen", exact=True).click()
+                        fenster.locator(".schnell > li", has_text=re.compile("Anna: (Nicht bestellt|Essen fehlt)")).get_by_role("button", name="Bestellen", exact=True).click()
                         fenster.get_by_role("button", name="Jetzt bestellen").click()
                     else:
                         seite.evaluate("""() => essenSchnell(essenTagSuchen("2026-12-04"), ["ben"], "bestellen", document.body)""")
@@ -859,7 +859,7 @@ class OberflaecheEssenNeu(EssenNeu):
                     if ort == "tag":
                         seite.get_by_role("button", name="Tag bearbeiten").click()
                         fenster = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 4. Dezember")
-                        fenster.locator(".schnell > li", has_text="Anna: Nicht bestellt").get_by_role("button", name="Bestellen", exact=True).click()
+                        fenster.locator(".schnell > li", has_text=re.compile("Anna: (Nicht bestellt|Essen fehlt)")).get_by_role("button", name="Bestellen", exact=True).click()
                         fenster.get_by_role("button", name="Jetzt bestellen").click()
                     else:
                         seite.evaluate("""() => essenSchnell(essenTagSuchen("2026-12-04"), ["ben"], "bestellen", document.body)""")
