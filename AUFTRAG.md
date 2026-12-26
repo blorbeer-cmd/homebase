@@ -1,10 +1,9 @@
-# Aktueller Auftrag: Fortschritt der Bestellung auch bei geschlossenem Fenster (Bestellkern 1.15.0)
+# Aktueller Auftrag: Pushnachrichten
 
-**25.12.2026** · Rückmeldung des Nutzers: Wer Fenster oder App während einer größeren Bestellung schließt, sieht nur „Stand unbekannt“. Künftig zeigt Essen
-eine Leiste mit Fortschritt und „Abbrechen“, auch nach dem erneuten Öffnen und auf anderen Geräten. Die Tage heißen überall „Wird bestellt“ oder „Wird
-abbestellt“, bis MensaMax sie bestätigt. Umgesetzt ist das in der gemeinsamen Bestelloberfläche (LunchLoop PR #64, `kern-v1.15.0`), homebase übernimmt sie als byte-gleiche
-Kopie und passt Heute, Tag und Woche an. Weitere Bestellungen einreihen (Warteschlange) ist ein eigener, späterer Auftrag. Nur Simulator und erfundene
-Daten, kein Merge durch Claude.
+**26.12.2026** · Auftrag des Nutzers („Schaffe die möglichkeit, pushnachrichten zu schicken“), nachdem er wissen wollte, welche Tage einer Bestellung nicht geklappt
+haben. homebase schickt Eltern auf eingeschaltete Geräte eine Nachricht, auch bei geschlossener App ([`docs/push.md`](docs/push.md)): Anzahl und Datum der Tage, die nicht
+geklappt haben oder nicht bestätigt sind, auch bei der automatischen Bestellung. Der Bestellweg und das Anhalten der Reihe bleiben unverändert. Erinnerungen
+(Etappe D) sind ein eigener, späterer Auftrag. Nur Simulator und erfundene Daten, kein Merge durch Claude.
 
 ## Frühere Aufträge
 
