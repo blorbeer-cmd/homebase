@@ -92,6 +92,8 @@ def ausnahme_formular(seite) -> None:
     if not seite.locator("#ausnahme-dialog").evaluate("d => d.open"):
         seite.locator("#ausnahme-neu").click()
     seite.locator("#ausnahme-titel").wait_for()
+    # Am Handy gleitet das Fenster von unten herein. Wer dabei misst und danach auf die Stelle tippt, trifft daneben (CI vom 26.12.2026).
+    seite.wait_for_function("() => !document.querySelector('#ausnahme-dialog').getAnimations().length")
 
 
 def ausnahme_schliessen(seite) -> None:

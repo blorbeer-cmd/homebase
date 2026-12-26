@@ -2,13 +2,20 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Nächtliche Windows-Tests reparieren, erledigt (PR #93)
+
+**26.12.2026** · Freigabe des Nutzers („Ja“) auf die Frage, ob die Ursache der roten Windows-Nachtläufe vom 25. und 26.12. gesucht und behoben werden soll. Drei Ursachen: Beim Speichern
+vieler Wochen auf einer langsamen Platte kam keine andere Anfrage an die Datenbank („database is locked“, `homebase/speicher.py`); ein Test verlangte am Handy noch 44 px statt
+der seit 24.12. geltenden 36 px; ein Test wartete nicht auf das Ende des Ladens. Dazu zwei Funde nach der Übernahme von PR #92: Am PC klappte „Stand“ auch bei ruhender Maus auf und verdeckte die Woche
+(`homebase/static/app.js`), und zwei Tests prüften, bevor Fenster und Kalender fertig aufgebaut waren. Sonst bleibt alles unverändert. Nur erfundene Daten, kein Merge durch Claude.
+
 ## Neues Logo „Licht an“, erledigt (PR #94, #96)
 
 **26.12.2026** · Auftrag des Nutzers („Überleg dir dann nochmal für homebase ein cooles logo“), Auswahl unter zehn Entwürfen („Nimm einfach A“): Ein weißes h als Haus,
 in dessen Tür Licht brennt, ersetzt das einfache „h“ in der Kopfzeile, im Browser-Tab und als App-Symbol auf Handy und Tablet. Nur Oberfläche, kein Merge durch Claude.
 
-Teil 1 (Logo, Kopfzeile am PC und Tablet, App-Symbol) ist erledigt (PR #94). Teil 2, Wunsch des Nutzers vom 26.12.2026, 13:30 Uhr („In der app sollte es oben links aber auch noch passen
-oder?“): Das Logo steht auch am Handy oben links neben dem Titel, dazu groß auf der Anmeldeseite.
+Teil 2 (PR #96), Wunsch des Nutzers vom 26.12.2026, 13:30 Uhr („In der app sollte es oben links aber auch noch passen oder?“): Das Logo steht auch am Handy
+oben links neben dem Titel, dazu groß auf der Anmeldeseite.
 
 ## Übersicht und Ausnahmen an Essen angleichen, erledigt (PR #92)
 

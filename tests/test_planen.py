@@ -176,6 +176,30 @@ class SpeicherTest(unittest.TestCase):
             s.rhythmus_speichern(version, JETZT)
         self.assertEqual(s.roh(), vorher)
 
+    def test_lesen_kommt_auch_waehrend_vieler_langsamer_schreibvorgaenge_an_die_reihe(self):
+        # Nachtlauf vom 26.12.2026: Ein Abruf über 13 Wochen speicherte auf einer langsamen Platte so dicht hintereinander, dass eine
+        # Anfrage zehn Sekunden lang nie an die Reihe kam („database is locked“).
+        sp = speicher.Speicher(self._ordner.name, self.basis)
+        laeuft, gelesen, danach = threading.Event(), threading.Event(), []
+
+        def schreiben():
+            for _ in range(60):
+                with sp._verbindung() as db:
+                    db.execute("INSERT OR REPLACE INTO meta VALUES ('abruf_version', 'neu')")
+                    if laeuft.is_set():
+                        danach.append(1)
+                    laeuft.set()
+                    sleep(0.05)  # langsame Platte: die Datenbank bleibt bis zum Ende des Schreibens belegt
+                if gelesen.is_set():
+                    return
+        schreiber = threading.Thread(target=schreiben)
+        schreiber.start()
+        self.assertTrue(laeuft.wait(10))
+        self.assertEqual(sp.abruf_version(), "neu")
+        gelesen.set()
+        schreiber.join(10)
+        self.assertLess(len(danach), 10)  # nicht erst, wenn alle 60 Schreibvorgänge fertig sind
+
 
 class PlanenApi(ServerTest):
     def setUp(self):
