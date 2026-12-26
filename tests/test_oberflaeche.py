@@ -1226,6 +1226,67 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.locator("#handy-monat-titel").inner_text(), titel)
         self.assertEqual(seite.evaluate("() => document.activeElement?.getAttribute('aria-label')"), "Nächster Monat")
 
+    def test_offener_handykalender_haelt_die_uebersicht_nicht_an(self):
+        # Review PR #92 (Runde 1): Der Kalender bleibt oft offen. Der Takt las dann nichts mehr, Essensstand und „Heute“ veralteten ohne Hinweis.
+        seite = self.persoenliche_handyseite(breite=375, hoehe=800, uhr=True)
+        seite.locator(".handy-datumwahl").tap()
+        monat = seite.locator("#handy-monat")
+        monat.get_by_role("button", name="Nächster Monat").tap()
+        titel = monat.locator("#handy-monat-titel").inner_text()
+        alt = seite.locator(".handy-datumskarte").element_handle()
+        with seite.expect_response(re.compile(r"/api/tag")):
+            seite.clock.run_for(5 * 60 * 1000 + 1000)
+        self.warte_bis(seite, lambda: not alt.evaluate("e => e.isConnected"), "Übersicht im Takt neu gezeichnet")
+        self.assertTrue(monat.is_visible())
+        self.assertEqual(monat.locator("#handy-monat-titel").inner_text(), titel)
+        # Eine neue Version wartet nur, solange gerade durchgeblättert wird, und lädt sonst auch bei offenem Kalender.
+        seite.evaluate("() => { window.altesProgramm = true; }")
+        with mock.patch.object(server, "oberflaeche_version", return_value="neu-1"):
+            seite.evaluate("() => aktualisierenMitVersion()")
+            self.assertTrue(seite.evaluate("() => window.altesProgramm"))
+            monat.get_by_role("button", name="Voriger Monat").tap()
+            monat.locator("[data-datum='2026-12-02']").tap()
+            seite.locator("main[data-route='#/tag/2026-12-02']").wait_for()
+            seite.evaluate("() => { aktualisierenMitVersion(); }")
+            seite.wait_for_function("() => !window.altesProgramm")
+        monat.wait_for()
+
+    def test_filter_der_ausnahmen_bleibt_nach_dem_drehen_mit_entwurf_erreichbar(self):
+        # Review PR #92 (Runde 1): Mit begonnenem Entwurf wird beim Drehen nicht neu gezeichnet; am Handy fehlte dann der Filter samt Zeichen.
+        self.planen_einrichten()
+        seite = self.persoenliche_handyseite(breite=844, hoehe=390)
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        ausnahme_formular(seite)
+        seite.locator("#a-notiz").fill("Oma ist da")
+        ausnahme_schliessen(seite)
+        self.breite_setzen(seite, 390, 844)
+        self.assertTrue(seite.locator("#ausnahmen-filter").is_visible())
+        ausnahme_formular(seite)
+        self.assertEqual(seite.locator("#a-notiz").input_value(), "Oma ist da")
+
+    def test_filter_der_ausnahmen_text_bleibt_in_seinem_knopf(self):
+        # Review PR #92 (Runde 1): „Bringen und Abholen“ ragte am Handy über Knopf und Nachbarn.
+        for breite in (320, 390, 1366):
+            with self.subTest(breite=breite):
+                seite = self.persoenliche_handyseite(breite=breite, hoehe=800)
+                ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+                if breite < 760:
+                    seite.locator("#ausnahmen-filterknopf").tap()
+                seite.locator("#f-grund .chip").first.wait_for()
+                zu_breit = seite.evaluate("""() => [...document.querySelectorAll("#ausnahmen-filter .chip")].filter((c) => {
+                    const r = document.createRange(); r.selectNodeContents(c); const t = r.getBoundingClientRect(), k = c.getBoundingClientRect();
+                    return t.left < k.left - 1 || t.right > k.right + 1 || t.bottom > k.bottom + 1; }).map((c) => c.textContent)""")
+                self.assertEqual(zu_breit, [])
+
+    def test_heute_marke_der_handywoche_verdeckt_den_text_daneben_nicht(self):
+        seite = self.persoenliche_handyseite()
+        seite.evaluate("location.hash = '#/woche/2026-11-30'")
+        marke = seite.locator(".uebersicht-zeile .heute-marke")
+        marke.wait_for()
+        self.assertIn("30.11.", marke.inner_text())
+        text = seite.locator(".uebersicht-zeile", has=seite.locator(".heute-marke")).locator(".handy-wochen-inhalt")
+        self.assertLessEqual(marke.evaluate("e => e.getBoundingClientRect().right"), text.evaluate("e => e.getBoundingClientRect().left"))
+
     def test_serverfehler_beim_nachladen_wird_nicht_offline_genannt(self):
         seite = self.persoenliche_handyseite(breite=1366, hoehe=900)
         seite.get_by_role("complementary", name="Monatskalender").wait_for()
@@ -3458,6 +3519,15 @@ class OberflaecheA6(unittest.TestCase):
         seite.evaluate("zeigeAnmeldung()")  # wie beim Abmelden
         self.assertEqual(seite.locator("#tag-dialog, #termin-dialog").count(), 0)
         self.assertNotIn("Zahnarzt", seite.content())
+
+    def test_abmelden_entfernt_auch_wer_uebernimmt(self):
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
+        ansicht_oeffnen(seite, "#/tag/2026-12-03")
+        seite.get_by_role("link", name="Wer übernimmt?").first.click()
+        seite.locator("#wer-dialog[open]").wait_for()
+        seite.evaluate("zeigeAnmeldung()")
+        self.assertEqual(seite.locator("#wer-dialog").count(), 0)
 
     def test_terminmenue_im_tagesdialog_auf_320_px(self):
         self.planen_einrichten()

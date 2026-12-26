@@ -22,6 +22,7 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
   wenn ein anderer Tag bzw. eine andere Woche zu sehen ist; der Pfeil zeigt, in welcher Richtung heute liegt.
 - Ein Tipp auf das Datum klappt in derselben Karte den **Monatskalender** nach oben auf. Er bleibt offen, auch nach der Wahl eines Tages, beim Blättern, beim Wechsel zwischen
   Tag und Woche und beim Neuladen der Seite, bis man ihn mit einem Tipp auf das Datum oder Escape zuklappt. Pfeile und waagerechtes Wischen wechseln den Monat.
+  Die Übersicht aktualisiert sich auch bei offenem Kalender; gezeigter Monat und Fokus bleiben dabei stehen.
   Aussehen wie „Eigener Zeitraum“ in Essen: heute umrandet, die Auswahl gefüllt, die gewählte Woche als Band. Eine Raute kennzeichnet eigene Änderungen
   bei Bringen oder Abholen. Ein Fragezeichen mit einer Textlegende markiert Tage mit unklarem Änderungsstand, auch wenn bereits eine Änderung bekannt ist.
   Bei einem Abruffehler oder offline steht der Status als Text im Kalender. Vertikales Scrollen und die Zurück-Geste am Bildschirmrand bleiben beim Browser.

@@ -772,6 +772,15 @@ class AbrufenImBrowser(AbrufenBasis):
                 seite.locator("#stand-text", has_text="Abruf fehlgeschlagen").wait_for()
                 self.assertEqual(seite.locator("#stand-wrap").get_attribute("data-stand"), "unbekannt")
                 self.assertLessEqual(seite.evaluate("document.documentElement.scrollWidth"), GROESSEN[groesse][0])
+                # Eine vergangene Woche liest nur den Kalender: Der frühere Fehler von MensaMax gehört nicht zu diesem Abruf (Review PR #92).
+                self.freigeben()
+                ansicht_oeffnen(seite, "#/woche/2026-11-16")
+                with seite.expect_response("**/api/quellen/google/abrufen") as antwort:
+                    neu.click()
+                self.assertTrue(antwort.value.json()["ok"])
+                seite.wait_for_function("() => !kalenderAbruf.laeuft")
+                self.assertEqual(len(laeufe), 1)
+                self.assertNotIn("fehlgeschlagen", text.inner_text())
                 self.assertEqual(self.fehler, [])
 
     def test_kopf_nennt_den_aeltesten_stand(self):

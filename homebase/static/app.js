@@ -422,7 +422,8 @@ function neuLadenErlaubt() {
   if ([...schreibend].some((l) => l.sitzung === zustand.sitzung) || familieSperren().size) return false;
   if (essenVorhaben || (essenNeuModul && !essenNeuModul.neuLadenMoeglich())) return false;
   // Essensvorschauen stehen nur in Fenstern. Nach dem Schließen bleiben ihre (auch leeren) Hüllen im Dokument und zählen deshalb nicht.
-  if (document.querySelector("dialog[open], .handy-monat:not([hidden]):not(.fest)")) return false;
+  if (document.querySelector("dialog[open]")) return false;
+  if (zustand.monat && document.querySelector(".handy-monat:not([hidden]):not(.fest)")) return false;  // gerade durchgeblättert; offen bleibt der Kalender auch danach
   // Nur Felder, in die man schreibt: Umschalter, Auswahllisten und Datumsfelder behalten nach der Wahl den Fokus, ohne dass etwas verloren ginge.
   if (document.activeElement?.matches("textarea, input:not([type=radio]):not([type=checkbox]):not([type=date])")) return false;
   if (familieEntwurfsliste().size) return false;  // ungespeicherte Eingaben unter Profil → Familie liegen nur in dieser Seite
@@ -465,7 +466,7 @@ function sitzungAusblenden() {
   standSetzen(null);
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
   // Eltern-Dialoge enthalten vertrauliche Inhalte: ganz entfernen, nicht nur schließen.
-  for (const id of ["tag-dialog", "termin-dialog", "ausnahme-loeschen", "ausnahmen-zeitraum"]) document.getElementById(id)?.remove();
+  for (const id of ["tag-dialog", "termin-dialog", "ausnahme-loeschen", "ausnahmen-zeitraum", "wer-dialog"]) document.getElementById(id)?.remove();
   document.getElementById("essen-inhalt").replaceChildren();
   document.getElementById("essen-titel").textContent = "Essen";
 }
@@ -924,9 +925,7 @@ function aktualisieren() {
   if (document.hidden || !zustand.rolle) return undefined;
   if (inhalt.inert) return sitzungNachpruefen();  // gesperrte Planung: nur prüfen, ob homebase wieder erreichbar ist
   if (essenNeuSichtbar()) return route({ hintergrund: true });  // gleicht sich selbst ab, auch unter offenen Fenstern
-  // Der aufgeklappte Handy-Kalender (nicht die feste PC-Spalte) hält den Takt an, außer der Stand ist ungeprüft: Dann wird geprüft,
-  // Kalender, Monat und Fokus bleiben beim Neuzeichnen erhalten.
-  if (inhalt.querySelector(".handy-monat:not([hidden]):not(.fest)") && !zustand.standUngeprueft) return undefined;
+  // Der Monatskalender am Handy bleibt oft dauerhaft offen und hält den Takt nicht an: Offen, Monat und Fokus bleiben beim Neuzeichnen erhalten.
   const fokus = document.activeElement;
   if (fokus && inhalt.contains(fokus) && fokus.matches("input, select, textarea")) return undefined;
   if (!DATENANSICHTEN.has(aktuelleRoute().ansicht)) return undefined;
@@ -935,7 +934,7 @@ function aktualisieren() {
 // Beim Zurückkehren in die App und im Takt: erst abgleichen (dabei meldet der Server seine Version), dann bei Bedarf neu laden.
 async function aktualisierenMitVersion() {
   const abgleich = aktualisieren();
-  // Lässt der Abgleich das Neuzeichnen aus (Fokus, aufgeklappter Kalender), erfährt die App die neue Version sonst nie.
+  // Lässt der Abgleich das Neuzeichnen aus (Fokus in einem Feld), erfährt die App die neue Version sonst nie.
   if (abgleich) await abgleich;
   else if (!document.hidden && DATENANSICHTEN.has(aktuelleRoute().ansicht)) await sitzungNachpruefen();
   await neuLadenOhneVerlust();
@@ -1153,6 +1152,7 @@ const standBeispiel = document.getElementById("stand-beispiel");
 const standZeit = document.getElementById("stand-text");
 const standNeu = document.getElementById("stand-neu");
 let standGezeigt = null;  // zuletzt gesetzter Datenstand
+let standAbrufMensa = false;  // er hat auch MensaMax gestartet; sonst zählt ein früherer Fehler dort nicht
 let standAbrufGestartet = false;  // der Abrufknopf im Kopf lief zuletzt; seine Fehler stehen dann neben ihm
 const standPlatz = document.querySelector(".appbar-rechts");
 function standPlatzieren(ziel = standPlatz) {
@@ -1249,7 +1249,7 @@ function standKurz(stand) {
 function standKopfZeigen() {
   if (!standGezeigt) return;
   const laeuft = kalenderAbruf.laeuft || mensaLaeuft();
-  const fehler = !laeuft && standAbrufGestartet && (kalenderAbruf.problem || mensaStatus?.zustand === "fehler");
+  const fehler = !laeuft && standAbrufGestartet && (kalenderAbruf.problem || (standAbrufMensa && mensaStatus?.zustand === "fehler"));
   const gut = standGezeigt.status === "aktuell" && !fehler;
   const text = laeuft ? "Wird abgerufen …" : fehler ? "Abruf fehlgeschlagen" : standKurz(standGezeigt);
   standWrap.dataset.stand = fehler ? "unbekannt" : standGezeigt.status;
@@ -1270,10 +1270,11 @@ function allesAbrufen() {
   const wochen = woche && standGezeigt.bis >= woche
     ? Math.min(wochenAbrufbar(woche), 1 + Math.round((Date.parse(montagVon(standGezeigt.bis)) - Date.parse(woche)) / (7 * 86400000))) : 0;
   standAbrufGestartet = true;
+  standAbrufMensa = mensa !== false && wochen > 0;
   kalenderEinzelGestartet = false;
   kalenderAbruf.problem = false;
   if (kalender !== false) kalenderAbrufen();
-  if (mensa !== false && wochen > 0) mensaStarten({ woche, anzahl: wochen });
+  if (standAbrufMensa) mensaStarten({ woche, anzahl: wochen });
 }
 function standSetzen(stand) {
   standGezeigt = stand;
@@ -2536,7 +2537,8 @@ function handyDatum(datum, heute, woche, offline, { fest = false } = {}) {
   const monatStatus = el("p", { class: "handy-markierstatus", role: "status" });
   const monat = el("section", { class: `handy-monat${fest ? " fest" : ""}`, id: "handy-monat", "aria-labelledby": "handy-monat-titel" });
   // Der durchblätterte Monat bleibt beim Neuzeichnen stehen, solange dasselbe Datum gewählt ist; ein anderes Datum zeigt seinen eigenen Monat.
-  let monatsanfang = zustand.monat?.datum === datum ? zustand.monat.monatsanfang : datum.slice(0, 7) + "-01";
+  if (zustand.monat?.datum !== datum) zustand.monat = null;
+  let monatsanfang = zustand.monat?.monatsanfang ?? datum.slice(0, 7) + "-01";
   const monatVersetzt = (richtung) => {
     const d = datumUTC(monatsanfang);
     d.setUTCMonth(d.getUTCMonth() + richtung);
