@@ -1,9 +1,8 @@
-# Aktueller Auftrag: Datumszeile der Übersicht wie in Essen, zwei Kästen in Essen
+# Aktueller Auftrag: Flüssiger Wechsel zwischen den Bereichen
 
-**26.12.2026** · Rückmeldung des Nutzers vom Handy, Entwurf bestätigt („Passt so“): (1) Die Datumszeile der Übersicht sieht aus wie der Zeitraum in Essen, gleich hoch und an
-derselben Stelle; auch der Abrufknopf oben ist derselbe. (2) In Essen sind Zeitraum und Auswahl zwei getrennte Kästen: ganz unten der Zeitraum, knapp darüber die
-Auswahl. Umgesetzt im gemeinsamen Kern (LunchLoop PR #67, `kern-v1.18.0`), homebase übernimmt ihn als byte-gleiche Kopie. Nur Simulator und erfundene
-Daten, kein Merge durch Claude.
+**26.12.2026** · Rückmeldung des Nutzers: Der Wechsel von einem Bereich zum anderen dauert zu lange und lädt jedes Mal kurz. Übersicht, Essen und Ausnahmen stehen
+künftig sofort da und lesen den Stand gleich danach neu (`homebase/static/app.js`, „Vorrat“). Der Bestellkern bleibt unverändert. Nur Simulator und
+erfundene Daten, kein Merge durch Claude.
 
 ## Frühere Aufträge
 

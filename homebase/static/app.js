@@ -81,9 +81,90 @@ function standLesen() {
   } catch { return null; }
 }
 
+// ---------- Vorrat für den Wechsel zwischen den Bereichen ----------
+// Die letzten Antworten für Übersicht, Essen und Ausnahmen bleiben kurz im Arbeitsspeicher und werden im Hintergrund vorgeladen
+// (vorratLaden). Beim Wechsel steht die Ansicht damit sofort da; gleich danach liest sie den Stand beim Server neu. Der Vorrat ist nie älter, als eine
+// offene Ansicht zwischen zwei Aktualisierungen ohnehin wird. Er verfällt nach jeder Änderung, bei einer Störung und beim Abmelden.
+const VORRAT_PFADE = /^\/api\/(tag|woche|planung|essen\/status|essen\/uebersicht)(\?|$)/;
+const VORRAT_GILT_MS = 6 * 60 * 1000;  // etwas länger als AKTUALISIEREN_MS, damit der Takt ihn rechtzeitig erneuert
+const VORRAT_FRISCH_MS = 2 * 60 * 1000;  // so lange wird nicht noch einmal vorgeladen
+const VORRAT_MAX = 12;
+const VORRAT_WARTEN_MS = 500;
+const vorrat = new Map();  // Pfad → { sitzung, zeit, roh }
+let vorratNummer = 0;  // steigt mit jedem Leeren: Eine Antwort, die davor angefragt wurde, kommt nicht mehr hinein
+let vorratTimer = null;
+function vorratLeeren() {
+  vorratNummer++;
+  vorrat.clear();
+}
+function vorratMerken(pfad, nummer, zeit, roh) {
+  if (nummer !== vorratNummer || !VORRAT_PFADE.test(pfad)) return;
+  vorrat.delete(pfad);
+  vorrat.set(pfad, { sitzung: zustand.sitzung, zeit, roh });
+  if (vorrat.size > VORRAT_MAX) vorrat.delete(vorrat.keys().next().value);
+}
+// Endet ein Abruf bei MensaMax oder eine Bestellung, ist der Vorrat überholt, auch wenn er erst währenddessen geladen wurde. Das Ende
+// zeigt sich in den Antworten, mit denen die Ansichten ohnehin nachfragen. Liefert, ob sich seit der letzten Antwort etwas getan hat.
+const mensaStaende = new Map();  // Pfad ohne Angaben → zuletzt gemeldeter Stand
+function mensaBewegt(pfad, daten) {
+  const [ort, angaben = ""] = pfad.split("?");
+  const abruf = (a) => [a?.zustand, a?.nr, a?.beendet];
+  const auftraege = (b) => [b?.laufend, b?.fertig].map((liste) => (liste || []).map((e) => e.id));
+  let stand;
+  if (ort === "/api/essen/status") stand = [abruf(daten.abruf), auftraege(daten.bestellungen)];
+  else if (ort === "/api/essen/bestellungen") stand = auftraege(daten);
+  else if (ort === "/api/quellen/mensamax/abruf") stand = abruf(daten);
+  else if (ort === "/api/essen/auftrag" && daten.status) stand = [angaben, daten.status];
+  else return false;
+  const vorher = mensaStaende.get(ort), jetzt = JSON.stringify(stand);
+  mensaStaende.set(ort, jetzt);
+  // Den Status liest auch das Vorladen: Seine erste Antwort ist nur der Ausgangspunkt. Die übrigen fragt nur ab, wer auf ein Ende wartet.
+  return vorher === undefined ? ort !== "/api/essen/status" : vorher !== jetzt;
+}
+// Liefert { zeit, roh, daten } (jedes Mal eine eigene Kopie) oder null.
+function vorratHolen(pfad) {
+  const e = vorrat.get(pfad);
+  if (!e || e.sitzung !== zustand.sitzung || Date.now() - e.zeit > VORRAT_GILT_MS || nachbarUnsicher() || navigator.onLine === false) return null;
+  return { zeit: e.zeit, roh: e.roh, daten: JSON.parse(e.roh) };
+}
+// Gleicher Inhalt, abgesehen von der Uhrzeit der Antwort: Dann bleibt die Ansicht stehen.
+const ohneUhrzeit = (roh) => roh.replace(/"jetzt": ?"[^"]*"/, "");
+const gleicheAntwort = (vorher, pfad) => Boolean(vorher && vorrat.has(pfad) && ohneUhrzeit(vorher.roh) === ohneUhrzeit(vorrat.get(pfad).roh));
+
+function vorratPlanen() {
+  clearTimeout(vorratTimer);
+  vorratTimer = setTimeout(vorratLaden, VORRAT_WARTEN_MS);
+}
+async function vorratLaden() {
+  if (!zustand.rolle || nachbarUnsicher() || navigator.onLine === false || schreibend.size) return;
+  const sitzung = zustand.sitzung;
+  const holen = async (pfad) => {
+    const e = vorrat.get(pfad);
+    if (e && e.sitzung === sitzung && Date.now() - e.zeit < VORRAT_FRISCH_MS) return;
+    await api(pfad, { nebenbei: true });  // legt die Antwort selbst ab (apiAbruf)
+  };
+  try {
+    await kinderzeichenLaden();
+    if (sitzung !== zustand.sitzung) return;
+    const uebersicht = zustand.uebersichtModus === "woche" ? "woche" : "tag";
+    const datum = zustand.wahlDatum && erlaubtesDatum(zustand.wahlDatum) ? zustand.wahlDatum : null;
+    await Promise.all([holen(datenPfad({ ansicht: uebersicht, datum })), holen("/api/planung"), essenVorladen(holen)]);
+  } catch { /* Den Grund nennt die Ansicht, wenn man sie öffnet. */ }
+}
+async function essenVorladen(holen) {
+  if (!essenNeuAktiv()) return;
+  const [modul] = await Promise.all([essenNeuLaden(), holen("/api/essen/status")]);
+  const status = vorratHolen("/api/essen/status")?.daten;
+  if (status) await holen(modul.uebersichtZiel(zustand.wahlDatum && erlaubtesDatum(zustand.wahlDatum) ? zustand.wahlDatum : null, status));
+}
+// Erscheint erst nach kurzer Zeit (app.css), damit ein schneller Abruf nicht aufblitzt.
+const ladeText = () => el("p", { class: "state laedt", role: "status" }, "Lädt …");
+
 const nachbarDaten = new Map();  // vorgeladene Nachbartage und -wochen für das Wischen: Pfad → { sitzung, zeit, daten, antwort } (nachbarLaden)
 function standLoeschen() {
   nachbarDaten.clear();
+  vorratLeeren();
+  mensaStaende.clear();
   try { localStorage.removeItem(STAND_SCHLUESSEL); } catch { /* Browserspeicher kann deaktiviert sein. */ }
 }
 
@@ -330,14 +411,20 @@ async function apiAntwort(pfad, optionen = {}) {
   const lauf = (optionen.method || "GET") === "GET" ? null : { sitzung: zustand.sitzung };
   if (lauf) schreibend.add(lauf);
   // Nach einer Änderung können vorgeladene Nachbartage überholt sein.
-  try { return await apiAbruf(pfad, optionen); } finally { if (lauf) nachbarDaten.clear(); schreibend.delete(lauf); }
+  try { return await apiAbruf(pfad, optionen); } finally {
+    if (lauf) { nachbarDaten.clear(); vorratLeeren(); vorratPlanen(); }
+    schreibend.delete(lauf);
+  }
 }
-async function apiAbruf(pfad, optionen) {
+// nebenbei: Vorladen für andere Bereiche. Scheitert es, sagt das nichts über die offene Ansicht: Nur der Vorrat verfällt.
+async function apiAbruf(pfad, { nebenbei = false, ...optionen }) {
+  const stoeren = nebenbei ? vorratLeeren : ansichtStoeren;
   const sitzung = zustand.sitzung;
   const verwerfen = () => !SITZUNGSUNABHAENGIG.has(pfad) && sitzung !== zustand.sitzung;
   let antwort;
   const stoerungBeiStart = zustand.ansichtStoerung;
   const versionsAnfrage = ++versionsAnfragen;
+  const vorratStand = vorratNummer, beginn = Date.now();
   const kopf = optionen.body ? { "Content-Type": "application/json" } : {};
   // Am Fernzugang antwortet Cloudflare bei abgelaufener Anmeldung mit 401 statt mit einer Umleitung, wenn diese Kopfzeile gesetzt
   // ist. Eine trotzdem gesendete Umleitung wird nicht verfolgt (sie sähe sonst wie „offline“ aus).
@@ -351,7 +438,7 @@ async function apiAbruf(pfad, optionen) {
     });
   } catch {
     if (verwerfen()) return new Promise(() => {});  // gehört zu einer beendeten Anmeldung
-    ansichtStoeren();
+    stoeren();
     throw new Verbindungsfehler("Keine Verbindung zum homebase-Server.");
   }
   if (verwerfen()) return new Promise(() => {});
@@ -361,14 +448,15 @@ async function apiAbruf(pfad, optionen) {
   }
   versionPruefen(antwort.headers.get("X-Homebase-Version"), versionsAnfrage);
   let daten = null;
-  try { daten = await antwort.json(); } catch { daten = null; }
+  let roh = "";
+  try { roh = await antwort.text(); daten = JSON.parse(roh); } catch { daten = null; }
   if (verwerfen()) return new Promise(() => {});
   // Fernzugang: auch eine 403 ohne Meldung von homebase (Sperrseite von Cloudflare) heißt „nicht angemeldet“.
   if ((antwort.status === 401 && pfad !== "/api/anmelden") || (FERNZUGANG && antwort.status === 403 && !(daten && daten.fehler))) {
     ablehnungMelden();  // auch wenn die Ansicht inzwischen gewechselt ist und die Anmeldeseite nicht mehr gezeigt wird
     throw new NichtAngemeldet();
   }
-  if (antwort.status >= 500) ansichtStoeren();  // Tunnel weg oder Server gestört: wie offline, nicht wie eine einzelne Ablehnung
+  if (antwort.status >= 500) stoeren();  // Tunnel weg oder Server gestört: wie offline, nicht wie eine einzelne Ablehnung
   else if (antwort.ok) ansichtFreigeben(stoerungBeiStart);
   if (!antwort.ok) {
     const fehler = new Error((daten && daten.fehler) || `Fehler ${antwort.status}`);
@@ -376,6 +464,11 @@ async function apiAbruf(pfad, optionen) {
     fehler.lesbar = Boolean(daten && daten.fehler);
     fehler.daten = daten;  // z. B. HTML-Fehlerseite eines vorgeschalteten Servers: unlesbar
     throw fehler;
+  }
+  if (daten && (optionen.method || "GET") === "GET") {
+    const gilt = vorratStand === vorratNummer;  // seit der Anfrage ist nichts verfallen
+    if (mensaBewegt(pfad, daten)) { vorratLeeren(); vorratPlanen(); }
+    if (gilt) vorratMerken(pfad, vorratNummer, beginn, roh);
   }
   return { status: antwort.status, daten };
 }
@@ -782,16 +875,20 @@ async function route(optionen = {}) {
   if (!optionen.hintergrund) ansichtFreigeben(zustand.ansichtStoerung);  // eine neu geladene Ansicht bringt ihren Stand selbst mit
   if (aktuelleRoute().alteAdresse) history.replaceState(null, "", RHYTHMUS_PFAD);  // alte Adresse (#/organisieren/rhythmus) auf die neue umstellen
   const ziel = location.hash;
+  if (!optionen.hintergrund && inhalt.dataset.route !== ziel) delete inhalt.dataset.route;  // die bisherige Ansicht weicht, vielleicht schon vor der Antwort
   const merker = kalenderFokusMerken();
   const fertig = await routeZeichnen(optionen);
   // Übergang nach dem Wischen ist gezeigt (oder entfällt beim Fehlerzustand); ein verworfener, überholter Abruf verbraucht ihn nicht.
   if (fertig === true && wischEinflug?.ziel === ziel && location.hash === ziel) wischEinflug = null;
   if (fertig === true && location.hash === ziel) inhalt.dataset.route = ziel;
-  if (fertig === true && ruecksprungStelle?.ziel === ziel && location.hash === ziel) {  // „Zurück“ aus der Essen-Ansicht
-    window.scrollTo(0, ruecksprungStelle.oben);
-    ruecksprungStelle = null;
-  }
+  if (fertig === true) ruecksprungZeigen(ziel);
   kalenderFokusZurueck(merker);
+  if (zustand.rolle) vorratPlanen();
+}
+function ruecksprungZeigen(ziel) {  // „Zurück“ aus der Essen-Ansicht
+  if (ruecksprungStelle?.ziel !== ziel || location.hash !== ziel) return;
+  window.scrollTo(0, ruecksprungStelle.oben);
+  ruecksprungStelle = null;
 }
 
 // Fokus auf einem Knopf des Monatskalenders (Tag oder Monatspfeil) überlebt jedes Neuzeichnen, egal ob Takt, Sichtbarkeit,
@@ -832,6 +929,26 @@ function ansichtLesbar(daten, woche) {
   return woche ? Array.isArray(daten.tage) : Boolean(daten.tag && typeof daten.tag === "object");
 }
 
+const datenPfad = (r) => `${r.ansicht === "woche" ? "/api/woche" : "/api/tag"}${r.datum ? `?datum=${r.datum}` : ""}`;
+// Tages- und Wochenansichten beginnen nach einem Wechsel oben; dieselbe Woche oder derselbe Tag behält die Stelle.
+const beginntOben = (r, vorher) => (r.ansicht !== "woche" || persoenlichesHandy()) && (vorher?.ansicht !== r.ansicht || vorher?.datum !== r.datum);
+
+// Zeigt die Ansicht beim Wechsel sofort aus dem Vorrat; der Abruf danach bringt den aktuellen Stand. Nach dem Wischen steht schon der Nachbar da.
+function ausVorratZeichnen(r) {
+  if (inhalt.dataset.route || wischEinflug?.ziel === location.hash || !zeichenModul) return null;
+  const da = vorratHolen(datenPfad(r));
+  if (!da || !ansichtLesbar(da.daten, r.ansicht === "woche") || da.daten.rolle !== zustand.rolle || (da.daten.person ?? null) !== (zustand.person?.id ?? null)) return null;
+  const oben = !zustand.letzteDaten || beginntOben(r, zustand.letzteDaten.route);  // nach Essen auch die Woche am PC
+  zustand.letzteDaten = { route: r, daten: da.daten };
+  zustand.letzterAbruf = new Date(da.zeit);
+  bannerSetzen(null);
+  zeichnen(r, da.daten);
+  if (oben) window.scrollTo(0, 0);
+  ruecksprungZeigen(location.hash);
+  // Womit das Bild gezeichnet ist: offene Aufträge (stehen als „Stand unbekannt“ da, mitOffenenAuftraegen) und ob homebase bucht (Bestellknöpfe).
+  return { ...da, auftragOffen: Boolean(zustand.offeneAuftraege.size), lesebetrieb: zustand.lesebetrieb, buchen: zustand.buchen };
+}
+
 async function routeZeichnen({ hintergrund = false } = {}) {
   if (!zustand.rolle) return;
   if (!hintergrund) kalenderEinzelGestartet = false;  // wer die Ansicht wechselt, sieht die Rückmeldung dieses Abrufs nicht mehr
@@ -858,9 +975,10 @@ async function routeZeichnen({ hintergrund = false } = {}) {
   const abruf = ++routeAbrufNummer;
   const istAktuell = () => zustand.ansicht === r && abruf === routeAbrufNummer
     && aktuelleRoute().ansicht === r.ansicht && aktuelleRoute().datum === r.datum;
-  if (!zustand.letzteDaten) { standPlatzieren(); inhalt.replaceChildren(el("p", { class: "state", role: "status" }, "Lädt …")); }
+  const vorab = hintergrund ? null : ausVorratZeichnen(r);
+  if (!zustand.letzteDaten) { standPlatzieren(); inhalt.replaceChildren(ladeText()); }
   const wochenDaten = r.ansicht === "woche";
-  const pfad = `${wochenDaten ? "/api/woche" : "/api/tag"}${r.datum ? `?datum=${r.datum}` : ""}`;
+  const pfad = datenPfad(r);
   offeneAuftraegeKlaeren();  // offene Aufträge beim Server klären (anhand ihrer Kennung)
   const abrufBeginn = Date.now();
   const stoerung = zustand.stoerNummer;
@@ -894,14 +1012,15 @@ async function routeZeichnen({ hintergrund = false } = {}) {
       zustand.buchen = daten.lesebetrieb && daten.buchen;
     }
     standGeprueft();  // ein erfolgreicher Abruf gibt gesperrte Bestätigungen wieder frei
-    const vorher = zustand.letzteDaten?.route;
-    const neuerTag = !hintergrund && (r.ansicht === "tag" || r.ansicht === "heute" || (persoenlichesHandy() && r.ansicht === "woche"))
-      && (vorher?.ansicht !== r.ansicht || vorher?.datum !== r.datum);
+    const neuerTag = !hintergrund && beginntOben(r, zustand.letzteDaten?.route);
+    // Unverändert seit dem Vorrat: nicht noch einmal zeichnen, sonst ginge ein Tipp in diesem Moment ins Leere.
+    const steht = vorab && zustand.letzteDaten?.daten === vorab.daten && !zustand.offlineAnzeige && !vorab.auftragOffen && !zustand.offeneAuftraege.size
+      && zustand.lesebetrieb === vorab.lesebetrieb && zustand.buchen === vorab.buchen && gleicheAntwort(vorab, pfad);
     zustand.letzteDaten = { route: r, daten };
     zustand.letzterAbruf = new Date();
     standSpeichern(r, daten);
     bannerSetzen(null);
-    zeichnen(r, daten);
+    if (!steht) zeichnen(r, daten);
     if (neuerTag) window.scrollTo(0, 0);
     tagDialogAuffrischen({ offeneBestaetigungBehalten: true, daten });
     return true;
@@ -964,6 +1083,7 @@ async function aktualisierenMitVersion() {
   if (abgleich) await abgleich;
   else if (!document.hidden && DATENANSICHTEN.has(aktuelleRoute().ansicht)) await sitzungNachpruefen();
   await neuLadenOhneVerlust();
+  vorratPlanen();  // auch in Bereichen, die der Takt nicht neu zeichnet
 }
 
 function bannerSetzen(text) {
@@ -1136,9 +1256,10 @@ window.addEventListener("online", () => {
 // nach der Störung begann; Eingaben bleiben dabei erhalten. Ein einzelner Speichervorgang gibt die Sperre nicht frei (Codex-Review
 // PR #15). Im Heimnetz bleibt es wie bisher: keine Sperre, kein Neuladen.
 function ansichtStoeren() {
+  vorratLeeren();
   zustand.ansichtStoerung++;
   if (!FERNZUGANG || !zustand.rolle || inhalt.inert || zustand.neuLadenBeiVerbindung) return;
-  if (DATENANSICHTEN.has(aktuelleRoute().ansicht) || !inhalt.querySelector("form, input, select, textarea")) return;
+  if (DATENANSICHTEN.has(aktuelleRoute().ansicht) || !inhalt.querySelector(":is(form, input, select, textarea):not([inert] *)")) return;
   inhalt.inert = true;
   inhalt.classList.add("gestoert");
   bannerSetzen("Keine Verbindung – Stand unbekannt. Änderungen sind erst wieder möglich, wenn homebase erreichbar ist.");
@@ -4458,7 +4579,7 @@ function kurzzeichen(eintrag, typ) {
 async function familieLaden(kopf, aktuell, stehenLassen = false) {
   // Steht die Liste schon da (Wechsel zwischen Einträgen), bleibt sie während des Ladens stehen: Sonst schrumpft die Seite auf eine
   // Zeile und der Browser springt nach oben.
-  if (!stehenLassen) inhalt.replaceChildren(...kopf, el("p", { class: "state", role: "status" }, "Lädt …"));
+  if (!stehenLassen) inhalt.replaceChildren(...kopf, ladeText());
   try {
     const geladen = await api("/api/familie");
     if (!aktuell()) return null;
@@ -5735,6 +5856,7 @@ async function essenNeuLaden() {
       // Genau dorthin, wo das Essensfenster offen war (es kann auch den Folgetag zeigen); nach einem Neuladen zum Tag aus der Adresse.
       ruecksprung: (herkunft, datum) => ruecksprungStelle?.ziel.startsWith(`#/${herkunft}`) ? ruecksprungStelle.ziel
         : herkunft === "heute" ? "#/heute" : `#/${herkunft}/${datum}`,
+      vorrat: (pfad) => vorratHolen(pfad)?.daten ?? null,
       standGilt: essenNeuStandGilt, datumMerken: essenNeuDatumMerken,
     });
     essenNeuModul = modul;
@@ -5779,7 +5901,7 @@ async function essenNeuZeichnen(r, hintergrund) {
   }
   if (!document.getElementById("essen-neu")) {
     bannerSetzen(null);
-    inhalt.replaceChildren(el("p", { class: "state", role: "status" }, "Lädt …"));
+    inhalt.replaceChildren(ladeText());
   }
   let modul;
   try { modul = await essenNeuLaden(); } catch {
@@ -6107,7 +6229,11 @@ async function zeichnePlanen(vorgabe = null, bereich = "ausnahmen") {
     return sitzung === zustand.sitzung && r.ansicht === "planen" && r.bereich === bereich
       && abruf === planenAbruf && location.hash === adresse;
   };
-  inhalt.replaceChildren(el("p", { class: "state", role: "status" }, "Lädt …"));
+  const vorab = bereich === "ausnahmen" && !inhalt.dataset.route && zeichenModul ? vorratHolen("/api/planung") : null;
+  if (vorab) {
+    ausnahmenBildZeichnen(vorab.daten);
+    window.scrollTo(0, 0);  // sonst bliebe der Scrollstand der vorigen Ansicht
+  } else inhalt.replaceChildren(ladeText());
   let planung;
   try {
     [planung] = await Promise.all([api("/api/planung"), bereich === "ausnahmen" ? kinderzeichenLaden() : null]);
@@ -6121,6 +6247,28 @@ async function zeichnePlanen(vorgabe = null, bereich = "ausnahmen") {
     return;
   }
   if (!nochAktuell()) return;
+  if (vorab && planung.aenderbar && gleicheAntwort(vorab, "/api/planung")) return ausnahmenBildFreigeben(planung, vorgabe);
+  planungZeichnen(planung, vorgabe, bereich);
+}
+// Beim Wechsel steht die Seite sofort aus dem Vorrat da, bis zur Antwort des Servers nur als Bild: ohne Fenster zum Eintragen und nicht
+// bedienbar. So arbeitet niemand mit einem überholten Stand, und nach der Antwort oder einem Fehler gilt dasselbe wie ohne Vorrat. Nur
+// die Reiter bleiben frei. Dauert es länger, steht neben der Überschrift „Wird aktualisiert …“ (app.css).
+function ausnahmenBildZeichnen(planung) {
+  planungZeichnen(planung, null, "ausnahmen", true);
+  inhalt.querySelector("h1")?.after(el("span", { class: "small muted bild-hinweis", role: "status" }, "Wird aktualisiert …"));
+  for (const teil of inhalt.children) if (!teil.matches(".unter-reiter")) teil.inert = true;
+}
+function ausnahmenBildFreigeben(planung, vorgabe) {
+  inhalt.querySelector(".bild-hinweis")?.remove();
+  for (const teil of inhalt.children) teil.inert = false;
+  ausnahmeFensterAnhaengen(planung, vorgabe);
+}
+function ausnahmeFensterAnhaengen(planung, vorgabe) {
+  const fenster = ausnahmeFenster(planung, vorgabe);
+  inhalt.append(fenster);
+  if (vorgabe?.art) fenster.showModal();  // aus einem Hinweis vorausgefüllt, z. B. „Wer übernimmt?“
+}
+function planungZeichnen(planung, vorgabe, bereich, bild = false) {
   const handy = persoenlichesHandy() && bereich === "ausnahmen";
   const zurueck = el("a", { class: "handy-zurueck", href: "#/profil/einstellungen" }, icon("links"), "Einstellungen");
   const kopf = bereich === "rhythmus"
@@ -6138,10 +6286,9 @@ async function zeichnePlanen(vorgabe = null, bereich = "ausnahmen") {
   }
   const namen = Object.fromEntries([...planung.kinder, ...planung.personen].map((p) => [p.id, p.name]));
   if (bereich === "rhythmus") { inhalt.replaceChildren(...kopf, rhythmusKarte(planung)); return; }
-  const fenster = ausnahmeFenster(planung, vorgabe);
-  inhalt.replaceChildren(...kopf, ausnahmenListe(planung, namen), fenster);
+  inhalt.replaceChildren(...kopf, ausnahmenListe(planung, namen));
   ausnahmenFilterKnopfZeigen(planung);
-  if (vorgabe?.art) fenster.showModal();  // aus einem Hinweis vorausgefüllt, z. B. „Wer übernimmt?“
+  if (!bild) ausnahmeFensterAnhaengen(planung, vorgabe);
 }
 
 // Ausnahmen (Entscheidung des Nutzers vom 26.12.2026): Die Seite zeigt zuerst, was ansteht. Eingetragen wird in einem Fenster

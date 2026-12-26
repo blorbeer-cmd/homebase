@@ -167,6 +167,15 @@ vom 23.12.2026). Gestaltet wird sie in LunchLoop. Für homebase gilt zusätzlich
 - Auf dem Handy stehen Tage und Formulare untereinander. Am Tablet können Tagesablauf und offene Punkte nebeneinander stehen. Die Woche nutzt auf ausreichend breiten Geräten bis zu sieben Spalten (mit fester Kalenderspalte am persönlichen PC höchstens vier). Fokus, lesbare Kontraste und berührbare Schaltflächen sind Teil der Abnahme.
 - Alle Status müssen vorkommen können, auch offline, veraltet, keine Bestellungen, Termin ausgefallen, Aktion geplant, fehlgeschlagen oder bestätigt. Kalender, Push und MensaMax haben jeweils einen eigenen Ergebnisstatus. Auf einem gemeinsam genutzten Gerät bleibt der Anlass privater Termine neutral.
 
+### Wechsel zwischen den Bereichen
+
+Übersicht, Essen und Ausnahmen stehen nach einem Tipp in der Navigation sofort da, ohne „Lädt …“ (Wunsch des Nutzers vom 26.12.2026). homebase lädt die drei Bereiche im
+Hintergrund vor und hält die Antworten höchstens sechs Minuten im Arbeitsspeicher, also kaum länger, als eine offene Ansicht bis zur nächsten Aktualisierung steht. Direkt nach dem
+Öffnen liest die Ansicht den Stand beim Server neu; ist er gleich, bewegt sich nichts. Der Vorrat verfällt nach jeder Änderung, bei einer Störung, am Ende eines Abrufs
+bei MensaMax oder einer Bestellung und beim Abmelden. Scheitert das Vorladen, bleibt die offene Ansicht unberührt.
+Ausnahmen lassen sich erst bedienen, wenn der Server geantwortet hat; dauert das länger als 0,6 s, steht neben der Überschrift „Wird aktualisiert …“.
+Läuft eine Bestellung oder ist ein Ergebnis zu melden, wartet Essen auf den Server. Bestellt wird immer erst nach der Vorschau des Servers. Fehlt der Vorrat, erscheint „Lädt …“ erst nach 0,3 s.
+
 ### Bewegungen
 
 Kurz (unter einer halben Sekunde) und nur nach einer Bedienung (Entscheidung des Nutzers vom 22.12.2026):
