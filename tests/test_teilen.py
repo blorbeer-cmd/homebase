@@ -1,7 +1,10 @@
 """Die Aufteilung der Tests auf parallele CI-Läufe (tests/teilen.py) lässt keinen Test aus und doppelt keinen."""
 import contextlib
 import io
+import subprocess
+import sys
 import unittest
+from unittest.mock import patch
 
 from tests import teilen
 
@@ -23,7 +26,63 @@ class Aufteilung(unittest.TestCase):
                 teilen.teil([1, 2], nummer, anzahl)
 
     def test_falscher_aufruf_meldet_sich_verstaendlich(self):
-        for argumente in ([], ["1"], ["x", "3"], ["4", "3"]):
+        for argumente in ([], ["1"], ["x", "3"], ["4", "3"], ["4", "3", "3"], ["1", "3", "0"], ["1", "3", "3", "tests.test_teilen", "x"]):
             with self.subTest(argumente=argumente), contextlib.redirect_stderr(io.StringIO()) as meldung:
                 self.assertEqual(teilen.main(argumente), 2)
                 self.assertIn("Aufruf: python -m tests.teilen", meldung.getvalue())
+
+    def test_unterteile_enthalten_genau_die_tests_des_teils(self):
+        alle = list(range(797))
+        for nummer in (1, 2, 3):
+            stuecke = [teilen.teil(alle, *unter) for unter in teilen.unterteile(nummer, 3, 3)]
+            self.assertEqual(sorted(sum(stuecke, [])), teilen.teil(alle, nummer, 3))
+
+    def test_ein_fehlgeschlagener_prozess_macht_den_ganzen_teil_rot(self):
+        echt = subprocess.Popen
+        for enden, erwartet in (((0, 0, 0), 0), ((0, 1, 0), 1), ((0, 0, -9), 1)):
+            offen = list(enden)
+
+            def starten(befehl, **optionen):
+                ende = offen.pop(0)
+                code = f"print('Ausgabe {befehl[3]}', flush=True); import os; os.kill(os.getpid(), 9) if {ende} < 0 else os._exit({ende})"
+                return echt([sys.executable, "-c", code], **optionen)
+
+            ausgabe = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+            with self.subTest(enden=enden), patch.object(teilen.subprocess, "Popen", starten), contextlib.redirect_stdout(ausgabe):
+                self.assertEqual(teilen.main(["2", "3", "3"]), erwartet)
+                ausgabe.flush()
+                text = ausgabe.buffer.getvalue().decode()
+                for nummer in (2, 5, 8):
+                    self.assertIn(f"Ausgabe {nummer}", text)
+
+    def test_abbruch_zeigt_die_ausgaben_und_beendet_alle_prozesse(self):
+        echt, gestartet = subprocess.Popen, []
+
+        def starten(befehl, **optionen):
+            optionen["stdout"].write(f"Ausgabe {len(gestartet) + 1}\n".encode())
+            optionen["stdout"].flush()
+            prozess = echt([sys.executable, "-c", "import time; time.sleep(60)"], **optionen)
+            warten = prozess.wait
+
+            def abbruch():
+                prozess.wait = warten
+                raise KeyboardInterrupt
+
+            if not gestartet:
+                prozess.wait = abbruch
+            gestartet.append(prozess)
+            return prozess
+
+        ausgabe = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        with patch.object(teilen.subprocess, "Popen", starten), contextlib.redirect_stdout(ausgabe):
+            with self.assertRaises(KeyboardInterrupt):
+                teilen.main(["2", "3", "3"])
+            ausgabe.flush()
+        self.assertEqual(ausgabe.buffer.getvalue().decode().split("\n")[:3], ["Ausgabe 1", "Ausgabe 2", "Ausgabe 3"])
+        self.assertTrue(all(prozess.poll() is not None for prozess in gestartet))
+
+    def test_mit_modul_zaehlen_nur_dessen_tests(self):
+        ausgabe = io.StringIO()
+        with contextlib.redirect_stdout(ausgabe), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(teilen.main(["1", "1", "1", "tests.test_feste_beispiele_gibt_es_nicht"]), 1)  # unbekanntes Modul: rot, nie leer grün
+        self.assertIn("1 von 1 Tests", ausgabe.getvalue())

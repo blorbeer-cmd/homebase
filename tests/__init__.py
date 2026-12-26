@@ -19,6 +19,11 @@ def _serve_forever_schnell(self, poll_interval=0.01):
 
 socketserver.BaseServer.serve_forever = _serve_forever_schnell
 
+# Standard sind nur 5 wartende Verbindungen. Ein Browser öffnet beim Laden der Seite mehr auf einmal; ist die Schlange auf einem
+# ausgelasteten Rechner voll, weist Windows die nächste Verbindung ab (Linux lässt sie nur warten). Die Seite zeigt dann „Keine Verbindung“
+# und der Test wartet vergeblich.
+socketserver.TCPServer.request_queue_size = 128
+
 # Die Server der App beantworten jede Anfrage in einem eigenen Hintergrund-Thread (daemon_threads), und
 # server_close() wartet darauf nicht. Ohne die halbe Sekunde Wartezeit oben kann eine Anfrage (etwa das
 # regelmäßige Nachladen des Browsers) beim Testende noch die SQLite-Datei offen halten; Windows verweigert

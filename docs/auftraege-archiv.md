@@ -2,6 +2,12 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Flüssiger Wechsel zwischen den Bereichen, erledigt (PR #97)
+
+**26.12.2026** · Rückmeldung des Nutzers: Der Wechsel von einem Bereich zum anderen dauert zu lange und lädt jedes Mal kurz. Übersicht, Essen und Ausnahmen stehen
+künftig sofort da und lesen den Stand gleich danach neu (`homebase/static/app.js`, „Vorrat“). Der Bestellkern bleibt unverändert. Nur Simulator und
+erfundene Daten, kein Merge durch Claude.
+
 ## Datumszeile der Übersicht wie in Essen, zwei Kästen in Essen, erledigt (PR #95)
 
 **26.12.2026** · Rückmeldung des Nutzers vom Handy, Entwurf bestätigt („Passt so“): (1) Die Datumszeile der Übersicht sieht aus wie der Zeitraum in Essen, gleich hoch und an
