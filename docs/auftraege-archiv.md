@@ -2,6 +2,13 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Pushnachrichten, erledigt (PR #91)
+
+**26.12.2026** · Auftrag des Nutzers („Schaffe die möglichkeit, pushnachrichten zu schicken“), nachdem er wissen wollte, welche Tage einer Bestellung nicht geklappt
+haben. homebase schickt Eltern auf eingeschaltete Geräte eine Nachricht, auch bei geschlossener App ([`docs/push.md`](push.md)): Anzahl und Datum der Tage, die nicht
+geklappt haben oder nicht bestätigt sind, auch bei der automatischen Bestellung. Der Bestellweg und das Anhalten der Reihe bleiben unverändert. Erinnerungen
+(Etappe D) sind ein eigener, späterer Auftrag. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+
 ## Weitere Bestellungen einreihen (Bestellkern 1.16.0), erledigt (PR #90)
 
 **25.12.2026** · Auftrag des Nutzers („Starte auch das einreihen“): Während eine Bestellung läuft, lassen sich weitere abschicken. Sie warten auf dem Server,

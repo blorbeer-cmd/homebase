@@ -227,6 +227,7 @@ class Speicher:
         self.basis = copy.deepcopy(basis_roh)
         self.sperre = threading.RLock()  # Reihenfolge überall: erst diese Sperre, dann die Datenbank (BEGIN IMMEDIATE)
         self._offen = threading.local()  # gemeinsame Transaktion (eine_transaktion)
+        self._anstehen = threading.Lock()  # nur einer wartet auf die Datenbank, die übrigen hinter ihm (_Transaktion)
         with self._verbindung() as db:
             for befehl in filter(str.strip, SCHEMA.split(";")):
                 db.execute(befehl)
@@ -267,7 +268,7 @@ class Speicher:
         db = sqlite3.connect(self.pfad, timeout=10, isolation_level=None)
         db.execute("PRAGMA foreign_keys = ON")
         db.execute("PRAGMA secure_delete = ON")  # Gelöschtes (z. B. das Foto eines Kindes) auch in der Datei überschreiben
-        return _Transaktion(db)
+        return _Transaktion(db, self._anstehen)
 
     @contextmanager
     def eine_transaktion(self):
@@ -1051,13 +1052,26 @@ class Speicher:
 
 
 class _Transaktion:
-    """Eine Verbindung je Vorgang; alles darin wird gemeinsam gespeichert oder verworfen."""
+    """Eine Verbindung je Vorgang; alles darin wird gemeinsam gespeichert oder verworfen.
 
-    def __init__(self, db: sqlite3.Connection):
+    SQLite kennt keine Reihenfolge: Wer wartet, fragt in Abständen bis 0,1 Sekunden nach. Schreibt ein Abruf viele Wochen dicht
+    hintereinander, käme eine Anfrage sonst nie dazwischen und bräche mit „database is locked“ ab. `anstehen` hält deshalb, wer
+    gerade auf die Datenbank wartet; der nächste Schreibvorgang stellt sich dahinter an. Die Sperre endet mit dem Beginn der
+    Transaktion. Nach WARTEN Sekunden geht es ohne sie weiter, damit sich lange Wartezeiten nicht aufaddieren."""
+
+    WARTEN = 10
+
+    def __init__(self, db: sqlite3.Connection, anstehen: threading.Lock):
         self.db = db
+        self.anstehen = anstehen
 
     def __enter__(self) -> sqlite3.Connection:
-        self.db.execute("BEGIN IMMEDIATE")
+        dran = self.anstehen.acquire(timeout=self.WARTEN)
+        try:
+            self.db.execute("BEGIN IMMEDIATE")
+        finally:
+            if dran:
+                self.anstehen.release()
         return self.db
 
     def __exit__(self, typ, wert, spur):

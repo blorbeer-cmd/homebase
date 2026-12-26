@@ -1,9 +1,8 @@
-# Aktueller Auftrag: Pushnachrichten
+# Aktueller Auftrag: Nächtliche Windows-Tests reparieren
 
-**26.12.2026** · Auftrag des Nutzers („Schaffe die möglichkeit, pushnachrichten zu schicken“), nachdem er wissen wollte, welche Tage einer Bestellung nicht geklappt
-haben. homebase schickt Eltern auf eingeschaltete Geräte eine Nachricht, auch bei geschlossener App ([`docs/push.md`](docs/push.md)): Anzahl und Datum der Tage, die nicht
-geklappt haben oder nicht bestätigt sind, auch bei der automatischen Bestellung. Der Bestellweg und das Anhalten der Reihe bleiben unverändert. Erinnerungen
-(Etappe D) sind ein eigener, späterer Auftrag. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+**26.12.2026** · Freigabe des Nutzers („Ja“) auf die Frage, ob die Ursache der roten Windows-Nachtläufe vom 25. und 26.12. gesucht und behoben werden soll. Drei Ursachen: Beim Speichern
+vieler Wochen auf einer langsamen Platte kam keine andere Anfrage an die Datenbank („database is locked“, `homebase/speicher.py`); ein Test verlangte am Handy noch 44 px statt
+der seit 24.12. geltenden 36 px; ein Test wartete nicht auf das Ende des Ladens. Sonst bleibt alles unverändert. Nur erfundene Daten, kein Merge durch Claude.
 
 ## Frühere Aufträge
 

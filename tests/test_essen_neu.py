@@ -703,7 +703,7 @@ class OberflaecheEssenNeu(EssenNeu):
         seite.locator("ul.ausnahmen > li", has_text="Krank").get_by_role("button", name="Löschen", exact=False).first.click()
         seite.get_by_role("button", name="Essen wieder bestellen: Anna").click()
         self.zelle(seite, "anna", MONTAG).wait_for()
-        seite.locator("#essen-neu-hinweis").wait_for()
+        seite.locator("#essen-neu-hinweis").get_by_text("2 Tage sind zum Bestellen angehakt", exact=False).wait_for()  # nicht schon „werden geladen …“
         self.assertEqual(self.gewaehlt(seite), {f"anna|{MONTAG}", f"anna|{DIENSTAG}"})  # nur Anna, nur diese Tage
         self.assertEqual(self.anbieter.gesendet, [])
 
