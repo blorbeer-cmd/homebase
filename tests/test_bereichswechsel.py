@@ -127,7 +127,7 @@ class Bereichswechsel(test_essen_neu.EssenNeu):
         self.assertFalse(self.wechseln(seite, ESSEN))
         weiter()
         self.zelle(seite, "anna", FREITAG).wait_for()
-        self.assertEqual(seite.locator("#essen-neu .lauf").count(), 0)
+        self.assertEqual(seite.locator("#bestellung-laeuft .lauf").count(), 0)
 
     def test_gescheitertes_vorladen_sperrt_die_offene_ansicht_nicht(self):
         # Review PR #97, Runde 1: Am Fernzugang („Das ist mein Gerät“) sperrte ein Fehler beim Vorladen die Eingaben im Profil.

@@ -76,6 +76,11 @@ schnell antworten. Häkchen auf Tagen in Arbeit ruhen (`zustand.ruhend`) und keh
 nimmt die App deshalb `auswahlLeeren()`. In der Übersicht liefert die App an jedem Tag aus `laufende_tage()` zusätzlich `auftrag` („bestellen“ oder „abbestellen“) und lässt
 `status` auf „unbekannt“. Damit fertige Aufträge gemeldet werden, ruft der Server nach jedem Bestellen `abschluss_merken()` auf. Fehlen die Angaben, bleibt die Leiste leer.
 
+**Laufender Abruf** (`abruf.js`): Solange MensaMax gelesen wird, steht über der Ansicht „Abruf läuft“ mit Kind, Woche, Balken und „Abbrechen“, auch wenn ein
+anderes Fenster den Abruf gestartet hat oder die App dazwischen geschlossen war. Dafür enthält `abruf` im Status und in `GET abruf` während des Lesens `nr`
+(Nummer des Abrufs), `fortschritt` (`kind_nr`, `kinder`, `woche_nr`, `wochen`; `null` bis zur ersten Woche) und `abbruch`. `POST abruf/abbrechen` mit `nr` beendet
+genau diesen Abruf nach der aktuellen Woche, mit denselben Rechten wie der Start. Ohne `nr` bleibt die Leiste verborgen.
+
 **Eingereihte Bestellungen:** Wartet ein Auftrag (`wartet`), zeigt die Leiste ihn ohne Balken. `kinder`, `von` und `bis` unterscheiden mehrere Bestellungen. Steht dort `angehalten`, erscheint der Text mit „Fortsetzen“
 (`POST bestellen/fortsetzen` mit `anfrage_id`, Antwort `{"fortgesetzt": …}`, dieselben Rechte wie Bestellen). Je Kind der Übersicht zieht die Oberfläche
 `vorgemerkt_cent` vom Guthaben ab (`eingereihte()` vor und `vorgemerkte_kosten()` in der Transaktion lesen, in der auch das Guthaben gelesen wird). Jede wartende Bestellung hält ihre Anfrage offen; Zeitlimits des Servers und davor (Proxy) dürfen sie abbrechen, dann liest die Oberfläche nach.
@@ -100,7 +105,7 @@ mit zwei Fingern, auf einer vergrößerten Seite und auf einer Tafel, die breite
 ## Pfade der API
 
 `GET uebersicht`, `POST vorschau`, `POST bestellen`, `POST bestellen/beides`, `POST bestellen/abbrechen`, `GET auftrag/<Kennung>`,
-`GET fortschritt/<Kennung>`, `GET bestellungen`, `POST bestellen/fortsetzen`, `GET abruf`, `POST abruf`, `POST abschluesse/quittieren`. Ein- und Ausgaben entsprechen dem Bestellkern
+`GET fortschritt/<Kennung>`, `GET bestellungen`, `POST bestellen/fortsetzen`, `GET abruf`, `POST abruf`, `POST abruf/abbrechen`, `POST abschluesse/quittieren`. Ein- und Ausgaben entsprechen dem Bestellkern
 (`steuerung.Bestellsteuerung`). Heißen die Pfade in einer App anders, übersetzt ihre `api`-Funktion.
 
 Aus dem Status liest die Oberfläche `jetzt`, `abrufbar_bis`, `max_essen`, `abruf`, `abschluesse` und `bestellungen`.

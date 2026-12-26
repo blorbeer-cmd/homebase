@@ -144,6 +144,9 @@ def mensamax_abrufen(speicher, geheim, jetzt: datetime, kanal: str | None,
     try:
         zusatz = {n: w for n, w in (("fortschritt", fortschritt), ("abbruch", abbruch)) if w is not None}
         zusatz.update(anbieter or {})
+        pause = speicher.seitencheck_laden()
+        if pause and seitencheck.AKTIONEN in pause["text"]:
+            zusatz["aktionen_suchen"] = True  # sonst endet die Pause nie, solange nur Wochen ohne änderbare Tage gelesen werden
         ergebnis = mensamax.lesen(konten, geheim, wochen, kanal, **zusatz)
     except ImportError:
         fehlertext = f"Playwright fehlt. {INSTALLIEREN}"

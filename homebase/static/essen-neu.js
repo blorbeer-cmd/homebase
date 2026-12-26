@@ -95,11 +95,12 @@ const PFADE = {
   "POST vorschau": "/api/essen/vorschau", "POST bestellen": "/api/essen/bestellen", "POST bestellen/beides": "/api/essen/beides",
   "POST bestellen/abbrechen": "/api/essen/abbrechen", "POST bestellen/fortsetzen": "/api/essen/fortsetzen",
   "POST abschluesse/quittieren": "/api/essen/abschluesse/quittieren",
-  "GET abruf": "/api/quellen/mensamax/abruf", "POST abruf": "/api/quellen/mensamax/abrufen", "GET status": "/api/essen/status", "GET bestellungen": "/api/essen/bestellungen",
+  "GET abruf": "/api/quellen/mensamax/abruf", "POST abruf": "/api/quellen/mensamax/abrufen", "POST abruf/abbrechen": "/api/quellen/mensamax/abbrechen", "GET status": "/api/essen/status", "GET bestellungen": "/api/essen/bestellungen",
 };
 const OFFLINE = {  // über Bestellungen, die schon auf dem Server sind, sagt „nichts gesendet“ nichts
   "bestellen/abbrechen": "Das Abbrechen ist nicht angekommen, die Bestellung kann weiterlaufen.",
   "bestellen/fortsetzen": "Das Fortsetzen ist nicht angekommen.",
+  "abruf/abbrechen": "Das Abbrechen ist nicht angekommen, der Abruf kann weiterlaufen.",
 };
 function pfadFuer(methode, pfad) {
   const fest = PFADE[`${methode} ${pfad}`];
@@ -140,7 +141,7 @@ async function api(methode, pfad, inhalt) {
 
 /* Der Stand aus dem Vorrat zählt nur, wenn gerade nichts läuft und nichts zu melden ist: Sonst käme ein erledigter Auftrag für einen Moment zurück. */
 function ruhigerStand(status) {
-  return !status.bestellungen.laufend.length && !status.bestellungen.fertig.length && !status.abschluesse.length
+  return status.abruf?.zustand !== "laeuft" && !status.bestellungen.laufend.length && !status.bestellungen.fertig.length && !status.abschluesse.length
     && !zustand.bestellungen.laufend.length && !zustand.wartet.size && !$("#ergebnis-hinweis");
 }
 

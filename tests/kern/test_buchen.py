@@ -168,7 +168,7 @@ class Anbieter:
                 je_woche[montag] = {"woche": woche_, "tage": ergebnis_tage}
         return ergebnis
 
-    def lesen(self, konten, geheim_, wochen, kanal=None, fortschritt=None, abbruch=None, start_url=None, menue=None):
+    def lesen(self, konten, geheim_, wochen, kanal=None, fortschritt=None, abbruch=None, start_url=None, menue=None, aktionen_suchen=False):
         """Ersatz für mensamax.lesen: liest den Stand dieses Anbieters."""
         self.lesen_aufrufe.append(list(wochen))
         self.menue_gelesen = {k.kind: mensamax.menue_von(menue if menue is not None else mensamax.MENUE, k.kind) for k in konten}
