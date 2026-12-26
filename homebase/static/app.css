@@ -436,13 +436,13 @@ input.datum-wahl { width: auto; background: var(--sheet); }
   .handy-wochendatum { padding-top: 1px; }
   /* Übersicht → Woche: links Datum und darunter das Essen je Kind als kleiner Knopf, rechts der Link mit allen Ausnahmen in
      voller Breite. Die ganze Zeile reagiert beim Darüberfahren; das Datum öffnet wie der Link den Tag. */
-  .uebersicht-zeile { position: relative; display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: stretch; }
+  .uebersicht-zeile { position: relative; display: grid; grid-template-columns: clamp(96px, 7.6em, 40%) minmax(0, 1fr); align-items: stretch; }
   .uebersicht-zeile:hover { background: var(--lilac); }
   .uebersicht-zeile > .handy-wochentag { display: block; padding-left: 0; }
   .uebersicht-zeile > .handy-wochentag:hover { background: transparent; }
   .handy-wochenlinks { display: flex; flex-direction: column; align-items: flex-start; padding: var(--space-1) 0 var(--space-1) 14px; }
-  .handy-wochenlinks > .handy-wochendatum { color: var(--ink); text-decoration: none; font-weight: 600; white-space: nowrap; }
-  .handy-wochendatum > .heute-marke { margin-left: -6px; padding-inline: 6px; }  /* das Datum bleibt bündig mit den anderen Tagen */
+  .handy-wochenlinks > .handy-wochendatum { color: var(--ink); text-decoration: none; font-weight: 600; }  /* bricht nur bei sehr großer Schrift um */
+  .handy-wochendatum > .heute-marke { display: inline-block; margin-left: -6px; padding-inline: 6px; }  /* das Datum bleibt bündig mit den anderen Tagen */
   .handy-wochenlinks > .handy-wochendatum small { display: block; color: var(--muted-ink); font-weight: 400; }
   .uebersicht-zeile[data-stand-unklar]::before {
     content: "?"; position: absolute; inset: var(--space-1) auto auto 2px; font-size: 0.6875rem; font-weight: 650;

@@ -1285,7 +1285,9 @@ class OberflaecheA6(unittest.TestCase):
         marke.wait_for()
         self.assertIn("30.11.", marke.inner_text())
         text = seite.locator(".uebersicht-zeile", has=seite.locator(".heute-marke")).locator(".handy-wochen-inhalt")
-        self.assertLessEqual(marke.evaluate("e => e.getBoundingClientRect().right"), text.evaluate("e => e.getBoundingClientRect().left"))
+        for abstand, schrift in (("0", "16px"), ("0.1em", "16px"), ("0.1em", "32px")):  # auch mit größerer und breiterer Schrift als auf diesem Rechner
+            seite.evaluate("([a, s]) => { document.body.style.letterSpacing = a; document.documentElement.style.setProperty('font-size', s, 'important'); }", [abstand, schrift])
+            self.assertLessEqual(marke.evaluate("e => e.getBoundingClientRect().right"), text.evaluate("e => e.getBoundingClientRect().left"), (abstand, schrift))
 
     def test_serverfehler_beim_nachladen_wird_nicht_offline_genannt(self):
         seite = self.persoenliche_handyseite(breite=1366, hoehe=900)
