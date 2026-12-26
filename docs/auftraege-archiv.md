@@ -2,6 +2,14 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Neues Logo „Licht an“, erledigt (PR #94, #96)
+
+**26.12.2026** · Auftrag des Nutzers („Überleg dir dann nochmal für homebase ein cooles logo“), Auswahl unter zehn Entwürfen („Nimm einfach A“): Ein weißes h als Haus,
+in dessen Tür Licht brennt, ersetzt das einfache „h“ in der Kopfzeile, im Browser-Tab und als App-Symbol auf Handy und Tablet. Nur Oberfläche, kein Merge durch Claude.
+
+Teil 2 (PR #96), Wunsch des Nutzers vom 26.12.2026, 13:30 Uhr („In der app sollte es oben links aber auch noch passen oder?“): Das Logo steht auch am Handy
+oben links neben dem Titel, dazu groß auf der Anmeldeseite.
+
 ## Übersicht und Ausnahmen an Essen angleichen, erledigt (PR #92)
 
 **26.12.2026** · Auftrag des Nutzers nach vier Entwurfsrunden („Ja, mach es so“): Ausnahmen und Übersicht sollen so aussehen und sich so bedienen lassen wie

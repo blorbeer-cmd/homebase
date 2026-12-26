@@ -108,8 +108,8 @@ class MensaMaxBasis(AbrufenBasis):
         antwort, inhalt = self.anfrage("GET", "/api/quellen/mensamax/abruf", keks=keks)
         return antwort.status, json.loads(inhalt)
 
-    def abwarten(self):
-        ende = time.monotonic() + 10
+    def abwarten(self, sekunden=10):
+        ende = time.monotonic() + sekunden
         while time.monotonic() < ende:
             status, antwort = self.status()
             self.assertEqual(status, 200)
@@ -420,7 +420,7 @@ class Zeitraum(MensaMaxBasis):
                 status, antwort = self.starten(None, koerper={"woche": "2026-12-04", "anzahl": anzahl})
                 self.assertEqual(status, 202, antwort)
                 self.assertEqual(antwort["wochen"], [str(ERSTE_WOCHE + timedelta(weeks=i)) for i in range(anzahl)])
-                ende = self.abwarten()
+                ende = self.abwarten(60)  # 13 Wochen sind über 50 Schreibvorgänge: auf einer langsamen Platte mehr als 10 Sekunden
                 self.assertEqual(ende["zustand"], "fertig", ende)
                 self.assertEqual(self.lesen.aufrufe[-1], [ERSTE_WOCHE + timedelta(weeks=i) for i in range(anzahl)])
         self.assertIn("13 Wochen ab 30.11.2026", ende["text"])
