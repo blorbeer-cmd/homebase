@@ -33,6 +33,10 @@ class Bereichswechsel(test_essen_neu.EssenNeu):
         seite.wait_for_function("""() => ['/api/tag', '/api/planung', '/api/essen/status', '/api/essen/uebersicht']
             .every((p) => [...vorrat.keys()].some((k) => k.startsWith(p)))""")
 
+    def essen_bereit(self, seite):
+        """Lädt vor und liefert, ob Essen für das gewählte Datum im Vorrat liegt."""
+        return seite.evaluate("async () => { await vorratLaden(); return [...vorrat.keys()].some((k) => k.startsWith('/api/essen/uebersicht')); }")
+
     def anhalten(self, seite, muster=r"/api/"):
         """Hält alle Antworten zurück; ``weiter()`` gibt sie frei."""
         gehalten, offen = [], []
@@ -202,6 +206,37 @@ class Bereichswechsel(test_essen_neu.EssenNeu):
                     self.assertTrue(self.wechseln(seite, ziel), ziel)
                     self.assertEqual(seite.evaluate("window.scrollY"), 0, ziel)
                 self.assertGreater(gescrollt, 0)
+
+    def test_woche_am_pc_beginnt_nach_essen_oben(self):
+        # Review PR #97, Runde 7: Die Woche aus dem Vorrat übernahm den Scrollstand von Essen.
+        seite = self.seite((1100, 500), person="mama")
+        ansicht_oeffnen(seite, f"#/woche/{MONTAG}")
+        self.assertTrue(self.essen_bereit(seite))
+        self.wechseln(seite, ESSEN)
+        seite.locator(f"#inhalt[data-route='{ESSEN}']").wait_for()
+        seite.evaluate("() => window.scrollTo(0, 300)")
+        self.assertGreater(seite.evaluate("window.scrollY"), 0)
+        with seite.expect_response(re.compile("/api/woche")):
+            seite.evaluate("(ziel) => { location.hash = ziel; }", f"#/woche/{MONTAG}")
+        seite.locator(f"#inhalt[data-route='#/woche/{MONTAG}']").wait_for()
+        self.assertEqual(seite.evaluate("window.scrollY"), 0)
+
+    def test_angesprungener_tag_bleibt_nach_der_antwort_hervorgehoben(self):
+        # Review PR #97, Runde 7: Der Abgleich mit dem Server nahm die Markierung sofort wieder weg.
+        ziel = f"{ESSEN}/{FREITAG}?zurueck=tag&kind=anna"
+        for groesse in (HANDY, PC):
+            with self.subTest(groesse=groesse):
+                seite = self.seite(groesse, person="mama")
+                ansicht_oeffnen(seite, f"#/tag/{FREITAG}")
+                self.assertTrue(self.essen_bereit(seite))
+                weiter = self.anhalten(seite, r"/api/essen/")
+                seite.evaluate("(ziel) => { location.hash = ziel; }", ziel)
+                markiert = seite.locator("#essen-neu .ziel-tag")
+                markiert.first.wait_for()  # aus dem Vorrat, bevor der Server geantwortet hat
+                weiter()
+                seite.wait_for_function("() => document.querySelector('#inhalt').dataset.route")  # Abgleich mit dem Server ist fertig
+                self.assertGreater(markiert.count(), 0)
+                markiert.first.wait_for(state="detached", timeout=4000)
 
     def test_ausnahmen_sind_bis_zur_antwort_nur_ein_bild(self):
         # Review PR #97, Runden 2 bis 4: Wer die Liste vor der Antwort bediente, konnte einen überholten Stand behalten.

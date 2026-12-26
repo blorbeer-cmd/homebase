@@ -348,7 +348,10 @@ export async function zeigen(inhalt, { datum, kind, zurueck, vorhaben }) {
   if (vorhaben) await vorhabenPruefen(vorhaben, aktuell);
   else if (herkunft) tagZeigen(kind, datum);
   else if (datum) wocheZeigen(datum);
-  if (sofort?.benutzt) await abgleichen();
+  if (!sofort?.benutzt) return;
+  const bis = Date.now() + HERVORHEBEN_MS;
+  await abgleichen();
+  if (herkunft && aktuell()) tagHervorheben(kind, datum, bis - Date.now());
 }
 
 /* Erster und letzter Tag des gewählten Zeitraums; ein eigener beginnt nicht immer an einem Montag. */
@@ -397,15 +400,22 @@ function wocheZeigen(datum) {
   document.querySelector(`#essen-neu [data-montag="${montag}"]`)?.closest(".wochenblock").scrollIntoView({ block: "center" });
 }
 
-/* Den Tag (und das Kind), von dem aus die Ansicht geöffnet wurde, in Sicht holen und kurz hervorheben. Seine Woche ist schon aufgeklappt. */
-function tagZeigen(kind, datum) {
+const HERVORHEBEN_MS = 2500;
+/* Hebt den Tag kurz farbig hervor. Der Abgleich nach dem Öffnen nimmt die Farbe weg; danach geht es für den Rest der Zeit weiter (zeigen). */
+function tagHervorheben(kind, datum, dauer) {
   const quadrate = [...document.querySelectorAll("#essen-neu [data-quadrat]")].filter((q) => q.dataset.quadrat.split("|")[1] === datum);
   const quadrat = quadrate.find((q) => q.dataset.quadrat.split("|")[0] === kind) || quadrate[0];
   const block = quadrat?.closest(".wochenblock") || document.querySelector(`#essen-neu [data-einzelheit="${datum}"]`)?.closest(".wochenblock");
-  if (!block) return wocheZeigen(datum);  // Wochenende ohne Betreuung: Den Tag selbst zeigt die Liste nicht
+  if (!block || dauer <= 0) return { quadrat, block };
   const ziele = [quadrat, block.querySelector(`[data-einzelheit="${datum}"]`)].filter(Boolean);
   for (const z of ziele) z.classList.add("ziel-tag");
-  setTimeout(() => { for (const z of ziele) z.classList.remove("ziel-tag"); }, 2500);
+  setTimeout(() => { for (const z of ziele) z.classList.remove("ziel-tag"); }, dauer);
+  return { quadrat, block };
+}
+/* Den Tag (und das Kind), von dem aus die Ansicht geöffnet wurde, in Sicht holen und kurz hervorheben. Seine Woche ist schon aufgeklappt. */
+function tagZeigen(kind, datum) {
+  const { quadrat, block } = tagHervorheben(kind, datum, HERVORHEBEN_MS);
+  if (!block) return wocheZeigen(datum);  // Wochenende ohne Betreuung: Den Tag selbst zeigt die Liste nicht
   block.scrollIntoView({ block: "center" });
   if (quadrat?.tabIndex === 0) quadrat.focus({ preventScroll: true });
 }

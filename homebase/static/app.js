@@ -938,7 +938,7 @@ function ausVorratZeichnen(r) {
   if (inhalt.dataset.route || wischEinflug?.ziel === location.hash || !zeichenModul) return null;
   const da = vorratHolen(datenPfad(r));
   if (!da || !ansichtLesbar(da.daten, r.ansicht === "woche") || da.daten.rolle !== zustand.rolle || (da.daten.person ?? null) !== (zustand.person?.id ?? null)) return null;
-  const oben = beginntOben(r, zustand.letzteDaten?.route);
+  const oben = !zustand.letzteDaten || beginntOben(r, zustand.letzteDaten.route);  // nach Essen auch die Woche am PC
   zustand.letzteDaten = { route: r, daten: da.daten };
   zustand.letzterAbruf = new Date(da.zeit);
   bannerSetzen(null);
