@@ -131,11 +131,11 @@ vom 23.12.2026). Gestaltet wird sie in LunchLoop. Für homebase gilt zusätzlich
   Nach einem Neustart wird nichts nachgeholt, sondern „nicht gesendet“ gemeldet (Entscheidung des Nutzers vom 25.12.2026).
 - Wischen über die Liste blättert den Zeitraum wie die Pfeile: nach links weiter, nach rechts zurück. Der Nachbar-Zeitraum
   dreht sich beim Ziehen mit herein (Karussell wie in Tag und Woche; Wünsche des Nutzers vom 24. und 25.12.2026).
-- Die Liste zeigt zuerst vier Wochen ab der laufenden. Kalender, Pfeile und „1 bis 12 Wochen“ ändern den Zeitraum. Er bleibt
+- Die Liste zeigt zuerst zwölf Wochen ab der Woche, die in der Übersicht gewählt ist, ohne Wahl ab der laufenden (Wunsch des Nutzers vom 26.12.2026). Kalender, Pfeile und „1 bis 12 Wochen“ ändern den Zeitraum. Er bleibt
   wie die Filter für Kinder und Wochentage auch beim Neuladen der Seite, bis der Tab geschlossen wird oder man sich abmeldet (Rückmeldung des Nutzers
   vom 25.12.2026). Ohne Haken gelten alle offenen Tage der gezeigten Wochen, Kinder und Wochentage (Rückmeldung des Nutzers vom 23.12.2026). „Heute“ schwebt über
   der Aktionsleiste, sobald die laufende Woche nicht zu sehen ist, auch bei ausgeschaltetem Buchen.
-- Gehört das gemeinsame Datum zu einer Woche des Zeitraums, ist diese beim Öffnen in Sicht. Liegt es dahinter, beginnt die Liste mit seiner Woche. Ein
+- Gehört das gemeinsame Datum zu einer Woche des Zeitraums, ist diese beim Öffnen in Sicht. Liegt es außerhalb, beginnt die Liste mit seiner Woche. Ein
   vergangenes Datum zeigt die Liste nicht; Übersicht und Ausnahmen machen trotzdem dort weiter.
 - Nach „Abbestellung prüfen“ haftet der Hinweis zur Prüfung oben, solange Tage der Ausnahme angehakt sind, und die erste angehakte Woche steht
   darunter in Sicht. Gibt es zugleich einen Hinweis auf einen fertigen Auftrag, stehen beide untereinander. In niedrigen Fenstern (unter 600 px) haftet er nicht. Dort wird nur so weit gescrollt, wie der Hinweis ganz zu sehen bleibt.
