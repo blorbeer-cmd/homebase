@@ -1255,6 +1255,10 @@ class OberflaecheA6(unittest.TestCase):
         # Review PR #92 (Runde 2): Die Knöpfe der Kinder bekamen den Fokus hinter dem offenen Kalender.
         seite = self.persoenliche_handyseite(breite=375, hoehe=740)
         seite.locator(".handy-datumwahl").tap()
+        # Der nachgeladene Hinweis unter dem Monat macht den Kalender eine Zeile höher (CI vom 26.12.2026): erst dann mit der Tastatur beginnen.
+        seite.locator("#handy-monat").get_by_text("Änderungsstand unbekannt").wait_for()
+        seite.wait_for_function("""() => getComputedStyle(document.documentElement).getPropertyValue("--handy-karte")
+            === `${Math.ceil(document.querySelector(".handy-datumskarte").getBoundingClientRect().height)}px`""")
         seite.evaluate("() => { document.activeElement.blur(); scrollTo(0, 0); }")
         besucht, verdeckt = 0, []
         for _ in range(40):
