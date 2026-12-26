@@ -56,6 +56,7 @@ MAX_CODE_LAENGE = 200
 ERSTES_DATUM, LETZTES_DATUM = date(2020, 1, 1), date(2035, 12, 31)
 PERSONEN_ZUGANG = "person:"
 CODE_NUR_INTERN = "Zugangscodes gibt es nur im Heimnetz. Am Fernzugang meldest du dich über Cloudflare an."
+APP_PFAD = "/api/app"  # Bereich der Android-App am externen Eingang (ADR 0009), eigene Access-Anwendung
 ACCESS_ABMELDEN = "/cdn-cgi/access/logout"  # beendet die Cloudflare-Sitzung (Adresse der Anwendung, siehe access.ABMELDEN)
 
 
@@ -88,7 +89,8 @@ class Zustand(steuerung.Bestellsteuerung):
                  datenordner: Path | str | None = None, iterationen: int = zugang.ITERATIONEN,
                  basis_roh: dict | None = None, echt: bool = False, geheim_fabrik=geheim_modul.standard,
                  google_urls: dict | None = None, personen_codes: dict[str, str] | None = None,
-                 buchen: bool = False, buchen_fn=None, access=None, proxys=(), server_betrieb: bool = False):
+                 buchen: bool = False, buchen_fn=None, access=None, access_app=None, proxys=(),
+                 server_betrieb: bool = False):
         for rolle, code in codes.items():
             if rolle not in ansicht.ROLLEN or not isinstance(code, str) or not MIN_CODE_LAENGE <= len(code) <= MAX_CODE_LAENGE:
                 raise ValueError(f"Zugangscode für '{rolle}' muss {MIN_CODE_LAENGE} bis {MAX_CODE_LAENGE} Zeichen haben")
@@ -109,6 +111,10 @@ class Zustand(steuerung.Bestellsteuerung):
         if access is not None and echt and not server_betrieb:
             raise ValueError("Der Fernzugang (HOMEBASE_ACCESS=ein) mit echten Daten gibt es nur auf dem Home-Lab-Server (HOMEBASE_SERVER=ein)")
         self.access = access
+        # Zweiter Prüfer für die Access-Anwendung der Android-App (ADR 0009), vorerst nur für den Versuch mit Beispieldaten.
+        if access_app is not None and (access is None or echt):
+            raise ValueError("Der Versuch der App-Anmeldung (HOMEBASE_ACCESS_APP_AUD) braucht den Fernzugang und Beispieldaten")
+        self.access_app = access_app
         # Home-Lab-Server (HOMEBASE_SERVER=ein): Familie und Zugänge lassen sich dort mit persönlichem Elternzugang über HTTPS
         # in der App einrichten, auch über den Fernzugang (Entscheidung des Nutzers vom 07.12.2026, siehe _einrichten_sperre).
         self.server_betrieb = server_betrieb
@@ -2965,21 +2971,48 @@ class ExterneAnfrage(Anfrage):
         if pruefer is None:  # nie ohne Prüfer offen
             self._abgelehnt(HTTPStatus.SERVICE_UNAVAILABLE, "Der Fernzugang ist nicht eingerichtet.")
             return False
+        app = self.zustand.access_app
+        pfad = urlsplit(self.path).path
+        if app is not None and (pfad == APP_PFAD or pfad.startswith(APP_PFAD + "/")):
+            # Bereich der Android-App: eigene Access-Anwendung mit eigener Kennung. Hier zählt nur deren Nachweis, und er öffnet
+            # umgekehrt nichts außerhalb dieses Bereichs (dort prüft der Prüfer der Web-App dessen Kennung).
+            self._app_anfrage(app, pfad)
+            return False
+        person = self._nachweis_pruefen(pruefer)
+        if person is None:
+            return False
+        self._access_konto = PERSONEN_ZUGANG + person[0]
+        return True
+
+    def _nachweis_pruefen(self, pruefer) -> tuple[str, int, int] | None:
+        """Person, Ausstellung und Ablauf aus dem Nachweis. Ohne gültigen Nachweis eines Elternteils: Antwort senden und None."""
         from . import access as access_modul  # nur geladen, wenn der Fernzugang eingeschaltet ist
         try:
-            person = pruefer.pruefen(self.headers.get(access_modul.KOPF))
+            ergebnis = pruefer.pruefen_mit_zeiten(self.headers.get(access_modul.KOPF))
         except access_modul.NichtPruefbar:
             self._abgelehnt(HTTPStatus.SERVICE_UNAVAILABLE, "Die Anmeldung kann gerade nicht geprüft werden. Bitte später erneut versuchen.")
-            return False
+            return None
         except access_modul.Abgelehnt:
             self._abgelehnt(HTTPStatus.UNAUTHORIZED, "Anmeldung abgelaufen oder nicht freigegeben. Bitte neu anmelden.", access=True)
-            return False
-        eintrag = self.zustand.daten["personen"].get(person)
+            return None
+        eintrag = self.zustand.daten["personen"].get(ergebnis[0])
         if eintrag is None or eintrag.get("art") != "elternteil":  # zusätzlich zur Prüfung beim Start und beim Speichern
             self._abgelehnt(HTTPStatus.UNAUTHORIZED, "Diese Anmeldung gehört zu keinem Elternteil. Bitte neu anmelden.", access=True)
-            return False
-        self._access_konto = PERSONEN_ZUGANG + person
-        return True
+            return None
+        return ergebnis
+
+    def _app_anfrage(self, pruefer, pfad: str) -> None:
+        """Versuch der App-Anmeldung (ADR 0009, Schritt 1): meldet nur, wer angemeldet ist und wie lange der Nachweis gilt."""
+        ergebnis = self._nachweis_pruefen(pruefer)
+        if ergebnis is None:
+            return None
+        if self.command not in ("GET", "HEAD"):
+            return self._fehler(HTTPStatus.METHOD_NOT_ALLOWED, "Hier wird nur gelesen.", {"Allow": "GET, HEAD"})
+        if pfad != APP_PFAD + "/versuch":
+            return self._fehler(HTTPStatus.NOT_FOUND, "Unbekannte Adresse.")
+        person, ausgestellt, ablauf = ergebnis
+        return self._json(HTTPStatus.OK, {"person": person, "ausgestellt": ausgestellt, "gueltig_bis": ablauf,
+                                          "server_zeit": int(zeit.time()), "daten": "erfunden"})
 
     def _abgelehnt(self, status: int, meldung: str, access: bool = False):
         if urlsplit(self.path).path.startswith("/api/"):
@@ -3081,6 +3114,7 @@ def main() -> int:
     try:
         proxys = proxys_lesen(os.environ.get("HOMEBASE_PROXY", ""))
         pruefer, access_host, access_port = access_einrichten(echt, host, port, server_betrieb)
+        pruefer_app = access_app_einrichten(echt, pruefer)
         im_netz = lesebetrieb_im_netz_pruefen(echt, [host] + ([access_host] if pruefer is not None else []), proxys,
                                               server_betrieb)
     except ValueError as fehler:
@@ -3101,7 +3135,8 @@ def main() -> int:
                 raise zugang.ZugangFehler("HOMEBASE_CODE_PERSONEN muss ein JSON-Objekt mit persönlichen Codes sein") from None
         zustand = Zustand(daten, codes, jetzt_fest, os.environ.get("HOMEBASE_DATENORDNER") or None,
                          basis_roh=basis_roh, echt=echt, personen_codes=personen_codes,
-                         buchen=buchen_wert == "ein", access=pruefer, proxys=proxys, server_betrieb=server_betrieb)
+                         buchen=buchen_wert == "ein", access=pruefer, access_app=pruefer_app, proxys=proxys,
+                         server_betrieb=server_betrieb)
     except (zugang.ZugangFehler, daten_modul.DatenFehler, sqlite3.Error) as fehler:
         print(f"homebase startet nicht: {fehler}", file=sys.stderr)
         return 2
@@ -3144,6 +3179,8 @@ def main() -> int:
     if extern is not None:
         threading.Thread(target=extern.serve_forever, daemon=True, name="homebase-fernzugang").start()
         print(f"Fernzugang (nur mit Cloudflare-Access-Nachweis) auf Port {access_port}.", flush=True)
+        if pruefer_app is not None:
+            print(f"Versuch der App-Anmeldung unter {APP_PFAD}/versuch, nur mit erfundenen Daten.", flush=True)
     if jetzt_fest:
         print(f"Beispieldaten mit fester Uhrzeit: {jetzt_fest.isoformat(timespec='minutes')}", flush=True)
     try:
@@ -3232,3 +3269,23 @@ def access_einrichten(echt: bool, host: str, port: int, server_betrieb: bool = F
     if not 1 <= access_port <= 65535 or access_port == port:
         raise ValueError("HOMEBASE_ACCESS_PORT muss ein eigener Port sein (nicht HOMEBASE_PORT).")
     return pruefer, os.environ.get("HOMEBASE_ACCESS_HOST", "").strip() or host, access_port
+
+
+def access_app_einrichten(echt: bool, pruefer):
+    """Prüfer für die Access-Anwendung der Android-App (HOMEBASE_ACCESS_APP_AUD, ohne Angabe: aus). Gleiche Teamadresse und
+    gleiche Personen wie beim Fernzugang, aber eigene Kennung. Vorerst nur für den Versuch mit erfundenen Daten (ADR 0009)."""
+    aud = os.environ.get("HOMEBASE_ACCESS_APP_AUD", "").strip()
+    if not aud:
+        return None
+    if pruefer is None:
+        raise ValueError("HOMEBASE_ACCESS_APP_AUD gilt nur zusammen mit HOMEBASE_ACCESS=ein.")
+    if echt:
+        raise ValueError("HOMEBASE_ACCESS_APP_AUD gibt es vorerst nur mit Beispieldaten, nicht mit HOMEBASE_QUELLEN=echt.")
+    from . import access as access_modul
+    try:
+        app = access_modul.Pruefer(pruefer.aussteller.removeprefix("https://"), aud, pruefer.zuordnung)
+    except ValueError:
+        raise ValueError("HOMEBASE_ACCESS_APP_AUD muss die Anwendungskennung (AUD-Tag) der Access-Anwendung für die App sein") from None
+    if app.aud == pruefer.aud:
+        raise ValueError("HOMEBASE_ACCESS_APP_AUD muss eine andere Kennung sein als HOMEBASE_ACCESS_AUD.")
+    return app

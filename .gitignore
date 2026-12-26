@@ -17,3 +17,7 @@ familie-*.json
 !homebase/beispieldaten/familie-vorlage.json
 client_secret*.json
 *.sqlite3
+# Android-Testversion: Bauergebnisse und lokale Einstellungen
+android/**/build/
+android/**/.gradle/
+android/**/local.properties

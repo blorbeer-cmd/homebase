@@ -58,6 +58,14 @@ Programm lief im Arbeitsspeicher weiter und deutete den entfallenen Schalter als
 lädt sich deshalb in Übersicht und Essen selbst neu, sobald dabei nichts verloren geht (`pwa.md`, „Updates“). Nur Oberfläche, Simulator und erfundene
 Daten, kein Merge durch Claude.
 
+## Versuch der Anmeldung für die Android-App vorbereiten (PR #84)
+
+**24.12.2026** · Der Nutzer hat ADR 0009 im Home-Lab-Repo (kleine Android-App für die Widgets) angenommen und die Vorbereitung des Versuchs
+beauftragt (Schritt 1). Dazu gehören eine Testversion der App (`android/versuch/`), die nur Anmelden, Abrufen und Erneuern über Cloudflare
+prüft, und die Gegenstelle `/api/app/versuch` am externen Eingang hinter `HOMEBASE_ACCESS_APP_AUD`, standardmäßig aus und nur mit
+Beispieldaten. Aufbau und Abbau beschreibt die Anleitung im Home-Lab-Repo. Änderungen bei Cloudflare gibt der Nutzer gesondert frei. Widgets,
+Kopplung der Geräte und Bestellen gehören nicht dazu. Kein Merge durch Claude.
+
 ## Doppeltes nach dem gemeinsamen Kern entfernen (Arbeitspaket 6, Teil 2), erledigt (PR #82)
 
 **24.12.2026** · Abschluss der sechs Arbeitspakete aus dem [gemeinsamen Bestellprozess](gemeinsamer-bestellprozess.md), nachdem die alte Essen-Ansicht
