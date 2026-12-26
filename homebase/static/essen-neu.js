@@ -381,7 +381,7 @@ function tagZeigen(kind, datum) {
   if (quadrat?.tabIndex === 0) quadrat.focus({ preventScroll: true });
 }
 
-/* haftet: Der Hinweis bleibt beim Scrollen oben stehen, am Handy darunter die Zeile mit dem Zeitraum (--leiste-oben in essen-neu.css). */
+/* haftet: Der Hinweis bleibt beim Scrollen oben stehen; die Liste beginnt nach dem Blättern darunter (--leiste-oben in essen-neu.css). */
 const pruefGroesse = new ResizeObserver(([e]) => document.documentElement.style.setProperty("--pruef-hoehe", `${e.target.offsetHeight}px`));
 function melden(text, knopf = null, haftet = false) {
   const hinweis = $("#essen-neu-hinweis");
@@ -527,10 +527,11 @@ async function vorhabenLaden(v, aktuell) {
    steht die Woche höchstens direkt darunter. In einem niedrigen Fenster haftet er nicht, dann wird nur gescrollt, solange er ganz zu sehen ist. */
 function auswahlZeigen(block) {
   const kopf = $(".essen-neu-kopf"), hinweis = $("#essen-neu-hinweis").getBoundingClientRect(), woche = block.getBoundingClientRect();
-  const leiste = document.querySelector("#essen-neu .auswahlleiste")?.getBoundingClientRect();
+  // Am Handy schwebt die Zeile mit dem Zeitraum auf der Aktionsleiste: Verdeckt wird ab ihrer Oberkante.
+  const zeile = $("#wochenkarte"), unten = getComputedStyle(zeile).position === "fixed" ? zeile : document.querySelector("#essen-neu .auswahlleiste");
+  const leiste = unten?.getBoundingClientRect();
   const fehlt = woche.bottom + 8 - (leiste?.height ? Math.min(leiste.top, window.innerHeight) : window.innerHeight);
-  const zeile = $("#wochenkarte"), zeitraum = getComputedStyle(zeile).position === "sticky" ? zeile.offsetHeight + 4 : 0;
-  const platz = getComputedStyle(kopf).position === "sticky" ? woche.top - hinweis.height - ergebnisHoehe() - zeitraum - 8 : hinweis.top - ergebnisHoehe() - 8;
+  const platz = getComputedStyle(kopf).position === "sticky" ? woche.top - hinweis.height - ergebnisHoehe() - 8 : hinweis.top - ergebnisHoehe() - 8;
   if (fehlt > 0 || platz < 0) window.scrollBy(0, Math.min(Math.max(fehlt, 0), platz));
 }
 

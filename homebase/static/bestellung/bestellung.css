@@ -421,20 +421,24 @@
     #zeitraum-wahl .chips-titel::after { content: " in Wochen"; }
     #zeitraum-wahl .kal-knopf { flex-basis: 100%; }
 
-    /* Wochenliste: Der Kopf ist eine flache Zeile (blättern, Zeitraum, Filter) und bleibt beim Scrollen oben stehen, unter einer festen Kopfzeile der App
-       (--leiste-oben). Was gefiltert ist, nennen das Filterfeld und der Vorleser; ein Punkt am Symbol zeigt, dass etwas ausgeblendet ist. */
-    .wochenansicht > .woche.karte { position: sticky; z-index: 6; top: calc(var(--leiste-oben, 0px) + var(--space-1)); padding: 0; background: var(--sheet); border-color: var(--field-edge); box-shadow: 0 4px 18px var(--schatten); }
+    /* Wochenliste: Der Kopf ist eine flache Zeile (blättern, Zeitraum, Filter) und schwebt mit der Aktionsleiste als eine Karte unten, in Daumennähe
+       (--leiste-hoehe und --zeile-hoehe misst heute.js). Was gefiltert ist, nennen das Filterfeld und der Vorleser; ein Punkt am Symbol zeigt, dass etwas ausgeblendet ist. */
+    .wochenansicht > .woche.karte { position: fixed; z-index: 6; inset: auto var(--space-2) calc(var(--leiste-unten) + var(--space-2) + var(--leiste-hoehe, 0px)); padding: 0; background: var(--sheet); border-color: var(--field-edge); border-bottom: 0; border-radius: var(--radius-m) var(--radius-m) 0 0; box-shadow: 0 -2px 14px var(--schatten); }
+    .wochenansicht .auswahlleiste, .wochenansicht .auswahlleiste.aktiv { border-color: var(--edge) var(--field-edge) var(--field-edge); border-radius: 0 0 var(--radius-m) var(--radius-m); }
+    .wochenansicht .heute-sprung { bottom: calc(100% + var(--zeile-hoehe, 0px) + var(--space-2)); }
+    .wochenansicht > .ueberblick { scroll-margin-top: calc(var(--leiste-oben, 0px) + var(--space-1)); }
     .wochenansicht .woche-kopf { flex-wrap: nowrap; gap: 0; }
-    .wochenansicht .woche-kopf .wochenwahl { flex: 1; min-width: 0; min-height: var(--touch); border: 0; border-radius: var(--radius-m) 0 0 var(--radius-m); }
+    .wochenansicht .woche-kopf .wochenwahl { flex: 1; min-width: 0; min-height: var(--touch); border: 0; border-radius: var(--radius-m) 0 0; }
     .wochenansicht .woche-kopf .wochenwahl-mitte { display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; justify-content: center; gap: 0 var(--space-2); line-height: 1.1; }
     .wochenansicht .woche-kopf .wochenzahl { display: inline; white-space: nowrap; }  /* wie viele Wochen gezeigt werden, steht sonst erst im Filterfeld */
-    .wochenansicht .filterknopf { position: relative; flex: none; justify-content: center; width: var(--touch); padding: 0; border: 0; border-radius: 0 var(--radius-m) var(--radius-m) 0; background: none; }
+    .wochenansicht .filterknopf { position: relative; flex: none; justify-content: center; width: var(--touch); padding: 0; border: 0; border-radius: 0 var(--radius-m) 0 0; background: none; }
     .wochenansicht .filterknopf > :not(:first-child) { display: none; }
     .wochenansicht .filterknopf[aria-expanded="true"] { background: var(--lilac); }
     .wochenansicht .filterknopf.gefiltert::after { content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--plum); }
-    .wochenansicht .filterfeld { max-height: calc(100dvh - var(--leiste-oben, 0px) - var(--leiste-unten) - var(--touch) - var(--space-5)); overflow-y: auto; }  /* am Ende des Felds scrollt die Seite weiter: Steht die Zeile noch tiefer, ist sonst der Rest nicht zu erreichen */
-    .wochenansicht:has(.aktionsmenue:not([hidden])) > .woche.karte { z-index: 4; }  /* in niedrigen Fenstern reicht das Aktionsmenü bis unter die Zeile */
-    .wochenliste :is(button, input, a) { scroll-margin-top: calc(var(--leiste-oben, 0px) + var(--touch) + var(--space-3)); }
+    .wochenansicht .filterfeld { inset: auto 0 calc(100% + var(--space-1)); max-height: calc(100dvh - var(--leiste-oben, 0px) - var(--leiste-unten) - var(--leiste-hoehe, 0px) - var(--zeile-hoehe, 0px) - var(--space-1) - var(--touch)); overflow-y: auto; overscroll-behavior: contain; }  /* öffnet nach oben; darüber bleibt immer Platz zum Danebentippen */
+    .wochenansicht > .filter-offen ~ .ueberblick { min-height: 0; }
+    .wochenansicht:has(.aktionsmenue:not([hidden])) > .woche.karte { z-index: 4; }  /* das Aktionsmenü öffnet über der Zeile */
+    .wochenliste :is(button, input, a) { scroll-margin-top: calc(var(--leiste-oben, 0px) + var(--space-3)); }
 
     .aktionen { display: contents; }  /* die Leiste schwebt, hier bleibt keine Lücke */
 
@@ -525,6 +529,8 @@
     /* Mit eigener Textzeile ist die Leiste höher: Es bleibt entsprechend mehr Platz frei. */
     &:has(.auswahlleiste.zweizeilig) .ueberblick { margin-bottom: calc(3 * var(--touch) + 2 * var(--space-3)); }
     &:has(.auswahlleiste.zweizeilig) :is(button, input, a) { scroll-margin-bottom: calc(var(--leiste-unten) + 3 * var(--touch) + 3 * var(--space-3)); }
+    .wochenansicht > .ueberblick { margin-bottom: calc(var(--leiste-hoehe, 0px) + var(--zeile-hoehe, 0px) + 3 * var(--space-2)); }
+    .wochenansicht :is(button, input, a) { scroll-margin-bottom: calc(var(--leiste-unten) + var(--leiste-hoehe, 0px) + var(--zeile-hoehe, 0px) + var(--touch) + 3 * var(--space-2)); }
     .auswahl-text { flex: 1 1 0; min-height: 0; gap: 0 var(--space-2); line-height: 1.2; }
     .auswahl-text strong { font-size: var(--text-s); }
     .auswahl-stand:has(.zeitraum) { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }  /* steht schon in der Zeile oben */

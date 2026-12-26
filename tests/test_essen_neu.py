@@ -1007,12 +1007,21 @@ class OberflaecheEssenNeu(EssenNeu):
 
     def test_ohne_buchen_nur_ansehen(self):
         self.zustand.buchen = False
-        seite = self.seite(HANDY)
+        seite = self.seite(HANDY, person="mama")
         ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
         self.zelle(seite, "anna", MONTAG).wait_for()
         self.assertTrue(seite.locator("#essen-neu-lesen").is_visible())
         self.assertGreater(self.aufklappen(seite, MONTAG).locator("li").count(), 4)  # Gerichte lassen sich weiter ansehen
         self.assertFalse(seite.locator("#aktion").is_visible())
+        # Ohne Aktionsleiste schwebt die Zeile mit dem Zeitraum allein über der Navigation, rundum abgerundet, und lässt sich bedienen.
+        zeile = seite.locator("#wochenkarte")
+        abstand = zeile.evaluate("(z) => document.querySelector('.handy-nav').getBoundingClientRect().top - z.getBoundingClientRect().bottom")
+        self.assertTrue(4 <= abstand <= 16, abstand)
+        ecken = zeile.evaluate("(z) => { const s = getComputedStyle(z); return [s.borderTopLeftRadius, s.borderBottomLeftRadius, s.borderBottomWidth]; }")
+        self.assertEqual(ecken[0], ecken[1])
+        self.assertEqual(ecken[2], "1px")
+        seite.locator("#essen-neu .filterknopf").click()
+        seite.locator("#essen-neu .filterfeld").wait_for()
 
     def test_ohne_buchen_ist_die_uebersicht_nur_anzeige(self):
         # Review PR #67: Tagesquadrate und Wochenwahl ließen sich im Lesemodus anwählen.
@@ -2020,9 +2029,9 @@ class OberflaecheEssenNeu(EssenNeu):
                     seite.evaluate("() => window.scrollBy(0, 400)")
                     seite.wait_for_function("""() => { const [a, b] = ['#ergebnis-hinweis', '#essen-neu-hinweis'].map((w) => document.querySelector(w).getBoundingClientRect());
                         return Math.round(a.top) === 0 && Math.abs(b.top - a.bottom) <= 1; }""")
-                    if groesse == HANDY:  # die Zeile mit dem Zeitraum steht darunter
-                        seite.wait_for_function("""() => { const [b, c] = ['#essen-neu-hinweis', '#wochenkarte'].map((w) => document.querySelector(w).getBoundingClientRect());
-                            return c.top >= b.bottom && c.top <= b.bottom + 8; }""")
+                    if groesse == HANDY:  # die Zeile mit dem Zeitraum liegt unten, bündig auf der Aktionsleiste
+                        seite.wait_for_function("""() => { const [b, c, d] = ['#essen-neu-hinweis', '#wochenkarte', '#essen-neu .auswahlleiste'].map((w) => document.querySelector(w).getBoundingClientRect());
+                            return c.top > b.bottom && Math.abs(c.bottom - d.top) <= 1; }""")
                     seite.locator("#ergebnis-hinweis").get_by_role("button", name="Ansehen").click()
                     seite.wait_for_function("() => Math.round(document.querySelector('#essen-neu-hinweis').getBoundingClientRect().top) === 0")
                 elif vorher:

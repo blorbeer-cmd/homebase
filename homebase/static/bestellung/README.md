@@ -51,7 +51,8 @@ bestelltes Menü und die Kürzel in der Übersicht werden trotzdem angezeigt. De
 (`MENUEWAHL = False` in der Steuerung des Bestellkerns).
 
 **Ohne Detailtafel** (`detailtafel: false`) bleiben Zeitraum, Kalender, Pfeile, Kinder und Wochentage wie in der Tafel; „Heute“ schwebt über der
-Leiste, sobald die aktuelle Woche nicht zu sehen ist. Am Handy ist die Wahl eine flache Zeile mit Datum und Zahl der Wochen, die beim Scrollen oben stehen bleibt. Darunter stehen statt
+Leiste, sobald die aktuelle Woche nicht zu sehen ist. Am Handy ist die Wahl eine flache Zeile mit Datum und Zahl der Wochen, die unten auf der Aktionsleiste
+schwebt; das Filterfeld öffnet nach oben. Darüber stehen statt
 Tafel und Übersicht nur die Wochen des Zeitraums (Vorgabe: vier) als Liste. Der Kopf einer Woche klappt Gerichte, Preise und Hinweise auf
 (`zustand.offeneWochen`, Montage). Die Leiste meint ohne Haken die offenen Tage des Zeitraums, mit Haken nur die gewählten; was Kinder, Wochentage oder
 eigener Zeitraum ausschließen, ist blass. Zu einer anderen Woche springt die App mit `zustand.von` (Montag) und bei Bedarf `zustand.spanne` (Wochen, höchstens
@@ -93,7 +94,7 @@ Zeitraum-Markierung und am Handy Fenster als Blatt von unten, das sich am Kopf w
 Mit dem Finger lässt sich der Zeitraum blättern (`wischen.js`): nach links wischen weiter, nach rechts zurück, in derselben Schrittweite wie die Pfeile. Der
 Nachbar-Zeitraum liegt wie die nächste Seite eines Würfels daneben und dreht sich beim Ziehen mit herein (`WINKEL`, `SICHT`). Er rastet ein (0,32 s; eine neue Berührung schließt das sofort ab, damit schnelles Wischen keinen Schritt verliert), danach lädt die Oberfläche den neuen Zeitraum
 wie bei den Pfeilen. Bis dahin ist der Nachbar nur ein Bild (`inert`, ohne Kennungen) aus dem geladenen Fenster oder aus einem eigenen `GET uebersicht`; ohne
-gültigen Stand steht dort „wird geladen“. Die App schneidet am Rand ab, was hinausgleitet: Ihr Hauptbereich braucht `overflow-x: clip` (kein Scrollcontainer, sonst haftet die Zeile mit dem Zeitraum nicht mehr). Nicht geblättert wird
+gültigen Stand steht dort „wird geladen“. Die App schneidet am Rand ab, was hinausgleitet: Ihr Hauptbereich braucht `overflow-x: clip` (kein Scrollcontainer, sonst haftet nichts mehr am Rand). Nicht geblättert wird
 mit zwei Fingern, auf einer vergrößerten Seite und auf einer Tafel, die breiter als ihr Rahmen ist: Dort verschiebt der Finger wie gewohnt den Ausschnitt.
 
 ## Pfade der API
@@ -112,8 +113,9 @@ Farben für hell und dunkel, Schriftgrößen, Abstände und Maße kommen aus der
 - Hauptfarbe: `--plum`, `--on-plum`, `--lilac`
 - Zustände: `--mint`, `--pine`, `--apricot`, `--alert`, `--rose`, `--berry`, `--stone`, `--stone-ink`, `--sq-rand`
 - Schrift und Maße: `--text-s`, `--text-m`, `--text-l`, `--text-xl`, `--space-1` bis `--space-5`, `--radius-s`, `--radius-m`, `--touch`, `--knopf`
-- Handy: `--leiste-unten`, die Höhe einer festen Leiste der App am unteren Rand (sonst `0px`); darüber schwebt die Aktionsleiste; `--leiste-oben` ebenso am oberen
-  Rand (sonst `0px`): Darunter bleibt in der Wochenliste die Zeile mit dem Zeitraum stehen
+- Handy: `--leiste-unten`, die Höhe einer festen Leiste der App am unteren Rand (sonst `0px`); darüber schweben die Aktionsleiste und in der
+  Wochenliste darauf die Zeile mit dem Zeitraum; `--leiste-oben` ebenso am oberen Rand (sonst `0px`): Darunter beginnt die Liste nach dem Blättern.
+  Die Höhen der beiden schwebenden Teile (`--leiste-hoehe`, `--zeile-hoehe`) misst die Oberfläche selbst, die App liefert sie nicht
 - `#ergebnis-hinweis` (Hinweis auf einen fertigen Auftrag, direkt nach `#banner`): Die App gestaltet ihn und hält ihn beim Scrollen sichtbar (`position: sticky`).
 
 Die Schriftart erbt die Oberfläche von der App.

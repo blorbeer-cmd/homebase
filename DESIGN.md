@@ -112,8 +112,8 @@ vom 23.12.2026). Gestaltet wird sie in LunchLoop. Für homebase gilt zusätzlich
 
 - Am Handy (persönlicher Zugang) steht oben die Kopfzeile wie überall: „Essen“, der kurze Abrufstand („Stand 06:56“, Antippen zeigt den ganzen Text,
   Fehler stehen immer ausgeschrieben da) und der Abrufknopf. Ein ausgeschriebener Text steht unter dieser Zeile, sie selbst bleibt gleich hoch. Auch
-  Hinweise folgen erst danach. Der Zeitraum steht nur in der flachen Zeile darunter und bleibt beim Scrollen oben stehen; ihr Symbol öffnet die Filter,
-  ein Punkt daran zeigt, dass Kinder oder Wochentage ausgeblendet sind.
+  Hinweise folgen erst danach. Der Zeitraum steht nur in der flachen Zeile unten, die mit der Aktionsleiste als eine Karte in Daumennähe schwebt
+  (Entscheidung des Nutzers vom 26.12.2026). Ihr Symbol öffnet die Filter nach oben, ein Punkt daran zeigt, dass Kinder oder Wochentage ausgeblendet sind.
 - Je Woche steht ein Quadrat je Kind und Tag, darüber Wochentag und Datum; das heutige Datum ist hervorgehoben. Ein Tipp auf das Quadrat wählt den Tag,
   ein Tipp auf den Kopf der Woche klappt Gericht, Preis und Hinweise auf.
 - Die Vorschau vor dem Bestellen zeigt dieselbe Wochenliste, nur mit den gewählten Tagen, dazu Zahl und Kosten je Woche und das geschätzte Guthaben
