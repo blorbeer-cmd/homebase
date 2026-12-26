@@ -76,9 +76,9 @@ Zustimmung des Nutzers.
 - Die Tests der Web-App liegen in `tests/`: Regeln (`test_regeln.py`), API und Rechte
   (`test_api.py`) laufen überall; die Browsertests (`test_oberflaeche.py` und je eine Klasse in
   weiteren Testdateien) brauchen Playwright und Microsoft Edge und sind in der CI im Job
-  „Browsertests (Linux)“ Pflicht. Dieser Job läuft in drei parallelen Teilen
-  mit je drei Prozessen (`python -m tests.teilen <nummer> 3 3`); jeder Test läuft in genau einem Teil, und vor dem Merge
-  müssen alle drei grün sein. Die CI baut zusätzlich das Container-Image und prüft, dass die API
+  „Browsertests (Linux)“ Pflicht. Dieser Job läuft in vier parallelen Teilen
+  mit je drei Prozessen (`python -m tests.teilen <nummer> 4 3`); jeder Test läuft in genau einem Teil, und vor dem Merge
+  müssen alle vier grün sein. Die CI baut zusätzlich das Container-Image und prüft, dass die API
   ohne Anmeldung nichts liefert.
 - Die Python-Tests (`test_mensa.py`) laufen offline gegen eine lokale Testseite und brauchen
   Windows und Microsoft Edge. In der CI laufen sie im Job „Tests (Windows)“ (Teil 1 von 3) zusammen mit einem Drittel

@@ -1,6 +1,6 @@
 # Aktueller Auftrag: Schnellere CI
 
-**26.12.2026** · Frage des Nutzers, ob Tests und CI schneller gehen, und sein „Ja“ zum Vorschlag: Je Testrechner laufen drei Prozesse gleichzeitig, und 78
+**26.12.2026** · Frage des Nutzers, ob Tests und CI schneller gehen, und sein „Ja“ zum Vorschlag: Die Browsertests laufen auf vier Rechnern mit je drei Prozessen, und 78
 Browsertests zum Bestellen, die inhaltlich gleich im gemeinsamen Kern stehen (`tests/kern/`), laufen nur noch einmal. App und Bestellkern bleiben
 unverändert. LunchLoop folgt demselben Weg (LunchLoop PR #68). Kein Merge durch Claude.
 
