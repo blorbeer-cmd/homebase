@@ -1,10 +1,10 @@
 {
   "quelle": "blorbeer-cmd/lunchloop",
-  "stand": "58f9a79e86edf58e40a288dbe5f1cd2171ea5450",
-  "commit": "58f9a79e86edf58e40a288dbe5f1cd2171ea5450",
+  "stand": "ff2f9b66b6a60fbbea89bc8025c7435eb1f52f6c",
+  "commit": "ff2f9b66b6a60fbbea89bc8025c7435eb1f52f6c",
   "version": "1.21.1",
   "dateien": {
-    "homebase/bestellkern/AENDERUNGEN.md": "85d645adba6d1188f8c6c7dd13775b8ad8de3ad132e948611c1ad41e8f086ffd",
+    "homebase/bestellkern/AENDERUNGEN.md": "7e0659cfbec1f8991d93a6b1e42bfca333d6930942e4f85fded128fffe70a903",
     "homebase/bestellkern/LICENSE": "a8950720278d9b8704d3f67d8efb3f20cff9c7a735d30651cb8d52efb97a6e66",
     "homebase/bestellkern/VERSION": "d41ddd0252685d9b7797956399957e1a65ce1c124b4e14794430fb8275ef6618",
     "homebase/bestellkern/__init__.py": "807baea64f479e7a3818b1226c28873b635d97747d9bc07d6a6308090978474e",
@@ -26,7 +26,7 @@
     "homebase/bestellkern/vorschau.py": "4ea52a405970e26e42f392c4f4059808d0cd4450167902565ab52f3035f43d12",
     "homebase/bestellkern/warteschlange.py": "b8b76f8ffc47d963d1f616ad5ac3d5367c6e1f7846452ce374c370e1b3a14828",
     "homebase/static/bestellung/README.md": "360e94d1f7fad6cbea25010021a674dd5705998ee4a7e3956c752beeb45f428c",
-    "homebase/static/bestellung/abruf.js": "a69dedfafa7565c79fd3226582b09a076bc0c80b4a497eb03749558e04d04adf",
+    "homebase/static/bestellung/abruf.js": "704bbe61beaf226519028c52634c2a250e089c9f24d11e5fc03b7e3ff06f2666",
     "homebase/static/bestellung/ansicht.js": "7960e1a8c230acee63ad1b0aa496f9de117952406b4b0a795c5afc3922b3ab2f",
     "homebase/static/bestellung/auftrag.js": "77ec76e6d7df88fea462f84996d6ad73eb3d3f6b81d30583f1c1342f96d50094",
     "homebase/static/bestellung/auswahl.js": "c69b3fd38c24096828b09557fbc69276654cdf5f1ea1767caaf7c574aeaaa39a",

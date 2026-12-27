@@ -635,6 +635,25 @@ class OberflaecheEssenNeu(EssenNeu):
                 seite.evaluate("async () => { await (await essenNeuLaden()).mitlesen(); }")
                 seite.wait_for_function("""(soll) => JSON.stringify(zustand.gezeichneteDaten.tag.kinder.map((k) => k.essen.status === "bestellt")) === JSON.stringify(soll)""", arg=soll)
 
+    def test_offener_tag_folgt_einer_bestellung_vor_dem_ersten_stand(self):
+        # Review PR #104: Der erste Stand kam erst nach der Bestellung des anderen Geräts an, der Tag war aber schon vorher geladen.
+        self.stand_lesen(self.zustand.jetzt())
+        seite = self.seite(PC)
+        gehalten = []
+        seite.route("**/api/essen/status", lambda route: gehalten.append(route))
+        ansicht_oeffnen(seite, f"#/tag/{FREITAG}")
+        bestellt = "() => zustand.gezeichneteDaten.tag.kinder.map((k) => k.essen.status === 'bestellt')"
+        with seite.expect_request("**/api/essen/status"):
+            seite.evaluate("() => { essenNeuLaden().then((modul) => modul.mitlesen()); }")
+        self.assertEqual(seite.evaluate(bestellt), [False, False])
+        for kind in ("anna", "ben"):
+            self.assertEqual(self.senden((kind, FREITAG), anfrage_id=f"vorher-{kind}")[0], 201)
+            self.api("POST", "/api/essen/abschluesse/quittieren", {"anfrage_id": f"vorher-{kind}"})
+        for route in gehalten:
+            route.continue_()
+        seite.unroute("**/api/essen/status")
+        seite.wait_for_function(f"() => JSON.stringify(({bestellt})()) === '[true,true]'")
+
     def test_tastaturfokus_bleibt_wenn_der_vorgang_hinter_der_karte_endet(self):
         # Review PR #104: Der Fokus auf „Abbrechen“ fiel mit der Karte auf die Seite zurück.
         for groesse, ziel, danach in ((HANDY, "#/profil", 'nav [aria-current="page"]'), (PC, "#/profil", 'nav [aria-current="page"]'), (PC, f"#/tag/{FREITAG}", "#stand-neu")):

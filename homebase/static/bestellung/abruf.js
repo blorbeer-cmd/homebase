@@ -217,7 +217,7 @@ export async function abrufen(alle = false) {
     const s = await app.api("GET", "abruf");
     if (!s.ok && zustand.abrufLauf) { ohneAntwort(); setTimeout(warten, ABSTAND_MS); return; }  // der Dienst liest trotzdem weiter
     if (!(teil && s.daten.zustand === "laeuft")) standSchreiben(abrufText(s.daten) + (teil ? ` (nur ${wochen} von ${zustand.wochen} angezeigten Wochen)` : ""), abrufstandKurz(s.daten));
-    if (s.daten.zustand === "laeuft") { await wocheUebernehmen(s.daten); setTimeout(warten, 1500); return; }
+    if (s.daten.zustand === "laeuft") { wocheUebernehmen(s.daten); setTimeout(warten, 1500); return; }  // ohne await: Eine späte Antwort auf den Abgleich hält weder Kreis noch Abrufsperre fest
     zustand.abrufLokal = false;
     laufUebernehmen(s.daten);
     sperren(false);

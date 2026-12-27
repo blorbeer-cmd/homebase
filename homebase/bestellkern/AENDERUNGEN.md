@@ -370,4 +370,5 @@ Stand von Abruf und Bestellung überall sichtbar (Wunsch des Nutzers vom 27.12.2
 - Tastaturfokus: Endet ein Vorgang, während der Fokus auf der aufgeklappten Karte, der ausführlichen Leiste oder dem Kreis steht, geht er auf ein sichtbares Bedienelement desselben Bereichs. „Abbrechen“ einer Bestellung behält ihn
   auch nach dem Drücken (zweiter Review von homebase PR #104).
 - Abruf: Nach jeder gelesenen Woche fragt die Oberfläche auch außerhalb von Essen den Status der App ab, nach einem Fehler erneut. So kann homebase Übersicht, Tag und Woche schon währenddessen erneuern.
+  Der Fortschritt wird dabei weiter abgefragt: Bleibt eine dieser Antworten aus, endet der Kreis trotzdem mit dem Abruf (Review von PR #72).
 - Python-Teil unverändert.
