@@ -35,11 +35,12 @@ ist, und schickt höchstens eine Nachricht an alle Geräte der Eltern. Es sind d
 - **Für morgen:** Bringen offen, Abholung offen, Essen fehlt, Essen noch bestellt (nur solange die Abbestellfrist läuft). Ein fehlendes Essen wird auch nach der
   Bestellfrist gemeldet, weil das Kind sonst ohne Essen dasteht.
 - **Für spätere Tage:** nur Essen, und nur wenn die hinterlegte Frist vor der nächsten Erinnerung abläuft. Beispiel: Bestellen bis zum Vortag 08:00 Uhr. Dann kommt die
-  Erinnerung für Mittwoch schon am Montagabend. Bis zur Frist bleibt mindestens eine Stunde. Ohne hinterlegte Frist gibt es nur die Erinnerung am Vorabend.
+  Erinnerung für Mittwoch schon am Montagabend. Bis zur Frist bleibt mindestens eine Stunde, wenn homebase pünktlich prüft. Ohne hinterlegte Frist gibt es nur die Erinnerung am Vorabend.
 - Ist der Stand zu alt oder fehlt er, heißt es „Essen (Stand unbekannt)“, nie „nicht bestellt“.
 - Tage, die homebase gerade bestellt oder abbestellt, zählen nicht. Klappt der Auftrag nicht, kommt dazu eine eigene Nachricht.
 
-Die Erinnerung ändert nichts und bestellt nichts. Läuft homebase zur eingestellten Uhrzeit nicht, holt es die Erinnerung am selben Abend nach, danach nicht mehr. Was erst
+Die Erinnerung ändert nichts und bestellt nichts. Läuft homebase zur eingestellten Uhrzeit nicht, holt es die Erinnerung am selben Abend nach, danach nicht mehr. Eine nachgeholte
+Erinnerung kommt auch dann noch, wenn bis zur Frist weniger als eine Stunde bleibt, aber nie nach ihrem Ablauf. Was erst
 später am Abend offen wird, meldet homebase nicht mehr.
 
 ### Bestellungen

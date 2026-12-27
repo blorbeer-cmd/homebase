@@ -12,7 +12,8 @@ from datetime import date, datetime, timedelta, timezone
 from . import ansicht, push, regeln
 from .regeln import Einstellungen
 
-VORLAUF = timedelta(hours=1)  # so viel Zeit bleibt nach der Erinnerung mindestens bis zu einer Frist
+VORLAUF = timedelta(hours=1)  # so viel Zeit bleibt nach einer pünktlichen Erinnerung mindestens bis zu einer Frist
+SPIELRAUM = timedelta(minutes=5)  # homebase prüft jede Minute, dazu der Versand: Die Erinnerung geht kurz nach der eingestellten Uhrzeit hinaus
 VORAUS_TAGE = 16  # Fristen dürfen höchstens 14 Tage vor dem Essen liegen (Einstellungen), dazu der Vorabend und der Vorlauf
 
 
@@ -29,9 +30,12 @@ def _frist(tag: date, aktion: str | None, einst: Einstellungen) -> datetime | No
 
 def _erinnern_am(tag: date, grenze: datetime | None, einst: Einstellungen) -> date:
     """Der Abend der Erinnerung: der Vortag, bei einer früheren Frist der letzte Abend, an dem dafür noch Zeit bleibt. Gerechnet auf der
-    durchgehenden Zeitachse (UTC): In der Nacht der Zeitumstellung ist der Abstand der Ortszeiten eine Stunde falsch."""
+    durchgehenden Zeitachse (UTC): In der Nacht der Zeitumstellung ist der Abstand der Ortszeiten eine Stunde falsch.
+
+    Lief homebase zur eingestellten Uhrzeit nicht, gilt derselbe Abend: Die nachgeholte Erinnerung geht hinaus, solange die Frist noch läuft, auch
+    wenn weniger als VORLAUF bleibt (offene_punkte). Eine knappe Erinnerung hilft mehr als keine."""
     abend = tag - timedelta(days=1)
-    while grenze is not None and (regeln.lokal(datetime.combine(abend, einst.erinnerung_vortag)).astimezone(timezone.utc) + VORLAUF
+    while grenze is not None and (regeln.lokal(datetime.combine(abend, einst.erinnerung_vortag)).astimezone(timezone.utc) + VORLAUF + SPIELRAUM
                                       > grenze.astimezone(timezone.utc)):
         abend -= timedelta(days=1)
     return abend

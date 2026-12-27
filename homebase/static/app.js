@@ -6614,6 +6614,9 @@ function ausnahmeFenster(planung, vorgabe) {
       if (!form.isConnected) { if (abbestellen) essenNachAusnahme(essen, gesendet); return; }
       // Die Adresse verliert die Vorgaben, damit ein Neuladen nichts erneut vorausfüllt.
       if (location.hash.includes("?")) history.replaceState(null, "", ausnahmenBereichPfad());
+      const folgen = antwort.angelegt ? ausnahmeFolgen(gesendet, planung, geprueftVorschau, abbestellen && essen.vollstaendig) : null;
+      // Vor jedem Neuladen der Anzeige: Hängt es oder geht die Seite zu, ist die bestätigte Abbestellung trotzdem unterwegs.
+      if (abbestellen) essenNachAusnahme(essen, gesendet);
       if (gesendet !== gepruefte || gesendetStand !== eingabeStand) {
         // Entwurf inzwischen weiterbearbeitet: nur Liste und Rückmeldung aktualisieren, den Entwurf behalten.
         (form.hidden ? vorschauStatus : status).textContent = antwort.angelegt ? "✓ Die vorherige Ausnahme ist gespeichert. Dein neuer Entwurf bleibt erhalten." : "";
@@ -6624,13 +6627,11 @@ function ausnahmeFenster(planung, vorgabe) {
           document.querySelector("section[aria-labelledby='ausnahmen-titel']")?.replaceWith(ausnahmenListe(planung, namen));
           ausnahmenFilterKnopfZeigen(planung);
           document.dispatchEvent(new CustomEvent("ausnahmen-stand", { detail: planung }));  // nur die Anzeige, der Entwurf bleibt
-        } catch { /* Liste wird beim nächsten Laden aktualisiert. */ } finally { if (abbestellen) essenNachAusnahme(essen, gesendet); }
+        } catch { /* Liste wird beim nächsten Laden aktualisiert. */ }
         return;
       }
-      const folgen = antwort.angelegt ? ausnahmeFolgen(gesendet, planung, geprueftVorschau, abbestellen && essen.vollstaendig) : null;
       await zeichnePlanen();
       ausnahmenRueckmeldung(antwort.angelegt ? "✓ Gespeichert. Heute, Woche und Essen zeigen die Ausnahme jetzt." : "War bereits gespeichert.", folgen);
-      if (abbestellen) essenNachAusnahme(essen, gesendet);
     } catch (e) {
       if (e instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
       if (!form.isConnected) return;

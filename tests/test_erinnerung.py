@@ -95,6 +95,23 @@ class Erinnerung(ErinnerungBasis):
         self.abends(SONNTAG)
         self.assertEqual(self.pruefen(), ["Frist läuft bald ab: Di 08.12.: Essen. Bitte in homebase nachsehen."])
 
+    def test_vorlauf_von_einer_stunde_gilt_auch_wenn_die_pruefung_kurz_nach_der_uhrzeit_laeuft(self):
+        # Frist 19:00: Am Montag um 18:01 bliebe keine Stunde mehr, deshalb kommt die Erinnerung schon am Sonntag.
+        self.zustand.einstellungen = replace(self.zustand.einstellungen, bestellen_tage_vorher=1, bestellen_bis=time(19, 0))
+        self.anbieter.bestellt -= {("anna", DIENSTAG)}
+        self.abends(SONNTAG, time(18, 1))
+        self.assertEqual(self.pruefen(), ["Frist läuft bald ab: Di 08.12.: Essen. Bitte in homebase nachsehen."])
+
+    def test_nachgeholte_erinnerung_kommt_bis_zum_ablauf_der_frist(self):
+        self.zustand.einstellungen = replace(self.zustand.einstellungen, bestellen_tage_vorher=2, bestellen_bis=time(19, 30))
+        self.anbieter.bestellt -= {("anna", MITTWOCH)}
+        self.abends(MONTAG, time(19, 31))
+        with self.subTest("Frist vorbei"):
+            self.assertEqual(erinnerung.offene_punkte(erinnerung.tage(self.zustand.daten, self.zustand.jetzt(), self.zustand.einstellungen),
+                                                      self.zustand.jetzt(), self.zustand.einstellungen), ({}, {}))
+        self.abends(MONTAG, time(19, 20))  # homebase lief um 18:00 nicht: knapp ist besser als gar nicht
+        self.assertEqual(self.pruefen(), ["Frist läuft bald ab: Mi 09.12.: Essen. Bitte in homebase nachsehen."])
+
     def test_noch_bestelltes_essen_nur_solange_die_abbestellfrist_laeuft(self):
         self.ausnahme(art="krank", kind="anna", datum=DIENSTAG.isoformat())
         for tage_vorher, erwartet in ((0, ["Di 08.12.: Essen. Bitte in homebase nachsehen."]), (1, [])):
@@ -125,7 +142,7 @@ class Erinnerung(ErinnerungBasis):
 
     def test_vorlauf_gilt_auch_in_der_nacht_der_zeitumstellung(self):
         # Am 28.03.2027 springt die Uhr von 02:00 auf 03:00, am 31.10.2027 von 03:00 auf 02:00.
-        for essen, bis, am in ((date(2027, 3, 30), time(3, 0), date(2027, 3, 27)), (date(2027, 3, 30), time(3, 30), date(2027, 3, 28)),
+        for essen, bis, am in ((date(2027, 3, 30), time(3, 0), date(2027, 3, 27)), (date(2027, 3, 30), time(3, 40), date(2027, 3, 28)),
                                (date(2027, 11, 2), time(3, 0), date(2027, 10, 31))):
             with self.subTest(essen=essen, bis=bis):
                 einst = Einstellungen(erinnerung_vortag=time(1, 30), bestellen_tage_vorher=2, bestellen_bis=bis)
@@ -255,6 +272,23 @@ class KrankUndAbbestellen(test_buchen.BuchenBasis):
                 self.assertIn(("krank", "anna"), self.ausnahmen())
                 ergebnis.get_by_role("button", name="Fertig").click()
                 self.assertEqual(seite.get_by_role("button", name="Abbestellung prüfen: Anna").count(), 0)
+
+    def test_abbestellung_wartet_nicht_auf_das_neuladen_der_anzeige(self):
+        seite = self.vorschau_oeffnen()
+        angehalten = []
+        seite.route("**/api/planung", lambda route: angehalten.append(route))
+        seite.get_by_role("button", name="Speichern und abbestellen").click()
+        ergebnis = seite.locator("#essen-dialog")
+        ergebnis.get_by_text("✓ Anna · ", exact=False).nth(1).wait_for()  # die Anzeige lädt noch
+        self.assertEqual({(k, t) for k, t, _ in self.anbieter.gesendet}, {("anna", MONTAG), ("anna", DIENSTAG)})
+        self.assertTrue(angehalten)
+        for route in angehalten:
+            route.continue_()
+        seite.unroute("**/api/planung")
+        seite.locator("section[aria-labelledby='ausnahmen-titel']").get_by_text("✓ Gespeichert.", exact=False).wait_for()
+        self.assertTrue(ergebnis.is_visible())  # das Ergebnis bleibt stehen, bis es geschlossen wird
+        ergebnis.get_by_role("button", name="Fertig").click()
+        self.assertEqual(seite.locator("dialog[open]").count(), 0)
 
     def test_ohne_haken_wird_nur_gespeichert(self):
         seite = self.vorschau_oeffnen(kinder=("anna", "ben"), art="essen_verzicht")
