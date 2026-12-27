@@ -180,14 +180,16 @@ a { color: var(--plum); }
 .abruf-zeitraum { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .abruf-zeitraum select { min-height: var(--touch); max-width: 100%; }
 .abruf-gruppe .actions { margin: 0; }
-/* „i“ neben einer Überschrift: sichtbar 24 px, 44 px Berührungsfläche, ohne die Zeile höher zu machen */
+/* „i“ neben einer Überschrift: Markierung und Fokusrahmen als Kreis von 24 px, Berührungsfläche unsichtbar bis --touch, ohne die Zeile höher zu machen */
 .titel-zeile { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
 .titel-zeile > :is(h1, h2, h3, legend, label) { min-width: 0; }
 .info-knopf {
-  flex: none; display: inline-grid; place-items: center; width: var(--touch); height: var(--touch); margin: -10px;
-  padding: 0; border: 0; border-radius: var(--radius-s); background: transparent; color: var(--plum); cursor: pointer;
+  --rand: calc((var(--touch) - 24px) / 2);
+  flex: none; display: inline-grid; place-items: center; width: var(--touch); height: var(--touch); margin: calc(var(--rand) * -1);
+  padding: var(--rand); border: 0; border-radius: 50%; background: transparent content-box; color: var(--plum); cursor: pointer;
 }
-.info-knopf:hover, .info-knopf[aria-expanded="true"] { background: var(--lilac); }
+.info-knopf:hover, .info-knopf[aria-expanded="true"] { background-color: var(--lilac); }
+.info-knopf:focus-visible { outline-offset: calc(var(--rand) * -1); }
 .info-text { margin: var(--space-2) 0 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--edge); border-radius: var(--radius-s); background: var(--paper); color: var(--ink); }
 .info-text[hidden] { display: none; }
 .abruf-einzel { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-1); }
@@ -1042,7 +1044,11 @@ fieldset.familie-aktionen { border-top: 1px solid var(--edge); padding-top: var(
 .einstellungen-gruppen { gap: var(--space-3); }
 .fristen { display: grid; gap: var(--space-2) var(--space-3); }
 @media (min-width: 560px) { .fristen { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.familie-google { display: grid; gap: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--edge); }
+.familie-google { display: grid; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--edge); }
+.familie-google > .abschnitt { margin: 0; }
+.familie-google > [role="status"]:empty + * { margin-top: calc(var(--space-2) * -1); }  /* leer kein doppelter Abstand; bleibt für Vorleseprogramme vorhanden */
+.familie-google .ghost:disabled { background: var(--paper); border-color: var(--edge); color: var(--muted-ink); cursor: not-allowed; }
+#quellen-meldung:empty { min-height: 0; margin: 0; }
 .familie-details > summary {
   position: relative; justify-self: start; display: inline-flex; align-items: center; gap: var(--space-2);
   min-height: var(--knopf); padding: 0 var(--space-4); border: 1px solid var(--edge); border-radius: var(--radius-s);
@@ -1055,12 +1061,19 @@ fieldset.familie-aktionen { border-top: 1px solid var(--edge); padding-top: var(
 }
 .familie-details[open] > summary::after { margin-top: 3px; transform: rotate(-135deg); }
 .familie-details > summary:hover, .familie-details[open] > summary { background: var(--lilac); border-color: var(--plum); }
-.familie-details { display: grid; gap: var(--space-2); }
+/* Abstände als Außenabstand: Neuere Browser legen den Inhalt von <details> in einen eigenen Kasten, ein „gap“ wirkt dort nicht. */
+.familie-details > :not(summary, :empty), .familie-anmeldung > * + * { margin-top: var(--space-3); }
 textarea {
   width: 100%; padding: var(--space-2) var(--space-3); font: inherit; color: inherit;
   border: 1px solid var(--field-edge); border-radius: var(--radius-s); background: var(--paper); resize: vertical;
 }
+.familie-anmeldung input { min-height: var(--touch); padding: 0 var(--space-3); border: 1px solid var(--field-edge); border-radius: var(--radius-s); background: var(--paper); color: inherit; font: inherit; }
 input[type="file"] { max-width: 100%; min-height: var(--touch); }
+input[type="file"]::file-selector-button {
+  min-height: var(--knopf); margin: 0 var(--space-3) 0 0; padding: 0 var(--space-4); border: 1px solid var(--edge); border-radius: var(--radius-s);
+  background: var(--sheet); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer;
+}
+input[type="file"]:hover::file-selector-button { background: var(--lilac); border-color: var(--plum); }
 
 /* Zeile, die zu einer eigenen Seite führt (Profil → Einstellungen → Wochenrhythmus) */
 .zeilen-link {
@@ -1110,6 +1123,7 @@ input[type="file"] { max-width: 100%; min-height: var(--touch); }
   .persoenlicher-zugang main > .profil-kopf + .panel, .persoenlicher-zugang main > .profil-kopf + * > .panel:first-child { border-top: 0; }
   .persoenlicher-zugang main:has(> .profil-kopf) .panel > h2 { font-size: 0.9375rem; margin-bottom: var(--space-2); }
   .persoenlicher-zugang main:has(> .profil-kopf) .profil-raster { gap: 0; }
+  .persoenlicher-zugang main:has(> .profil-kopf) .profil-raster > .panel:not(:last-child) { padding-bottom: var(--space-4); }  /* Knöpfe kleben nicht an der Linie darunter */
   .persoenlicher-zugang main:has(> .profil-kopf) .zeilen-link { border: 0; border-top: 1px solid var(--edge); border-radius: 0; background: transparent; margin-bottom: 0; padding-inline: 0; }
   /* Wochenrhythmus: Speichern als Leiste über der Navigation */
   .persoenlicher-zugang main:has(> .rhythmus) { padding-bottom: calc(var(--handy-nav-hoehe) + 80px); }
