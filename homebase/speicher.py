@@ -15,7 +15,7 @@ import secrets
 import sqlite3
 import threading
 from contextlib import closing, contextmanager, nullcontext
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from . import daten as daten_modul, familie as familie_modul, regeln
@@ -973,6 +973,17 @@ class Speicher:
     def automatik_woche_setzen(self, wert: dict) -> None:
         with self.sperre, self._verbindung() as db:
             db.execute("INSERT OR REPLACE INTO meta VALUES ('automatik_woche', ?)", (json.dumps(wert),))
+
+    def erinnerung_beanspruchen(self, tag: date) -> bool:
+        """Merkt sich den Abend der Erinnerung, bevor sie verschickt wird. False: für diesen Abend schon erledigt (auch vor einem Neustart)."""
+        with self.sperre, self._verbindung() as db:
+            return db.execute("INSERT INTO meta VALUES ('erinnerung_tag', ?) ON CONFLICT (schluessel) DO UPDATE SET wert = excluded.wert "
+                              "WHERE wert < excluded.wert", (tag.isoformat(),)).rowcount == 1
+
+    def erinnerung_erledigt(self, tag: date) -> bool:
+        with self._verbindung() as db:
+            zeile = db.execute("SELECT wert FROM meta WHERE schluessel = 'erinnerung_tag'").fetchone()
+        return zeile is not None and zeile[0] >= tag.isoformat()
 
     def automatik_wartet(self) -> dict | None:
         """Fehlversuche der Automatik je noch offener Zielwoche, Wartefrist und Meldung (überdauert einen Neustart):
