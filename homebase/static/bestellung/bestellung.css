@@ -725,7 +725,7 @@
   }
 }
 
-/* Fortschrittskreis (laufkreis.js), solange MensaMax gelesen oder bestellt wird: anstelle des Abrufknopfs oder unten rechts schwebend, in jedem Bereich der App.
+/* Fortschrittskreis (laufkreis.js), solange MensaMax gelesen oder bestellt wird: neben dem Abrufknopf oder unten rechts schwebend, in jedem Bereich der App.
    Er steht damit auch außerhalb der Ansicht, deshalb hier ohne .bestellung. */
 .laufkreis {
   position: relative; flex: none; display: grid; place-items: center; width: var(--touch); height: var(--touch); margin: 0; padding: 0; border: 0; border-radius: 50%;
@@ -738,7 +738,7 @@
 .laufkreis:focus-visible { outline: 3px solid var(--plum); outline-offset: 2px; }
 .laufkreis.halt { background: var(--alert); color: var(--alert); }
 .laufkreis.halt > span { background: var(--apricot); font-size: 1.25rem; }
-.laufkreis[hidden], .vom-laufkreis-ersetzt { display: none !important; }
+.laufkreis[hidden] { display: none !important; }
 #laufkreis { position: fixed; z-index: 4; right: 12px; bottom: var(--unten, 8px); width: 52px; height: 52px; box-shadow: 0 2px 12px rgb(0 0 0 / 0.18); }
 #laufkarte { position: fixed; z-index: 8; right: var(--space-2); width: min(26rem, 100vw - 2 * var(--space-2)); overflow: auto; border-radius: var(--radius-m); outline: none; box-shadow: 0 2px 12px rgb(0 0 0 / 0.18); }
 #laufkarte .laufend + .laufend:not([hidden]) { margin-top: var(--space-1); }

@@ -554,7 +554,7 @@ class OberflaecheEssenNeu(EssenNeu):
                             mit_knopf = "ausnahmen" not in ziel and "profil" not in ziel
                             self.kreis_frei(seite, "#laufkreis-oben" if mit_knopf else "#laufkreis")
                             if mit_knopf:
-                                self.assertFalse(seite.locator("#abrufen" if "essen" in ziel else "#stand-neu").is_visible())
+                                self.kreis_frei(seite, "#abrufen" if "essen" in ziel else "#stand-neu")  # der Abrufknopf steht daneben
                             if "essen" not in ziel:
                                 (oben if mit_knopf else schwebend).click()
                                 karte.get_by_role("button", name="Abbrechen").wait_for()
@@ -622,7 +622,7 @@ class OberflaecheEssenNeu(EssenNeu):
             oben.click()
             seite.locator("#laufkarte").get_by_text("Kind 2 von 2, Woche 1 von 2").wait_for()
             seite.route("**/api/quellen/mensamax/abruf", lambda r: r.abort())
-            schwebend.get_by_text("?").wait_for()  # nie ein alter Fortschritt als aktueller
+            oben.get_by_text("?").wait_for()  # nie ein alter Fortschritt als aktueller
             seite.locator("#stand-neu").wait_for()  # der Kalender lässt sich weiter abrufen
             self.assertTrue(seite.locator("#banner").is_hidden())  # über den Stand der Übersicht sagt das nichts
             seite.unroute("**/api/quellen/mensamax/abruf")

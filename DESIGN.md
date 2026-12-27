@@ -127,10 +127,10 @@ vom 23.12.2026). Gestaltet wird sie in LunchLoop. Für homebase gilt zusätzlich
 - Während eines Abrufs aus der App (nicht beim geplanten Abruf und nicht, wenn die Automatik liest) steht an derselben Stelle „Abruf läuft“ mit „Kind 1 von 2, Woche 3 von 12“, Balken und „Abbrechen“, auch nach dem erneuten Öffnen
   der App und auf anderen Geräten. Ein Abbruch liest die aktuelle Woche zu Ende, die übrigen behalten ihren Stand (Entscheidung des Nutzers vom 27.12.2026).
   Jede Woche erscheint, sobald sie gelesen ist; Guthaben und Meldungen folgen am Ende.
-- **Fortschrittskreis (in allen Bereichen, auch am Küchentablet):** Solange gelesen, bestellt oder abbestellt wird, steht anstelle des Abrufknopfs (in Essen und im Kopf der Übersicht) ein Kreis mit dem
+- **Fortschrittskreis (in allen Bereichen, auch am Küchentablet):** Solange gelesen, bestellt oder abbestellt wird, steht links neben dem Abrufknopf (in Essen und im Kopf der Übersicht) ein Kreis mit dem
   Fortschritt („3/10“, ab 100 in Prozent), auch wenn ein anderes Gerät es gestartet hat. Ist der Knopf nicht im Bild oder gibt es im Bereich keinen, schwebt der Kreis unten rechts über den haftenden
   Leisten. Antippen klappt die große Leiste mit „Abbrechen“ auf; nochmal antippen, ein Tipp daneben oder Escape schließt sie. Laufen mehrere Vorgänge, zeigt er den wichtigsten. Eine angehaltene
-  Bestellung geht vor: Der Kreis wird orange mit „!“ und lässt den Abrufknopf frei. „?“ heißt keine Verbindung, „…“ startet, wartet oder endet gerade. Der Kreis nennt keine Namen, den ganzen Text hat
+  Bestellung geht vor: Der Kreis wird orange mit „!“. „?“ heißt keine Verbindung, „…“ startet, wartet oder endet gerade. Der Kreis nennt keine Namen, den ganzen Text hat
   der Vorleser. Danach zeigen Übersicht, Tag und Woche den neuen Stand von selbst.
 - Weitere Bestellungen werden eingereiht (höchstens drei warten) und starten von selbst nacheinander. Die Vorschau sagt das vor dem Bestätigen. Darunter steht je
   wartender Bestellung „Bestellung wartet“ mit Kindern, Datum, Zahl der Tage und „Abbrechen“. Fehlt der vorigen eine Bestätigung von MensaMax, hält die Reihe an, bis
