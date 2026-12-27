@@ -1,7 +1,7 @@
 {
   "quelle": "blorbeer-cmd/lunchloop",
-  "stand": "1aa1f0b8506ed96c7c7a681413c908235488843d",
-  "commit": "1aa1f0b8506ed96c7c7a681413c908235488843d",
+  "stand": "kern-v1.20.0",
+  "commit": "24c96926df65eba0b14abaa6214fbcb6d69d1ba3",
   "version": "1.20.0",
   "dateien": {
     "homebase/bestellkern/AENDERUNGEN.md": "148a1e2792df0c2cefabf8bda6c513459061320fbde289ce33a61023b8f15059",
