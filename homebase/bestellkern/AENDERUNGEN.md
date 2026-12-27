@@ -334,6 +334,6 @@ Fortschritt beim Abruf und Ende einer alten Pause (Entscheidung und Meldung des 
 - Ohne Verbindung fragt die Oberfläche weiter nach, statt den laufenden Abruf als gescheitert zu melden.
 - Neu für die App: `POST abruf/abbrechen` mit `nr`; `abruf` nennt während des Lesens `nr`, `fortschritt` und `abbruch` (README der Bestelloberfläche).
 - Eine Pause wegen fehlender Knöpfe „Bestellen“ und „Stornieren“ blieb stehen, solange nur Wochen ohne änderbare Tage gelesen wurden (z. B. sonntags die
-  laufende Woche), auch wenn sie noch vom Fehlalarm vor 1.7.1 stammte. Besteht so eine Pause, sieht jeder Abruf jetzt auch dann in den Nachbarwochen nach
-  (`mensamax.lesen(aktionen_suchen=True)`). Zeigen sie die Knöpfe, endet die Pause. Sie bleibt, wenn bei einem Kind
-  die Knöpfe überall fehlen oder ein Kind wegen „Abbrechen“ oder ohne Verbindung nicht gelesen wurde.
+  laufende Woche), auch wenn sie noch vom Fehlalarm vor 1.7.1 stammte. Besteht so eine Pause, sieht jeder Abruf aller Kinder jetzt auch dann in den Nachbarwochen
+  nach (`mensamax.lesen(aktionen_suchen=True)`). Zeigen sie die Knöpfe, endet die Pause. Sie bleibt, wenn bei einem Kind die Knöpfe überall fehlen, seine
+  Seite dabei geändert aussieht oder keine seiner Wochen lesbar war (Abbruch, Verbindung, Anmeldung). Nur ein Kind ohne hinterlegtes Kennwort zählt nicht.

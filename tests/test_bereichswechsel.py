@@ -129,6 +129,31 @@ class Bereichswechsel(test_essen_neu.EssenNeu):
         self.zelle(seite, "anna", FREITAG).wait_for()
         self.assertEqual(seite.locator("#bestellung-laeuft .lauf").count(), 0)
 
+    def test_laufender_abruf_kommt_nie_aus_dem_vorrat(self):
+        seite = self.seite(HANDY)
+        begonnen, frei = threading.Event(), threading.Event()
+        self.addCleanup(frei.set)
+        lesen = self.anbieter.lesen
+
+        def langsam(*angaben, **weitere):
+            begonnen.set()
+            frei.wait(20)
+            return lesen(*angaben, **weitere)
+        with patch("homebase.bestellkern.mensamax.lesen", langsam):
+            seite.evaluate("(woche) => api('/api/quellen/mensamax/abrufen', { method: 'POST', body: JSON.stringify({ woche, anzahl: 1 }) })", MONTAG.isoformat())
+            self.assertTrue(begonnen.wait(15))
+            seite.evaluate("() => { vorratLeeren(); return vorratLaden(); }")
+            self.vorgeladen(seite)
+            self.assertEqual(seite.evaluate("JSON.parse(vorrat.get('/api/essen/status').roh).abruf.zustand"), "laeuft")
+            frei.set()
+            while self.zustand.mensamax_abruf_status()[1]["zustand"] == "laeuft":
+                seite.wait_for_timeout(20)
+        weiter = self.anhalten(seite)
+        self.assertFalse(self.wechseln(seite, ESSEN))  # sonst stünde „Abruf läuft“ noch einen Moment da
+        weiter()
+        self.zelle(seite, "anna", FREITAG).wait_for()
+        self.assertTrue(seite.locator("#abruf-laeuft").is_hidden())
+
     def test_gescheitertes_vorladen_sperrt_die_offene_ansicht_nicht(self):
         # Review PR #97, Runde 1: Am Fernzugang („Das ist mein Gerät“) sperrte ein Fehler beim Vorladen die Eingaben im Profil.
         seite = self.seite(HANDY, fernzugang=True)

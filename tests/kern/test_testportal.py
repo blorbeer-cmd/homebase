@@ -646,10 +646,12 @@ class LesedienstGegenTestportal(unittest.TestCase):
         speicher, _ = speicher_mit_zwei_kindern(self)
         self.heute = MO + timedelta(days=6)
         alle = {MO + timedelta(days=i) for i in range(7 * (mensamax.NACHSEHEN_WOCHEN + 1))}
-        schnappschuss, gezeigt = mensamax.Portal._schnappschuss, []
+        schnappschuss, gezeigt, seite_anders = mensamax.Portal._schnappschuss, [], False
 
         def zaehlen(portal, start):
             gezeigt.append(start)
+            if seite_anders and gezeigt.count(MO) == 2 and start > MO:  # erst Bens Folgewochen
+                self.portal.aenderung = {"ohne_markierung"}
             return schnappschuss(portal, start)
 
         def pause_danach(**zusatz):
@@ -669,12 +671,28 @@ class LesedienstGegenTestportal(unittest.TestCase):
         self.assertTrue(pause_danach(abbruch=lambda: len(gezeigt) >= 2))  # abgebrochen, bevor Ben an der Reihe war
 
         def ohne_netz(seite, konto, *angaben):
-            if konto.kind == "ben":
-                raise mensamax.MensaMaxFehler(mensamax.NICHT_ERREICHBAR)
-            return mensamax.Portal(seite, konto, *angaben)
-        self.assertTrue(pause_danach(portal=ohne_netz))
+            kennwort, adresse, menue = angaben
+            return mensamax.Portal(seite, konto, kennwort, "http://127.0.0.1:9/" if konto.kind == "ben" else adresse, menue)
+        self.assertTrue(pause_danach(portal=ohne_netz))  # die Verbindung fällt vor Bens Anmeldung aus
+        self.assertEqual(self.fremd, ["http://127.0.0.1:9/"])  # genau diese Adresse war gewollt nicht erreichbar
+        self.fremd.clear()
+        seite_anders = True
+        self.assertTrue(pause_danach())  # Bens Folgewoche sieht geändert aus
+        seite_anders, self.portal.aenderung = False, set()
         self.portal.gesperrt = {MO + timedelta(weeks=i) for i in range(1, mensamax.NACHSEHEN_WOCHEN + 1)} - {MO + timedelta(days=14)}
         self.assertFalse(pause_danach())  # beide Kinder belegt
+        self.geheim.werte.pop(BEN.geheimnis)
+        self.assertFalse(pause_danach())  # ohne hinterlegtes Kennwort ist Ben nie lesbar und hält die Pause nicht fest
+
+    def test_einzelabruf_sucht_nicht_nach_knoepfen(self):
+        # Review homebase PR #100, Runde 1: Annas Einzelabruf hob die Pause auf, ohne dass etwas über Ben bekannt war.
+        from .hilfen import JETZT, speicher_mit_zwei_kindern
+        speicher, geheim_ = speicher_mit_zwei_kindern(self)
+        speicher.seitencheck_setzen(seitencheck.meldung([seitencheck.AKTIONEN]), JETZT)
+        for kind, gesucht in (("anna", False), (None, True)):
+            with self.subTest(kind=kind), patch.object(mensamax, "lesen", return_value={}) as lesen:
+                abruf.mensamax_abrufen(speicher, geheim_, JETZT, None, [MO], kind)
+                self.assertEqual(lesen.call_args.kwargs.get("aktionen_suchen", False), gesucht)
 
     def test_abbrechen_beendet_auch_das_nachsehen_in_nachbarwochen(self):
         from .hilfen import JETZT, speicher_mit_zwei_kindern

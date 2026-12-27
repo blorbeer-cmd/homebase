@@ -1328,7 +1328,8 @@ def _ohne_aktionen_melden(wochen_ergebnis: dict[date, dict | str], sitzung: Port
     lesbar = [start for start, wert in wochen_ergebnis.items() if isinstance(wert, dict)]
     if aktionen_suchen and lesbar and not ohne:
         belegt = sitzung._aktionen_in_nachbarwoche(lesbar[-1], gelesen, abbruch)
-        if belegt is None or (belegt is False and any(w is False for w in gelesen.values())):  # nicht entschieden, oder Tage ohne Knöpfe gefunden
+        if belegt is None or (not belegt and any(w is False or seitencheck.ist_seitenfehler(w) for w in gelesen.values())):
+            # nicht entschieden, oder beim Nachsehen Tage ohne Knöpfe bzw. eine geänderte Seite gefunden
             wochen_ergebnis[lesbar[-1]]["aktionen_offen"] = True
         elif belegt:
             wochen_ergebnis[lesbar[-1]]["aktionen_sichtbar"] = True
@@ -1402,10 +1403,11 @@ def lesen(konten, geheim, wochen: list[date], kanal: str | None = "msedge", star
 
 
 def _ungelesene_kinder_offen(konten, ergebnis: dict[str, dict]) -> None:
-    """Wurde ein Kind wegen Abbruch oder fehlender Verbindung gar nicht gelesen, belegen die Knöpfe der anderen Kinder nicht, dass eine Pause wegen
-    fehlender Aktionen enden darf. Andere Fehler (z. B. Kennwort) halten sie nicht fest, sonst endete sie erst mit deren Behebung."""
+    """Ist von einem Kind keine Woche lesbar (abgebrochen, keine Verbindung, Anmeldung gescheitert), belegen die Knöpfe der anderen Kinder nicht, dass
+    eine Pause wegen fehlender Aktionen enden darf. Ob eine Anmeldung am Kennwort oder an der Verbindung scheitert, ist nicht zu unterscheiden, deshalb
+    bleibt es auch dann offen. Nur ein Kind ganz ohne hinterlegtes Kennwort zählt nicht: Es kann nie gelesen werden."""
     je_kind = [list(ergebnis.get(k.kind, {}).get("wochen", {}).values()) for k in konten]
-    if any(not any(isinstance(w, dict) for w in werte) and (not werte or NICHT_ERREICHBAR in werte) for werte in je_kind):
+    if any(not any(isinstance(w, dict) for w in werte) and (not werte or any(w != KENNWORT_FEHLT for w in werte)) for werte in je_kind):
         for wert in (w for werte in je_kind for w in werte if isinstance(w, dict)):
             wert["aktionen_offen"] = True
 

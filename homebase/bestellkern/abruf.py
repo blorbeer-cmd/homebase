@@ -134,6 +134,7 @@ def mensamax_abrufen(speicher, geheim, jetzt: datetime, kanal: str | None,
         # Adresse oder Menü wurden geändert, nachdem der Lauf sie gelesen hat: nichts lesen, nichts speichern (nie das alte Menü
         # mit der Kennung des neuen).
         return [f"{kind or 'MensaMax'}: Stand unbekannt – Adresse oder Menü wurden geändert. Bitte erneut abrufen."]
+    alle = len(konten)
     if kind is not None:
         konten = [k for k in konten if k.kind == kind]
     if not konten:
@@ -145,8 +146,9 @@ def mensamax_abrufen(speicher, geheim, jetzt: datetime, kanal: str | None,
         zusatz = {n: w for n, w in (("fortschritt", fortschritt), ("abbruch", abbruch)) if w is not None}
         zusatz.update(anbieter or {})
         pause = speicher.seitencheck_laden()
-        if pause and seitencheck.AKTIONEN in pause["text"]:
-            zusatz["aktionen_suchen"] = True  # sonst endet die Pause nie, solange nur Wochen ohne änderbare Tage gelesen werden
+        if pause and seitencheck.AKTIONEN in pause["text"] and len(konten) == alle:
+            # Sonst endet die Pause nie, solange nur Wochen ohne änderbare Tage gelesen werden. Beim Einzelabruf nicht: Er sagt über die anderen Kinder nichts.
+            zusatz["aktionen_suchen"] = True
         ergebnis = mensamax.lesen(konten, geheim, wochen, kanal, **zusatz)
     except ImportError:
         fehlertext = f"Playwright fehlt. {INSTALLIEREN}"

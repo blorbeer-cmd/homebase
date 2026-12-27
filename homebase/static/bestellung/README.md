@@ -76,7 +76,7 @@ schnell antworten. Häkchen auf Tagen in Arbeit ruhen (`zustand.ruhend`) und keh
 nimmt die App deshalb `auswahlLeeren()`. In der Übersicht liefert die App an jedem Tag aus `laufende_tage()` zusätzlich `auftrag` („bestellen“ oder „abbestellen“) und lässt
 `status` auf „unbekannt“. Damit fertige Aufträge gemeldet werden, ruft der Server nach jedem Bestellen `abschluss_merken()` auf. Fehlen die Angaben, bleibt die Leiste leer.
 
-**Laufender Abruf** (`abruf.js`): Solange MensaMax gelesen wird, steht über der Ansicht „Abruf läuft“ mit Kind, Woche, Balken und „Abbrechen“, auch wenn ein
+**Laufender Abruf** (`abruf.js`): Solange ein Abruf aus der App läuft (nicht, wenn die Automatik liest), steht über der Ansicht „Abruf läuft“ mit Kind, Woche, Balken und „Abbrechen“, auch wenn ein
 anderes Fenster den Abruf gestartet hat oder die App dazwischen geschlossen war. Dafür enthält `abruf` im Status und in `GET abruf` während des Lesens `nr`
 (Nummer des Abrufs), `fortschritt` (`kind_nr`, `kinder`, `woche_nr`, `wochen`; `null` bis zur ersten Woche) und `abbruch`. `POST abruf/abbrechen` mit `nr` beendet
 genau diesen Abruf nach der aktuellen Woche, mit denselben Rechten wie der Start. Ohne `nr` bleibt die Leiste verborgen.

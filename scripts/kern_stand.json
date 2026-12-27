@@ -1,15 +1,15 @@
 {
   "quelle": "blorbeer-cmd/lunchloop",
-  "stand": "9d080b13af4cc382371d3322ecbffaf1f35e3ed3",
-  "commit": "9d080b13af4cc382371d3322ecbffaf1f35e3ed3",
+  "stand": "772caccced0685c11d8b7deb431d59a998df0ad5",
+  "commit": "772caccced0685c11d8b7deb431d59a998df0ad5",
   "version": "1.19.0",
   "dateien": {
-    "homebase/bestellkern/AENDERUNGEN.md": "86964caec8159b0b7edeac3182979420466aa989d5a5bbe3fdf152ba0a70ab21",
+    "homebase/bestellkern/AENDERUNGEN.md": "be70f01d1532f4c7e8be2a4bcf6acfd6699ab4a25f32e1a86e2c69fe71a05ba4",
     "homebase/bestellkern/LICENSE": "a8950720278d9b8704d3f67d8efb3f20cff9c7a735d30651cb8d52efb97a6e66",
     "homebase/bestellkern/VERSION": "c55c898de5079ee498d5f051b29815688154292df4d72ab91f1edb5497ac4e6e",
     "homebase/bestellkern/__init__.py": "807baea64f479e7a3818b1226c28873b635d97747d9bc07d6a6308090978474e",
     "homebase/bestellkern/ablauf.py": "cbdf6048248fec7b09d5ec390fc2e1de3d819b70d04dcd49b03acf042cb10730",
-    "homebase/bestellkern/abruf.py": "37ccd9bf730e73c95068948ccfe6e21f378dbaac23b5bc468f31d24db2f8933e",
+    "homebase/bestellkern/abruf.py": "a88158e0b7ee7b0173ef0c31d9fffa5b337a6ea4f0eda1d6938986abcf820a63",
     "homebase/bestellkern/anbieter.py": "dde1bb09104343d0112f3399b6a8fc6c538f92d66b16224ab3c18e1337ef6621",
     "homebase/bestellkern/app.py": "384e167a795eb10cb3a61195b29b645aed96b32e3f437095805ce8f73f85eaa9",
     "homebase/bestellkern/automatik.py": "72fcc8314124e899408d21514fc45ae0ab752a781a64b73e7add2c133480c3fd",
@@ -17,7 +17,7 @@
     "homebase/bestellkern/buchungen.py": "416fe9ffaaab3796760754d1f585ce0f0a5ab58a8cade3313540110987dfb759",
     "homebase/bestellkern/kinderzeichen.py": "a6c82763b808d9631d022868fc7ada52f1cae405b51c259f9dd915dfe0787997",
     "homebase/bestellkern/konto.py": "b57298c8ac2887d429f82fff05bad11e201f73697d768e464aae8d2425b77f36",
-    "homebase/bestellkern/mensamax.py": "2cbf0c3eece320290977df19e6a967f690d6882df21713706d535f469e5d182d",
+    "homebase/bestellkern/mensamax.py": "9f3e3dfdc4b030a82e03b332a141b1515ee26a517b61ef755b0aa2bbdbacf8d6",
     "homebase/bestellkern/regeln.py": "de785958df4b8e6b84079d0570bb3ddc43d38b46116bfc6046e2a3c0e8ab4b25",
     "homebase/bestellkern/schnittstellen.py": "9fdfa58de8e5688f4944b165f9df5a9f73fbd838b5dc0f4dec0bcb5e2c735b6e",
     "homebase/bestellkern/seitencheck.py": "49e26bab88e3006b7367151008b23400305eae5dbd49f7330010aac95301576b",
@@ -25,7 +25,7 @@
     "homebase/bestellkern/steuerung.py": "554a676674f998ce8164b4da4b9e4ca23c33630bd990589ae12dfbffc3239053",
     "homebase/bestellkern/vorschau.py": "4ea52a405970e26e42f392c4f4059808d0cd4450167902565ab52f3035f43d12",
     "homebase/bestellkern/warteschlange.py": "b8b76f8ffc47d963d1f616ad5ac3d5367c6e1f7846452ce374c370e1b3a14828",
-    "homebase/static/bestellung/README.md": "39eda2c9c2c5fc8ab923563af1a0bf1cf5cd973185ba1c1fc6458eb3f2b4de3a",
+    "homebase/static/bestellung/README.md": "754413daad8ae90105128d5e659d130cd4bdd8ea895405674d159606e92e1be1",
     "homebase/static/bestellung/abruf.js": "54922ad2e61047c02d52ede7ea9e9d9e406635751614337fd06fcfe23af0d9db",
     "homebase/static/bestellung/ansicht.js": "7960e1a8c230acee63ad1b0aa496f9de117952406b4b0a795c5afc3922b3ab2f",
     "homebase/static/bestellung/auftrag.js": "77ec76e6d7df88fea462f84996d6ad73eb3d3f6b81d30583f1c1342f96d50094",
@@ -64,7 +64,7 @@
     "tests/kern/test_regeln.py": "6c2ca1e365a63efcfa605548deef9daf9214cc2adc5626548988a4e0681657b3",
     "tests/kern/test_seitencheck.py": "1f1d2196ec68fef9f54601c1d7de4c774e368ffbc3b64212f63fb730481e9915",
     "tests/kern/test_simulator.py": "145501f42a325b7501f145907f0dce75469f60cf39f2e8b319c4dac5a02f91a4",
-    "tests/kern/test_testportal.py": "d636292af22c48ce04ebc2dd92903a6fcb5adccf42bf40262a1d9839d33d48f2",
+    "tests/kern/test_testportal.py": "130d1c7984db70a1d124c2e22e61b977917b7a80c918e09278bd8c880d1aa026",
     "tests/kern/test_vertrag.py": "ee6988518759608ecea48f1b22287b1d753d7ffd66d81fe0918b555f4103cbc9"
   }
 }
