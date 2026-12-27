@@ -5,6 +5,7 @@ Access aus einer Android-App heraus funktioniert. Sie zeigt keine Widgets, beste
 **erfundenen Daten**. Nach dem Versuch (höchstens 14 Tage) werden Ordner und CI-Ablauf entfernt.
 
 - **Bauen:** Ablauf „Android-Versuch“ in GitHub Actions; die Installationsdatei `app-debug.apk` liegt beim Lauf unter „Artifacts“.
+  Nur die Datei aus einem selbst gestarteten Lauf auf `main` installieren (Run workflow), nie die aus einem Pull Request.
   Jeder Lauf signiert mit einem neuen Wegwerf-Schlüssel. Vor einer neueren Testversion die alte deinstallieren.
 - **Aufbau, Prüfschritte und Abbau:** Home-Lab-Repo, `docs/anleitungen/homebase-app-versuch.md`.
 - **Paketname:** `versuch.homebase.anmeldung`. Der spätere Paketname kommt hier absichtlich nicht vor: Er darf vor der

@@ -200,7 +200,14 @@ class Anmeldung(private val netz: Netz, private val melden: (String) -> Unit) {
         if (antwort.status == 401) throw Abgelehnt("Auch mit frischem Zugang abgelehnt (${herkunft(antwort)})")
         if (antwort.status == 403 && fehlerart(antwort) in ABSAGEN) throw Abgelehnt("Abruf abgelehnt: ${kurz(antwort)}", fehlerart(antwort))
         if (antwort.status != 200) throw Stoerung("Abruf nicht möglich: HTTP ${antwort.status}")
-        return json(antwort) ?: throw Stoerung("Antwort nicht lesbar")
+        return json(antwort)?.takeIf(::vonHomebase) ?: throw Stoerung("Antwort stammt nicht von der Testinstanz oder ist unvollständig")
+    }
+
+    /** Nur die vollständige Antwort der Testinstanz belegt die Anmeldung, nicht irgendein lesbares JSON mit HTTP 200. */
+    private fun vonHomebase(daten: JSONObject): Boolean {
+        val ausgestellt = daten.optLong("ausgestellt")
+        return (daten.opt("person") as? String).orEmpty().isNotBlank() && ausgestellt > 0 &&
+            daten.optLong("gueltig_bis") > ausgestellt && daten.opt("daten") == "erfunden"
     }
 
     /** Fragt eine Adresse außerhalb des App-Bereichs mit dem Zugang der App an. „gesperrt“ nur bei einer Ablehnung oder der Anmeldeseite. */

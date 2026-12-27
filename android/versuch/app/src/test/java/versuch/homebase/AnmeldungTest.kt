@@ -20,7 +20,7 @@ private class Gegenstelle : Netz {
         gueltig = "zugang-2"
         Antwort(200, emptyMap(), """{"access_token":"zugang-2","refresh_token":"erneuern-2","expires_in":900}""")
     }
-    var stand: () -> Antwort = { Antwort(200, emptyMap(), """{"person":"mama","ausgestellt":1000,"gueltig_bis":1900}""") }
+    var stand: () -> Antwort = { Antwort(200, emptyMap(), """{"person":"mama","ausgestellt":1000,"gueltig_bis":1900,"daten":"erfunden"}""") }
     var token = "$TEAM/token"
 
     override fun senden(methode: String, url: String, kopf: Map<String, String>, koerper: String?): Antwort {
@@ -120,6 +120,38 @@ class AnmeldungTest {
         gegenstelle.stand = { Antwort(502, emptyMap(), "") }
         assertThrows(Stoerung::class.java) { abrufen(Zugang("zugang-1", "erneuern-1", 0)) }
         assertTrue(gespeichert.isEmpty())
+    }
+
+    @Test
+    fun nurDieVollstaendigeAntwortDerTestinstanzZaehlt() {
+        val gut = """{"person":"mama","ausgestellt":1000,"gueltig_bis":1900,"daten":"erfunden"}"""
+        for (text in listOf("{}", "[]", "<html>", gut.replace("\"mama\"", "\"\""), gut.replace("\"mama\"", "null"),
+            gut.replace("\"person\"", "\"name\""), gut.replace("1000", "0"), gut.replace("1900", "1000"),
+            gut.replace("\"gueltig_bis\":1900,", ""), gut.replace("erfunden", "echt"), gut.replace(",\"daten\":\"erfunden\"", ""))) {
+            gegenstelle.stand = { Antwort(200, emptyMap(), text) }
+            assertThrows(text, Stoerung::class.java) { abrufen(Zugang("zugang-1", "erneuern-1", 0)) }
+        }
+        gegenstelle.stand = { Antwort(200, emptyMap(), gut) }
+        assertEquals("mama", abrufen(Zugang("zugang-1", "erneuern-1", 0)).getString("person"))
+    }
+
+    @Test
+    fun abgebrochenerAdresswechselLaesstDenZugangBeiSeinerAdresse() {
+        fun offen(host: String) = JSONObject().put("host", host).put("kennung", "app-$host").put("ziel", JSONObject().put("token", "https://$host/token"))
+        val alt = Stand.anmeldungAbschliessen(JSONObject(), offen(HOST), Zugang("zugang-1", "erneuern-1", 900), 1_000)
+        val vorher = alt.toString()
+
+        val wechsel = Stand.anmeldungBeginnen(JSONObject(vorher), offen("andere.example.org"))
+        assertEquals(HOST, Stand.adresse(wechsel))
+        wechsel.remove("offen") // im Browser abgebrochen: alles Übrige ist unverändert
+        assertTrue(JSONObject(vorher).similar(wechsel))
+
+        val neu = Stand.anmeldungAbschliessen(wechsel, offen("andere.example.org"), Zugang("zugang-2", null, 900), 5_000)
+        assertEquals(listOf("andere.example.org", "app-andere.example.org", "zugang-2"), listOf("host", "kennung", "schluessel").map(neu::getString))
+        assertEquals("https://andere.example.org/token", neu.getJSONObject("ziel").getString("token"))
+        assertFalse(neu.has("erneuern")) // der alte Schlüssel zum Erneuern geht nicht auf die neue Adresse über
+        assertEquals(905_000, neu.getLong("ablauf"))
+        assertEquals("andere.example.org", Stand.adresse(Stand.anmeldungBeginnen(JSONObject(), offen("andere.example.org"))))
     }
 
     @Test

@@ -41,7 +41,7 @@ class MainActivity : Activity() {
             contentDescription = "Testadresse"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             isSingleLine = true
-            setText(ablage.stand.optString("host"))
+            setText(Stand.adresse(ablage.stand))
         }
         spalte.addView(adresse)
         fun knopf(text: String, aktion: () -> Unit) {
@@ -100,7 +100,7 @@ class MainActivity : Activity() {
         val zustand = Pkce.zufallswert()
         val offen = JSONObject().put("host", host).put("kennung", kennung).put("ziel", zielSchreiben(ziel))
             .put("geheimnis", geheimnis).put("zustand", zustand).put("probe", probe)
-        ablage.stand = ablage.stand.put("offen", offen).apply { if (probe == PROBE_KEINE) put("host", host) }
+        ablage.stand = Stand.anmeldungBeginnen(ablage.stand, offen)
         val pruefwert = if (probe == PROBE_OHNE) null else Pkce.pruefwert(geheimnis)
         val seite = Uri.parse(anmeldung.anmeldeseite(ziel, kennung, zustand, pruefwert))
         melden("Öffne die Anmeldung im Browser${if (probe == PROBE_KEINE) "" else " ($probe)"}")
@@ -149,9 +149,7 @@ class MainActivity : Activity() {
                 return@starten
             }
             val zugang = anmeldung.einloesen(ziel, offen.getString("kennung"), code, geheimnis)
-            stand.put("host", offen.getString("host")).put("kennung", offen.getString("kennung"))
-                .put("ziel", offen.getJSONObject("ziel")).put("angemeldet", System.currentTimeMillis())
-            zugangSchreiben(stand, zugang)
+            ablage.stand = Stand.anmeldungAbschliessen(stand, offen, zugang, System.currentTimeMillis())
             abrufen()
         }
     }
@@ -251,9 +249,7 @@ class MainActivity : Activity() {
         Ziel(o.getString("anmelden"), o.getString("token"), o.getString("registrieren"), o.getString("ressource"))
 
     private fun zugangSchreiben(stand: JSONObject, z: Zugang) {
-        stand.put("schluessel", z.schluessel).put("erneuern", z.erneuern)
-            .put("ablauf", System.currentTimeMillis() + z.gueltigSekunden * 1000)
-        ablage.stand = stand
+        ablage.stand = Stand.zugangSetzen(stand, z, System.currentTimeMillis())
     }
 
     private fun zugangLesen(stand: JSONObject): Zugang? = stand.optString("schluessel").ifEmpty { null }
