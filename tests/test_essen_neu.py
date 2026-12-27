@@ -529,12 +529,12 @@ class OberflaecheEssenNeu(EssenNeu):
         self.assertEqual(len(self.anbieter.gesendet), 1)
 
     def kreis_frei(self, seite, wahl="#laufkreis"):
-        """Der Kreis ist ganz im Bild, nichts verdeckt ihn, und die Seite scrollt nicht seitwärts."""
+        """Der Kreis ist ganz im Bild, nichts verdeckt ihn, es gibt nur einen, und die Seite scrollt nicht seitwärts. Beim Scrollen wechselt er erst mit dem nächsten Bild."""
         seite.wait_for_function("""(wahl) => { const k = document.querySelector(wahl); if (!k || !k.getClientRects().length) return false;
             const r = k.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
             return r.top >= 0 && r.bottom <= innerHeight && [[x, r.top + 3], [x, r.bottom - 3], [r.left + 3, y], [r.right - 3, y]].every((p) => k.contains(document.elementFromPoint(...p)))
-              && document.documentElement.scrollWidth <= document.documentElement.clientWidth; }""", arg=wahl)
-        self.assertEqual(seite.locator(".laufkreis:visible").evaluate_all("(k) => k.filter((x) => { const r = x.getBoundingClientRect(); return r.bottom > 8 && r.top < innerHeight - 8; }).length"), 1)
+              && document.documentElement.scrollWidth <= document.documentElement.clientWidth
+              && [...document.querySelectorAll(".laufkreis")].filter((x) => { const q = x.getBoundingClientRect(); return q.height && q.bottom > 8 && q.top < innerHeight - 8; }).length === 1; }""", arg=wahl)
 
     def test_kreis_zeigt_eine_bestellung_in_jedem_bereich_und_beim_scrollen(self):
         # Wünsche des Nutzers vom 27.12.2026: Stand überall sichtbar, als Kreis am Abrufknopf; Antippen klappt die große Leiste auf. Bestellt hat ein anderes Gerät.
