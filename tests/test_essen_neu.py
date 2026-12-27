@@ -927,7 +927,7 @@ class OberflaecheEssenNeu(EssenNeu):
         self.assertLessEqual(seite.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
         weiter.set()
         erste.join(15)
-        dialog.get_by_text("Die Reihe ist angehalten", exact=False).wait_for()
+        dialog.get_by_text("Wartet. Die Reihe ist angehalten", exact=False).wait_for()  # die Punkte des Tages nennen es danach auch
         fortsetzen = leiste.get_by_role("button", name=re.compile("^Fortsetzen"))
         fortsetzen.wait_for()
         self.assertEqual(len(self.anbieter.gesendet), 1)
