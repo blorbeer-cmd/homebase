@@ -684,6 +684,29 @@ class LesedienstGegenTestportal(unittest.TestCase):
         self.geheim.werte.pop(BEN.geheimnis)
         self.assertFalse(pause_danach())  # ohne hinterlegtes Kennwort ist Ben nie lesbar und hält die Pause nicht fest
 
+    def test_geaenderte_seite_beim_nachsehen_haelt_die_pause_trotz_knoepfen_davor(self):
+        # Review PR #69, Runde 3: Die Woche danach sah bei Ben geändert aus, die Knöpfe der Woche davor hoben die Pause trotzdem auf.
+        from .hilfen import JETZT, speicher_mit_zwei_kindern
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        mitte, danach = MO + timedelta(weeks=1), MO + timedelta(weeks=2)
+        schnappschuss = mensamax.Portal._schnappschuss
+        for ohne_knoepfe in (False, True):  # die gelesene Woche: ganz gesperrt (sagt nichts) oder offene Tage ohne Knöpfe
+            for geaendert in (True, False):
+                with self.subTest(ohne_knoepfe=ohne_knoepfe, geaendert=geaendert):
+                    self.portal.gesperrt = set() if ohne_knoepfe else {mitte}
+                    tage = {mitte + timedelta(days=i) for i in range(7)} if ohne_knoepfe else set()
+                    self.portal.ohne_knopf = {"anna-test": tage, "ben-test": tage}
+
+                    def lesen(portal, start):
+                        self.portal.aenderung_je = {"ben-test": {"ohne_markierung"}} if geaendert and start == danach else {}
+                        return schnappschuss(portal, start)
+                    speicher.seitencheck_setzen(seitencheck.meldung([seitencheck.AKTIONEN]), JETZT)
+                    with patch.object(mensamax.Portal, "_schnappschuss", lesen):
+                        gelesen = mensamax.lesen([ANNA, BEN], self.geheim, [mitte], browser_kanal(), start_url=self.start_url, aktionen_suchen=True)
+                    abruf.seite_pruefen(speicher, gelesen, JETZT)
+                    # Ohne geänderte Seite belegt die Woche davor oder danach die Knöpfe, und die Pause endet.
+                    self.assertEqual(automatik.pause_grund(speicher) is not None, geaendert)
+
     def test_einzelabruf_sucht_nicht_nach_knoepfen(self):
         # Review homebase PR #100, Runde 1: Annas Einzelabruf hob die Pause auf, ohne dass etwas über Ben bekannt war.
         from .hilfen import JETZT, speicher_mit_zwei_kindern

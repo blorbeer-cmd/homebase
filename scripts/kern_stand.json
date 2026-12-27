@@ -1,7 +1,7 @@
 {
   "quelle": "blorbeer-cmd/lunchloop",
-  "stand": "772caccced0685c11d8b7deb431d59a998df0ad5",
-  "commit": "772caccced0685c11d8b7deb431d59a998df0ad5",
+  "stand": "f0aea53cfcfdff3101a07899b08baa6ee3c4807b",
+  "commit": "f0aea53cfcfdff3101a07899b08baa6ee3c4807b",
   "version": "1.19.0",
   "dateien": {
     "homebase/bestellkern/AENDERUNGEN.md": "be70f01d1532f4c7e8be2a4bcf6acfd6699ab4a25f32e1a86e2c69fe71a05ba4",
@@ -17,7 +17,7 @@
     "homebase/bestellkern/buchungen.py": "416fe9ffaaab3796760754d1f585ce0f0a5ab58a8cade3313540110987dfb759",
     "homebase/bestellkern/kinderzeichen.py": "a6c82763b808d9631d022868fc7ada52f1cae405b51c259f9dd915dfe0787997",
     "homebase/bestellkern/konto.py": "b57298c8ac2887d429f82fff05bad11e201f73697d768e464aae8d2425b77f36",
-    "homebase/bestellkern/mensamax.py": "9f3e3dfdc4b030a82e03b332a141b1515ee26a517b61ef755b0aa2bbdbacf8d6",
+    "homebase/bestellkern/mensamax.py": "6d9b6c6b8daa6b0ee0506e1491e95ada375be4c87742b4ebabcf05c23faf4119",
     "homebase/bestellkern/regeln.py": "de785958df4b8e6b84079d0570bb3ddc43d38b46116bfc6046e2a3c0e8ab4b25",
     "homebase/bestellkern/schnittstellen.py": "9fdfa58de8e5688f4944b165f9df5a9f73fbd838b5dc0f4dec0bcb5e2c735b6e",
     "homebase/bestellkern/seitencheck.py": "49e26bab88e3006b7367151008b23400305eae5dbd49f7330010aac95301576b",
@@ -64,7 +64,7 @@
     "tests/kern/test_regeln.py": "6c2ca1e365a63efcfa605548deef9daf9214cc2adc5626548988a4e0681657b3",
     "tests/kern/test_seitencheck.py": "1f1d2196ec68fef9f54601c1d7de4c774e368ffbc3b64212f63fb730481e9915",
     "tests/kern/test_simulator.py": "145501f42a325b7501f145907f0dce75469f60cf39f2e8b319c4dac5a02f91a4",
-    "tests/kern/test_testportal.py": "130d1c7984db70a1d124c2e22e61b977917b7a80c918e09278bd8c880d1aa026",
+    "tests/kern/test_testportal.py": "d01f0b8e0ef5f9e63dcdc137d47a031e1189d3a5248623fbc02b9b2caf6f6d11",
     "tests/kern/test_vertrag.py": "ee6988518759608ecea48f1b22287b1d753d7ffd66d81fe0918b555f4103cbc9"
   }
 }

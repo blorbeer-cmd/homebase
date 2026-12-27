@@ -1311,13 +1311,18 @@ def _ohne_aktionen_melden(wochen_ergebnis: dict[date, dict | str], sitzung: Port
     nicht, selbst wenn ein anderes Kind Knöpfe hat (abruf.py). Vor einem Klick prüft buchen_woche ohnehin selbst.
     Belegt wird nur mit Wochen desselben Kindes, weil sich die Seite eines anderen Kontos unterscheiden kann.
     aktionen_suchen: Es besteht schon eine Pause wegen fehlender Aktionen. Dann wird auch nachgesehen, wenn die gelesenen Wochen nichts darüber
-    sagen (vergangene Tage, Ferien); sonst bliebe die Pause nach solchen Abrufen für immer stehen."""
+    sagen (vergangene Tage, Ferien); sonst bliebe die Pause nach solchen Abrufen für immer stehen.
+    Sieht beim Nachsehen eine Woche geändert aus, belegen Knöpfe in einer anderen Richtung nichts: Auch dann bleibt es offen."""
     if any(isinstance(w, dict) and w.get("aktionen_sichtbar") for w in wochen_ergebnis.values()):
         return
     ohne = [start for start, wert in wochen_ergebnis.items() if isinstance(wert, dict) and wert.get("aktionen_sichtbar") is False]
     gelesen = {montag(w): wert.get("aktionen_sichtbar") if isinstance(wert, dict) else wert for w, wert in wochen_ergebnis.items()}
-    for start in ohne:
+
+    def nachsehen(start: date) -> bool | None:
         belegt = sitzung._aktionen_in_nachbarwoche(start, gelesen, abbruch)
+        return None if belegt and any(seitencheck.ist_seitenfehler(w) for w in gelesen.values()) else belegt
+    for start in ohne:
+        belegt = nachsehen(start)
         if belegt is None:
             for w in ohne:
                 wochen_ergebnis[w]["aktionen_offen"] = True
@@ -1327,7 +1332,7 @@ def _ohne_aktionen_melden(wochen_ergebnis: dict[date, dict | str], sitzung: Port
             return
     lesbar = [start for start, wert in wochen_ergebnis.items() if isinstance(wert, dict)]
     if aktionen_suchen and lesbar and not ohne:
-        belegt = sitzung._aktionen_in_nachbarwoche(lesbar[-1], gelesen, abbruch)
+        belegt = nachsehen(lesbar[-1])
         if belegt is None or (not belegt and any(w is False or seitencheck.ist_seitenfehler(w) for w in gelesen.values())):
             # nicht entschieden, oder beim Nachsehen Tage ohne Knöpfe bzw. eine geänderte Seite gefunden
             wochen_ergebnis[lesbar[-1]]["aktionen_offen"] = True
