@@ -107,10 +107,11 @@ export function ersterStand(status) {
   statusUebernehmen(ohneEigene(status));
   bereichFolgen(status);
 }
-/* Übersicht, Tag und Woche zeigen denselben Bestellstand: Ist eine Woche gelesen oder bestellt oder der Vorgang zu Ende, laden sie neu. */
+/* Übersicht, Tag und Woche zeigen denselben Bestellstand: Ist eine Woche gelesen oder bestellt oder der Vorgang zu Ende, laden sie neu,
+   auch wenn ein anderes Gerät zwischen zwei Nachfragen damit begonnen hat und fertig geworden ist (datenstand; offene_buchungen für einen unklaren Ausgang). */
 function bereichFolgen(status) {
   const eigene = homebase.eigeneAuftraege();  // deren Fenster lädt danach selbst neu
-  const jetzt = JSON.stringify([status.abruf?.beendet, status.abruf?.fortschritt, status.bestellungen.laufend.filter((b) => !eigene.has(b.id)).map((b) => [b.id, b.abgeschlossen])]);
+  const jetzt = JSON.stringify([status.datenstand, status.offene_buchungen, status.abruf?.beendet, status.bestellungen.laufend.filter((b) => !eigene.has(b.id)).map((b) => [b.id, b.abgeschlossen])]);
   const vorher = gelesen;
   gelesen = jetzt;
   if (vorher !== null && vorher !== jetzt && !homebase.sichtbar()) homebase.auffrischen();

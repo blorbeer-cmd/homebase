@@ -618,6 +618,23 @@ class OberflaecheEssenNeu(EssenNeu):
             for seite in seiten:
                 seite.wait_for_function("() => !document.querySelector('#laufkreis-oben')")
 
+    def test_offener_tag_folgt_einer_bestellung_zwischen_zwei_nachfragen(self):
+        # Review PR #104: Lag eine Bestellung ganz zwischen zwei Nachfragen, blieb der offene Tag bei „Nicht bestellt“, auch wenn ihr Ergebnis schon gezeigt war.
+        self.stand_lesen(self.zustand.jetzt())
+        for kind, aktion, gezeigt, soll in (("anna", "bestellen", False, [True, False]), ("ben", "bestellen", True, [True, True]), ("ben", "abbestellen", True, [True, False])):
+            with self.subTest(kind=kind, aktion=aktion, gezeigt=gezeigt):
+                seite = self.seite(PC)
+                ansicht_oeffnen(seite, f"#/tag/{FREITAG}")
+                seite.evaluate("async () => { await (await essenNeuLaden()).mitlesen(); }")
+                anfrage = f"kurz-{kind}-{aktion}"
+                status, antwort = self.senden((kind, FREITAG), aktion=aktion, anfrage_id=anfrage)
+                self.assertEqual(status, 201, antwort)
+                if gezeigt:  # das bestellende Gerät hat das Ergebnis schon angezeigt, andere erfahren von keinem Auftrag
+                    self.api("POST", "/api/essen/abschluesse/quittieren", {"anfrage_id": anfrage})
+                    self.assertNotIn(anfrage, json.dumps(self.api("GET", "/api/essen/status")[1]["bestellungen"]))
+                seite.evaluate("async () => { await (await essenNeuLaden()).mitlesen(); }")
+                seite.wait_for_function("""(soll) => JSON.stringify(zustand.gezeichneteDaten.tag.kinder.map((k) => k.essen.status === "bestellt")) === JSON.stringify(soll)""", arg=soll)
+
     def test_tastaturfokus_bleibt_wenn_der_vorgang_hinter_der_karte_endet(self):
         # Review PR #104: Der Fokus auf „Abbrechen“ fiel mit der Karte auf die Seite zurück.
         for groesse, ziel, danach in ((HANDY, "#/profil", 'nav [aria-current="page"]'), (PC, "#/profil", 'nav [aria-current="page"]'), (PC, f"#/tag/{FREITAG}", "#stand-neu")):
