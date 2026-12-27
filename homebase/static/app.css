@@ -129,6 +129,7 @@ a { color: var(--plum); }
 /* Datenstand im Kopf der Übersicht: „Stand 06:40“ und der Abrufknopf, wie in Essen. Amber mit Warnzeichen, wenn der Stand veraltet oder unklar ist. */
 .stand-wrap { position: relative; display: flex; align-items: center; }
 .stand-wrap[hidden] { display: none; }
+.stand-wrap > #laufkreis-oben { margin-inline-end: var(--space-1); }
 .stand-knopf {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1);
   min-width: var(--touch); min-height: var(--touch); padding: 0 var(--space-2);
@@ -1207,6 +1208,13 @@ input[type="file"]:hover::file-selector-button { background: var(--lilac); borde
 }
 /* Am Handy steht die Liste allein; die Aufforderung „Wähle …“ ergibt nur neben der Liste einen Sinn */
 @media (max-width: 759px) { .nur-pc { display: none; } }
+
+/* „Essen gleich abbestellen“ in der Vorschau einer Ausnahme (27.12.2026) */
+.essen-gleich { display: grid; gap: var(--space-2); margin-bottom: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--edge); border-radius: var(--radius-m); }
+.essen-gleich :is(p, ul) { margin: 0; }
+.essen-gleich ul { padding-left: var(--space-4); }
+.essen-gleich .haken { font-weight: 600; }
+.essen-gleich .titel-zeile { justify-content: space-between; }
 
 /* Essen eines Tages für alle Kinder (Dialog aus der Handy-Woche) */
 /* Schnell bestellen/abbestellen (14.12.2026): eine Bestätigung im Essensfenster */

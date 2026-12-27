@@ -30,7 +30,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from . import ansicht, daten as daten_modul, regeln, speicher as speicher_modul, zugang
-from . import abruf as abruf_modul, einrichten, familie as familie_modul, geheim as geheim_modul, push as push_modul
+from . import abruf as abruf_modul, einrichten, erinnerung as erinnerung_modul, familie as familie_modul, geheim as geheim_modul, push as push_modul
 from .bestellkern import ablauf as kern_ablauf, automatik as automatik_modul, buchungen as buchen_modul, kinderzeichen, mensamax, sim as mensamax_sim, steuerung
 from .quellen import google_kalender, konfiguration
 from .ansicht import ELTERN, FAMILIE
@@ -412,6 +412,24 @@ class Zustand(steuerung.Bestellsteuerung):
         except Exception as fehler:  # noqa: BLE001
             print(f"Pushnachricht nicht verschickt: {type(fehler).__name__}", file=sys.stderr, flush=True)
 
+    def erinnerung_pruefen(self) -> None:
+        """Einmal je Abend ab der eingestellten Uhrzeit: Was für morgen offen ist oder wessen Essensfrist bald abläuft, geht als eine Nachricht an
+        die Geräte der Eltern (erinnerung.py). Der Abend gilt vor dem Versand als erledigt: lieber keine als eine doppelte Nachricht."""
+        if not self.echt or self.speicher is None:
+            return
+        jetzt, einst = self.jetzt(), self.einstellungen
+        heute = regeln.lokal(jetzt).date()
+        if not erinnerung_modul.zeit_erreicht(jetzt, einst) or self.speicher.erinnerung_erledigt(heute):
+            return
+        # Reihenfolge wie bei /api/tag: erst die laufenden Aufträge, dann der Datenstand
+        in_arbeit, wartend, laufend, unklar = self.laufende_tage(), self.wartende_tage(), self.laufende_paare(), self.unklare_paare()
+        self.stand_nachladen()
+        tage = erinnerung_modul.tage(self.daten, jetzt, einst)
+        ansicht.essen_in_bearbeitung({"feed": tage}, laufend, unklar, in_arbeit, wartend)
+        meldung = erinnerung_modul.nachricht(*erinnerung_modul.offene_punkte(tage, jetzt, einst))
+        if self.speicher.erinnerung_beanspruchen(heute):
+            self.push.senden(meldung, f"erinnerung-{heute}")
+
     def auffrischen(self) -> None:
         """Lesebetrieb: Hat ein Abruf (python -m homebase.abruf) neue Stände gespeichert, Daten neu laden."""
         if not self.echt:
@@ -470,6 +488,10 @@ class Zustand(steuerung.Bestellsteuerung):
                     self.automatik_pruefen()
                 except Exception:  # noqa: BLE001 - die nächste Runde versucht es erneut (nie doppelt: feste Kennung je Woche)
                     pass
+                try:
+                    self.erinnerung_pruefen()
+                except Exception as fehler:  # noqa: BLE001 - die nächste Runde versucht es erneut (nie doppelt: ein Vermerk je Abend)
+                    print(f"Erinnerung nicht geprüft: {type(fehler).__name__}", file=sys.stderr, flush=True)
                 if self._ende.wait(intervall):
                     return
 
@@ -1148,10 +1170,12 @@ class Zustand(steuerung.Bestellsteuerung):
                 for kind, z in self.speicher.kinderzeichen().items()}
 
     def essen_status(self) -> dict:
-        """Kopfdaten der Essen-Ansicht: Uhrzeit des Servers, Grenzen, laufender Abruf, laufende Aufträge, noch nicht gezeigte Ausgänge und Störungen."""
-        jetzt = self.jetzt()
+        """Kopfdaten der Essen-Ansicht: Uhrzeit des Servers, Grenzen, laufender Abruf, laufende Aufträge, noch nicht gezeigte Ausgänge und Störungen.
+        datenstand: ändert sich mit jeder gespeicherten Woche, auch wenn deren Abruf oder Bestellung ganz zwischen zwei Nachfragen lag. Er wird zuerst
+        gelesen: Speichert jemand dazwischen, meldet ihn die nächste Nachfrage."""
+        jetzt, datenstand = self.jetzt(), self.speicher.abruf_version()
         letzter = ansicht.tag_montag(regeln.lokal(jetzt).date()) + timedelta(weeks=abruf_modul.MENSAMAX_MAX_WOCHEN_VORAUS)
-        return {"jetzt": regeln.lokal(jetzt).isoformat(timespec="seconds"), "max_essen": MAX_ESSEN, "abrufbar_bis": letzter.isoformat(),
+        return {"jetzt": regeln.lokal(jetzt).isoformat(timespec="seconds"), "max_essen": MAX_ESSEN, "abrufbar_bis": letzter.isoformat(), "datenstand": datenstand,
                 "abruf": self.essen_abrufstand(jetzt), "abschluesse": self.abschluesse(), "bestellungen": self.bestellungen(), "buchen": self.buchen,
                 "seitencheck": self.speicher.seitencheck_laden(), "offene_buchungen": len(self.unklare_paare())}  # ohne laufende Aufträge
 
@@ -1336,6 +1360,7 @@ def rhythmus_eingabe(eingabe, daten: dict) -> dict:
 
 # Arten, die neu angelegt werden dürfen (nur Kinder). Ältere Erwachsenen-Arten wirken weiter und lassen sich löschen.
 KINDER_ARTEN = frozenset({"krank", "spaeter_bringen", "frueher_abholen", "zustaendigkeit", "essen_verzicht"})
+ESSEN_ENTFAELLT = frozenset({"krank", "essen_verzicht"})  # danach braucht das Kind kein Mittagessen: „Essen gleich abbestellen“
 
 
 def vorschau_stand(vorschau: dict) -> str:
@@ -1909,13 +1934,18 @@ class Anfrage(BaseHTTPRequestHandler):
                 return self._fehler(HTTPStatus.BAD_REQUEST, widerspruch)
             vorschau = ansicht.vorschau(vorher, nachher, tage, z.jetzt(), z.einstellungen, person, rolle)
             stand = vorschau_stand(vorschau)
+            # Nur ein Vorschlag für „Essen gleich abbestellen“; gesendet wird über /api/essen/bestellen mit eigener Vorschau und Prüfung.
+            essen = {}
+            if ausnahme["art"] in ESSEN_ENTFAELLT and z.echt and z.buchen:
+                paare = ansicht.ausnahme_abbestellen(vorher, [a["kind"] for a in ausnahmen], tage, z.jetzt(), z.einstellungen, z.laufende_paare())
+                essen = {"abbestellen": paare} if paare else {}
             if not speichern:
-                return self._json(HTTPStatus.OK, {"vorschau": vorschau, "vorschau_stand": stand})
+                return self._json(HTTPStatus.OK, {"vorschau": vorschau, "vorschau_stand": stand, **essen})
             if stand != bestaetigt:
                 return self._json(HTTPStatus.CONFLICT, {
                     "fehler": "Die Folgen haben sich seit der Vorschau geändert (z. B. auf einem anderen Gerät). "
                               "Es wurde nichts gespeichert. Bitte die neue Vorschau prüfen und erneut speichern.",
-                    "vorschau": vorschau, "vorschau_stand": stand})
+                    "vorschau": vorschau, "vorschau_stand": stand, **essen})
             ids, angelegt, z.daten = z.speicher.ausnahmen_anlegen(ausnahmen, anfrage_id, z.jetzt())
         return self._json(HTTPStatus.CREATED if angelegt else HTTPStatus.OK,
                           {"id": ids[0], "ids": ids, "angelegt": angelegt, "vorschau": vorschau if angelegt else None})

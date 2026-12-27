@@ -5,7 +5,8 @@ import {ansichtAbgleichen} from "./ansicht.js";
 import {abbruchHinweis, beidesLesen, stoppHinweis} from "./auftrag.js";
 import {ergebnisAnzeigen, ergebnisZeigen, hinweisEntfernen} from "./ergebnis.js";
 import {fensterOeffnen} from "./fenster.js";
-import {$, datumKnapp, datumKurz, el} from "./grund.js";
+import {$, datumKnapp, datumKurz, einzeln, el} from "./grund.js";
+import {laufkreisZeigen, leisteBeobachten} from "./laufkreis.js";
 import {app, zustand} from "./zustand.js";
 
 const ABSTAND_MS = 2000;
@@ -15,10 +16,11 @@ let timer = null, nummer = 0;
 let ansichtVeraltet = false;  // ein Auftrag hat begonnen, eine Woche abgeschlossen oder ist zu Ende: Damit ändern sich auch die Tage der Ansicht
 let gesendet = null;  // Auftrag, den das offene Fenster gerade gesendet hat: {id, knopf, status, wartet}, danach {fertig: true}
 
-/* Die Leiste für die Ansicht. Ohne laufenden Auftrag ist sie verborgen und nimmt keinen Platz ein. */
-export function laufendLeiste() {
-  const leiste = el("section", {id: "bestellung-laeuft", klasse: "laufend", "aria-label": "Laufende Bestellungen"});
+/* Die Leiste für die Ansicht oder (karte) zum Aufklappen am Kreis (laufkreis.js). Ohne laufenden Auftrag ist sie verborgen und nimmt keinen Platz ein. */
+export function laufendLeiste(karte = false) {
+  const leiste = el("section", {id: karte ? "laufkarte-bestellung" : "bestellung-laeuft", klasse: "laufend", "aria-label": "Laufende Bestellungen"});
   fuellen(leiste);
+  if (!karte) leisteBeobachten(leiste);
   return leiste;
 }
 
@@ -58,11 +60,12 @@ function fuellen(leiste) {
     const abbruch = b.abbruch || b.abbruchLaeuft, fehler = z.querySelector(".lauf-fehler"), text = (!abbruch && b.fehler) || "";
     if (fehler.textContent !== text) fehler.textContent = text;  // nur bei einer Änderung: Vorleser sagen es einmal an
     fehler.hidden = !text;
-    if (knopf) { knopf.disabled = !!abbruch; knopf.textContent = abbruch ? "Wird abgebrochen …" : "Abbrechen"; benennen(knopf, knopf.textContent); }
+    // nicht disabled: Sonst ginge der Tastaturfokus mit dem Drücken verloren
+    if (knopf) { knopf.setAttribute("aria-disabled", String(!!abbruch)); knopf.textContent = abbruch ? "Wird abgebrochen …" : "Abbrechen"; benennen(knopf, knopf.textContent); }
   }
   leiste.hidden = !laufend.length;
 }
-function zeigen() { const leiste = $("#bestellung-laeuft"); if (leiste) fuellen(leiste); fensterZeigen(); }
+function zeigen() { for (const leiste of document.querySelectorAll("#bestellung-laeuft, #laufkarte-bestellung")) fuellen(leiste); laufkreisZeigen(); fensterZeigen(); }
 
 /* Das Fenster, aus dem gerade gesendet wurde: Muss der Auftrag warten, steht das dort, und das Fenster darf zu.
    status: Zeile, die vom Lesen und Bestellen spricht; sie ist beim Warten verborgen. */
@@ -111,6 +114,7 @@ async function fortsetzen(id, knopf) {
 /* Wie „Bestellung abbrechen“ im Fenster: Gesendetes bleibt, danach wird nichts mehr gesendet. */
 async function abbrechen(id) {
   const eintrag = () => zustand.bestellungen.laufend.find((b) => b.id === id);
+  if (!eintrag() || eintrag().abbruch || eintrag().abbruchLaeuft) return;
   const setzen = (werte) => { const b = eintrag(); if (b) Object.assign(b, werte); zeigen(); };
   setzen({abbruchLaeuft: true, fehler: null});
   const r = await app.api("POST", "bestellen/abbrechen", {anfrage_id: id});
@@ -142,7 +146,7 @@ export function planen(abstand = ABSTAND_MS) {
 }
 
 async function nachsehen() {
-  if (document.hidden || !app.sichtbar()) return planen();
+  if (document.hidden) return planen();  // sonst in jedem Bereich der App: Der Kreis zeigt den Fortschritt überall
   const nr = ++nummer;
   const r = await app.api("GET", "bestellungen");
   if (nr !== nummer) return;
@@ -150,9 +154,17 @@ async function nachsehen() {
   bestellungenUebernehmen(r.daten);
   if (!ansichtVeraltet) return;
   ansichtVeraltet = false;
-  const ok = await app.statusLaden();  // nennt auch Aufträge, die nichts gesendet haben (abschluesse)
-  if (app.sichtbar()) await ansichtAbgleichen(ok);
+  if (r.daten.laufend.length) return zwischenstand();
+  abschluesse += 1;  // das Ende wartet auf keinen früheren Abgleich
+  await tageAbgleichen();
 }
+let abschluesse = 0;
+async function tageAbgleichen() {
+  const nr = abschluesse, ok = await app.statusLaden();  // nennt auch Aufträge, die nichts gesendet haben (abschluesse im Status)
+  if (nr === abschluesse && app.sichtbar()) await ansichtAbgleichen(ok);  // sonst holt das Ende die Tage schon selbst: Eine weitere Abfrage verdrängte seine Antwort
+}
+/* Immer nur einmal zugleich: Sonst überholte bei langsamen Antworten jede bestätigte Woche den Abgleich der vorigen. */
+const zwischenstand = einzeln(async () => { if (zustand.bestellungen.laufend.length) await tageAbgleichen(); });
 
 /* Ein fertiger Auftrag, dessen Ergebnis noch keine Seite gezeigt hat: als Hinweis mit „Ansehen“. Wartet diese Seite selbst auf die Antwort, zeigt sie das
    Ergebnis dort. */

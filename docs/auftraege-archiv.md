@@ -2,6 +2,19 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Erinnerung am Vorabend, Krank melden und Essen abbestellen in einem Schritt, erledigt (PR #103)
+
+**27.12.2026** · Auftrag des Nutzers („Setze 1 und 2 um“) nach sechs Vorschlägen für Regeln, die Kalender, Essen und Ausnahmen verbinden. **1:** Ist für morgen Bringen, Abholung
+oder Essen offen, bekommen beide Eltern am Vorabend eine Pushnachricht ohne Namen, bei einer früheren Essensfrist entsprechend früher. **2:** Die Vorschau von „Krank“ und „Isst
+nicht mit“ enthält „Essen gleich abbestellen“ mit Tagen und Frist; eine Bestätigung gilt für beides. Der Bestellkern bleibt unverändert. Nur Simulator und erfundene Daten,
+kein Merge durch Claude.
+
+## Tage schon während des Vorgangs aktualisieren, erledigt (PR #102)
+
+**27.12.2026** · Frage des Nutzers, ob sich beim Abrufen und Bestellen die Tage schon währenddessen richtig anzeigen lassen, und sein „Ja“ zum Vorschlag: Beim Abrufen erscheint
+jede Woche, sobald sie gelesen ist. Beim Bestellen und Abbestellen wechseln die Tage, sobald MensaMax ihre Woche bestätigt, auch in Heute, Tag und Woche. Umgesetzt im gemeinsamen
+Kern (LunchLoop PR #70, Kern 1.20.0), homebase übernimmt ihn als byte-gleiche Kopie. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+
 ## Markierung am „i“ und Abstände in „Quellen“, erledigt (PR #101)
 
 **27.12.2026** · Rückmeldung des Nutzers: Beim Überfahren eines „i“ ist die Markierung viel zu groß, und in Profil → Quellen stimmen die Abstände von Knöpfen und Feldern nicht.

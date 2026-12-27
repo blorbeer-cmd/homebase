@@ -528,6 +528,248 @@ class OberflaecheEssenNeu(EssenNeu):
         neu.locator("#fenster").get_by_text("Danach wurde nichts mehr gesendet.").first.wait_for()
         self.assertEqual(len(self.anbieter.gesendet), 1)
 
+    def kreis_frei(self, seite, wahl="#laufkreis"):
+        """Der Kreis ist ganz im Bild, nichts verdeckt ihn, es gibt nur einen, und die Seite scrollt nicht seitwärts. Beim Scrollen wechselt er erst mit dem nächsten Bild."""
+        seite.wait_for_function("""(wahl) => { const k = document.querySelector(wahl); if (!k || !k.getClientRects().length) return false;
+            const r = k.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+            return r.top >= 0 && r.bottom <= innerHeight && [[x, r.top + 3], [x, r.bottom - 3], [r.left + 3, y], [r.right - 3, y]].every((p) => k.contains(document.elementFromPoint(...p)))
+              && document.documentElement.scrollWidth <= document.documentElement.clientWidth
+              && [...document.querySelectorAll(".laufkreis")].filter((x) => { const q = x.getBoundingClientRect(); return q.height && q.bottom > 8 && q.top < innerHeight - 8; }).length === 1; }""", arg=wahl)
+
+    def test_kreis_zeigt_eine_bestellung_in_jedem_bereich_und_beim_scrollen(self):
+        # Wünsche des Nutzers vom 27.12.2026: Stand überall sichtbar, als Kreis am Abrufknopf; Antippen klappt die große Leiste auf. Bestellt hat ein anderes Gerät.
+        for groesse, rolle, person in ((HANDY, test_api.ELTERN, "mama"), (HANDY, test_api.ELTERN, None), (PC, test_api.ELTERN, "mama"), (TABLET, test_api.FAMILIE, None)):
+            with self.subTest(groesse=groesse, person=person):
+                self.anbieter.bestellt = set()
+                self.stand_lesen(self.zustand.jetzt())
+                with self.zustand.auftrag_laufend(f"kreis-{groesse[0]}-{person}", [("anna", FREITAG), ("ben", FREITAG)]):
+                    seite = self.seite(groesse, rolle, person=person)
+                    oben, schwebend, karte = seite.locator("#laufkreis-oben"), seite.locator("#laufkreis"), seite.locator("#laufkarte")
+                    oben.get_by_text("0/2").wait_for()  # gleich nach dem Öffnen, ohne „Essen“ zu besuchen
+                    self.assertEqual(oben.get_attribute("aria-label"), "Bestellung läuft, 0 von 2")
+                    for ziel in ("#/heute", f"#/woche/{FREITAG}", f"#/tag/{FREITAG}", f"#/organisieren/essen/{FREITAG}", "#/organisieren/ausnahmen", "#/profil"):
+                        with self.subTest(ziel=ziel):
+                            ansicht_oeffnen(seite, ziel)
+                            seite.evaluate("() => scrollTo(0, 0)")
+                            mit_knopf = "ausnahmen" not in ziel and "profil" not in ziel
+                            self.kreis_frei(seite, "#laufkreis-oben" if mit_knopf else "#laufkreis")
+                            if mit_knopf:
+                                self.kreis_frei(seite, "#abrufen" if "essen" in ziel else "#stand-neu")  # der Abrufknopf steht daneben
+                            if "essen" not in ziel:
+                                (oben if mit_knopf else schwebend).click()
+                                karte.get_by_role("button", name="Abbrechen").wait_for()
+                                self.assertTrue(karte.evaluate("(k) => { const r = k.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }"))
+                                seite.keyboard.press("Escape")
+                                karte.wait_for(state="detached")
+                            if "essen" in ziel:  # auf keiner Stelle fehlt beides: „Abbrechen“ der Leiste und der Kreis (Review PR #104)
+                                self.assertEqual(seite.evaluate("""async () => {
+                                    const zuSehen = (k) => { if (!k?.getClientRects().length) return false; const r = k.getBoundingClientRect(), y = (r.top + r.bottom) / 2;
+                                      return y > 0 && y < innerHeight && k.contains(document.elementFromPoint(r.left + r.width / 2, y)); };
+                                    const bild = () => new Promise(requestAnimationFrame), fehlt = [], ende = document.querySelector("#bestellung-laeuft").getBoundingClientRect().bottom + 20;
+                                    for (let y = 0; y <= ende; y += 5) {
+                                      scrollTo(0, y); await bild(); await bild(); await bild();
+                                      if (!["#bestellung-laeuft .lauf > button", "#laufkreis-oben", "#laufkreis"].some((w) => zuSehen(document.querySelector(w)))) fehlt.push(y);
+                                    }
+                                    return fehlt; }"""), [])
+                            seite.evaluate("() => scrollTo(0, document.documentElement.scrollHeight)")
+                            if seite.evaluate("() => scrollY > 300"):
+                                self.kreis_frei(seite)
+                    ansicht_oeffnen(seite, f"#/tag/{FREITAG}")
+                    self.anbieter.bestellt = {("anna", FREITAG), ("ben", FREITAG)}
+                    self.stand_lesen(self.zustand.jetzt())
+                seite.locator(".laufkreis:visible").first.wait_for(state="hidden")
+                seite.locator("#stand-neu").wait_for()
+                seite.wait_for_function("() => zustand.gezeichneteDaten.tag.kinder.every((k) => k.essen.status === 'bestellt')")  # der offene Tag folgt von selbst
+
+    def test_uebersicht_tag_und_woche_folgen_jeder_gelesenen_woche(self):
+        # Review PR #104: Der Kreis meldete schon die nächste Woche, der offene Tag stand bis zum Ende des Abrufs auf „Nicht bestellt“.
+        heute, echt = date(2026, 12, 3), self.anbieter.lesen
+        halt = {(1, 1): threading.Event(), (2, 1): threading.Event(), (2, 2): threading.Event()}  # vor Anna, vor Ben und danach
+        for ereignis in halt.values():
+            self.addCleanup(ereignis.set)
+
+        def lesen(konten, geheim_, wochen, *angaben, fortschritt=None, abbruch=None, nach_woche=None, **zusatz):
+            ergebnis = {k.kind: {"wochen": {}} for k in konten}
+            for kind_nr, konto in enumerate(konten, 1):
+                for woche_nr, w in enumerate(wochen, 1):
+                    fortschritt(kind_nr, len(konten), woche_nr, len(wochen))
+                    if (kind_nr, woche_nr) in halt:
+                        halt[kind_nr, woche_nr].wait(25)
+                    ergebnis[konto.kind]["wochen"].update(echt([konto], geheim_, [w])[konto.kind]["wochen"])
+                    nach_woche(konto.kind, w, ergebnis[konto.kind]["wochen"][w])
+            return ergebnis
+        self.stand_lesen(self.zustand.jetzt())
+        self.anbieter.bestellt |= {("anna", heute), ("ben", heute)}  # inzwischen anderswo bestellt
+        with patch.object(mensamax, "lesen", lesen):
+            self.assertEqual(self.zustand.mensamax_abruf_starten(heute.isoformat(), 2)[0], 202)  # ein anderes Gerät
+            seiten = [self.seite(HANDY), self.seite(PC), self.seite(TABLET, test_api.FAMILIE)]
+            folgt = """(soll) => { const d = zustand.gezeichneteDaten, tag = d?.tag ?? d?.tage?.find((t) => t.datum === "2026-12-03");
+                return !!tag && JSON.stringify(tag.kinder.map((k) => k.essen.status === "bestellt")) === JSON.stringify(soll); }"""
+            for seite, ziel in zip(seiten, ("#/heute", f"#/woche/{heute}", f"#/tag/{heute}")):
+                ansicht_oeffnen(seite, ziel)
+                seite.locator("#laufkreis-oben").get_by_text("0/4").wait_for()
+                seite.wait_for_function(folgt, arg=[False, False])
+            for ereignis, zahl, soll in ((halt[1, 1], "2/4", [True, False]), (halt[2, 1], "3/4", [True, True])):
+                ereignis.set()
+                for seite in seiten:
+                    seite.locator("#laufkreis-oben").get_by_text(zahl).wait_for()
+                    seite.wait_for_function(folgt, arg=soll)  # der Abruf läuft noch
+            halt[2, 2].set()
+            for seite in seiten:
+                seite.wait_for_function("() => !document.querySelector('#laufkreis-oben')")
+
+    def test_offener_tag_folgt_einer_bestellung_zwischen_zwei_nachfragen(self):
+        # Review PR #104: Lag eine Bestellung ganz zwischen zwei Nachfragen, blieb der offene Tag bei „Nicht bestellt“, auch wenn ihr Ergebnis schon gezeigt war.
+        self.stand_lesen(self.zustand.jetzt())
+        for kind, aktion, gezeigt, soll in (("anna", "bestellen", False, [True, False]), ("ben", "bestellen", True, [True, True]), ("ben", "abbestellen", True, [True, False])):
+            with self.subTest(kind=kind, aktion=aktion, gezeigt=gezeigt):
+                seite = self.seite(PC)
+                ansicht_oeffnen(seite, f"#/tag/{FREITAG}")
+                seite.evaluate("async () => { await (await essenNeuLaden()).mitlesen(); }")
+                anfrage = f"kurz-{kind}-{aktion}"
+                status, antwort = self.senden((kind, FREITAG), aktion=aktion, anfrage_id=anfrage)
+                self.assertEqual(status, 201, antwort)
+                if gezeigt:  # das bestellende Gerät hat das Ergebnis schon angezeigt, andere erfahren von keinem Auftrag
+                    self.api("POST", "/api/essen/abschluesse/quittieren", {"anfrage_id": anfrage})
+                    self.assertNotIn(anfrage, json.dumps(self.api("GET", "/api/essen/status")[1]["bestellungen"]))
+                seite.evaluate("async () => { await (await essenNeuLaden()).mitlesen(); }")
+                seite.wait_for_function("""(soll) => JSON.stringify(zustand.gezeichneteDaten.tag.kinder.map((k) => k.essen.status === "bestellt")) === JSON.stringify(soll)""", arg=soll)
+
+    def test_offener_tag_folgt_einer_bestellung_vor_dem_ersten_stand(self):
+        # Review PR #104: Der erste Stand kam erst nach der Bestellung des anderen Geräts an, der Tag war aber schon vorher geladen.
+        self.stand_lesen(self.zustand.jetzt())
+        seite = self.seite(PC)
+        gehalten = []
+        seite.route("**/api/essen/status", lambda route: gehalten.append(route))
+        ansicht_oeffnen(seite, f"#/tag/{FREITAG}")
+        bestellt = "() => zustand.gezeichneteDaten.tag.kinder.map((k) => k.essen.status === 'bestellt')"
+        with seite.expect_request("**/api/essen/status"):
+            seite.evaluate("() => { essenNeuLaden().then((modul) => modul.mitlesen()); }")
+        self.assertEqual(seite.evaluate(bestellt), [False, False])
+        for kind in ("anna", "ben"):
+            self.assertEqual(self.senden((kind, FREITAG), anfrage_id=f"vorher-{kind}")[0], 201)
+            self.api("POST", "/api/essen/abschluesse/quittieren", {"anfrage_id": f"vorher-{kind}"})
+        for route in gehalten:
+            route.continue_()
+        seite.unroute("**/api/essen/status")
+        seite.wait_for_function(f"() => JSON.stringify(({bestellt})()) === '[true,true]'")
+
+    def test_offener_tag_laedt_nach_einem_fehler_beim_naechsten_stand_erneut(self):
+        # Review PR #104: Scheiterte genau das ausgelöste Nachladen, blieb der Tag bis zum Fünf-Minuten-Takt bei „Stand unbekannt“.
+        self.stand_lesen(self.zustand.jetzt())
+        mitlesen = "async () => { await (await essenNeuLaden()).mitlesen(); }"
+        for ansicht, api in (("tag", "**/api/tag*"), ("woche", "**/api/woche*")):
+            with self.subTest(ansicht=ansicht):
+                kind = "anna" if ansicht == "tag" else "ben"
+                seite = self.seite(PC)
+                ansicht_oeffnen(seite, f"#/{ansicht}/{FREITAG}")
+                with seite.expect_response(api):  # der erste Stand lädt einmal nach
+                    seite.evaluate(mitlesen)
+                seite.wait_for_function("() => !zustand.offlineAnzeige && zustand.abrufeBeendet > 1")
+                self.assertEqual(self.senden((kind, FREITAG), anfrage_id=f"fehler-{kind}")[0], 201)
+                gescheitert = []
+                seite.route(api, lambda route: (gescheitert.append(1), route.fulfill(status=503, body="")) if not gescheitert else route.continue_())
+                seite.evaluate(mitlesen)
+                seite.wait_for_function("() => zustand.offlineAnzeige")
+                seite.evaluate(mitlesen)
+                seite.wait_for_function("""([kind, datum]) => !zustand.offlineAnzeige && (zustand.gezeichneteDaten.tag ? [zustand.gezeichneteDaten.tag] : zustand.gezeichneteDaten.tage)
+                    .find((t) => t.datum === datum).kinder.find((k) => k.id === kind).essen.status === "bestellt\"""", arg=[kind, FREITAG.isoformat()])
+                self.assertEqual(gescheitert, [1])
+
+    def test_offener_tag_behaelt_den_tastaturfokus_beim_nachladen(self):
+        # Review PR #104: Bestellte ein anderes Gerät, fiel der Fokus vom Essensknopf auf die Seite zurück.
+        self.stand_lesen(self.zustand.jetzt())
+        seite = self.seite(PC)
+        ansicht_oeffnen(seite, f"#/tag/{FREITAG}")
+        mitlesen = "async () => { await (await essenNeuLaden()).mitlesen(); }"
+        name = "() => document.activeElement.getAttribute('aria-label') || document.activeElement.textContent"
+        seite.evaluate(mitlesen)
+        for kind, aktion, knopf, danach in (("anna", "bestellen", seite.get_by_role("button", name="Anna, Freitag, 4. Dezember"), "Anna, Freitag, 4. Dezember: Bestellt"),
+                                            ("ben", "bestellen", seite.get_by_role("button", name="Tag bearbeiten"), "Tag bearbeiten"),
+                                            ("ben", "abbestellen", seite.get_by_role("link", name="Nächster Tag"), "Nächster Tag")):
+            with self.subTest(kind=kind, aktion=aktion):
+                knopf.focus()
+                self.assertEqual(self.senden((kind, FREITAG), aktion=aktion, anfrage_id=f"fokus-{kind}-{aktion}")[0], 201)
+                seite.evaluate(mitlesen)
+                seite.wait_for_function("([kind, soll]) => (zustand.gezeichneteDaten.tag.kinder.find((k) => k.id === kind).essen.status === 'bestellt') === soll", arg=[kind, aktion == "bestellen"])
+                self.assertIn(danach, seite.evaluate(name))
+
+    def test_tastaturfokus_bleibt_wenn_der_vorgang_hinter_der_karte_endet(self):
+        # Review PR #104: Der Fokus auf „Abbrechen“ fiel mit der Karte auf die Seite zurück.
+        for groesse, ziel, danach in ((HANDY, "#/profil", 'nav [aria-current="page"]'), (PC, "#/profil", 'nav [aria-current="page"]'), (PC, f"#/tag/{FREITAG}", "#stand-neu")):
+            with self.subTest(groesse=groesse, ziel=ziel):
+                with self.zustand.auftrag_laufend(f"fokus-{groesse[0]}-{len(ziel)}", [("anna", FREITAG)]):
+                    seite = self.seite(groesse, person="mama")
+                    ansicht_oeffnen(seite, ziel)
+                    kreis = seite.locator(".laufkreis:visible")
+                    kreis.get_by_text("0/1").wait_for()
+                    kreis.focus()
+                    seite.keyboard.press("Enter")
+                    seite.keyboard.press("Tab")
+                    seite.wait_for_function("() => document.activeElement.matches('#laufkarte .lauf > button')")
+                seite.locator("#laufkarte").wait_for(state="detached")
+                seite.wait_for_function("(wahl) => document.activeElement.matches(wahl) && document.activeElement.getClientRects().length > 0", arg=danach)
+
+    def test_kreis_bei_einem_tag_aus_der_uebersicht_ohne_doppelte_meldung(self):
+        begonnen, weiter = threading.Event(), threading.Event()
+        self.addCleanup(weiter.set)
+
+        def klick(kind, tag):
+            begonnen.set()
+            weiter.wait(20)
+        self.anbieter.beim_klick = klick
+        for offen in (True, False):
+            with self.subTest(fenster_offen=offen):
+                begonnen.clear()
+                weiter.clear()
+                unterwegs = []
+                seite = self.seite(HANDY)
+                if offen:  # der Server ist fertig, seine Antwort aber noch unterwegs
+                    seite.route("**/api/essen/bestellen", lambda r: unterwegs.append((r, r.fetch())))
+                ansicht_oeffnen(seite, f"#/tag/{FREITAG}")
+                seite.evaluate("""([kind]) => { essenSchnell(essenTagSuchen("2026-12-04"), [kind], "bestellen", document.body); }""", ["anna" if offen else "ben"])
+                fenster = seite.get_by_role("dialog", name="Bestellen · Freitag, 4. Dezember")
+                fenster.get_by_role("button", name="Bestellen", exact=True).click()
+                self.assertTrue(begonnen.wait(15))
+                if not offen:
+                    seite.keyboard.press("Escape")
+                seite.locator(".laufkreis", has_text=re.compile("^[01]/1$")).first.wait_for(state="attached")
+                weiter.set()
+                seite.wait_for_function("() => !document.documentElement.classList.contains('mit-laufkreis')")
+                if offen:  # das Fenster zeigt den Ausgang, ein Hinweis daneben wäre doppelt
+                    seite.wait_for_function("async () => (await api('/api/essen/status')).bestellungen.fertig.length === 1")
+                    seite.evaluate("async () => { await (await essenNeuLaden()).mitlesen(); }")
+                    self.assertEqual(seite.locator("#ergebnis-hinweis").count(), 0)
+                    route, antwort = unterwegs.pop()
+                    route.fulfill(response=antwort)
+                    fenster.get_by_text("✓ Anna: Bestellt").wait_for()
+                    seite.evaluate("async () => { await (await essenNeuLaden()).mitlesen(); }")
+                    self.assertEqual(seite.locator("#ergebnis-hinweis").count(), 0)
+                else:
+                    seite.evaluate("async () => { while (zustand.essenAuftragLaeuft) await new Promise((f) => setTimeout(f, 20)); await (await essenNeuLaden()).mitlesen(); }")
+                    seite.locator("#ergebnis-hinweis").get_by_text("Eine Bestellung ist fertig.").wait_for()
+        self.assertEqual(len(self.anbieter.gesendet), 2)
+
+    def test_kreis_bei_abruf_stoerung_und_abmelden(self):
+        self.stand_lesen(self.zustand.jetzt())
+        seite = self.seite(HANDY)
+        lauf = {"zustand": "laeuft", "nr": 7, "fortschritt": {"kind_nr": 2, "kinder": 2, "woche_nr": 1, "wochen": 2}, "abbruch": False}
+        with patch.object(self.zustand, "essen_abrufstand", return_value=lauf), patch.object(self.zustand, "mensamax_abruf_status", return_value=(200, lauf)):
+            seite.evaluate("async () => { await (await essenNeuLaden()).mitlesen(); }")
+            oben, schwebend = seite.locator("#laufkreis-oben"), seite.locator("#laufkreis")
+            oben.get_by_text("2/4").wait_for()
+            oben.click()
+            seite.locator("#laufkarte").get_by_text("Kind 2 von 2, Woche 1 von 2").wait_for()
+            seite.route("**/api/quellen/mensamax/abruf", lambda r: r.abort())
+            oben.get_by_text("?").wait_for()  # nie ein alter Fortschritt als aktueller
+            seite.locator("#stand-neu").wait_for()  # der Kalender lässt sich weiter abrufen
+            self.assertTrue(seite.locator("#banner").is_hidden())  # über den Stand der Übersicht sagt das nichts
+            seite.unroute("**/api/quellen/mensamax/abruf")
+            oben.get_by_text("2/4").wait_for()
+            seite.evaluate("() => zeigeAnmeldung()")
+            schwebend.wait_for(state="hidden")
+            self.assertEqual((seite.locator(".laufkreis:visible").count(), seite.locator("#laufkarte").count()), (0, 0))
+
     def test_offene_app_laedt_sich_nach_einem_update_selbst_neu(self):
         # Rückmeldung des Nutzers vom 24.12.2026: Das alte Programm lief am Handy nach dem Update weiter.
         zurueckkehren = "() => document.dispatchEvent(new Event('visibilitychange'))"
@@ -627,10 +869,12 @@ class OberflaecheEssenNeu(EssenNeu):
         seite.context.set_offline(True)
         seite.evaluate("async () => { await aktualisieren(); }")
         seite.wait_for_function("() => zustand.standUngeprueft")
+        seite.route("**/api/tag*", lambda r: r.abort())  # sonst holt die Übersicht ihren Stand manchmal noch vor dem Wechsel nach und der Merker ist weg
         seite.context.set_offline(False)
         ansicht_oeffnen(seite, f"#/organisieren/essen/{DONNERSTAG}")
         self.zelle(seite, "anna", DONNERSTAG).wait_for()
         self.assertTrue(seite.evaluate("() => zustand.standUngeprueft"))
+        seite.unroute("**/api/tag*")
         seite.evaluate("() => { window.altesProgramm = true; }")
         with patch.object(server, "oberflaeche_version", return_value="neu-1"):
             seite.evaluate("() => { aktualisierenMitVersion(); }")
@@ -736,6 +980,7 @@ class OberflaecheEssenNeu(EssenNeu):
         ausnahme_kinder_waehlen(seite, "anna")
         ausnahme_tage_waehlen(seite, MONTAG.isoformat(), DIENSTAG.isoformat())
         seite.get_by_role("button", name="Weiter zur Vorschau").click()
+        seite.get_by_label("Essen gleich abbestellen").uncheck()
         seite.get_by_role("button", name="Speichern", exact=True).click()
         seite.get_by_role("button", name="Abbestellung prüfen: Anna").click()
         seite.locator("#essen-neu-hinweis").get_by_text("2 Tage sind zum Abbestellen angehakt", exact=False).wait_for()
@@ -828,7 +1073,7 @@ class OberflaecheEssenNeu(EssenNeu):
         self.assertLessEqual(seite.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
         weiter.set()
         erste.join(15)
-        dialog.get_by_text("Die Reihe ist angehalten", exact=False).wait_for()
+        dialog.get_by_text("Wartet. Die Reihe ist angehalten", exact=False).wait_for()  # die Punkte des Tages nennen es danach auch
         fortsetzen = leiste.get_by_role("button", name=re.compile("^Fortsetzen"))
         fortsetzen.wait_for()
         self.assertEqual(len(self.anbieter.gesendet), 1)
@@ -881,6 +1126,43 @@ class OberflaecheEssenNeu(EssenNeu):
                         if not b["automatik"]:
                             self.zustand.bestellung_abbrechen(b["id"])
         self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_geschlossenes_fenster_ergebnis_steht_da_auch_wenn_die_antwort_haengt(self):
+        # Review PR #104: Der Kreis verschwand, aber der fertige Auftrag galt weiter als Sache des geschlossenen Fensters.
+        for ort, kind in (("tag", "anna"), ("schnell", "ben")):
+            with self.subTest(ort=ort):
+                self.stand_lesen(self.zustand.jetzt())
+                gehalten = []
+                seite = self.seite(HANDY)
+                seite.route("**/api/essen/bestellen", lambda route: gehalten.append((route, route.fetch())))  # angekommen und fertig, nur die Antwort fehlt
+                ansicht_oeffnen(seite, f"#/tag/{FREITAG}")
+                if ort == "tag":
+                    seite.get_by_role("button", name="Tag bearbeiten").click()
+                    fenster = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 4. Dezember")
+                    fenster.locator(".schnell > li", has_text=re.compile("Anna: (Nicht bestellt|Essen fehlt)")).get_by_role("button", name="Bestellen", exact=True).click()
+                    fenster.get_by_role("button", name="Jetzt bestellen").click()
+                else:
+                    seite.evaluate("""() => essenSchnell(essenTagSuchen("2026-12-04"), ["ben"], "bestellen", document.body)""")
+                    fenster = seite.get_by_role("dialog", name="Bestellen · Freitag, 4. Dezember")
+                    fenster.get_by_role("button", name="Bestellen", exact=True).click()
+                seite.wait_for_function("() => zustand.offeneAuftraege.size === 1")
+                while not gehalten:
+                    seite.wait_for_timeout(20)
+                mitlesen = "async () => { await (await essenNeuLaden()).mitlesen(); }"
+                hinweis = seite.locator("#ergebnis-hinweis [data-fertig]")
+                seite.evaluate(mitlesen)
+                self.assertEqual(hinweis.count(), 0)  # das offene Fenster zeigt den Ausgang selbst
+                seite.evaluate("() => document.querySelector('dialog[open]').close()")
+                seite.evaluate(mitlesen)
+                hinweis.wait_for()
+                seite.wait_for_function("(kind) => zustand.gezeichneteDaten.tag.kinder.find((k) => k.id === kind).essen.status === 'bestellt'", arg=kind)
+                route, antwort = gehalten[0]
+                with seite.expect_response("**/api/essen/bestellen"):
+                    route.fulfill(response=antwort)
+                seite.evaluate(mitlesen)
+                self.assertEqual(hinweis.count(), 1)  # die späte Antwort meldet nichts doppelt und nimmt nichts weg
+                self.api("POST", "/api/essen/abschluesse/quittieren", {"anfrage_id": hinweis.get_attribute("data-auftrag")})
+        self.assertEqual(len(self.anbieter.gesendet), 2)
 
     def test_spaeter_abgelehnte_bestellung_nennt_den_grund_und_bleibt_sonst_in_essen_stehen(self):
         # Review PR #90, Runde 2: Lehnt homebase eine wartende Bestellung erst ab, wenn sie an der Reihe ist, stand da „Nicht angekommen“. Bei

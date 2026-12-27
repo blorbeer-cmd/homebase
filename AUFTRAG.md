@@ -1,8 +1,8 @@
-# Aktueller Auftrag: Tage schon während des Vorgangs aktualisieren
+# Aktueller Auftrag: Stand von Abruf und Bestellung überall sichtbar
 
-**27.12.2026** · Frage des Nutzers, ob sich beim Abrufen und Bestellen die Tage schon währenddessen richtig anzeigen lassen, und sein „Ja“ zum Vorschlag: Beim Abrufen erscheint
-jede Woche, sobald sie gelesen ist. Beim Bestellen und Abbestellen wechseln die Tage, sobald MensaMax ihre Woche bestätigt, auch in Heute, Tag und Woche. Umgesetzt im gemeinsamen
-Kern (LunchLoop PR #70, Kern 1.20.0), homebase übernimmt ihn als byte-gleiche Kopie. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+**27.12.2026** · Wunsch des Nutzers: Die Statusanzeige beim Abrufen, Bestellen und Abbestellen soll komprimiert überall sichtbar sein, auch beim Scrollen in Essen. Nach zwei
+Entwürfen hat er den Kreis statt einer Zeile gewählt: Er steht neben dem Abrufknopf (Nachtrag des Nutzers), schwebt sonst unten rechts und klappt beim Antippen die große Leiste mit „Abbrechen“ auf, auch am Küchentablet.
+Er kommt aus dem gemeinsamen Kern (LunchLoop PR #71 und #72, Kern 1.21.1), homebase übernimmt ihn als byte-gleiche Kopie. Übersicht, Tag und Woche laden dabei nach jeder gelesenen Woche neu. Nur Simulator und erfundene Daten, kein Merge durch Claude.
 
 ## Frühere Aufträge
 

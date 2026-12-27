@@ -352,3 +352,26 @@ Tage schon während des Vorgangs aktualisieren (Entscheidung des Nutzers vom 27.
   „Seite geändert“.
 - Neu für die App: `mensamax.lesen` und `mensamax.buchen` nehmen `nach_woche` an und rufen es nach jeder Woche auf. Eigene Leser und Simulatoren
   müssen den Parameter annehmen. `bestellungen` nennt je Auftrag `abgeschlossen` (Tage mit feststehendem Ausgang).
+
+## 1.21.0
+
+Stand von Abruf und Bestellung überall sichtbar (Wunsch des Nutzers vom 27.12.2026).
+
+- Neu `laufkreis.js`: Kreis mit dem Fortschritt, solange MensaMax gelesen, bestellt oder abbestellt wird. Er steht so lange neben dem Abrufknopf; ist der nicht im Bild oder gibt es
+  keinen, schwebt er unten rechts, in jedem Bereich der App. Antippen klappt die ausführliche Leiste mit „Abbrechen“ auf.
+- Die Oberfläche fragt den Stand in jedem Bereich der App nach, solange etwas läuft (bisher nur in der Bestellansicht).
+- Vertrag: neue Pflichtangaben `abrufknopf()` und `leistenUnten` in `einrichten()`.
+- Python-Teil unverändert.
+
+## 1.21.1
+
+- Fortschrittskreis beim Scrollen: Er schwebt, sobald „Abbrechen“ der ausführlichen Leiste oben oder unten aus dem Bild ist. Bisher fehlte er, bis auch ihr letzter Rand verschwunden war (Fund aus dem Review von
+  homebase PR #104).
+- Tastaturfokus: Endet ein Vorgang, während der Fokus auf der aufgeklappten Karte, der ausführlichen Leiste oder dem Kreis steht, geht er auf ein sichtbares Bedienelement desselben Bereichs. „Abbrechen“ einer Bestellung behält ihn
+  auch nach dem Drücken (zweiter Review von homebase PR #104).
+- Abruf: Nach jeder gelesenen Woche fragt die Oberfläche auch außerhalb von Essen den Status der App ab, nach einem Fehler erneut. So kann homebase Übersicht, Tag und Woche schon währenddessen erneuern.
+  Der Fortschritt wird dabei weiter abgefragt: Bleibt eine dieser Antworten aus, endet der Kreis trotzdem mit dem Abruf (Review von PR #72).
+  Der Abgleich läuft bei Abruf und Bestellung immer nur einmal zugleich (`einzeln` in `grund.js`), damit gelesene Wochen auch bei langsamen Antworten schon währenddessen erscheinen.
+- Antippen des Kreises klappt die Karte auch dann auf und zu, wenn die ausführliche Leiste im Bild ist. Escape schließt sie, ohne die
+  Seite zu verschieben: Ist der Kreis weggescrollt, geht der Fokus auf die ausführliche Leiste (Reviews von homebase PR #104).
+- Python-Teil unverändert.

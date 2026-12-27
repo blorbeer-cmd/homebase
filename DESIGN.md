@@ -70,6 +70,12 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
   Solange gespeichert wird, bleibt das Fenster offen. Hinweise mit „Ausnahme eintragen“ öffnen es vorausgefüllt. Unter dem
   Feld „Notiz zum Kind“ steht, wer sie liest: bei „Krank“ nur die Eltern, sonst auch das Küchentablet. Mehrere Kinder heißt: eine
   Vorschau, ein Speichern, gespeichert wird je Kind eine eigene, einzeln löschbare Ausnahme.
+- **Essen gleich abbestellen** (Auftrag des Nutzers vom 27.12.2026): Ist bei „Krank“ oder „Isst nicht mit“ für die Tage Essen bestellt, steht in „Das ändert sich“ zuerst
+  ein Kasten mit Haken, Tagen, Kindern, Frist und Erstattung; was der Haken auslöst und eine fehlende Frist stehen hinter „i“ (Rückmeldung des Nutzers vom 27.12.2026: weniger Erklärtext). Mit Haken nennt die
+  Tagesliste darunter das Essen nicht noch einmal, ohne Haken steht dort „Essen noch bestellt“. Der Haken ist gesetzt, der Knopf heißt dann „Speichern und abbestellen“: eine Bestätigung für beides. Ist
+  die Bestellfrist für einen Tag vorbei, steht die Warnung dabei und der Haken ist nicht gesetzt. Tage mit unbekanntem Stand oder abgelaufener Abbestellfrist stehen mit
+  Grund unter „Nicht dabei“. homebase speichert zuerst die Ausnahme und bestellt danach ab. Das Ergebnis steht je Kind und Tag in einem Fenster, das während des Sendens
+  zugehen darf. Klappt das Abbestellen nicht, bleibt die Ausnahme gespeichert, und „Abbestellung prüfen“ führt zu Essen. Ohne echtes Buchen fehlt der Kasten.
 - **Ausnahme löschen** fragt in einem eigenen Fenster nach und nennt, was danach gilt (Wochenrhythmus oder weitere Ausnahmen an diesen
   Tagen). Der Fokus steht auf „Behalten“. Schlägt es fehl, bleibt das Fenster mit dem Grund offen.
 - **Nächste Schritte:** Nach dem Speichern oder Löschen steht das Ergebnis über der Liste, darunter ein Kasten mit Vorschlägen und dem Hinweis, dass nichts
@@ -127,6 +133,11 @@ vom 23.12.2026). Gestaltet wird sie in LunchLoop. Für homebase gilt zusätzlich
 - Während eines Abrufs aus der App (nicht beim geplanten Abruf und nicht, wenn die Automatik liest) steht an derselben Stelle „Abruf läuft“ mit „Kind 1 von 2, Woche 3 von 12“, Balken und „Abbrechen“, auch nach dem erneuten Öffnen
   der App und auf anderen Geräten. Ein Abbruch liest die aktuelle Woche zu Ende, die übrigen behalten ihren Stand (Entscheidung des Nutzers vom 27.12.2026).
   Jede Woche erscheint, sobald sie gelesen ist; Guthaben und Meldungen folgen am Ende.
+- **Fortschrittskreis (in allen Bereichen, auch am Küchentablet):** Solange gelesen, bestellt oder abbestellt wird, steht links neben dem Abrufknopf (in Essen und im Kopf der Übersicht) ein Kreis mit dem
+  Fortschritt („3/10“, ab 100 in Prozent), auch wenn ein anderes Gerät es gestartet hat. Ist der Knopf nicht im Bild oder gibt es im Bereich keinen, schwebt der Kreis unten rechts über den haftenden
+  Leisten. Antippen klappt die große Leiste mit „Abbrechen“ auf; nochmal antippen, ein Tipp daneben oder Escape schließt sie. Laufen mehrere Vorgänge, zeigt er den wichtigsten. Eine angehaltene
+  Bestellung geht vor: Der Kreis wird orange mit „!“. „?“ heißt keine Verbindung, „…“ startet, wartet oder endet gerade. Der Kreis nennt keine Namen, den ganzen Text hat
+  der Vorleser. Danach zeigen Übersicht, Tag und Woche den neuen Stand von selbst.
 - Weitere Bestellungen werden eingereiht (höchstens drei warten) und starten von selbst nacheinander. Die Vorschau sagt das vor dem Bestätigen. Darunter steht je
   wartender Bestellung „Bestellung wartet“ mit Kindern, Datum, Zahl der Tage und „Abbrechen“. Fehlt der vorigen eine Bestätigung von MensaMax, hält die Reihe an, bis
   jemand „Fortsetzen“ tippt. „Tag bearbeiten“ und die Schnellbestellung am Essenssymbol nennen das Warten, auch wenn die Antwort

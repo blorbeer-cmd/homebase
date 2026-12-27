@@ -164,7 +164,7 @@ Ausgang ihrer Tage und Guthaben sofort gespeichert und angezeigt, während der A
 | Unbekannte Seitenstruktur | ganze Woche `nicht_gebucht`, nichts gesendet |
 | Anmeldung scheitert, Playwright oder Edge fehlt | alle Tage des Kindes `nicht_gebucht` |
 | Teilfehler (ein Tag ok, einer nicht) | je Tag eigenes Ergebnis |
-| Antwort an den Browser geht verloren, Fenster oder App geschlossen | Auftrag läuft weiter; Essen zeigt „Bestellung läuft“ mit Fortschritt und „Abbrechen“, danach einen Hinweis auf das Ergebnis |
+| Antwort an den Browser geht verloren, Fenster oder App geschlossen | Auftrag läuft weiter; in jedem Bereich zeigt ein Kreis den Fortschritt, Antippen klappt „Bestellung läuft“ mit „Abbrechen“ auf, danach erscheint ein Hinweis auf das Ergebnis |
 | Seite nach dem Senden nicht lesbar | `unklar`, kein „bestellt“ |
 | Neustart nach `gesendet` | ein Hintergrundlauf liest nach dem Start sofort und danach regelmäßig nach, auch ohne geöffnete App (nie blind wiederholen) |
 | Neustart, während eine Bestellung noch wartet | nichts gesendet und nichts nachgeholt; Essen meldet „Eine Bestellung wurde nicht gesendet“, bis es jemand gesehen hat |
@@ -274,7 +274,7 @@ begann, wird verworfen, damit sie den gerade gespeicherten Stand nicht überschr
 Ist die Automatik wirksam, nennt das Menü „Abrufen und Datenstand“ neben den Buchungen von Hand auch die automatische
 Wochenbestellung. Die Nachbereitung eines Laufs liest und schreibt sein Ergebnis in einer Transaktion, damit eine gleichzeitige
 Klärung (Bestätigung nach einem Abruf) nicht überschrieben wird. Im Beispielbetrieb gibt es die Karte nicht. Gebuchte Tage stehen wie jeder Abruf in Heute, Tag und Woche. Wer es unter Profil → Zugang
-einschaltet, bekommt nach einem Lauf mit fehlenden Tagen eine Pushnachricht ([`push.md`](push.md)); Erinnerungen folgen mit Etappe D.
+einschaltet, bekommt nach einem Lauf mit fehlenden Tagen eine Pushnachricht ([`push.md`](push.md)); die Erinnerung am Vorabend nennt, was für morgen noch offen ist.
 
 ## 8. Gemeinsamer Bestellkern (seit Paket 3)
 

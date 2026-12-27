@@ -1,7 +1,7 @@
 /* MensaMax abrufen: Stand und Fortschritt anzeigen, Knöpfe sperren, Abruf starten und abbrechen. */
 import {ansichtAbgleichen, statusZeilenAktualisieren, vonSelbstNeuLaden, zeilenUnbekannt} from "./ansicht.js";
-import {fokusZurueck} from "./fenster.js";
-import {$, el, isoPlus, kalendertage, montagVon, zeit} from "./grund.js";
+import {$, einzeln, el, isoPlus, kalendertage, montagVon, zeit} from "./grund.js";
+import {fokusRetten, laufkreisZeigen, leisteBeobachten} from "./laufkreis.js";
 import {bereichBis, fensterVon} from "./zeitraum.js";
 import {app, heuteIso, zustand} from "./zustand.js";
 
@@ -64,29 +64,39 @@ export function abrufGesperrt() { return abrufLaeuft() || !!zustand.laedt; }
 export function abrufSperreAnwenden() {
   const an = abrufGesperrt();
   for (const k of document.querySelectorAll("#abrufen, #abrufen-alle, [data-abrufen]")) k.disabled = an;
-  if (fokusOffen && !an) { fokusOffen = false; fokusZurueck("#abrufen"); }
+  if (!fokusOffen || an) return;
+  fokusOffen = false;
+  if (document.activeElement === document.body) fokusRetten(false);  // neu entscheiden: Inzwischen kann der Knopf weggescrollt sein
+}
+
+/* Der Fokus geht auf den Abrufknopf, sobald er frei ist (nur aus fokusRetten in laufkreis.js). */
+export function fokusAufAbruf() {
+  if (!$("#abrufen").disabled) return $("#abrufen").focus({preventScroll: true});
+  fokusOffen = true;
+  document.activeElement.blur();
 }
 
 /* --- Laufender Abruf ------------------------------------------------------------------------------------------------- */
 /* Die Leiste „Abruf läuft“ für die Ansicht, gebaut wie „Bestellung läuft“ (laufend.js). Ohne laufenden Abruf ist sie verborgen und nimmt keinen Platz ein. */
 const ABSTAND_MS = 2000;
 let timer = null;
-let fokusOffen = false;  // die Leiste verschwand mit dem Fokus auf „Abbrechen“: Er geht auf den Abrufknopf, sobald der wieder frei ist (abrufSperreAnwenden)
+let fokusOffen = false;  // der Fokus wartet, bis der Abrufknopf wieder frei ist (abrufSperreAnwenden)
 
-export function abrufLeiste() {
-  const leiste = el("section", {id: "abruf-laeuft", klasse: "laufend", "aria-label": "Laufender Abruf"}, el("div", {klasse: "lauf"},
+/* karte: dieselbe Leiste zum Aufklappen am Kreis (laufkreis.js), auch in anderen Bereichen. */
+export function abrufLeiste(karte = false) {
+  const leiste = el("section", {id: karte ? "laufkarte-abruf" : "abruf-laeuft", klasse: "laufend", "aria-label": "Laufender Abruf"}, el("div", {klasse: "lauf"},
     el("div", {klasse: "lauf-text"}, el("strong", {}, "Abruf läuft"), el("span", {klasse: "muted small", "data-lauf-zahl": ""})),
-    el("button", {klasse: "knopf gefahr", type: "button", id: "abruf-abbrechen", onclick: abrufAbbrechen}, "Abbrechen"),
+    el("button", {klasse: "knopf gefahr", type: "button", id: karte ? null : "abruf-abbrechen", onclick: abrufAbbrechen}, "Abbrechen"),
     el("progress", {"aria-label": "Gelesene Wochen"}), el("p", {klasse: "lauf-fehler small", role: "alert", hidden: true})));
   leisteFuellen(leiste);
+  if (!karte) leisteBeobachten(leiste);
   return leiste;
 }
 
 /* An Ort und Stelle, damit Fokus und Berührung auf „Abbrechen“ den nächsten Stand überstehen. */
-function leisteFuellen(leiste = $("#abruf-laeuft")) {
-  if (!leiste) return;
+function leisteZeigen() { for (const leiste of document.querySelectorAll("#abruf-laeuft, #laufkarte-abruf")) leisteFuellen(leiste); laufkreisZeigen(); }
+function leisteFuellen(leiste) {
   const a = zustand.abrufLauf;
-  if (!a && leiste.contains(document.activeElement)) { fokusOffen = true; document.activeElement.blur(); }
   leiste.hidden = !a;
   if (!a) return;
   const f = a.fortschritt, balken = leiste.querySelector("progress"), knopf = leiste.querySelector("button"), fehler = leiste.querySelector(".lauf-fehler");
@@ -107,19 +117,28 @@ function leisteFuellen(leiste = $("#abruf-laeuft")) {
 function laufUebernehmen(abruf) {
   const alt = zustand.abrufLauf, laeuft = abruf?.zustand === "laeuft" && abruf.nr;
   zustand.abrufLauf = !laeuft ? null : {...abruf, ...(alt?.nr === abruf.nr ? {abbruchLaeuft: alt.abbruchLaeuft, fehler: alt.fehler} : {})};
-  leisteFuellen();
+  leisteZeigen();
   planen();
 }
-/* Der Dienst speichert jede Woche, bevor er die nächste meldet: Hat sich der Fortschritt geändert, gibt es in der Ansicht neue Tage. */
+/* Der Dienst speichert jede Woche, bevor er die nächste meldet: Hat sich der Fortschritt geändert, gibt es neue Tage. Der Abgleich läuft neben der Nachfrage
+   her und immer nur einmal (einzeln): Sonst überholte bei langsamen Antworten jede neue Woche die vorige, und die Tage erschienen erst am Ende. */
+let gemeldet = "";     // zuletzt gemeldeter Fortschritt
 let abgeglichen = "";  // Fortschritt, mit dem die Ansicht zuletzt abgeglichen wurde
-async function wocheUebernehmen(abruf) {
-  laufUebernehmen(abruf);
-  const stand = JSON.stringify([abruf.nr, abruf.fortschritt]);
-  if (stand === abgeglichen || !app.sichtbar() || zustand.laedt || zustand.unbekannt) return;
+const wocheAbgleichen = einzeln(async () => {
+  const stand = gemeldet;
+  if (!zustand.abrufLauf || stand === abgeglichen) return;  // am Ende gleicht der Abruf selbst ab
+  // So erfährt auch die App von der neuen Woche, falls andere Bereiche Essen zeigen. Scheitert die Statusabfrage, folgt mit der nächsten Nachfrage ein neuer Versuch.
+  if (!app.sichtbar()) { if (await app.statusLaden()) abgeglichen = stand; return; }
+  if (zustand.laedt || zustand.unbekannt) return;
   abgeglichen = stand;
   await ansichtAbgleichen(true);
+});
+function wocheUebernehmen(abruf) {
+  laufUebernehmen(abruf);
+  gemeldet = JSON.stringify([abruf.nr, abruf.fortschritt]);
+  if (gemeldet !== abgeglichen) wocheAbgleichen();
 }
-function ohneAntwort() { zustand.abrufLauf.ohneAntwort = true; leisteFuellen(); }
+function ohneAntwort() { zustand.abrufLauf.ohneAntwort = true; leisteZeigen(); }
 
 /* Fragt nach, solange ein Abruf läuft, den dieses Fenster nicht selbst gestartet hat oder den es nach dem erneuten Öffnen vorfindet. */
 function planen() {
@@ -127,7 +146,7 @@ function planen() {
   if (zustand.abrufLauf && !zustand.abrufLokal) timer = setTimeout(nachsehen, ABSTAND_MS);
 }
 async function nachsehen() {
-  if (document.hidden || !app.sichtbar()) return planen();
+  if (document.hidden) return planen();
   const r = await app.api("GET", "abruf");
   if (zustand.abrufLokal || !zustand.abrufLauf) return;  // inzwischen hier neu gestartet oder schon beendet
   if (!r.ok) { ohneAntwort(); return planen(); }
@@ -141,7 +160,7 @@ async function nachsehen() {
 async function abrufAbbrechen() {
   const {nr, abbruch, abbruchLaeuft} = zustand.abrufLauf || {};
   if (!nr || abbruch || abbruchLaeuft) return;
-  const setzen = (werte) => { if (zustand.abrufLauf?.nr === nr) { Object.assign(zustand.abrufLauf, werte); leisteFuellen(); } };
+  const setzen = (werte) => { if (zustand.abrufLauf?.nr === nr) { Object.assign(zustand.abrufLauf, werte); leisteZeigen(); } };
   setzen({abbruchLaeuft: true, fehler: null});
   const r = await app.api("POST", "abruf/abbrechen", {nr});
   setzen(r.ok ? {abbruchLaeuft: false, abbruch: true} : {abbruchLaeuft: false, fehler: r.daten.fehler || "Abbrechen hat nicht geklappt. Bitte noch einmal versuchen."});
@@ -195,7 +214,7 @@ export async function abrufen(alle = false) {
     const s = await app.api("GET", "abruf");
     if (!s.ok && zustand.abrufLauf) { ohneAntwort(); setTimeout(warten, ABSTAND_MS); return; }  // der Dienst liest trotzdem weiter
     if (!(teil && s.daten.zustand === "laeuft")) standSchreiben(abrufText(s.daten) + (teil ? ` (nur ${wochen} von ${zustand.wochen} angezeigten Wochen)` : ""), abrufstandKurz(s.daten));
-    if (s.daten.zustand === "laeuft") { await wocheUebernehmen(s.daten); setTimeout(warten, 1500); return; }
+    if (s.daten.zustand === "laeuft") { wocheUebernehmen(s.daten); setTimeout(warten, 1500); return; }
     zustand.abrufLokal = false;
     laufUebernehmen(s.daten);
     sperren(false);

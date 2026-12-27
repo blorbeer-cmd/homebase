@@ -429,7 +429,7 @@ def _kinder_am(daten, tag_, jetzt, einst, rolle, person) -> tuple[list[dict], li
     return kinder, hinweise, meine_aufgaben
 
 
-def feed(daten: dict, jetzt: datetime, einst: Einstellungen, rolle: str, person: str | None = None) -> list[dict]:
+def feed(daten: dict, jetzt: datetime, einst: Einstellungen, rolle: str, person: str | None = None, tage_voraus: int = FEED_TAGE) -> list[dict]:
     """Hinweise für heute und die nächsten Tage, je Tag dieselben wie in „Tag“ und „Woche“ (gleiche Regeln, gleiche Rechte).
 
     Jeder Tag enthält auch seine Kinder: So kennzeichnen essen_in_bearbeitung und die Oberfläche laufende Aufträge und einen unbelegten
@@ -439,7 +439,7 @@ def feed(daten: dict, jetzt: datetime, einst: Einstellungen, rolle: str, person:
         raise ValueError("unbekannte Rolle")
     heute = regeln.lokal(jetzt).date()
     tage = []
-    for tag_ in (heute + timedelta(days=i) for i in range(FEED_TAGE + 1)):
+    for tag_ in (heute + timedelta(days=i) for i in range(tage_voraus + 1)):
         kinder, hinweise, _ = _kinder_am(daten, tag_, jetzt, einst, rolle, person)
         tage.append({"datum": tag_.isoformat(), "titel": datum_lang(tag_), "kinder": kinder, "hinweise": hinweise})
     return tage
@@ -600,8 +600,10 @@ def vorschau(vorher: dict, nachher: dict, tage: list[date], jetzt: datetime, ein
             kita_entfaellt = ka["kita"] and not kb["kita"]
             if (ea["status"], ea["hinweis_art"]) != (eb["status"], eb["hinweis_art"]) or (kita_entfaellt and eb["status"] == regeln.BESTELLT):
                 if eb["status"] == regeln.BESTELLT and not kb["kita"]:
-                    zeilen.append(f"{name}: Mittagessen ist bestellt. Bitte abbestellen, das geschieht nicht von selbst. "
-                                  f"{_frist_text(tag_, 'abbestellen', jetzt, einst)}")
+                    zeile = f"{name}: Mittagessen ist bestellt."
+                    if frist_regel("abbestellen", einst):
+                        zeile += f" {_frist_text(tag_, 'abbestellen', jetzt, einst)}"
+                    zeilen.append(zeile)
                 else:
                     zeile = f"{name}: Mittagessen – {eb['text']}{(' · ' + eb['hinweis']) if eb['hinweis'] else ''}"
                     if eb["hinweis_art"] == regeln.ESSEN_FEHLT:
@@ -613,7 +615,9 @@ def vorschau(vorher: dict, nachher: dict, tage: list[date], jetzt: datetime, ein
         for h in b["hinweise"]:
             frueher = vorher_hinweise.get((h["kind"], h["text"]))
             if frueher is None:
-                zeilen.append(f"Neu zu klären: {namen[h['kind']]} · {h['text']} ({h['detail']})")
+                # „Essen noch bestellt“ erklärt sich hier von selbst: Der Anlass ist die Ausnahme darüber.
+                detail = "" if h["text"] == NOCH_BESTELLT else f" ({h['detail']})"
+                zeilen.append(f"Neu zu klären: {namen[h['kind']]} · {h['text']}{detail}")
             elif frueher.get("detail") != h.get("detail"):
                 # Bleibt offen, aber aus neuem Grund (z. B. die gewählte Vertretung ist ebenfalls verhindert).
                 zeilen.append(f"Neu zu klären: {namen[h['kind']]} · {h['text']} – weiterhin offen, jetzt wegen: {h['detail']}")
@@ -650,6 +654,23 @@ def vorschau(vorher: dict, nachher: dict, tage: list[date], jetzt: datetime, ein
         if zeilen:
             ergebnis.append({"datum": tag_.isoformat(), "titel": datum_lang(tag_), "aenderungen": zeilen, **({"offen": offen} if offen else {})})
     return {"tage": ergebnis, "anzahl": sum(len(t["aenderungen"]) for t in ergebnis)}
+
+
+def ausnahme_abbestellen(daten: dict, kinder: list[str], tage: list[date], jetzt: datetime, einst: Einstellungen,
+                         offen: set[tuple[str, str]] = frozenset()) -> list[dict]:
+    """Kind-Tag-Paare, bei denen nach „Krank“ oder „Isst nicht mit“ ein bestelltes Essen übrig bliebe: bestellte Tage und Tage mit unbekanntem
+    Stand, an denen das Kind sonst mitgegessen hätte. daten: Stand vor der Ausnahme. Was davon wirklich abzubestellen ist, sagt danach
+    bestell_vorschau. offen: Tage, die ein Auftrag gerade bearbeitet."""
+    paare = []
+    for tag_ in tage:
+        if regeln.tag_vergangen(tag_, jetzt):
+            continue
+        for kind in kinder:
+            plan = regeln.gueltiger_plan(daten, kind, tag_)
+            stand = regeln.essensstatus(plan, regeln.essen_eintrag(daten, kind, tag_), jetzt, einst)
+            if (kind, tag_.isoformat()) not in offen and (stand.status == regeln.BESTELLT or stand.status == regeln.UNBEKANNT and plan.essen_geplant):
+                paare.append({"kind": kind, "datum": tag_.isoformat()})
+    return paare
 
 
 # ---------- Bestellen und Abbestellen für einen Zeitraum oder einzelne Tage (MensaMax-Simulator) ----------
