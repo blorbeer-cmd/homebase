@@ -57,7 +57,8 @@ def mensamax_wochen(datum: str, heute: date, anzahl: int = 1) -> list[date]:
 
 def seite_pruefen(speicher, ergebnis: dict, jetzt: datetime, kennzeichen: dict[str, str] | None = None) -> None:
     """Merkt sich eine geänderte Mensahaus-Seite (Pause der Automatik) oder hebt die Pause auf, wenn eine Woche wieder lesbar
-    ist und keine Seitenänderung gemeldet wurde. Andere Fehler (Netz, Kennwort) ändern den Zustand nicht."""
+    ist und keine Seitenänderung gemeldet wurde. Andere Fehler (Netz, Kennwort) ändern den Zustand nicht. Nach einem Ausfall mitten im
+    Abruf (ausgefallen je Woche) endet keine Pause: Eine dabei schon gesehene Seitenänderung ist mit dem Ausfall verloren."""
     if kennzeichen is not None:  # Ergebnisse eines Kontos, dessen Zuordnung sich inzwischen geändert hat, zählen nicht (wie beim Speichern)
         aktuell = speicher.mensamax_kennzeichen()
         ergebnis = {k: v for k, v in ergebnis.items() if aktuell.get(k) == kennzeichen.get(k)}
@@ -71,8 +72,10 @@ def seite_pruefen(speicher, ergebnis: dict, jetzt: datetime, kennzeichen: dict[s
             text += f" Weiterhin offen: {seitencheck.AKTIONEN} fehlen."  # die Bedingung für das Ende der Pause bleibt erhalten
         speicher.seitencheck_setzen(text, jetzt)
     elif any(isinstance(w, dict) for w in werte):
-        pause = speicher.seitencheck_laden()
         gelesen = [w for w in werte if isinstance(w, dict)]
+        if any(w.get("ausgefallen") for w in gelesen):
+            return
+        pause = speicher.seitencheck_laden()
         if pause and seitencheck.AKTIONEN in pause["text"] and (not any(w.get("aktionen_sichtbar") for w in gelesen)
                                                                 or any(w.get("aktionen_offen") for w in gelesen)):
             # Die Pause wegen fehlender Aktionen endet erst, wenn irgendwo wieder „Bestellen“ oder „Stornieren“ angeboten wird und für
@@ -166,9 +169,9 @@ def mensamax_abrufen(speicher, geheim, jetzt: datetime, kanal: str | None,
     except Exception:  # Browser startet nicht o. Ä.: nie "nicht bestellt", sondern unbekannt
         fehlertext = f"Browser für MensaMax nicht startbar.{' Ist Microsoft Edge installiert?' if kanal == 'msedge' else ''}"
     if fehlertext is not None:
-        # Schon gelesene Wochen bleiben gelesen. Ob die Knöpfe der übrigen Wochen und Kinder fehlen, ist aber offen (seite_pruefen).
+        # Schon gelesene Wochen bleiben gelesen, heben aber keine Pause auf: Was die übrigen Wochen und Kinder gemeldet hätten, ist offen.
         # Nach einem Abbruch wird für die übrigen kein Fehler eingetragen: Ihr bisheriger Stand bleibt.
         rest = {} if abbruch and abbruch() else {w: fehlertext for w in wochen}
-        ergebnis = {kind_: {"wochen": {**rest, **{w: {**wert, "aktionen_offen": True} for w, wert in je_woche.items()}}}
+        ergebnis = {kind_: {"wochen": {**rest, **{w: {**wert, "ausgefallen": True} for w, wert in je_woche.items()}}}
                     for kind_, je_woche in gelesen.items()}
     return mensamax_speichern(speicher, konten, ergebnis, wochen, jetzt, kennzeichen, abgebrochen=bool(abbruch and abbruch()))

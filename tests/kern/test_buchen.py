@@ -4,6 +4,7 @@
 
 import contextlib
 import sqlite3
+import sys
 import unittest
 from datetime import date, timedelta
 from unittest.mock import patch
@@ -395,6 +396,35 @@ class Zwischenstand(BuchenBasis):
                 self.anbieter.bestellt = set()
                 self.speicher.seitencheck_setzen(None, self.jetzt)
                 self.jetzt += timedelta(minutes=5)
+
+    def test_ausfall_beim_abruf_hebt_keine_pause_auf(self):
+        def ausfall(kind, woche):
+            raise ConnectionResetError
+        self.speicher.seitencheck_setzen(seitencheck.meldung(["Speiseplan-Tabelle"]), self.jetzt)
+        self.anbieter.nach_woche = ausfall
+        self.abrufen([MONTAG, self.ZWEITE])
+        self.assertEqual(self.stand("anna", MONTAG), regeln.NICHT_BESTELLT)  # gelesen und gespeichert
+        self.assertIn("Speiseplan-Tabelle", automatik.pause_grund(self.speicher))
+        self.anbieter.nach_woche = None
+        self.abrufen([MONTAG, self.ZWEITE])  # der nächste vollständige Abruf hebt sie auf
+        self.assertIsNone(automatik.pause_grund(self.speicher))
+
+    def test_bestellte_woche_ohne_lesbares_guthaben_wartet_auf_das_ende(self):
+        self.abrufen([MONTAG, self.ZWEITE])
+        original = auswertung
+
+        def ohne_guthaben(*args, **kwargs):
+            return {**original(*args, **kwargs), "guthaben_cent": None}
+        paare = [("anna", MONTAG), ("ben", MONTAG)]
+        for aktion, erwartet in (("bestellen", ["gesendet", "gesendet"]), ("abbestellen", ["bestaetigt", "bestaetigt"])):
+            with self.subTest(aktion=aktion):
+                self.jetzt += timedelta(minutes=5)
+                staende = []
+                self.anbieter.nach_woche = lambda kind, woche: staende.append(self.zustaende()[(kind, woche.isoformat())])
+                with patch.object(sys.modules[__name__], "auswertung", ohne_guthaben):
+                    _, ergebnis = self.senden(*paare, aktion=aktion)
+                self.assertEqual(staende, erwartet)  # sonst wären die Kosten weder abgebucht noch vorgemerkt
+                self.assertEqual(len(ergebnis["gebucht"]), 2)
 
     def test_kontowechsel_waehrend_des_abrufs_speichert_nichts_mehr(self):
         def wechseln(kind, woche):

@@ -232,9 +232,10 @@ def _block(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, sende
     def woche_sichern(kind: str, montag: date, wert: dict) -> None:
         """Zwischenstand (Kern 1.20.0): Eine gesendete und nachgelesene Woche gilt sofort, während die übrigen noch laufen. Ausgang, gelesener Stand,
         Guthaben und Ergebnis gehören in eine Transaktion: Ein bestätigter Tag zählt genau dann nicht mehr zu den vorgemerkten Kosten, wenn das
-        Guthaben ihn schon enthält. Eine geänderte oder nicht lesbare Seite wartet auf das Ende, weil dort auch die Pause gesetzt wird."""
+        Guthaben ihn schon enthält. Eine geänderte oder nicht lesbare Seite wartet auf das Ende, weil dort auch die Pause gesetzt wird,
+        eine bestellte Woche ohne lesbares Guthaben, weil ihre Kosten sonst weder abgebucht noch vorgemerkt wären."""
         woche = wert.get("woche")
-        if not isinstance(woche, dict):
+        if not isinstance(woche, dict) or (aktion == "bestellen" and woche["guthaben_cent"] is None):
             return
         geschlossen = []
         try:
