@@ -725,25 +725,21 @@
   }
 }
 
-/* Laufzeile (laufzeile.js): schmale Zeile am oberen Rand, solange MensaMax gelesen oder bestellt wird. Sie steht vor #banner und damit außerhalb der Ansicht,
-   deshalb hier ohne .bestellung. Unter eine feste Kopfzeile rückt die App sie mit --laufzeile-oben. */
-#laufzeile { position: sticky; top: var(--laufzeile-oben, 0px); z-index: 4; color: var(--ink); }
-#laufzeile[hidden], #laufzeile [hidden] { display: none; }
-html:has(#laufzeile:not([hidden])) { scroll-padding-top: calc(var(--laufzeile-oben, 0px) + var(--laufzeile-hoehe, 0px)); }  /* mit der Tastatur Angesteuertes liegt nie darunter */
-#laufzeile.schwebt { height: 0; }  /* in der Bestellansicht: liegt über dem Inhalt, nichts verschiebt sich */
-#laufzeile .laufzeile-knopf {
-  display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: var(--touch); margin: 0; padding: var(--space-1) var(--space-4); border: 0; border-bottom: 1px solid var(--edge);
-  border-radius: 0; background: var(--lilac); color: inherit; font: inherit; font-size: var(--text-s); line-height: 1.25; text-align: start; cursor: pointer; font-variant-numeric: tabular-nums;
+/* Fortschrittskreis (laufkreis.js), solange MensaMax gelesen oder bestellt wird: anstelle des Abrufknopfs oder unten rechts schwebend, in jedem Bereich der App.
+   Er steht damit auch außerhalb der Ansicht, deshalb hier ohne .bestellung. */
+.laufkreis {
+  position: relative; flex: none; display: grid; place-items: center; width: var(--touch); height: var(--touch); margin: 0; padding: 0; border: 0; border-radius: 50%;
+  background: conic-gradient(var(--plum) var(--anteil, 0%), color-mix(in srgb, var(--plum) 22%, var(--sheet)) 0); color: var(--plum); font: inherit; cursor: pointer;
 }
-#laufzeile .laufzeile-knopf:focus-visible { outline: 3px solid var(--plum); outline-offset: -3px; }
-#laufzeile strong { font-weight: 650; color: var(--plum); }
-#laufzeile .laufzeile-mehr { color: var(--muted-ink); white-space: nowrap; }
-#laufzeile .symbol { flex: none; width: 18px; height: 18px; margin-inline-start: auto; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; color: var(--plum); }
-#laufzeile.halt .laufzeile-knopf { background: var(--apricot); }
-#laufzeile.halt :is(strong, .symbol) { color: var(--alert); }
-#laufzeile progress { position: absolute; inset: auto 0 0; display: block; width: 100%; height: 3px; appearance: none; border: 0; border-radius: 0; background: transparent; pointer-events: none; }
-#laufzeile.schwebt progress { inset: calc(var(--laufzeile-hoehe) - 3px) 0 auto; }
-#laufzeile progress::-webkit-progress-bar { background: transparent; }
-#laufzeile progress::-webkit-progress-value { background: var(--plum); transition: inline-size 0.3s ease-out; }
-#laufzeile progress::-moz-progress-bar { background: var(--plum); }
-@media (prefers-reduced-motion: reduce) { #laufzeile progress::-webkit-progress-value { transition: none; } }
+.laufkreis > span {
+  display: grid; place-items: center; width: calc(100% - 8px); height: calc(100% - 8px); border-radius: 50%; background: var(--sheet); font-size: 0.75rem; font-weight: 700; line-height: 1; letter-spacing: -0.02em;
+  white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.laufkreis:focus-visible { outline: 3px solid var(--plum); outline-offset: 2px; }
+.laufkreis.halt { background: var(--alert); color: var(--alert); }
+.laufkreis.halt > span { background: var(--apricot); font-size: 1.25rem; }
+.laufkreis[hidden], .vom-laufkreis-ersetzt { display: none !important; }
+#laufkreis { position: fixed; z-index: 4; right: 12px; bottom: var(--unten, 8px); width: 52px; height: 52px; box-shadow: 0 2px 12px rgb(0 0 0 / 0.18); }
+#laufkarte { position: fixed; z-index: 8; right: var(--space-2); width: min(26rem, 100vw - 2 * var(--space-2)); overflow: auto; border-radius: var(--radius-m); outline: none; box-shadow: 0 2px 12px rgb(0 0 0 / 0.18); }
+#laufkarte .laufend + .laufend:not([hidden]) { margin-top: var(--space-1); }
+.mit-laufkreis body { padding-bottom: 64px; }  /* auch das Ende der Seite lässt sich unter dem Kreis hervorscrollen */

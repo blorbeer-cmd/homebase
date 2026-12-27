@@ -2,7 +2,7 @@
 import {ansichtAbgleichen, statusZeilenAktualisieren, vonSelbstNeuLaden, zeilenUnbekannt} from "./ansicht.js";
 import {fokusZurueck} from "./fenster.js";
 import {$, el, isoPlus, kalendertage, montagVon, zeit} from "./grund.js";
-import {laufzeileZeigen, leisteBeobachten} from "./laufzeile.js";
+import {laufkreisZeigen, leisteBeobachten} from "./laufkreis.js";
 import {bereichBis, fensterVon} from "./zeitraum.js";
 import {app, heuteIso, zustand} from "./zustand.js";
 
@@ -68,27 +68,31 @@ export function abrufSperreAnwenden() {
   if (fokusOffen && !an) { fokusOffen = false; fokusZurueck("#abrufen"); }
 }
 
+/* Der Fokus geht auf den Abrufknopf, sobald er frei ist. */
+export function fokusAufAbruf() { if ($("#abrufen").disabled) fokusOffen = true; else $("#abrufen").focus(); }
+
 /* --- Laufender Abruf ------------------------------------------------------------------------------------------------- */
 /* Die Leiste „Abruf läuft“ für die Ansicht, gebaut wie „Bestellung läuft“ (laufend.js). Ohne laufenden Abruf ist sie verborgen und nimmt keinen Platz ein. */
 const ABSTAND_MS = 2000;
 let timer = null;
 let fokusOffen = false;  // die Leiste verschwand mit dem Fokus auf „Abbrechen“: Er geht auf den Abrufknopf, sobald der wieder frei ist (abrufSperreAnwenden)
 
-export function abrufLeiste() {
-  const leiste = el("section", {id: "abruf-laeuft", klasse: "laufend", "aria-label": "Laufender Abruf"}, el("div", {klasse: "lauf"},
+/* karte: dieselbe Leiste zum Aufklappen am Kreis (laufkreis.js), auch in anderen Bereichen. */
+export function abrufLeiste(karte = false) {
+  const leiste = el("section", {id: karte ? "laufkarte-abruf" : "abruf-laeuft", klasse: "laufend", "aria-label": "Laufender Abruf"}, el("div", {klasse: "lauf"},
     el("div", {klasse: "lauf-text"}, el("strong", {}, "Abruf läuft"), el("span", {klasse: "muted small", "data-lauf-zahl": ""})),
-    el("button", {klasse: "knopf gefahr", type: "button", id: "abruf-abbrechen", onclick: abrufAbbrechen}, "Abbrechen"),
+    el("button", {klasse: "knopf gefahr", type: "button", id: karte ? null : "abruf-abbrechen", onclick: abrufAbbrechen}, "Abbrechen"),
     el("progress", {"aria-label": "Gelesene Wochen"}), el("p", {klasse: "lauf-fehler small", role: "alert", hidden: true})));
   leisteFuellen(leiste);
-  leisteBeobachten(leiste);
+  if (!karte) leisteBeobachten(leiste);
   return leiste;
 }
 
 /* An Ort und Stelle, damit Fokus und Berührung auf „Abbrechen“ den nächsten Stand überstehen. */
-function leisteZeigen() { const leiste = $("#abruf-laeuft"); if (leiste) leisteFuellen(leiste); laufzeileZeigen(); }
+function leisteZeigen() { for (const leiste of document.querySelectorAll("#abruf-laeuft, #laufkarte-abruf")) leisteFuellen(leiste); laufkreisZeigen(); }
 function leisteFuellen(leiste) {
   const a = zustand.abrufLauf;
-  if (!a && leiste.contains(document.activeElement)) { fokusOffen = true; document.activeElement.blur(); }
+  if (!a && leiste.id === "abruf-laeuft" && leiste.contains(document.activeElement)) { fokusOffen = true; document.activeElement.blur(); }
   leiste.hidden = !a;
   if (!a) return;
   const f = a.fortschritt, balken = leiste.querySelector("progress"), knopf = leiste.querySelector("button"), fehler = leiste.querySelector(".lauf-fehler");

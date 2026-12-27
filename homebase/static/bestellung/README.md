@@ -34,7 +34,8 @@ Beim Start ruft sie einmal `einrichten({...})` auf. Fehlt eine Angabe oder ist e
 | `statusLaden()` | holt den Stand der App, gibt ihn an `statusUebernehmen()` und liefert, ob das gelang | `GET status` |
 | `neuLaden()` | baut die sichtbare Ansicht neu auf | Router |
 | `sichtbar()` | zeigt die App gerade die Bestellansicht? | Adresse `#/woche` |
-| `oeffnen()` | wechselt zur Bestellansicht (Antippen der Laufzeile in einem anderen Bereich) | Adresse `#/woche` |
+| `abrufknopf()` | Abrufknopf des gerade gezeigten anderen Bereichs oder `null`; solange etwas läuft, steht dort der Fortschrittskreis | `null` |
+| `leistenUnten` | CSS-Auswahl der Leisten, die in der App unten haften (sonst `""`) | `.navigation` |
 
 Reihenfolge beim Start: `einrichten()`, dann den Status laden und mit `statusUebernehmen(daten)` übergeben, dann `ansicht(ziel)`. Die Ansicht braucht
 aus dem Status das heutige Datum (`jetzt`, ISO-Zeit in Europe/Berlin). Fehlt es, ruft sie selbst `statusLaden()` auf; gelingt auch das nicht, zeigt sie
@@ -83,10 +84,10 @@ anderes Fenster den Abruf gestartet hat oder die App dazwischen geschlossen war.
 (Nummer des Abrufs), `fortschritt` (`kind_nr`, `kinder`, `woche_nr`, `wochen`; `null` bis zur ersten Woche) und `abbruch`. `POST abruf/abbrechen` mit `nr` beendet
 genau diesen Abruf nach der aktuellen Woche, mit denselben Rechten wie der Start. Ohne `nr` bleibt die Leiste verborgen. Ändert sich `fortschritt`, lädt die Ansicht neu: Jede gelesene Woche ist dann schon gespeichert.
 
-**Laufzeile** (`laufzeile.js`): Solange ein Abruf oder eine Bestellung läuft oder wartet, steht direkt vor `#banner` eine schmale Zeile mit Fortschritt, in jedem Bereich der App. In der Bestellansicht
-erscheint sie erst, wenn die ausführliche Leiste aus dem Bild gescrollt ist, und liegt dann über dem Inhalt. Antippen führt zur Leiste mit „Abbrechen“. Sie nennt keine Namen. Nachgefragt wird deshalb in
-jedem Bereich, solange etwas läuft; damit sie dort auch von selbst erscheint, übergibt die App ihren Status überall mit `statusUebernehmen()`. `--laufzeile-hoehe` (am `html`, sonst `0px`) gehört in alles, was die App
-oben haften lässt, und in `--leiste-oben`; hat die App selbst eine feste Kopfzeile, nennt sie deren Höhe in `--laufzeile-oben` am `html`.
+**Fortschrittskreis** (`laufkreis.js`): Solange ein Abruf oder eine Bestellung läuft oder wartet, zeigt ein Kreis den Fortschritt, in jedem Bereich der App. Er ersetzt den Abrufknopf der Ansicht (in der
+Bestellansicht `#abrufen`, sonst `abrufknopf()`), außer eine Bestellung ist angehalten, wartet nur oder die Verbindung fehlt. Ist der Knopf nicht im Bild oder gibt es keinen, schwebt der Kreis unten rechts
+über den Leisten aus `leistenUnten`. Antippen klappt die ausführliche Leiste mit „Abbrechen“ auf. Der Kreis selbst nennt keine Namen. Nachgefragt wird deshalb in jedem Bereich, solange etwas läuft; damit
+er dort auch von selbst erscheint, übergibt die App ihren Status überall mit `statusUebernehmen()`.
 
 **Eingereihte Bestellungen:** Wartet ein Auftrag (`wartet`), zeigt die Leiste ihn ohne Balken. `kinder`, `von` und `bis` unterscheiden mehrere Bestellungen. Steht dort `angehalten`, erscheint der Text mit „Fortsetzen“
 (`POST bestellen/fortsetzen` mit `anfrage_id`, Antwort `{"fortgesetzt": …}`, dieselben Rechte wie Bestellen). Je Kind der Übersicht zieht die Oberfläche

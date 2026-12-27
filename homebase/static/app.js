@@ -1742,7 +1742,7 @@ async function mensaStarten({ woche, anzahl, kind }) {
     mensaStatus = antwort;
     abrufAktualisieren();
     mensaAbwarten(sitzung);
-    mensaMitlesen();  // die Laufzeile zeigt ihn in jedem Bereich
+    mensaMitlesen();  // der Fortschrittskreis zeigt ihn in jedem Bereich
   } catch (fehler) {
     if (sitzung !== zustand.sitzung) return;
     if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
@@ -5845,7 +5845,7 @@ let ruecksprungStelle = null;   // {ziel, oben}: Adresse und Scrollstand, von de
 const essenNeuAktiv = () => Boolean(zustand.rolle && zustand.lesebetrieb);
 const essenNeuSichtbar = () => essenNeuAktiv() && aktuelleRoute().ansicht === "essen";
 
-// Hier hat gerade etwas bei MensaMax begonnen: Die Laufzeile zeigt es in jedem Bereich, auch wenn die Essen-Ansicht noch nicht geladen ist.
+// Hier hat gerade etwas bei MensaMax begonnen: Der Fortschrittskreis zeigt es in jedem Bereich, auch wenn die Essen-Ansicht noch nicht geladen ist.
 function mensaMitlesen() {
   if (essenNeuAktiv()) essenNeuLaden().then((modul) => modul.mitlesen()).catch(() => {});  // nur Anzeige
 }
@@ -5855,7 +5855,9 @@ async function essenNeuLaden() {
   if (!essenNeuModul) {
     modul.starten({
       api: apiAntwort, plusTage, montagVon, sichtbar: essenNeuSichtbar, banner: bannerSetzen,
-      oeffnen: () => { location.hash = "#/organisieren/essen"; }, auffrischen: aktualisieren,
+      // Der Abrufknopf im Kopf der Übersicht; ohne Ansicht mit Datenstand wartet er verborgen in der App-Leiste.
+      abrufknopf: () => standWrap.getClientRects().length ? standNeu : null,
+      leistenUnten: ".handy-nav, .handy-datumskarte, .ausnahmen-leiste, .rhythmus-speichern", auffrischen: aktualisieren,
       eigeneAuftraege: () => new Set([...zustand.offeneAuftraege].filter(([, a]) => a.geklaertUm === null).map(([id]) => id)),
       wer: () => zustand.rolle && `${zustand.rolle}|${zustand.person?.id ?? ""}`,
       adresseVomLaden: () => adresseVomLaden,

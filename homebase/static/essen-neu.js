@@ -5,7 +5,7 @@ import { $, ansicht, ansichtAbgleichen, ansichtAufgebaut, auswahlLeeren, datumKu
 import { abrufText } from "./bestellung/abruf.js";
 import { hinweisEntfernen } from "./bestellung/ergebnis.js";
 import { KUERZEL_TAG } from "./bestellung/grund.js";
-import { laufzeileZeigen } from "./bestellung/laufzeile.js";
+import { laufkreisZeigen } from "./bestellung/laufkreis.js";
 import { waehlbar } from "./bestellung/tage.js";
 import { uebersichtPfad } from "./bestellung/zeitraum.js";
 
@@ -45,8 +45,10 @@ export function starten(anbindung) {
     name: "homebase", tag: "Betreuungstag", fristVon: "der Betreuung", menuewahl: false, detailtafel: false,
     leer: "Noch kein Kind mit Essen über MensaMax. Einrichten geht unter Profil → Familie.",
     spaeter: "homebase später erneut öffnen: Der Tag bleibt „Stand unbekannt“, bis MensaMax ihn bestätigt",
-    api, statusLaden, neuLaden: vonDerListe, sichtbar: homebase.sichtbar, oeffnen: homebase.oeffnen,
+    api, statusLaden, neuLaden: vonDerListe, sichtbar: homebase.sichtbar, abrufknopf: homebase.abrufknopf, leistenUnten: homebase.leistenUnten,
   });
+  new ResizeObserver(() => laufkreisZeigen()).observe($("#stand-wrap"));  // der Abrufknopf der Übersicht ist da oder weg: Der Kreis folgt sofort
+  new MutationObserver(() => laufkreisZeigen()).observe($("#inhalt"), { childList: true });  // und rückt über die Leiste, die ein Bereich unten mitbringt
   $("#fenster").addEventListener("close", () => { if (!aufgebaut()) return; nachholen = null; abgleichen(); });
   // „Heute“ setzt auch das gemeinsame Datum zurück, selbst wenn die Liste dafür nur scrollt.
   document.addEventListener("click", (e) => {
@@ -93,7 +95,7 @@ function wahlLaden() {
 }
 
 /* --- In den anderen Bereichen ---------------------------------------------------------------------------------------- */
-/* Läuft bei MensaMax etwas, steht in jedem Bereich die Laufzeile (bestellung/laufzeile.js), auch wenn ein anderes Gerät es gestartet hat. Dafür liest homebase
+/* Läuft bei MensaMax etwas, steht in jedem Bereich der Fortschrittskreis (bestellung/laufkreis.js), auch wenn ein anderes Gerät es gestartet hat. Dafür liest homebase
    den Stand auch außerhalb der Essen-Ansicht mit; solange etwas läuft, fragt die Bestelloberfläche selbst öfter nach. */
 export async function mitlesen() {
   if (document.hidden || !homebase.wer() || homebase.sichtbar() || navigator.onLine === false) return;
@@ -645,7 +647,7 @@ export function zuruecksetzen() {
   vorherigeWahl = null;
   wahlAdresse = null;
   gelesen = null;
-  laufzeileZeigen();
+  laufkreisZeigen();
   document.body.classList.remove("ohneverbindung");
   $("#ergebnis-hinweis")?.remove();
   // Erst schließen (innere Rückfragen zuerst), dann leeren: Ein leerer, noch offener Dialog würde die ganze Seite sperren.

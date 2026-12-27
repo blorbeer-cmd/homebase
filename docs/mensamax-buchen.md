@@ -164,7 +164,7 @@ Ausgang ihrer Tage und Guthaben sofort gespeichert und angezeigt, während der A
 | Unbekannte Seitenstruktur | ganze Woche `nicht_gebucht`, nichts gesendet |
 | Anmeldung scheitert, Playwright oder Edge fehlt | alle Tage des Kindes `nicht_gebucht` |
 | Teilfehler (ein Tag ok, einer nicht) | je Tag eigenes Ergebnis |
-| Antwort an den Browser geht verloren, Fenster oder App geschlossen | Auftrag läuft weiter; in jedem Bereich steht oben „Bestellung läuft“ mit Fortschritt, in Essen dazu „Abbrechen“, danach erscheint ein Hinweis auf das Ergebnis |
+| Antwort an den Browser geht verloren, Fenster oder App geschlossen | Auftrag läuft weiter; in jedem Bereich zeigt ein Kreis den Fortschritt, Antippen klappt „Bestellung läuft“ mit „Abbrechen“ auf, danach erscheint ein Hinweis auf das Ergebnis |
 | Seite nach dem Senden nicht lesbar | `unklar`, kein „bestellt“ |
 | Neustart nach `gesendet` | ein Hintergrundlauf liest nach dem Start sofort und danach regelmäßig nach, auch ohne geöffnete App (nie blind wiederholen) |
 | Neustart, während eine Bestellung noch wartet | nichts gesendet und nichts nachgeholt; Essen meldet „Eine Bestellung wurde nicht gesendet“, bis es jemand gesehen hat |

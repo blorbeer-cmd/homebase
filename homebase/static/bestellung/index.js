@@ -3,7 +3,7 @@ import {neuaufbauNachholen} from "./ansicht.js";
 import {wegziehen} from "./bewegung.js";
 import {$} from "./grund.js";
 import {heutePruefen} from "./heute.js";
-import {laufzeileEinrichten} from "./laufzeile.js";
+import {laufkreisEinrichten} from "./laufkreis.js";
 import {auswahlAnpassen, aktionsMenueSchliessen} from "./leiste.js";
 import "./vorschau.js";  // setzt die Vorschaufunktionen in austauschbar; ohne sie hätte der Bestellknopf kein Ziel
 import {filterVerlassen} from "./tafel.js";
@@ -28,6 +28,6 @@ export function einrichten(angaben) {
   document.addEventListener("scroll", heutePruefen, {passive: true, capture: true});
   for (const fenster of [$("#fenster"), $("#kalender")]) wegziehen(fenster);
   wischenEinrichten();
-  laufzeileEinrichten();
+  laufkreisEinrichten();
   $("#kalender").addEventListener("close", neuaufbauNachholen);
 }
