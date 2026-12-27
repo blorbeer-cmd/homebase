@@ -138,13 +138,14 @@ class AnmeldungTest {
     @Test
     fun abgebrochenerAdresswechselLaesstDenZugangBeiSeinerAdresse() {
         fun offen(host: String) = JSONObject().put("host", host).put("kennung", "app-$host").put("ziel", JSONObject().put("token", "https://$host/token"))
+        fun inhalt(stand: JSONObject) = stand.keys().asSequence().associateWith { stand.get(it).toString() }
         val alt = Stand.anmeldungAbschliessen(JSONObject(), offen(HOST), Zugang("zugang-1", "erneuern-1", 900), 1_000)
         val vorher = alt.toString()
 
         val wechsel = Stand.anmeldungBeginnen(JSONObject(vorher), offen("andere.example.org"))
         assertEquals(HOST, Stand.adresse(wechsel))
         wechsel.remove("offen") // im Browser abgebrochen: alles Übrige ist unverändert
-        assertTrue(JSONObject(vorher).similar(wechsel))
+        assertEquals(inhalt(JSONObject(vorher)), inhalt(wechsel))
 
         val neu = Stand.anmeldungAbschliessen(wechsel, offen("andere.example.org"), Zugang("zugang-2", null, 900), 5_000)
         assertEquals(listOf("andere.example.org", "app-andere.example.org", "zugang-2"), listOf("host", "kennung", "schluessel").map(neu::getString))
