@@ -561,6 +561,16 @@ class OberflaecheEssenNeu(EssenNeu):
                                 self.assertTrue(karte.evaluate("(k) => { const r = k.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }"))
                                 seite.keyboard.press("Escape")
                                 karte.wait_for(state="detached")
+                            if "essen" in ziel:  # auf keiner Stelle fehlt beides: „Abbrechen“ der Leiste und der Kreis (Review PR #104)
+                                self.assertEqual(seite.evaluate("""async () => {
+                                    const zuSehen = (k) => { if (!k?.getClientRects().length) return false; const r = k.getBoundingClientRect(), y = (r.top + r.bottom) / 2;
+                                      return y > 0 && y < innerHeight && k.contains(document.elementFromPoint(r.left + r.width / 2, y)); };
+                                    const bild = () => new Promise(requestAnimationFrame), fehlt = [], ende = document.querySelector("#bestellung-laeuft").getBoundingClientRect().bottom + 20;
+                                    for (let y = 0; y <= ende; y += 5) {
+                                      scrollTo(0, y); await bild(); await bild(); await bild();
+                                      if (!["#bestellung-laeuft .lauf > button", "#laufkreis-oben", "#laufkreis"].some((w) => zuSehen(document.querySelector(w)))) fehlt.push(y);
+                                    }
+                                    return fehlt; }"""), [])
                             seite.evaluate("() => scrollTo(0, document.documentElement.scrollHeight)")
                             if seite.evaluate("() => scrollY > 300"):
                                 self.kreis_frei(seite)

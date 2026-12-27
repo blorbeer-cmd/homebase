@@ -362,3 +362,9 @@ Stand von Abruf und Bestellung überall sichtbar (Wunsch des Nutzers vom 27.12.2
 - Die Oberfläche fragt den Stand in jedem Bereich der App nach, solange etwas läuft (bisher nur in der Bestellansicht).
 - Vertrag: neue Pflichtangaben `abrufknopf()` und `leistenUnten` in `einrichten()`.
 - Python-Teil unverändert.
+
+## 1.21.1
+
+- Fortschrittskreis beim Scrollen: Er schwebt, sobald „Abbrechen“ der ausführlichen Leiste oben oder unten aus dem Bild ist. Bisher fehlte er, bis auch ihr letzter Rand verschwunden war (Fund aus dem Review von
+  homebase PR #104).
+- Python-Teil unverändert.

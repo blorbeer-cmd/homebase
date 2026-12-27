@@ -51,7 +51,7 @@ export function laufkreisZeigen() {
     document.body.append(schwebend);
   }
   if (!schwebend) return;
-  schwebend.hidden = !v || (oben && imBild(oben)) || LEISTEN.some((l) => imBild($(l)));
+  schwebend.hidden = !v || (oben && imBild(oben)) || LEISTEN.some((l) => leisteImBild($(l)));
   if (v) fuellen(schwebend, v, alle.length - 1);
   document.documentElement.classList.toggle("mit-laufkreis", !!v);
   platzieren();
@@ -79,16 +79,22 @@ function obenZeigen(v, weitere) {
 }
 
 /* --- Was ist im Bild, und wo ist unten Platz? ------------------------------------------------------------------------ */
+/* Es zählt die Mitte: So lange lässt sich ein Knopf auch antippen. */
 function imBild(knoten) {
   if (!dargestellt(knoten)) return false;
-  const r = knoten.getBoundingClientRect();
-  if (r.bottom <= ABSTAND || r.top >= innerHeight - ABSTAND) return false;
+  const r = knoten.getBoundingClientRect(), mitte = (r.top + r.bottom) / 2;
+  if (mitte <= 0 || mitte >= innerHeight) return false;
   // Haftende Leisten der App können ihn verdecken; ein offenes Fenster oder die Karte darüber zählt nicht.
-  for (const e of document.elementsFromPoint(r.left + r.width / 2, Math.min(innerHeight - 1, Math.max(0, r.bottom - ABSTAND)))) {
+  for (const e of document.elementsFromPoint(r.left + r.width / 2, mitte)) {
     if (knoten.contains(e)) return true;
     if (["fixed", "sticky"].includes(getComputedStyle(e).position)) return !!e.closest("dialog, #laufkarte, .laufkreis");
   }
   return true;
+}
+/* Die ausführliche Leiste genügt nur, solange ihr erstes „Abbrechen“ zu sehen ist (die Automatik hat keins: ihr Text), nicht mit einem letzten Rand. */
+function leisteImBild(leiste) {
+  const erste = leiste?.querySelector(".lauf");
+  return !!erste && imBild(erste.querySelector(":scope > button") ?? erste.querySelector(".lauf-text"));
 }
 function platzieren() {
   const kreis = $("#laufkreis");
@@ -131,7 +137,7 @@ export function laufkreisEinrichten() {
 let karte = null;
 const sichtbarerKreis = () => { const oben = $("#laufkreis-oben"), unten = $("#laufkreis"); return unten && !unten.hidden ? unten : oben; };
 function antippen(kreis) {
-  const leiste = LEISTEN.map($).find(imBild);
+  const leiste = LEISTEN.map($).find(leisteImBild);
   if (leiste) { leiste.tabIndex = -1; leiste.focus(); return; }
   if (karte) return karteSchliessen();
   karte = el("div", {id: "laufkarte", role: "group", "aria-label": "Laufende Vorgänge bei MensaMax", tabIndex: -1}, el("div", {klasse: "bestellung"}, laufendLeiste(true), abrufLeiste(true)));
