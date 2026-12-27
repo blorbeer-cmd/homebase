@@ -111,7 +111,7 @@ function mensaBewegt(pfad, daten) {
   const abruf = (a) => [a?.zustand, a?.nr, a?.beendet, a?.fortschritt];
   const auftraege = (b) => [b?.laufend, b?.fertig].map((liste) => (liste || []).map((e) => [e.id, e.abgeschlossen]));
   let stand;
-  if (ort === "/api/essen/status") stand = [daten.datenstand, abruf(daten.abruf), auftraege(daten.bestellungen)];
+  if (ort === "/api/essen/status") stand = [abruf(daten.abruf), auftraege(daten.bestellungen)];
   else if (ort === "/api/essen/bestellungen") stand = auftraege(daten);
   else if (ort === "/api/quellen/mensamax/abruf") stand = abruf(daten);
   else if (ort === "/api/essen/auftrag" && daten.status) stand = [angaben, daten.status];
