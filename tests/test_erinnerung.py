@@ -159,6 +159,21 @@ class Erinnerung(ErinnerungBasis):
                 einst = Einstellungen(erinnerung_vortag=time(1, 30), bestellen_tage_vorher=2, bestellen_bis=bis)
                 self.assertEqual(erinnerung._erinnern_am(essen, erinnerung._frist(essen, "bestellen", einst), einst), am)
 
+    def test_alter_stand_nutzt_die_frist_die_zum_plan_passt(self):
+        # Bestellfrist längst vorbei, Abbestellfrist Montag 08:00: Für die kranke Anna zählt am Sonntag das Abbestellen, bei Ben ist nach der
+        # früheren Abholung offen, ob er mitisst. Am Mittwoch ist für beide Essen geplant und nichts mehr zu ändern.
+        self.zustand.einstellungen = replace(self.zustand.einstellungen, bestellen_tage_vorher=5, bestellen_bis=time(8, 0),
+                                             abbestellen_tage_vorher=1, abbestellen_bis=time(8, 0))
+        self.stand_lesen(self.zustand.jetzt())  # Donnerstag; am Sonntagabend zu alt
+        self.ausnahme(art="krank", kind="anna", datum=DIENSTAG.isoformat())
+        self.ausnahme(art="frueher_abholen", kind="ben", datum=DIENSTAG.isoformat(), abholen="11:00")
+        self.abends(SONNTAG, lesen=False)
+        self.assertEqual(self.pruefen(), ["Mo 07.12.: Essen (Stand unbekannt) (2 Kinder). Frist läuft bald ab: Di 08.12.: Essen (Stand unbekannt) (2 Kinder). "
+                                          "Bitte in homebase nachsehen."])
+        self.abends(MONTAG, lesen=False)
+        self.assertEqual(len(self.nachrichten(self.mama)), 1)
+        self.assertNotIn("Mi 09.12.", self.pruefen()[-1])
+
     def test_laufende_abbestellung_zaehlt_nicht_als_offen(self):
         self.ausnahme(art="krank", kind="anna", datum=MONTAG.isoformat())
         self.abends(SONNTAG)

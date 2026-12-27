@@ -21,11 +21,18 @@ def zeit_erreicht(jetzt: datetime, einst: Einstellungen) -> bool:
     return regeln.lokal(jetzt).time() >= einst.erinnerung_vortag
 
 
-def _frist(tag: date, aktion: str | None, einst: Einstellungen) -> datetime | None:
-    """Die Frist, die zu diesem Hinweis gehört. Bei unbekanntem Stand ist offen, was zu tun ist: Dann zählt die frühere der beiden."""
-    grenzen = {"bestellen": regeln.frist(tag, einst.bestellen_tage_vorher, einst.bestellen_bis),
-               "abbestellen": regeln.frist(tag, einst.abbestellen_tage_vorher, einst.abbestellen_bis)}
-    return min((g for a, g in grenzen.items() if g is not None and aktion in (None, a)), default=None)
+def _frist(tag: date, aktion: str, einst: Einstellungen) -> datetime | None:
+    if aktion == "abbestellen":
+        return regeln.frist(tag, einst.abbestellen_tage_vorher, einst.abbestellen_bis)
+    return regeln.frist(tag, einst.bestellen_tage_vorher, einst.bestellen_bis)
+
+
+def _moegliche_aktionen(plan: regeln.TagesPlan) -> tuple[str, ...]:
+    """Was bei unbekanntem Stand noch zu tun sein kann: Isst das Kind nicht mit, nur abbestellen; ist Essen geplant, nur bestellen; ist es nach
+    einer geänderten Betreuungszeit offen, beides. Jede dieser Fristen zählt für sich, auch wenn die andere schon vorbei ist."""
+    if not plan.essen_geplant:
+        return ("abbestellen",)
+    return ("bestellen", "abbestellen") if plan.essen_unklar else ("bestellen",)
 
 
 def _erinnern_am(tag: date, grenze: datetime | None, einst: Einstellungen) -> date:
@@ -43,7 +50,7 @@ def _erinnern_am(tag: date, grenze: datetime | None, einst: Einstellungen) -> da
 
 
 def offene_punkte(tage: list[dict], jetzt: datetime, einst: Einstellungen) -> tuple[dict, dict]:
-    """(für morgen, spätere Tage mit ablaufender Frist), je {Tag: {Aufgabe: Kinder}}. tage: wie ansicht.feed, laufende Aufträge schon
+    """(für morgen, spätere Tage mit ablaufender Frist), je {Tag: {Aufgabe: Kinder}}. tage: aus tage(), laufende Aufträge schon
     gekennzeichnet (ansicht.essen_in_bearbeitung)."""
     heute = regeln.lokal(jetzt).date()
     morgen, spaeter = {}, {}
@@ -52,25 +59,26 @@ def offene_punkte(tage: list[dict], jetzt: datetime, einst: Einstellungen) -> tu
         if tag <= heute:
             continue
         ist_morgen = tag == heute + timedelta(days=1)
-        essen = {k["id"]: k["essen"] for k in t["kinder"]}
+        kinder = {k["id"]: k for k in t["kinder"]}
         for h in t["hinweise"]:
             if h["art"] in (regeln.BRINGEN_OFFEN, regeln.ABHOLUNG_OFFEN):
                 if not ist_morgen:
                     continue
                 punkt = "Bringen" if h["art"] == regeln.BRINGEN_OFFEN else "Abholung"
             elif h["art"] in (regeln.ESSEN_FEHLT, regeln.MITTAGESSEN_PRUEFEN):
-                stand = essen[h["kind"]]
+                stand = kinder[h["kind"]]["essen"]
                 if stand.get("auftrag") and stand.get("wartet") != "angehalten":
                     continue  # wird gerade bestellt oder abbestellt; klappt es nicht, meldet sich der Auftrag selbst
                 info = h.get("essen") or {}
                 # Ohne eindeutige Aktion (geänderte Betreuungszeit, die Eltern entscheiden) sagt der Status, was noch zu ändern wäre.
                 bekannt = stand["status"] != regeln.UNBEKANNT
-                aktion = info.get("aktion") or (("abbestellen" if stand["status"] == regeln.BESTELLT else "bestellen") if bekannt else None)
+                aktionen = ((info["aktion"],) if info else kinder[h["kind"]]["essen_aktionen"] if not bekannt
+                            else ("abbestellen",) if stand["status"] == regeln.BESTELLT else ("bestellen",))
                 if info.get("vorbei") and (info["aktion"] == "abbestellen" or not ist_morgen):
                     continue  # nicht mehr zu ändern; ein fehlendes Essen für morgen bleibt trotzdem zu klären
                 if not ist_morgen:
-                    grenze = _frist(tag, aktion, einst)
-                    if grenze is None or regeln.frist_abgelaufen(jetzt, grenze) or _erinnern_am(tag, grenze, einst) != heute:
+                    grenzen = [g for g in (_frist(tag, a, einst) for a in aktionen) if g is not None and not regeln.frist_abgelaufen(jetzt, g)]
+                    if heute not in [_erinnern_am(tag, g, einst) for g in grenzen]:
                         continue
                 punkt = "Essen" if bekannt else "Essen (Stand unbekannt)"
             else:
@@ -99,4 +107,9 @@ def nachricht(morgen: dict, spaeter: dict) -> dict | None:
 
 
 def tage(daten: dict, jetzt: datetime, einst: Einstellungen) -> list[dict]:
-    return ansicht.feed(daten, jetzt, einst, ansicht.ELTERN, tage_voraus=VORAUS_TAGE)
+    """Wie ansicht.feed, je Kind dazu die Aktionen, die bei unbekanntem Stand noch in Frage kommen."""
+    ergebnis = ansicht.feed(daten, jetzt, einst, ansicht.ELTERN, tage_voraus=VORAUS_TAGE)
+    for t in ergebnis:
+        for kind in t["kinder"]:
+            kind["essen_aktionen"] = _moegliche_aktionen(regeln.gueltiger_plan(daten, kind["id"], date.fromisoformat(t["datum"])))
+    return ergebnis
