@@ -180,7 +180,7 @@ Ausnahme-Formular weist oben darauf hin, Uhrzeit und Person mit dem Termin abzug
   noch nicht erfasst.
 - In der Oberfläche ist je Elternteil und Tag ein Arbeitsblock bearbeitbar; weitere Blöcke aus den
   Daten bleiben erhalten.
-- Kita-Fristen lassen sich unter Profil → Einstellungen eintragen; die Vorschau nennt sie. Ohne
-  Eintrag weist sie darauf hin, dass die Frist fehlt. Fällt eine Fristuhrzeit in die Stunde, die bei der Umstellung auf Sommerzeit
+- Kita-Fristen lassen sich unter Profil → Einstellungen eintragen; die Vorschau nennt sie. Fehlt die
+  Abbestellfrist, steht das nur noch hinter dem „i“ bei „Essen gleich abbestellen“. Fällt eine Fristuhrzeit in die Stunde, die bei der Umstellung auf Sommerzeit
   ausfällt (z. B. 02:30), gilt die Frist bis zum Umstellen um 03:00 Uhr; angezeigt und geprüft wird
   dieser Zeitpunkt.

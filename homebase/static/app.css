@@ -1213,6 +1213,7 @@ input[type="file"]:hover::file-selector-button { background: var(--lilac); borde
 .essen-gleich :is(p, ul) { margin: 0; }
 .essen-gleich ul { padding-left: var(--space-4); }
 .essen-gleich .haken { font-weight: 600; }
+.essen-gleich .titel-zeile { justify-content: space-between; }
 
 /* Essen eines Tages für alle Kinder (Dialog aus der Handy-Woche) */
 /* Schnell bestellen/abbestellen (14.12.2026): eine Bestätigung im Essensfenster */

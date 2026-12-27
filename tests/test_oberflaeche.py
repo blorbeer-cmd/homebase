@@ -4170,7 +4170,7 @@ class OberflaecheA6(unittest.TestCase):
         anzahl = len(z.daten["ausnahmen"])
         speichern.click()
         seite.get_by_text("Die Folgen haben sich seit der Vorschau geändert").wait_for()
-        self.assertIn("bleibt es ohne Abbestellung", seite.locator("#ausnahme-dialog .vorschau-box").inner_text())
+        self.assertIn("Mittagessen ist bestellt.", seite.locator("#ausnahme-dialog .vorschau-box").inner_text())
         self.assertEqual(len(z.speicher.daten()["ausnahmen"]), anzahl)  # noch nicht gespeichert
         speichern.click()
         seite.get_by_text("✓ Gespeichert.").wait_for()
@@ -4211,7 +4211,7 @@ class OberflaecheA6(unittest.TestCase):
         angehalten[0].fulfill(status=409, content_type="application/json", body=json.dumps({
             "fehler": "Die Folgen haben sich seit der Vorschau geändert.", "vorschau_stand": "alt",
             "vorschau": {"anzahl": 1, "tage": [{"datum": "2026-12-07", "titel": "Montag, 7. Dezember",
-                                                "aenderungen": ["Mila: Mittagessen ist bestellt und bleibt es ohne Abbestellung."]}]}}))
+                                                "aenderungen": ["Mila: Mittagessen ist bestellt."]}]}}))
         seite.wait_for_timeout(300)
         self.assertNotIn("Mila: Mittagessen ist bestellt", seite.locator("#ausnahme-dialog .vorschau-box").inner_text())
         self.assertEqual(ausnahme_kinder(seite), "jonas")

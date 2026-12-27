@@ -155,10 +155,8 @@ export function karte() {
   ausfuehren("Lädt …", abgleichen);
   return el("section", { class: "panel", id: "push-karte", "aria-labelledby": "push-titel" },
     ...mitInfo(el("h2", { id: "push-titel" }, "Nachrichten auf dieses Gerät"),
-      "homebase meldet sich am Vorabend, wenn für morgen Bringen, Abholung oder Essen offen ist (Uhrzeit unter Profil → Einstellungen), und wenn Tage nicht bestellt oder abbestellt wurden "
-      + "oder MensaMax sie nicht bestätigt hat. Das gilt auch bei der automatischen Bestellung und bei geschlossener App. "
-      + "Auf dem Sperrbildschirm stehen nur Tag, Aufgabe und Anzahl der Kinder, keine Namen und Beträge. Der Inhalt geht verschlüsselt über den Push-Dienst des Browsers (Google, Apple, Mozilla oder Microsoft)."),
+      "Am Vorabend, wenn für morgen etwas offen ist, und wenn eine Bestellung oder Abbestellung nicht klappt. Auf dem Sperrbildschirm stehen keine Namen und Beträge. "
+      + "Der Inhalt geht verschlüsselt über den Push-Dienst des Browsers (Google, Apple, Mozilla oder Microsoft). Beim Abmelden werden die Nachrichten auf diesem Gerät ausgeschaltet."),
     el("p", {}, el("span", { class: "haken" }, ein, el("label", { for: "push-ein" }, "Melden, wenn etwas offen ist oder nicht klappt"))),
-    allesZeile, status, meldung, el("div", { class: "actions links" }, test),
-    el("p", { class: "small muted" }, "Beim Abmelden werden die Nachrichten auf diesem Gerät ausgeschaltet."));
+    allesZeile, status, meldung, el("div", { class: "actions links" }, test));
 }

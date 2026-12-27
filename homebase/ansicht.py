@@ -600,8 +600,10 @@ def vorschau(vorher: dict, nachher: dict, tage: list[date], jetzt: datetime, ein
             kita_entfaellt = ka["kita"] and not kb["kita"]
             if (ea["status"], ea["hinweis_art"]) != (eb["status"], eb["hinweis_art"]) or (kita_entfaellt and eb["status"] == regeln.BESTELLT):
                 if eb["status"] == regeln.BESTELLT and not kb["kita"]:
-                    zeilen.append(f"{name}: Mittagessen ist bestellt und bleibt es ohne Abbestellung. "
-                                  f"{_frist_text(tag_, 'abbestellen', jetzt, einst)}")
+                    zeile = f"{name}: Mittagessen ist bestellt."
+                    if frist_regel("abbestellen", einst):
+                        zeile += f" {_frist_text(tag_, 'abbestellen', jetzt, einst)}"
+                    zeilen.append(zeile)
                 else:
                     zeile = f"{name}: Mittagessen – {eb['text']}{(' · ' + eb['hinweis']) if eb['hinweis'] else ''}"
                     if eb["hinweis_art"] == regeln.ESSEN_FEHLT:
@@ -613,7 +615,9 @@ def vorschau(vorher: dict, nachher: dict, tage: list[date], jetzt: datetime, ein
         for h in b["hinweise"]:
             frueher = vorher_hinweise.get((h["kind"], h["text"]))
             if frueher is None:
-                zeilen.append(f"Neu zu klären: {namen[h['kind']]} · {h['text']} ({h['detail']})")
+                # „Essen noch bestellt“ erklärt sich hier von selbst: Der Anlass ist die Ausnahme darüber.
+                detail = "" if h["text"] == NOCH_BESTELLT else f" ({h['detail']})"
+                zeilen.append(f"Neu zu klären: {namen[h['kind']]} · {h['text']}{detail}")
             elif frueher.get("detail") != h.get("detail"):
                 # Bleibt offen, aber aus neuem Grund (z. B. die gewählte Vertretung ist ebenfalls verhindert).
                 zeilen.append(f"Neu zu klären: {namen[h['kind']]} · {h['text']} – weiterhin offen, jetzt wegen: {h['detail']}")
