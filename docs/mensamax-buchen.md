@@ -274,7 +274,7 @@ begann, wird verworfen, damit sie den gerade gespeicherten Stand nicht überschr
 Ist die Automatik wirksam, nennt das Menü „Abrufen und Datenstand“ neben den Buchungen von Hand auch die automatische
 Wochenbestellung. Die Nachbereitung eines Laufs liest und schreibt sein Ergebnis in einer Transaktion, damit eine gleichzeitige
 Klärung (Bestätigung nach einem Abruf) nicht überschrieben wird. Im Beispielbetrieb gibt es die Karte nicht. Gebuchte Tage stehen wie jeder Abruf in Heute, Tag und Woche. Wer es unter Profil → Zugang
-einschaltet, bekommt nach einem Lauf mit fehlenden Tagen eine Pushnachricht ([`push.md`](push.md)); Erinnerungen folgen mit Etappe D.
+einschaltet, bekommt nach einem Lauf mit fehlenden Tagen eine Pushnachricht ([`push.md`](push.md)); die Erinnerung am Vorabend nennt, was für morgen noch offen ist.
 
 ## 8. Gemeinsamer Bestellkern (seit Paket 3)
 
