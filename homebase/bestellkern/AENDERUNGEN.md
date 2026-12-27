@@ -367,4 +367,7 @@ Stand von Abruf und Bestellung überall sichtbar (Wunsch des Nutzers vom 27.12.2
 
 - Fortschrittskreis beim Scrollen: Er schwebt, sobald „Abbrechen“ der ausführlichen Leiste oben oder unten aus dem Bild ist. Bisher fehlte er, bis auch ihr letzter Rand verschwunden war (Fund aus dem Review von
   homebase PR #104).
+- Tastaturfokus: Endet ein Vorgang, während der Fokus auf der aufgeklappten Karte oder dem Kreis steht, geht er auf ein sichtbares Bedienelement desselben Bereichs. „Abbrechen“ einer Bestellung behält ihn
+  auch nach dem Drücken (zweiter Review von homebase PR #104).
+- Abruf: Nach jeder gelesenen Woche fragt die Oberfläche auch außerhalb von Essen den Status der App ab. So kann homebase Übersicht, Tag und Woche schon währenddessen erneuern.
 - Python-Teil unverändert.

@@ -56,6 +56,25 @@ export function laufkreisZeigen() {
   document.documentElement.classList.toggle("mit-laufkreis", !!v);
   platzieren();
   if (karte) v ? karteAusrichten() : karteSchliessen();
+  if (fokusHier && (document.activeElement === document.body || !dargestellt(document.activeElement))) fokusRetten(!!v);
+}
+
+/* Verschwindet von selbst, worauf der Fokus stand (Karte, Zeile darin oder schwebender Kreis), geht er auf etwas Sichtbares im selben Bereich: solange etwas läuft auf
+   Karte, Leiste oder Kreis, danach auf den Abrufknopf, sonst auf den Eintrag des Bereichs in der Navigation. Der liegt außerhalb des Inhalts, den die App neu zeichnet. */
+let fokusHier = false;  // zuletzt stand er auf Karte oder Kreis
+function fokusRetten(laeuft) {
+  fokusHier = false;
+  if (document.querySelector("dialog[open]")) return;
+  if (laeuft) {
+    const leiste = karte ? null : LEISTEN.map($).find(leisteImBild);
+    if (leiste) leiste.tabIndex = -1;
+    return (karte ?? leiste ?? sichtbarerKreis())?.focus({preventScroll: true});
+  }
+  const abruf = app.sichtbar() ? $("#abrufen") : app.abrufknopf();
+  if (imBild(abruf) && (app.sichtbar() || !abruf.disabled)) return abruf.id === "abrufen" ? fokusAufAbruf() : abruf.focus();
+  const bereich = [...document.querySelectorAll('nav [aria-current="page"]')].filter((k) => !k.closest("main"));
+  const ziel = [...bereich, ...document.querySelectorAll("main a[href], main button:not(:disabled)")].find(imBild);
+  (ziel ?? $("main"))?.focus({preventScroll: true});
 }
 
 /* Der Kreis links neben dem Abrufknopf, der dabei stehen bleibt. Danach geht der Fokus vom Kreis auf den Knopf. */
@@ -123,8 +142,10 @@ export function laufkreisEinrichten() {
   };
   window.addEventListener("resize", nachher);
   document.addEventListener("scroll", nachher, {passive: true, capture: true});
-  window.addEventListener("hashchange", () => { karteSchliessen(); nachher(); });
-  document.addEventListener("click", (e) => { if (karte && e.target.isConnected && !e.target.closest?.("#laufkarte, .laufkreis")) karteSchliessen(); });
+  const hier = (knoten) => !!knoten?.closest?.("#laufkarte, .laufkreis");
+  document.addEventListener("focusin", (e) => { fokusHier = hier(e.target); });
+  window.addEventListener("hashchange", () => { karteSchliessen(); fokusHier = hier(document.activeElement); nachher(); });
+  document.addEventListener("click", (e) => { if (e.target.isConnected && !hier(e.target)) { karteSchliessen(); fokusHier = hier(document.activeElement); } });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !karte || document.querySelector("dialog[open]")) return;
     const kreis = sichtbarerKreis();

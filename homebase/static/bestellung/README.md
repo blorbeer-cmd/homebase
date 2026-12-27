@@ -83,10 +83,12 @@ neu, während der Auftrag weiterläuft. Damit fertige Aufträge gemeldet werden,
 anderes Fenster den Abruf gestartet hat oder die App dazwischen geschlossen war. Dafür enthält `abruf` im Status und in `GET abruf` während des Lesens `nr`
 (Nummer des Abrufs), `fortschritt` (`kind_nr`, `kinder`, `woche_nr`, `wochen`; `null` bis zur ersten Woche) und `abbruch`. `POST abruf/abbrechen` mit `nr` beendet
 genau diesen Abruf nach der aktuellen Woche, mit denselben Rechten wie der Start. Ohne `nr` bleibt die Leiste verborgen. Ändert sich `fortschritt`, lädt die Ansicht neu: Jede gelesene Woche ist dann schon gespeichert.
+In anderen Bereichen ruft die Oberfläche dafür `statusLaden()` auf; zeigt die App dort Essenstage, kann sie diese am neuen `fortschritt` im Status erneuern.
 
 **Fortschrittskreis** (`laufkreis.js`): Solange ein Abruf oder eine Bestellung läuft oder wartet, zeigt ein Kreis den Fortschritt, in jedem Bereich der App. Er steht links neben dem Abrufknopf der Ansicht
 (in der Bestellansicht `#abrufen`, sonst `abrufknopf()`), der stehen bleibt. Ist der Knopf nicht im Bild oder gibt es keinen, schwebt der Kreis unten rechts
-über den Leisten aus `leistenUnten`. Antippen klappt die ausführliche Leiste mit „Abbrechen“ auf. Der Kreis selbst nennt keine Namen. Nachgefragt wird deshalb in jedem Bereich, solange etwas läuft; damit
+über den Leisten aus `leistenUnten`. Antippen klappt die ausführliche Leiste mit „Abbrechen“ auf. Endet der Vorgang, während der Fokus auf Karte oder Kreis
+steht, geht er auf den Abrufknopf oder, ohne einen im Bild, auf den Eintrag des Bereichs in der Navigation (`nav [aria-current="page"]`). Der Kreis selbst nennt keine Namen. Nachgefragt wird deshalb in jedem Bereich, solange etwas läuft; damit
 er dort auch von selbst erscheint, übergibt die App ihren Status überall mit `statusUebernehmen()`.
 
 **Eingereihte Bestellungen:** Wartet ein Auftrag (`wartet`), zeigt die Leiste ihn ohne Balken. `kinder`, `von` und `bis` unterscheiden mehrere Bestellungen. Steht dort `angehalten`, erscheint der Text mit „Fortsetzen“

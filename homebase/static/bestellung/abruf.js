@@ -121,7 +121,9 @@ let abgeglichen = "";  // Fortschritt, mit dem die Ansicht zuletzt abgeglichen w
 async function wocheUebernehmen(abruf) {
   laufUebernehmen(abruf);
   const stand = JSON.stringify([abruf.nr, abruf.fortschritt]);
-  if (stand === abgeglichen || !app.sichtbar() || zustand.laedt || zustand.unbekannt) return;
+  if (stand === abgeglichen) return;
+  if (!app.sichtbar()) { abgeglichen = stand; await app.statusLaden(); return; }  // so erfährt auch die App von der neuen Woche, falls andere Bereiche Essen zeigen
+  if (zustand.laedt || zustand.unbekannt) return;
   abgeglichen = stand;
   await ansichtAbgleichen(true);
 }

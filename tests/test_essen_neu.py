@@ -581,6 +581,59 @@ class OberflaecheEssenNeu(EssenNeu):
                 seite.locator("#stand-neu").wait_for()
                 seite.wait_for_function("() => zustand.gezeichneteDaten.tag.kinder.every((k) => k.essen.status === 'bestellt')")  # der offene Tag folgt von selbst
 
+    def test_uebersicht_tag_und_woche_folgen_jeder_gelesenen_woche(self):
+        # Review PR #104: Der Kreis meldete schon die nächste Woche, der offene Tag stand bis zum Ende des Abrufs auf „Nicht bestellt“.
+        heute, echt = date(2026, 12, 3), self.anbieter.lesen
+        halt = {(1, 1): threading.Event(), (2, 1): threading.Event(), (2, 2): threading.Event()}  # vor Anna, vor Ben und danach
+        for ereignis in halt.values():
+            self.addCleanup(ereignis.set)
+
+        def lesen(konten, geheim_, wochen, *angaben, fortschritt=None, abbruch=None, nach_woche=None, **zusatz):
+            ergebnis = {k.kind: {"wochen": {}} for k in konten}
+            for kind_nr, konto in enumerate(konten, 1):
+                for woche_nr, w in enumerate(wochen, 1):
+                    fortschritt(kind_nr, len(konten), woche_nr, len(wochen))
+                    if (kind_nr, woche_nr) in halt:
+                        halt[kind_nr, woche_nr].wait(25)
+                    ergebnis[konto.kind]["wochen"].update(echt([konto], geheim_, [w])[konto.kind]["wochen"])
+                    nach_woche(konto.kind, w, ergebnis[konto.kind]["wochen"][w])
+            return ergebnis
+        self.stand_lesen(self.zustand.jetzt())
+        self.anbieter.bestellt |= {("anna", heute), ("ben", heute)}  # inzwischen anderswo bestellt
+        with patch.object(mensamax, "lesen", lesen):
+            self.assertEqual(self.zustand.mensamax_abruf_starten(heute.isoformat(), 2)[0], 202)  # ein anderes Gerät
+            seiten = [self.seite(HANDY), self.seite(PC), self.seite(TABLET, test_api.FAMILIE)]
+            folgt = """(soll) => { const d = zustand.gezeichneteDaten, tag = d?.tag ?? d?.tage?.find((t) => t.datum === "2026-12-03");
+                return !!tag && JSON.stringify(tag.kinder.map((k) => k.essen.status === "bestellt")) === JSON.stringify(soll); }"""
+            for seite, ziel in zip(seiten, ("#/heute", f"#/woche/{heute}", f"#/tag/{heute}")):
+                ansicht_oeffnen(seite, ziel)
+                seite.locator("#laufkreis-oben").get_by_text("0/4").wait_for()
+                seite.wait_for_function(folgt, arg=[False, False])
+            for ereignis, zahl, soll in ((halt[1, 1], "2/4", [True, False]), (halt[2, 1], "3/4", [True, True])):
+                ereignis.set()
+                for seite in seiten:
+                    seite.locator("#laufkreis-oben").get_by_text(zahl).wait_for()
+                    seite.wait_for_function(folgt, arg=soll)  # der Abruf läuft noch
+            halt[2, 2].set()
+            for seite in seiten:
+                seite.wait_for_function("() => !document.querySelector('#laufkreis-oben')")
+
+    def test_tastaturfokus_bleibt_wenn_der_vorgang_hinter_der_karte_endet(self):
+        # Review PR #104: Der Fokus auf „Abbrechen“ fiel mit der Karte auf die Seite zurück.
+        for groesse, ziel, danach in ((HANDY, "#/profil", 'nav [aria-current="page"]'), (PC, "#/profil", 'nav [aria-current="page"]'), (PC, f"#/tag/{FREITAG}", "#stand-neu")):
+            with self.subTest(groesse=groesse, ziel=ziel):
+                with self.zustand.auftrag_laufend(f"fokus-{groesse[0]}-{len(ziel)}", [("anna", FREITAG)]):
+                    seite = self.seite(groesse, person="mama")
+                    ansicht_oeffnen(seite, ziel)
+                    kreis = seite.locator(".laufkreis:visible")
+                    kreis.get_by_text("0/1").wait_for()
+                    kreis.focus()
+                    seite.keyboard.press("Enter")
+                    seite.keyboard.press("Tab")
+                    seite.wait_for_function("() => document.activeElement.matches('#laufkarte .lauf > button')")
+                seite.locator("#laufkarte").wait_for(state="detached")
+                seite.wait_for_function("(wahl) => document.activeElement.matches(wahl) && document.activeElement.getClientRects().length > 0", arg=danach)
+
     def test_kreis_bei_einem_tag_aus_der_uebersicht_ohne_doppelte_meldung(self):
         begonnen, weiter = threading.Event(), threading.Event()
         self.addCleanup(weiter.set)

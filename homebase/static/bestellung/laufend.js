@@ -60,7 +60,8 @@ function fuellen(leiste) {
     const abbruch = b.abbruch || b.abbruchLaeuft, fehler = z.querySelector(".lauf-fehler"), text = (!abbruch && b.fehler) || "";
     if (fehler.textContent !== text) fehler.textContent = text;  // nur bei einer Änderung: Vorleser sagen es einmal an
     fehler.hidden = !text;
-    if (knopf) { knopf.disabled = !!abbruch; knopf.textContent = abbruch ? "Wird abgebrochen …" : "Abbrechen"; benennen(knopf, knopf.textContent); }
+    // nicht disabled: Sonst ginge der Tastaturfokus mit dem Drücken verloren
+    if (knopf) { knopf.setAttribute("aria-disabled", String(!!abbruch)); knopf.textContent = abbruch ? "Wird abgebrochen …" : "Abbrechen"; benennen(knopf, knopf.textContent); }
   }
   leiste.hidden = !laufend.length;
 }
@@ -113,6 +114,7 @@ async function fortsetzen(id, knopf) {
 /* Wie „Bestellung abbrechen“ im Fenster: Gesendetes bleibt, danach wird nichts mehr gesendet. */
 async function abbrechen(id) {
   const eintrag = () => zustand.bestellungen.laufend.find((b) => b.id === id);
+  if (!eintrag() || eintrag().abbruch || eintrag().abbruchLaeuft) return;
   const setzen = (werte) => { const b = eintrag(); if (b) Object.assign(b, werte); zeigen(); };
   setzen({abbruchLaeuft: true, fehler: null});
   const r = await app.api("POST", "bestellen/abbrechen", {anfrage_id: id});
