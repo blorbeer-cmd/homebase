@@ -582,7 +582,10 @@ class OberflaecheEssenNeu(EssenNeu):
             with self.subTest(fenster_offen=offen):
                 begonnen.clear()
                 weiter.clear()
+                unterwegs = []
                 seite = self.seite(HANDY)
+                if offen:  # der Server ist fertig, seine Antwort aber noch unterwegs
+                    seite.route("**/api/essen/bestellen", lambda r: unterwegs.append((r, r.fetch())))
                 ansicht_oeffnen(seite, f"#/tag/{FREITAG}")
                 seite.evaluate("""([kind]) => { essenSchnell(essenTagSuchen("2026-12-04"), [kind], "bestellen", document.body); }""", ["anna" if offen else "ben"])
                 fenster = seite.get_by_role("dialog", name="Bestellen · Freitag, 4. Dezember")
@@ -595,6 +598,11 @@ class OberflaecheEssenNeu(EssenNeu):
                 weiter.set()
                 zeile.wait_for(state="hidden")
                 if offen:  # das Fenster zeigt den Ausgang, ein Hinweis daneben wäre doppelt
+                    seite.wait_for_function("async () => (await api('/api/essen/status')).bestellungen.fertig.length === 1")
+                    seite.evaluate("async () => { await (await essenNeuLaden()).mitlesen(); }")
+                    self.assertEqual(seite.locator("#ergebnis-hinweis").count(), 0)
+                    route, antwort = unterwegs.pop()
+                    route.fulfill(response=antwort)
                     fenster.get_by_text("✓ Anna: Bestellt").wait_for()
                     seite.evaluate("async () => { await (await essenNeuLaden()).mitlesen(); }")
                     self.assertEqual(seite.locator("#ergebnis-hinweis").count(), 0)
