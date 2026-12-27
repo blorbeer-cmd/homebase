@@ -59,11 +59,11 @@ export function laufkreisZeigen() {
   if (fokusHier && (document.activeElement === document.body || !dargestellt(document.activeElement))) fokusRetten(!!v);
 }
 
-/* Verschwindet von selbst, worauf der Fokus stand (Karte, Leiste der Bestellungen, Zeile darin oder Kreis), geht er auf etwas Sichtbares im selben Bereich: solange etwas läuft auf
+/* Verschwindet von selbst, worauf der Fokus stand (Karte, ausführliche Leiste, Zeile darin oder Kreis), geht er auf etwas Sichtbares im selben Bereich: solange etwas läuft auf
    Karte, Leiste oder Kreis, danach auf den Abrufknopf, sonst auf den Eintrag des Bereichs in der Navigation. Der liegt außerhalb des Inhalts, den die App neu zeichnet. */
 let fokusHier = false;  // zuletzt stand er dort
-const hier = (knoten) => !!knoten?.closest?.("#laufkarte, .laufkreis, #bestellung-laeuft");
-function fokusRetten(laeuft) {
+const hier = (knoten) => !!knoten?.closest?.(["#laufkarte, .laufkreis", ...LEISTEN].join());
+export function fokusRetten(laeuft) {
   fokusHier = false;
   if (document.querySelector("dialog[open]")) return;
   if (laeuft) {

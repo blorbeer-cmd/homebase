@@ -1,8 +1,7 @@
 /* MensaMax abrufen: Stand und Fortschritt anzeigen, Knöpfe sperren, Abruf starten und abbrechen. */
 import {ansichtAbgleichen, statusZeilenAktualisieren, vonSelbstNeuLaden, zeilenUnbekannt} from "./ansicht.js";
-import {fokusZurueck} from "./fenster.js";
 import {$, el, isoPlus, kalendertage, montagVon, zeit} from "./grund.js";
-import {laufkreisZeigen, leisteBeobachten} from "./laufkreis.js";
+import {fokusRetten, laufkreisZeigen, leisteBeobachten} from "./laufkreis.js";
 import {bereichBis, fensterVon} from "./zeitraum.js";
 import {app, heuteIso, zustand} from "./zustand.js";
 
@@ -65,17 +64,23 @@ export function abrufGesperrt() { return abrufLaeuft() || !!zustand.laedt; }
 export function abrufSperreAnwenden() {
   const an = abrufGesperrt();
   for (const k of document.querySelectorAll("#abrufen, #abrufen-alle, [data-abrufen]")) k.disabled = an;
-  if (fokusOffen && !an) { fokusOffen = false; fokusZurueck("#abrufen"); }
+  if (!fokusOffen || an) return;
+  fokusOffen = false;
+  if (document.activeElement === document.body) fokusRetten(false);  // neu entscheiden: Inzwischen kann der Knopf weggescrollt sein
 }
 
-/* Der Fokus geht auf den Abrufknopf, sobald er frei ist. */
-export function fokusAufAbruf() { if ($("#abrufen").disabled) fokusOffen = true; else $("#abrufen").focus(); }
+/* Der Fokus geht auf den Abrufknopf, sobald er frei ist (nur aus fokusRetten in laufkreis.js). */
+export function fokusAufAbruf() {
+  if (!$("#abrufen").disabled) return $("#abrufen").focus({preventScroll: true});
+  fokusOffen = true;
+  document.activeElement.blur();
+}
 
 /* --- Laufender Abruf ------------------------------------------------------------------------------------------------- */
 /* Die Leiste „Abruf läuft“ für die Ansicht, gebaut wie „Bestellung läuft“ (laufend.js). Ohne laufenden Abruf ist sie verborgen und nimmt keinen Platz ein. */
 const ABSTAND_MS = 2000;
 let timer = null;
-let fokusOffen = false;  // die Leiste verschwand mit dem Fokus auf „Abbrechen“: Er geht auf den Abrufknopf, sobald der wieder frei ist (abrufSperreAnwenden)
+let fokusOffen = false;  // der Fokus wartet, bis der Abrufknopf wieder frei ist (abrufSperreAnwenden)
 
 /* karte: dieselbe Leiste zum Aufklappen am Kreis (laufkreis.js), auch in anderen Bereichen. */
 export function abrufLeiste(karte = false) {
@@ -92,7 +97,6 @@ export function abrufLeiste(karte = false) {
 function leisteZeigen() { for (const leiste of document.querySelectorAll("#abruf-laeuft, #laufkarte-abruf")) leisteFuellen(leiste); laufkreisZeigen(); }
 function leisteFuellen(leiste) {
   const a = zustand.abrufLauf;
-  if (!a && leiste.id === "abruf-laeuft" && leiste.contains(document.activeElement)) { fokusOffen = true; document.activeElement.blur(); }
   leiste.hidden = !a;
   if (!a) return;
   const f = a.fortschritt, balken = leiste.querySelector("progress"), knopf = leiste.querySelector("button"), fehler = leiste.querySelector(".lauf-fehler");
