@@ -155,6 +155,7 @@ async function essenVorladen(holen) {
   if (!essenNeuAktiv()) return;
   const [modul] = await Promise.all([essenNeuLaden(), holen("/api/essen/status")]);
   const status = vorratHolen("/api/essen/status")?.daten;
+  if (status) modul.ersterStand(status);
   if (status) await holen(modul.uebersichtZiel(zustand.wahlDatum && erlaubtesDatum(zustand.wahlDatum) ? zustand.wahlDatum : null, status));
 }
 // Erscheint erst nach kurzer Zeit (app.css), damit ein schneller Abruf nicht aufblitzt.
@@ -1741,6 +1742,7 @@ async function mensaStarten({ woche, anzahl, kind }) {
     mensaStatus = antwort;
     abrufAktualisieren();
     mensaAbwarten(sitzung);
+    mensaMitlesen();  // die Laufzeile zeigt ihn in jedem Bereich
   } catch (fehler) {
     if (sitzung !== zustand.sitzung) return;
     if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
@@ -3377,13 +3379,14 @@ function warteGrund(laufend, anfrageId) {
 // Rückgabe: beendet das Nachfragen.
 function wartenVerfolgen(anfrageId, zeigen) {
   const sitzung = zustand.sitzung;
-  let zeitgeber = null;
+  let zeitgeber = null, gemeldet = false;
   let ende = false;
   const fragen = async () => {
     let laufend = null;
     try { ({ laufend } = await api("/api/essen/bestellungen")); } catch { /* nur Anzeige: die Antwort auf die Bestellung zählt */ }
     if (ende || sitzung !== zustand.sitzung) return;
     if (laufend) zeigen(warteGrund(laufend, anfrageId));
+    if (laufend?.length && !gemeldet) { gemeldet = true; mensaMitlesen(); }  // auch wer das Fenster schließt, sieht den Fortschritt
     zeitgeber = setTimeout(fragen, 2000);
   };
   zeitgeber = setTimeout(fragen, 1000);
@@ -5488,6 +5491,7 @@ function auftragGeklaert(anfrageId) {
 // Dieser Ausgang steht hier in einem offenen Fenster: Die Essen-Ansicht meldet ihn nicht noch einmal. War das Fenster schon
 // geschlossen, bleibt er beim Server vorgemerkt, und „Essen“ zeigt ihn (Review PR #90, Runde 2).
 function ausgangGezeigt(anfrageId) {
+  essenNeuModul?.ausgangGezeigt(anfrageId);
   if (essenNeuAktiv()) api("/api/essen/abschluesse/quittieren", { method: "POST", body: JSON.stringify({ anfrage_id: anfrageId }) }).catch(() => {});
 }
 
@@ -5841,12 +5845,18 @@ let ruecksprungStelle = null;   // {ziel, oben}: Adresse und Scrollstand, von de
 const essenNeuAktiv = () => Boolean(zustand.rolle && zustand.lesebetrieb);
 const essenNeuSichtbar = () => essenNeuAktiv() && aktuelleRoute().ansicht === "essen";
 
+// Hier hat gerade etwas bei MensaMax begonnen: Die Laufzeile zeigt es in jedem Bereich, auch wenn die Essen-Ansicht noch nicht geladen ist.
+function mensaMitlesen() {
+  if (essenNeuAktiv()) essenNeuLaden().then((modul) => modul.mitlesen()).catch(() => {});  // nur Anzeige
+}
 async function essenNeuLaden() {
   if (essenNeuModul) return essenNeuModul;
   const modul = await import("/essen-neu.js");
   if (!essenNeuModul) {
     modul.starten({
       api: apiAntwort, plusTage, montagVon, sichtbar: essenNeuSichtbar, banner: bannerSetzen,
+      oeffnen: () => { location.hash = "#/organisieren/essen"; }, auffrischen: aktualisieren,
+      eigeneAuftraege: () => new Set([...zustand.offeneAuftraege].filter(([, a]) => a.geklaertUm === null).map(([id]) => id)),
       wer: () => zustand.rolle && `${zustand.rolle}|${zustand.person?.id ?? ""}`,
       adresseVomLaden: () => adresseVomLaden,
       nichtAngemeldet: (fehler) => fehler instanceof NichtAngemeldet,

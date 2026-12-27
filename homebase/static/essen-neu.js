@@ -3,7 +3,9 @@
    gehören der gemeinsamen Oberfläche und werden in LunchLoop geändert (docs/bestellkern-abgleich.md). Entschieden wird immer auf dem Server. */
 import { $, ansicht, ansichtAbgleichen, ansichtAufgebaut, auswahlLeeren, datumKurz, einrichten, el, fensterOeffnen, statusUebernehmen, zustand } from "./bestellung/index.js";
 import { abrufText } from "./bestellung/abruf.js";
+import { hinweisEntfernen } from "./bestellung/ergebnis.js";
 import { KUERZEL_TAG } from "./bestellung/grund.js";
+import { laufzeileZeigen } from "./bestellung/laufzeile.js";
 import { waehlbar } from "./bestellung/tage.js";
 import { uebersichtPfad } from "./bestellung/zeitraum.js";
 
@@ -27,6 +29,7 @@ let offen = null;          // Tag und Herkunft, mit denen geöffnet wurde, solan
 let nachholen = null;      // Ausnahme, deren Prüfung noch kein Ergebnis hat, falls die Ansicht mittendrin ausgeblendet wird
 let wahlAdresse = null;    // Adresse, auf der die gemerkte Wahl vor dem Neuladen galt, bis jemand eine andere öffnet (wahlLaden)
 let vorab = null;          // beim Öffnen: {benutzt}, solange Antworten aus dem Vorrat von app.js genügen, damit die Liste sofort steht (zeigen)
+let gelesen = null;        // letzter Stand außerhalb der Ansicht: Ändert er sich, zeigt der offene Bereich überholte Tage (bereichFolgen)
 let vorherigeWahl = null;  // Zeitraum und Filter vor einer Prüfung nach einer Ausnahme (wahlMerken)
 
 /* Einmal je Seitenaufruf. */
@@ -42,7 +45,7 @@ export function starten(anbindung) {
     name: "homebase", tag: "Betreuungstag", fristVon: "der Betreuung", menuewahl: false, detailtafel: false,
     leer: "Noch kein Kind mit Essen über MensaMax. Einrichten geht unter Profil → Familie.",
     spaeter: "homebase später erneut öffnen: Der Tag bleibt „Stand unbekannt“, bis MensaMax ihn bestätigt",
-    api, statusLaden, neuLaden: vonDerListe, sichtbar: homebase.sichtbar,
+    api, statusLaden, neuLaden: vonDerListe, sichtbar: homebase.sichtbar, oeffnen: homebase.oeffnen,
   });
   $("#fenster").addEventListener("close", () => { if (!aufgebaut()) return; nachholen = null; abgleichen(); });
   // „Heute“ setzt auch das gemeinsame Datum zurück, selbst wenn die Liste dafür nur scrollt.
@@ -50,7 +53,8 @@ export function starten(anbindung) {
     const heute = e.target.closest?.("#heute-sprung") && zustand.status?.jetzt.slice(0, 10);
     if (heute) homebase.datumMerken(heute, heute);
   }, true);
-  setInterval(() => { if (!document.hidden && aufgebaut()) abgleichen(); }, ABGLEICH_MS);
+  setInterval(() => { if (document.hidden) return; if (aufgebaut()) abgleichen(); else mitlesen(); }, ABGLEICH_MS);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) mitlesen(); });
   ergebnisHoeheFolgen();
 }
 
@@ -87,6 +91,37 @@ function wahlLaden() {
   Object.assign(zustand, { von, laufendeWoche, spanne, eigen: eigen || null, kinderAus: new Set(wahl.kinderAus), wochentageAus: new Set(wahl.wochentageAus) });
   if (homebase.adresseVomLaden()) wahlAdresse = wahl.adresse;  // sonst ist es ein neuer Aufruf, auch bei gleicher Adresse
 }
+
+/* --- In den anderen Bereichen ---------------------------------------------------------------------------------------- */
+/* Läuft bei MensaMax etwas, steht in jedem Bereich die Laufzeile (bestellung/laufzeile.js), auch wenn ein anderes Gerät es gestartet hat. Dafür liest homebase
+   den Stand auch außerhalb der Essen-Ansicht mit; solange etwas läuft, fragt die Bestelloberfläche selbst öfter nach. */
+export async function mitlesen() {
+  if (document.hidden || !homebase.wer() || homebase.sichtbar() || navigator.onLine === false) return;
+  await statusLaden();
+}
+/* Der Stand, den app.js beim Vorladen ohnehin liest, genügt für den Anfang. */
+export function ersterStand(status) {
+  if (gelesen !== null || homebase.sichtbar() || !homebase.wer()) return;
+  statusUebernehmen(ohneEigene(status));
+  bereichFolgen(status);
+}
+/* Übersicht, Tag und Woche zeigen denselben Bestellstand: Endet eine Bestellung, eine ihrer Wochen oder ein Abruf, laden sie neu. */
+function bereichFolgen(status) {
+  const eigene = homebase.eigeneAuftraege();  // deren Fenster lädt danach selbst neu
+  const jetzt = JSON.stringify([status.abruf?.beendet, status.bestellungen.laufend.filter((b) => !eigene.has(b.id)).map((b) => [b.id, b.abgeschlossen])]);
+  const vorher = gelesen;
+  gelesen = jetzt;
+  if (vorher !== null && vorher !== jetzt && !homebase.sichtbar()) homebase.auffrischen();
+}
+/* Bestellungen aus einem Essensfenster von app.js melden ihren Ausgang dort selbst, solange dieses Fenster auf die Antwort wartet. */
+function ohneEigene(daten) {
+  const eigene = homebase.eigeneAuftraege(), fremd = (liste) => liste?.filter((a) => !eigene.has(a.id));
+  if (!eigene.size) return daten;
+  if (daten.bestellungen) return { ...daten, abschluesse: fremd(daten.abschluesse), bestellungen: ohneEigene(daten.bestellungen) };
+  return { ...daten, fertig: fremd(daten.fertig) };
+}
+/* app.js hat diesen Ausgang schon gezeigt. */
+export function ausgangGezeigt(id) { zustand.gezeigt.add(id); hinweisEntfernen(id); }
 
 const aufgebaut = () => homebase.sichtbar() && Boolean($("#essen-neu")) && ansichtAufgebaut();
 
@@ -126,7 +161,9 @@ async function api(methode, pfad, inhalt) {
   const koerper = ziel === PFADE["POST abruf"] ? { woche: inhalt.datum, anzahl: inhalt.wochen } : inhalt;
   let antwort;
   try {
-    antwort = await homebase.api(ziel, koerper === undefined ? { method: methode } : { method: methode, body: JSON.stringify(koerper) });
+    // Scheitert das Mitlesen in einem anderen Bereich, sagt das nichts über dessen Stand.
+    const nebenbei = methode === "GET" && !homebase.sichtbar();
+    antwort = await homebase.api(ziel, koerper === undefined ? { method: methode, nebenbei } : { method: methode, body: JSON.stringify(koerper) });
   } catch (fehler) {
     if (homebase.nichtAngemeldet(fehler)) { homebase.anmelden(); return new Promise(() => {}); }
     // Eine Ablehnung zählt nur, wenn sie erkennbar von homebase stammt; alles andere (Netz, vorgeschalteter Server) ist unklar.
@@ -136,7 +173,7 @@ async function api(methode, pfad, inhalt) {
   if (!antwort.daten || typeof antwort.daten !== "object") {
     return { ok: false, status: 0, daten: { fehler: "Die Antwort von homebase kam unvollständig an." } };
   }
-  return { ok: true, status: antwort.status, daten: antwort.daten };
+  return { ok: true, status: antwort.status, daten: ["GET status", "GET bestellungen"].includes(`${methode} ${pfad}`) ? ohneEigene(antwort.daten) : antwort.daten };
 }
 
 /* Der Stand aus dem Vorrat zählt nur, wenn gerade nichts läuft und nichts zu melden ist: Sonst käme ein erledigter Auftrag für einen Moment zurück. */
@@ -175,6 +212,7 @@ async function statusAnwenden(nr) {
   }
   if (!homebase.standGilt(r.daten)) return new Promise(() => {});  // anderer Zugang (Seite lädt neu)
   statusUebernehmen(r.daten);
+  bereichFolgen(r.daten);
   aktionenSperren(false);
   if (homebase.sichtbar()) bannerZeigen(r.daten);
   nurLesenSetzen(!r.daten.buchen);
@@ -606,6 +644,8 @@ export function zuruecksetzen() {
   nachholen = null;
   vorherigeWahl = null;
   wahlAdresse = null;
+  gelesen = null;
+  laufzeileZeigen();
   document.body.classList.remove("ohneverbindung");
   $("#ergebnis-hinweis")?.remove();
   // Erst schließen (innere Rückfragen zuerst), dann leeren: Ein leerer, noch offener Dialog würde die ganze Seite sperren.

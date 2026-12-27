@@ -352,3 +352,13 @@ Tage schon während des Vorgangs aktualisieren (Entscheidung des Nutzers vom 27.
   „Seite geändert“.
 - Neu für die App: `mensamax.lesen` und `mensamax.buchen` nehmen `nach_woche` an und rufen es nach jeder Woche auf. Eigene Leser und Simulatoren
   müssen den Parameter annehmen. `bestellungen` nennt je Auftrag `abgeschlossen` (Tage mit feststehendem Ausgang).
+
+## 1.21.0
+
+Stand von Abruf und Bestellung überall sichtbar (Wunsch des Nutzers vom 27.12.2026).
+
+- Neu `laufzeile.js`: schmale Zeile am oberen Rand mit Vorgang, Fortschritt und Balken, solange MensaMax gelesen, bestellt oder abbestellt wird. In der
+  Bestellansicht erscheint sie, sobald die ausführliche Leiste aus dem Bild gescrollt ist, in allen anderen Bereichen immer. Antippen führt zur Leiste mit „Abbrechen“.
+- Die Oberfläche fragt den Stand in jedem Bereich der App nach, solange etwas läuft (bisher nur in der Bestellansicht).
+- Vertrag: neue Pflichtangabe `oeffnen()` in `einrichten()`, neue CSS-Variablen `--laufzeile-hoehe` (liefert die Oberfläche) und `--laufzeile-oben` (App mit fester Kopfzeile).
+- Python-Teil unverändert.

@@ -2,6 +2,7 @@
 import {ansichtAbgleichen, statusZeilenAktualisieren, vonSelbstNeuLaden, zeilenUnbekannt} from "./ansicht.js";
 import {fokusZurueck} from "./fenster.js";
 import {$, el, isoPlus, kalendertage, montagVon, zeit} from "./grund.js";
+import {laufzeileZeigen, leisteBeobachten} from "./laufzeile.js";
 import {bereichBis, fensterVon} from "./zeitraum.js";
 import {app, heuteIso, zustand} from "./zustand.js";
 
@@ -79,12 +80,13 @@ export function abrufLeiste() {
     el("button", {klasse: "knopf gefahr", type: "button", id: "abruf-abbrechen", onclick: abrufAbbrechen}, "Abbrechen"),
     el("progress", {"aria-label": "Gelesene Wochen"}), el("p", {klasse: "lauf-fehler small", role: "alert", hidden: true})));
   leisteFuellen(leiste);
+  leisteBeobachten(leiste);
   return leiste;
 }
 
 /* An Ort und Stelle, damit Fokus und Berührung auf „Abbrechen“ den nächsten Stand überstehen. */
-function leisteFuellen(leiste = $("#abruf-laeuft")) {
-  if (!leiste) return;
+function leisteZeigen() { const leiste = $("#abruf-laeuft"); if (leiste) leisteFuellen(leiste); laufzeileZeigen(); }
+function leisteFuellen(leiste) {
   const a = zustand.abrufLauf;
   if (!a && leiste.contains(document.activeElement)) { fokusOffen = true; document.activeElement.blur(); }
   leiste.hidden = !a;
@@ -107,7 +109,7 @@ function leisteFuellen(leiste = $("#abruf-laeuft")) {
 function laufUebernehmen(abruf) {
   const alt = zustand.abrufLauf, laeuft = abruf?.zustand === "laeuft" && abruf.nr;
   zustand.abrufLauf = !laeuft ? null : {...abruf, ...(alt?.nr === abruf.nr ? {abbruchLaeuft: alt.abbruchLaeuft, fehler: alt.fehler} : {})};
-  leisteFuellen();
+  leisteZeigen();
   planen();
 }
 /* Der Dienst speichert jede Woche, bevor er die nächste meldet: Hat sich der Fortschritt geändert, gibt es in der Ansicht neue Tage. */
@@ -119,7 +121,7 @@ async function wocheUebernehmen(abruf) {
   abgeglichen = stand;
   await ansichtAbgleichen(true);
 }
-function ohneAntwort() { zustand.abrufLauf.ohneAntwort = true; leisteFuellen(); }
+function ohneAntwort() { zustand.abrufLauf.ohneAntwort = true; leisteZeigen(); }
 
 /* Fragt nach, solange ein Abruf läuft, den dieses Fenster nicht selbst gestartet hat oder den es nach dem erneuten Öffnen vorfindet. */
 function planen() {
@@ -127,7 +129,7 @@ function planen() {
   if (zustand.abrufLauf && !zustand.abrufLokal) timer = setTimeout(nachsehen, ABSTAND_MS);
 }
 async function nachsehen() {
-  if (document.hidden || !app.sichtbar()) return planen();
+  if (document.hidden) return planen();
   const r = await app.api("GET", "abruf");
   if (zustand.abrufLokal || !zustand.abrufLauf) return;  // inzwischen hier neu gestartet oder schon beendet
   if (!r.ok) { ohneAntwort(); return planen(); }
@@ -141,7 +143,7 @@ async function nachsehen() {
 async function abrufAbbrechen() {
   const {nr, abbruch, abbruchLaeuft} = zustand.abrufLauf || {};
   if (!nr || abbruch || abbruchLaeuft) return;
-  const setzen = (werte) => { if (zustand.abrufLauf?.nr === nr) { Object.assign(zustand.abrufLauf, werte); leisteFuellen(); } };
+  const setzen = (werte) => { if (zustand.abrufLauf?.nr === nr) { Object.assign(zustand.abrufLauf, werte); leisteZeigen(); } };
   setzen({abbruchLaeuft: true, fehler: null});
   const r = await app.api("POST", "abruf/abbrechen", {nr});
   setzen(r.ok ? {abbruchLaeuft: false, abbruch: true} : {abbruchLaeuft: false, fehler: r.daten.fehler || "Abbrechen hat nicht geklappt. Bitte noch einmal versuchen."});

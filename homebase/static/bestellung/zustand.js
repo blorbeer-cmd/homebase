@@ -14,6 +14,7 @@ export const app = {
   statusLaden: null,    // async () => ok; holt den Stand der App und gibt ihn mit statusUebernehmen weiter
   neuLaden: null,       // async () => baut die gerade sichtbare Ansicht der App neu auf
   sichtbar: null,       // () => ob die App gerade die Bestellansicht zeigt
+  oeffnen: null,        // () => wechselt zur Bestellansicht (Antippen der Laufzeile in einem anderen Bereich)
 };
 export function verbinden(angaben) {
   const fehlt = Object.keys(app).filter((name) => angaben[name] == null), fremd = Object.keys(angaben).filter((name) => !(name in app));

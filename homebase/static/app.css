@@ -1174,7 +1174,7 @@ input[type="file"]:hover::file-selector-button { background: var(--lilac); borde
 .kalender-spalte { display: none; }
 @media (min-width: 1000px) {
   .mit-kalender { grid-template-columns: 326px minmax(0, 1fr); }  /* 7 × 44 px Tagesknöpfe + Polster und Rahmen */
-  .kalender-spalte { display: block; position: sticky; top: var(--space-3); }
+  .kalender-spalte { display: block; position: sticky; top: calc(var(--space-3) + var(--laufzeile-hoehe, 0px)); }
 }
 .kalender-spalte .handy-datum { min-width: var(--touch); }
 .kalender-spalte .handy-monatskopf { padding-inline-start: 0; }

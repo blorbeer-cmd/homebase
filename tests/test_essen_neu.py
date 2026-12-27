@@ -528,6 +528,97 @@ class OberflaecheEssenNeu(EssenNeu):
         neu.locator("#fenster").get_by_text("Danach wurde nichts mehr gesendet.").first.wait_for()
         self.assertEqual(len(self.anbieter.gesendet), 1)
 
+    def laufzeile_frei(self, seite):
+        """Die Laufzeile ist zu sehen, nichts verdeckt sie, und die Seite scrollt nicht seitwärts."""
+        self.assertTrue(seite.evaluate("""() => { const k = document.querySelector('.laufzeile-knopf'), r = k.getBoundingClientRect();
+            return r.top >= 0 && [r.top + 2, r.bottom - 2].every((y) => k.contains(document.elementFromPoint(r.left + r.width / 2, y)))
+              && document.documentElement.scrollWidth <= document.documentElement.clientWidth; }"""))
+
+    def test_laufzeile_zeigt_eine_bestellung_in_jedem_bereich_und_beim_scrollen(self):
+        # Wunsch des Nutzers vom 27.12.2026: Der Stand soll überall sichtbar sein, auch wenn man in Essen scrollt. Bestellt hat ein anderes Gerät.
+        self.stand_lesen(self.zustand.jetzt())
+        for groesse, rolle in ((HANDY, test_api.ELTERN), (PC, test_api.ELTERN), (TABLET, test_api.FAMILIE)):
+            with self.subTest(groesse=groesse):
+                self.anbieter.bestellt = set()
+                self.stand_lesen(self.zustand.jetzt())
+                with self.zustand.auftrag_laufend(f"laufzeile-{groesse[0]}", [("anna", FREITAG), ("ben", FREITAG)]):
+                    seite = self.seite(groesse, rolle)
+                    zeile = seite.locator("#laufzeile button")
+                    zeile.get_by_text("0 von 2").wait_for()  # gleich nach dem Öffnen, ohne „Essen“ zu besuchen
+                    self.assertNotRegex(zeile.inner_text(), "Anna|Ben")
+                    for ziel in ("#/heute", f"#/tag/{FREITAG}", f"#/woche/{FREITAG}", "#/organisieren/ausnahmen", "#/profil"):
+                        ansicht_oeffnen(seite, ziel)
+                        self.laufzeile_frei(seite)
+                        seite.evaluate("() => scrollTo(0, document.documentElement.scrollHeight)")
+                        self.laufzeile_frei(seite)
+                    zeile.click()
+                    leiste = seite.locator("#bestellung-laeuft")
+                    seite.wait_for_function("() => document.activeElement?.id === 'bestellung-laeuft'")
+                    zeile.wait_for(state="hidden")  # nie doppelt
+                    hoehe = seite.evaluate("() => { scrollTo(0, document.documentElement.scrollHeight); return document.documentElement.scrollHeight; }")
+                    zeile.wait_for()
+                    self.laufzeile_frei(seite)
+                    self.assertEqual(seite.evaluate("() => document.documentElement.scrollHeight"), hoehe)
+                    zeile.click()
+                    zeile.wait_for(state="hidden")
+                    self.assertTrue(leiste.evaluate("(l) => l.getBoundingClientRect().top >= 0"))
+                    ansicht_oeffnen(seite, f"#/tag/{FREITAG}")
+                    seite.get_by_text("Essen wird bestellt").first.wait_for(state="attached")
+                    self.anbieter.bestellt = {("anna", FREITAG), ("ben", FREITAG)}
+                    self.stand_lesen(self.zustand.jetzt())
+                zeile.wait_for(state="hidden")
+                seite.wait_for_function("() => zustand.gezeichneteDaten.tag.kinder.every((k) => k.essen.status === 'bestellt')")  # der offene Tag folgt von selbst
+                self.assertEqual(seite.evaluate("() => getComputedStyle(document.documentElement).getPropertyValue('--laufzeile-hoehe')"), "0px")
+
+    def test_laufzeile_bei_einem_tag_aus_der_uebersicht_ohne_doppelte_meldung(self):
+        begonnen, weiter = threading.Event(), threading.Event()
+        self.addCleanup(weiter.set)
+
+        def klick(kind, tag):
+            begonnen.set()
+            weiter.wait(20)
+        self.anbieter.beim_klick = klick
+        for offen in (True, False):
+            with self.subTest(fenster_offen=offen):
+                begonnen.clear()
+                weiter.clear()
+                seite = self.seite(HANDY)
+                ansicht_oeffnen(seite, f"#/tag/{FREITAG}")
+                seite.evaluate("""([kind]) => { essenSchnell(essenTagSuchen("2026-12-04"), [kind], "bestellen", document.body); }""", ["anna" if offen else "ben"])
+                fenster = seite.get_by_role("dialog", name="Bestellen · Freitag, 4. Dezember")
+                fenster.get_by_role("button", name="Bestellen", exact=True).click()
+                self.assertTrue(begonnen.wait(15))
+                if not offen:
+                    seite.keyboard.press("Escape")
+                zeile = seite.locator("#laufzeile button")
+                zeile.get_by_text("Bestellung läuft").wait_for()
+                weiter.set()
+                zeile.wait_for(state="hidden")
+                if offen:  # das Fenster zeigt den Ausgang, ein Hinweis daneben wäre doppelt
+                    fenster.get_by_text("✓ Anna: Bestellt").wait_for()
+                    seite.evaluate("async () => { await (await essenNeuLaden()).mitlesen(); }")
+                    self.assertEqual(seite.locator("#ergebnis-hinweis").count(), 0)
+                else:
+                    seite.evaluate("async () => { while (zustand.essenAuftragLaeuft) await new Promise((f) => setTimeout(f, 20)); await (await essenNeuLaden()).mitlesen(); }")
+                    seite.locator("#ergebnis-hinweis").get_by_text("Eine Bestellung ist fertig.").wait_for()
+        self.assertEqual(len(self.anbieter.gesendet), 2)
+
+    def test_laufzeile_bei_abruf_stoerung_und_abmelden(self):
+        self.stand_lesen(self.zustand.jetzt())
+        seite = self.seite(HANDY)
+        lauf = {"zustand": "laeuft", "nr": 7, "fortschritt": {"kind_nr": 2, "kinder": 2, "woche_nr": 1, "wochen": 2}, "abbruch": False}
+        with patch.object(self.zustand, "essen_abrufstand", return_value=lauf), patch.object(self.zustand, "mensamax_abruf_status", return_value=(200, lauf)):
+            seite.evaluate("async () => { await (await essenNeuLaden()).mitlesen(); }")
+            zeile = seite.locator("#laufzeile button")
+            zeile.get_by_text("Kind 2 von 2, Woche 1 von 2").wait_for()
+            seite.route("**/api/quellen/mensamax/abruf", lambda r: r.abort())
+            zeile.get_by_text("Keine Verbindung").wait_for()  # nie ein alter Fortschritt als aktueller
+            self.assertTrue(seite.locator("#banner").is_hidden())  # über den Stand der Übersicht sagt das nichts
+            seite.unroute("**/api/quellen/mensamax/abruf")
+            zeile.get_by_text("Kind 2 von 2, Woche 1 von 2").wait_for()
+            seite.evaluate("() => zeigeAnmeldung()")
+            zeile.wait_for(state="hidden")
+
     def test_offene_app_laedt_sich_nach_einem_update_selbst_neu(self):
         # Rückmeldung des Nutzers vom 24.12.2026: Das alte Programm lief am Handy nach dem Update weiter.
         zurueckkehren = "() => document.dispatchEvent(new Event('visibilitychange'))"

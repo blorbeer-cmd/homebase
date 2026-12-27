@@ -724,3 +724,26 @@
     }
   }
 }
+
+/* Laufzeile (laufzeile.js): schmale Zeile am oberen Rand, solange MensaMax gelesen oder bestellt wird. Sie steht vor #banner und damit außerhalb der Ansicht,
+   deshalb hier ohne .bestellung. Unter eine feste Kopfzeile rückt die App sie mit --laufzeile-oben. */
+#laufzeile { position: sticky; top: var(--laufzeile-oben, 0px); z-index: 4; color: var(--ink); }
+#laufzeile[hidden], #laufzeile [hidden] { display: none; }
+html:has(#laufzeile:not([hidden])) { scroll-padding-top: calc(var(--laufzeile-oben, 0px) + var(--laufzeile-hoehe, 0px)); }  /* mit der Tastatur Angesteuertes liegt nie darunter */
+#laufzeile.schwebt { height: 0; }  /* in der Bestellansicht: liegt über dem Inhalt, nichts verschiebt sich */
+#laufzeile .laufzeile-knopf {
+  display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: var(--touch); margin: 0; padding: var(--space-1) var(--space-4); border: 0; border-bottom: 1px solid var(--edge);
+  border-radius: 0; background: var(--lilac); color: inherit; font: inherit; font-size: var(--text-s); line-height: 1.25; text-align: start; cursor: pointer; font-variant-numeric: tabular-nums;
+}
+#laufzeile .laufzeile-knopf:focus-visible { outline: 3px solid var(--plum); outline-offset: -3px; }
+#laufzeile strong { font-weight: 650; color: var(--plum); }
+#laufzeile .laufzeile-mehr { color: var(--muted-ink); white-space: nowrap; }
+#laufzeile .symbol { flex: none; width: 18px; height: 18px; margin-inline-start: auto; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; color: var(--plum); }
+#laufzeile.halt .laufzeile-knopf { background: var(--apricot); }
+#laufzeile.halt :is(strong, .symbol) { color: var(--alert); }
+#laufzeile progress { position: absolute; inset: auto 0 0; display: block; width: 100%; height: 3px; appearance: none; border: 0; border-radius: 0; background: transparent; pointer-events: none; }
+#laufzeile.schwebt progress { inset: calc(var(--laufzeile-hoehe) - 3px) 0 auto; }
+#laufzeile progress::-webkit-progress-bar { background: transparent; }
+#laufzeile progress::-webkit-progress-value { background: var(--plum); transition: inline-size 0.3s ease-out; }
+#laufzeile progress::-moz-progress-bar { background: var(--plum); }
+@media (prefers-reduced-motion: reduce) { #laufzeile progress::-webkit-progress-value { transition: none; } }
