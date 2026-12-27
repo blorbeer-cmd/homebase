@@ -606,6 +606,117 @@ class LesedienstGegenTestportal(unittest.TestCase):
         self.assertEqual(ergebnis[MO]["tage"][tag]["grund"], mensamax.WOCHE_OHNE_AKTIONEN)
         self.assertEqual(ergebnis[danach]["tage"][spaeter]["ergebnis"], "bestaetigt")
 
+    def test_alte_pause_endet_auch_wenn_die_gelesene_woche_vorbei_ist(self):
+        # Meldung des Nutzers vom 27.12.2026: Am Sonntag sagte die laufende Woche nichts mehr über die Knöpfe, die Pause blieb für immer.
+        from .hilfen import JETZT, speicher_mit_zwei_kindern
+        speicher, geheim_ = speicher_mit_zwei_kindern(self)
+        self.heute = MO + timedelta(days=6)
+        self.portal.gesperrt = {MO + timedelta(days=7)}  # danach Ferien, erst dann wieder Knöpfe
+        laufende = {MO + timedelta(days=i) for i in range(7)}
+        abrufen = lambda **zusatz: abruf.mensamax_abrufen(  # noqa: E731
+            speicher, geheim_, JETZT, browser_kanal(), [MO], anbieter=None, **zusatz)
+        echt = mensamax.lesen
+        with patch.object(mensamax, "lesen", lambda *a, **k: echt(*a, **{**k, "start_url": self.start_url})):
+            for alle_wochen, bleibt in ((True, True), (False, False)):
+                with self.subTest(knoepfe_fehlen_ueberall=alle_wochen):
+                    speicher.seitencheck_setzen(seitencheck.meldung([seitencheck.AKTIONEN]), JETZT)
+                    tage = {MO + timedelta(days=i) for i in range(7 * (mensamax.NACHSEHEN_WOCHEN + 1))} if alle_wochen else laufende
+                    self.portal.ohne_knopf = {**self.portal.ohne_knopf, "anna-test": set(tage), "ben-test": set(tage)}
+                    meldungen = abrufen()
+                    self.assertEqual(len(meldungen), 2)
+                    self.assertFalse([m for m in meldungen if seitencheck.SEITE_GEAENDERT in m], meldungen)
+                    self.assertEqual(automatik.pause_grund(speicher) is not None, bleibt)
+            gezeigt, schnappschuss = [], mensamax.Portal._schnappschuss
+
+            def zaehlen(portal, start):
+                gezeigt.append(start)
+                return schnappschuss(portal, start)
+            with patch.object(mensamax.Portal, "_schnappschuss", zaehlen):
+                abrufen()  # ohne Pause liest der Abruf nur, was verlangt ist
+                self.assertEqual(gezeigt, [MO, MO])
+                speicher.seitencheck_setzen(seitencheck.meldung([seitencheck.AKTIONEN]), JETZT)
+                gezeigt.clear()
+                abrufen(abbruch=lambda: len(gezeigt) >= 1)
+            self.assertIsNotNone(automatik.pause_grund(speicher))  # abgebrochen: nichts belegt
+        self.assertEqual(self.portal.klicks, [])
+
+    def test_alte_pause_bleibt_solange_ein_kind_nicht_belegt_ist(self):
+        # Review PR #69, Runde 1: Annas Knöpfe hoben die Pause auf, obwohl sie bei Ben fehlten oder Ben gar nicht gelesen wurde.
+        from .hilfen import JETZT, speicher_mit_zwei_kindern
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        self.heute = MO + timedelta(days=6)
+        alle = {MO + timedelta(days=i) for i in range(7 * (mensamax.NACHSEHEN_WOCHEN + 1))}
+        schnappschuss, gezeigt, seite_anders = mensamax.Portal._schnappschuss, [], False
+
+        def zaehlen(portal, start):
+            gezeigt.append(start)
+            if seite_anders and gezeigt.count(MO) == 2 and start > MO:  # erst Bens Folgewochen
+                self.portal.aenderung = {"ohne_markierung"}
+            return schnappschuss(portal, start)
+
+        def pause_danach(**zusatz):
+            gezeigt.clear()
+            speicher.seitencheck_setzen(seitencheck.meldung([seitencheck.AKTIONEN]), JETZT)
+            with patch.object(mensamax.Portal, "_schnappschuss", zaehlen):
+                gelesen = mensamax.lesen([ANNA, BEN], self.geheim, [MO], browser_kanal(), start_url=self.start_url, aktionen_suchen=True, **zusatz)
+            self.assertTrue(gelesen["anna"]["wochen"][MO]["aktionen_sichtbar"])
+            abruf.seite_pruefen(speicher, gelesen, JETZT)
+            return automatik.pause_grund(speicher) is not None
+
+        vorbei = {MO + timedelta(days=i) for i in range(7)}
+        self.portal.ohne_knopf["anna-test"] = vorbei  # Sonntag: Die laufende Woche ist vorbei, erst die nächste hat Knöpfe
+        self.portal.ohne_knopf["ben-test"] = alle
+        self.assertTrue(pause_danach())  # bei Ben fehlen sie überall
+        self.portal.ohne_knopf["ben-test"] = vorbei
+        self.assertTrue(pause_danach(abbruch=lambda: len(gezeigt) >= 2))  # abgebrochen, bevor Ben an der Reihe war
+
+        def ohne_netz(seite, konto, *angaben):
+            kennwort, adresse, menue = angaben
+            return mensamax.Portal(seite, konto, kennwort, "http://127.0.0.1:9/" if konto.kind == "ben" else adresse, menue)
+        self.assertTrue(pause_danach(portal=ohne_netz))  # die Verbindung fällt vor Bens Anmeldung aus
+        self.assertEqual(self.fremd, ["http://127.0.0.1:9/"])  # genau diese Adresse war gewollt nicht erreichbar
+        self.fremd.clear()
+        seite_anders = True
+        self.assertTrue(pause_danach())  # Bens Folgewoche sieht geändert aus
+        seite_anders, self.portal.aenderung = False, set()
+        self.portal.gesperrt = {MO + timedelta(weeks=i) for i in range(1, mensamax.NACHSEHEN_WOCHEN + 1)} - {MO + timedelta(days=14)}
+        self.assertFalse(pause_danach())  # beide Kinder belegt
+        self.geheim.werte.pop(BEN.geheimnis)
+        self.assertFalse(pause_danach())  # ohne hinterlegtes Kennwort ist Ben nie lesbar und hält die Pause nicht fest
+
+    def test_geaenderte_seite_beim_nachsehen_haelt_die_pause_trotz_knoepfen_davor(self):
+        # Review PR #69, Runde 3: Die Woche danach sah bei Ben geändert aus, die Knöpfe der Woche davor hoben die Pause trotzdem auf.
+        from .hilfen import JETZT, speicher_mit_zwei_kindern
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        mitte, danach = MO + timedelta(weeks=1), MO + timedelta(weeks=2)
+        schnappschuss = mensamax.Portal._schnappschuss
+        for ohne_knoepfe in (False, True):  # die gelesene Woche: ganz gesperrt (sagt nichts) oder offene Tage ohne Knöpfe
+            for geaendert in (True, False):
+                with self.subTest(ohne_knoepfe=ohne_knoepfe, geaendert=geaendert):
+                    self.portal.gesperrt = set() if ohne_knoepfe else {mitte}
+                    tage = {mitte + timedelta(days=i) for i in range(7)} if ohne_knoepfe else set()
+                    self.portal.ohne_knopf = {"anna-test": tage, "ben-test": tage}
+
+                    def lesen(portal, start):
+                        self.portal.aenderung_je = {"ben-test": {"ohne_markierung"}} if geaendert and start == danach else {}
+                        return schnappschuss(portal, start)
+                    speicher.seitencheck_setzen(seitencheck.meldung([seitencheck.AKTIONEN]), JETZT)
+                    with patch.object(mensamax.Portal, "_schnappschuss", lesen):
+                        gelesen = mensamax.lesen([ANNA, BEN], self.geheim, [mitte], browser_kanal(), start_url=self.start_url, aktionen_suchen=True)
+                    abruf.seite_pruefen(speicher, gelesen, JETZT)
+                    # Ohne geänderte Seite belegt die Woche davor oder danach die Knöpfe, und die Pause endet.
+                    self.assertEqual(automatik.pause_grund(speicher) is not None, geaendert)
+
+    def test_einzelabruf_sucht_nicht_nach_knoepfen(self):
+        # Review homebase PR #100, Runde 1: Annas Einzelabruf hob die Pause auf, ohne dass etwas über Ben bekannt war.
+        from .hilfen import JETZT, speicher_mit_zwei_kindern
+        speicher, geheim_ = speicher_mit_zwei_kindern(self)
+        speicher.seitencheck_setzen(seitencheck.meldung([seitencheck.AKTIONEN]), JETZT)
+        for kind, gesucht in (("anna", False), (None, True)):
+            with self.subTest(kind=kind), patch.object(mensamax, "lesen", return_value={}) as lesen:
+                abruf.mensamax_abrufen(speicher, geheim_, JETZT, None, [MO], kind)
+                self.assertEqual(lesen.call_args.kwargs.get("aktionen_suchen", False), gesucht)
+
     def test_abbrechen_beendet_auch_das_nachsehen_in_nachbarwochen(self):
         from .hilfen import JETZT, speicher_mit_zwei_kindern
         speicher, _ = speicher_mit_zwei_kindern(self)

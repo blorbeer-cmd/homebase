@@ -247,7 +247,9 @@ die Pause im Datenordner. Solange sie gilt, bestellt die Automatik nichts: Jeder
 Fehlversuch; beim letzten Versuch stehen alle Tage als „Stand unbekannt“ mit dem Grund „Automatik pausiert“ im Ergebnis. Die
 Pause endet von selbst mit der nächsten lesbaren Woche; fehlten die Knöpfe „Bestellen“/„Stornieren“, erst wenn sie wieder
 irgendwo angeboten werden. Der geplante Abruf liest nur die laufende und die nächste Woche. Sind dort alle Tage gesperrt, vergangen
-oder ohne Ausgabe, endet die Pause erst mit einem Abruf, der weiter reicht (bei „MensaMax abrufen“ einen längeren Zeitraum wählen).
+oder ohne Ausgabe, sieht jeder Abruf aller Kinder von selbst in den folgenden Wochen nach (bis zu zwölf, nur lesen). Die Pause bleibt, wenn bei einem
+Kind die Knöpfe überall fehlen, seine Seite geändert aussieht oder keine seiner Wochen lesbar war (Abbruch, Verbindung, Anmeldung). Ein Kind ohne
+hinterlegtes Kennwort zählt dabei nicht. Der Abruf eines einzelnen Kindes sieht nicht in weiteren Wochen nach.
 Netz- oder Kennwortfehler ändern die Pause nicht. Auch Bestellen und Abbestellen von Hand sind während der Pause gesperrt; homebase nennt den Grund und sendet nichts.
 
 **Bestandsvergleich:** Jeder gespeicherte Abruf wird mit dem letzten Stand desselben Kontos verglichen. Ein Hinweis entsteht,

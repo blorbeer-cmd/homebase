@@ -1303,19 +1303,26 @@ def menue_von(menue: str | dict[str, str], kind: str) -> str:
 WOCHE_OHNE_AKTIONEN = "MensaMax bietet in dieser Woche keine Änderung an (weder „Bestellen“ noch „Stornieren“) – nichts gesendet."
 
 
-def _ohne_aktionen_melden(wochen_ergebnis: dict[date, dict | str], sitzung: Portal, abbruch=None) -> None:
+def _ohne_aktionen_melden(wochen_ergebnis: dict[date, dict | str], sitzung: Portal, abbruch=None, aktionen_suchen: bool = False) -> None:
     """Wochen eines Kindes, in denen „Bestellen“ und „Stornieren“ fehlen, sind eine Seitenänderung (Pause der Automatik vor dem ersten
     Klick), außer eine andere Woche bietet sie an: Dann ist der Aufbau bekannt und nur diese Woche nicht änderbar. Belegt keine Woche des
     Abrufs das (z. B. weil nur eine gelesen wird), wird in den Nachbarwochen nachgesehen. Wird dabei abgebrochen oder ist
     MensaMax nicht erreichbar, bleibt es offen (aktionen_offen): keine neue Pause, aber eine bestehende wegen fehlender Aktionen endet auch
     nicht, selbst wenn ein anderes Kind Knöpfe hat (abruf.py). Vor einem Klick prüft buchen_woche ohnehin selbst.
-    Belegt wird nur mit Wochen desselben Kindes, weil sich die Seite eines anderen Kontos unterscheiden kann."""
+    Belegt wird nur mit Wochen desselben Kindes, weil sich die Seite eines anderen Kontos unterscheiden kann.
+    aktionen_suchen: Es besteht schon eine Pause wegen fehlender Aktionen. Dann wird auch nachgesehen, wenn die gelesenen Wochen nichts darüber
+    sagen (vergangene Tage, Ferien); sonst bliebe die Pause nach solchen Abrufen für immer stehen.
+    Sieht beim Nachsehen eine Woche geändert aus, belegen Knöpfe in einer anderen Richtung nichts: Auch dann bleibt es offen."""
     if any(isinstance(w, dict) and w.get("aktionen_sichtbar") for w in wochen_ergebnis.values()):
         return
     ohne = [start for start, wert in wochen_ergebnis.items() if isinstance(wert, dict) and wert.get("aktionen_sichtbar") is False]
     gelesen = {montag(w): wert.get("aktionen_sichtbar") if isinstance(wert, dict) else wert for w, wert in wochen_ergebnis.items()}
-    for start in ohne:
+
+    def nachsehen(start: date) -> bool | None:
         belegt = sitzung._aktionen_in_nachbarwoche(start, gelesen, abbruch)
+        return None if belegt and any(seitencheck.ist_seitenfehler(w) for w in gelesen.values()) else belegt
+    for start in ohne:
+        belegt = nachsehen(start)
         if belegt is None:
             for w in ohne:
                 wochen_ergebnis[w]["aktionen_offen"] = True
@@ -1323,18 +1330,27 @@ def _ohne_aktionen_melden(wochen_ergebnis: dict[date, dict | str], sitzung: Port
         if belegt:
             wochen_ergebnis[start]["aktionen_sichtbar"] = True  # für dieses Konto belegt: hebt auch eine bestehende Pause auf (abruf.py)
             return
+    lesbar = [start for start, wert in wochen_ergebnis.items() if isinstance(wert, dict)]
+    if aktionen_suchen and lesbar and not ohne:
+        belegt = nachsehen(lesbar[-1])
+        if belegt is None or (not belegt and any(w is False or seitencheck.ist_seitenfehler(w) for w in gelesen.values())):
+            # nicht entschieden, oder beim Nachsehen Tage ohne Knöpfe bzw. eine geänderte Seite gefunden
+            wochen_ergebnis[lesbar[-1]]["aktionen_offen"] = True
+        elif belegt:
+            wochen_ergebnis[lesbar[-1]]["aktionen_sichtbar"] = True
     for start in ohne:
         wochen_ergebnis[start] = str(SeitenFehler([seitencheck.AKTIONEN], woche=montag(start)))
 
 
 def lesen(konten, geheim, wochen: list[date], kanal: str | None = "msedge", start_url: str = START_URL,
-          portal=Portal, fortschritt=None, abbruch=None, menue: str | dict[str, str] = MENUE) -> dict:
+          portal=Portal, fortschritt=None, abbruch=None, menue: str | dict[str, str] = MENUE, aktionen_suchen: bool = False) -> dict:
     """Liest je Kind die angegebenen Wochen. Ergebnis je Kind: {"wochen": {start: auswertung | Fehlertext}}.
 
     Ein Fehler betrifft nur das Kind bzw. die Woche, in der er auftritt.
     fortschritt(kind_nr, kinder, woche_nr, wochen) wird vor jeder gelesenen Woche gerufen (Anzeige "Woche 3 von 6").
     abbruch() -> bool wird vor jedem Kind und jeder Woche gefragt, auch beim Nachsehen in Nachbarwochen; bei True endet das Lesen. Nicht gelesene Wochen
     fehlen dann im Ergebnis (sie gelten nicht als Fehler und überschreiben keinen früheren Stand).
+    aktionen_suchen: siehe _ohne_aktionen_melden.
     """
     from playwright.sync_api import Error as BrowserFehler, sync_playwright
 
@@ -1381,12 +1397,24 @@ def lesen(konten, geheim, wochen: list[date], kanal: str | None = "msedge", star
                             wochen_ergebnis[w] = sitzung.woche_lesen(w)
                         except (MensaMaxFehler, BrowserFehler) as fehler:
                             wochen_ergebnis[w] = str(fehler) if isinstance(fehler, MensaMaxFehler) else NICHT_ERREICHBAR
-                    _ohne_aktionen_melden(wochen_ergebnis, sitzung, abbruch)
+                    _ohne_aktionen_melden(wochen_ergebnis, sitzung, abbruch, aktionen_suchen)
                 finally:
                     _schliessen(kontext)
         finally:
             _schliessen(browser)
+    if aktionen_suchen:
+        _ungelesene_kinder_offen(konten, ergebnis)
     return ergebnis
+
+
+def _ungelesene_kinder_offen(konten, ergebnis: dict[str, dict]) -> None:
+    """Ist von einem Kind keine Woche lesbar (abgebrochen, keine Verbindung, Anmeldung gescheitert), belegen die Knöpfe der anderen Kinder nicht, dass
+    eine Pause wegen fehlender Aktionen enden darf. Ob eine Anmeldung am Kennwort oder an der Verbindung scheitert, ist nicht zu unterscheiden, deshalb
+    bleibt es auch dann offen. Nur ein Kind ganz ohne hinterlegtes Kennwort zählt nicht: Es kann nie gelesen werden."""
+    je_kind = [list(ergebnis.get(k.kind, {}).get("wochen", {}).values()) for k in konten]
+    if any(not any(isinstance(w, dict) for w in werte) and (not werte or any(w != KENNWORT_FEHLT for w in werte)) for werte in je_kind):
+        for wert in (w for werte in je_kind for w in werte if isinstance(w, dict)):
+            wert["aktionen_offen"] = True
 
 
 def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None]]], aktion: str, vor_senden, kanal: str | None = "msedge",

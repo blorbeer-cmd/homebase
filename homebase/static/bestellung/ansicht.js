@@ -1,5 +1,5 @@
 /* Die Bestellansicht aufbauen und mit dem Stand des Dienstes abgleichen. */
-import {abrufen, abrufstandText, abrufstandZeigen, standKurzKnopf} from "./abruf.js";
+import {abrufen, abrufLeiste, abrufstandText, abrufstandZeigen, standKurzKnopf} from "./abruf.js";
 import {auswahlPruefen} from "./auswahl.js";
 import {abschluesseZeigen} from "./ergebnis.js";
 import {fokusMerken, fokusZurueck} from "./fenster.js";
@@ -56,7 +56,7 @@ export async function ansicht(ziel) {
     return;
   }
   const fokus = ziel.contains(document.activeElement) ? fokusMerken() : null;
-  ziel.replaceChildren(kopf, laufendLeiste(), aufgabenListe(u), ...(app.detailtafel ? [wochenKarte(u.kinder, zustand.von), uebersichtLeiste(u, zustand.von)]
+  ziel.replaceChildren(kopf, abrufLeiste(), laufendLeiste(), aufgabenListe(u), ...(app.detailtafel ? [wochenKarte(u.kinder, zustand.von), uebersichtLeiste(u, zustand.von)]
     : [el("div", {klasse: "wochenansicht"}, wochenKarte(u.kinder, zustand.von), uebersichtLeiste(u, zustand.von), el("div", {klasse: "aktionen unten"}, auswahlLeiste(u.kinder)))]));
   auswahlAktualisieren();
   if (!app.detailtafel) heuteBeobachten();
