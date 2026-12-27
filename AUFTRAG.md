@@ -1,8 +1,8 @@
-# Aktueller Auftrag: Markierung am „i“ und Abstände in „Quellen“
+# Aktueller Auftrag: Tage schon während des Vorgangs aktualisieren
 
-**27.12.2026** · Rückmeldung des Nutzers: Beim Überfahren eines „i“ ist die Markierung viel zu groß, und in Profil → Quellen stimmen die Abstände von Knöpfen und Feldern nicht.
-Die Markierung ist jetzt ein kleiner Kreis um das Symbol, die Berührungsfläche bleibt. Quellen bekommt Abstände und Knöpfe nach `DESIGN.md`. Nur Oberfläche und erfundene
-Daten, der Bestellkern bleibt unverändert, kein Merge durch Claude.
+**27.12.2026** · Frage des Nutzers, ob sich beim Abrufen und Bestellen die Tage schon währenddessen richtig anzeigen lassen, und sein „Ja“ zum Vorschlag: Beim Abrufen erscheint
+jede Woche, sobald sie gelesen ist. Beim Bestellen und Abbestellen wechseln die Tage, sobald MensaMax ihre Woche bestätigt, auch in Heute, Tag und Woche. Umgesetzt im gemeinsamen
+Kern (LunchLoop PR #70, Kern 1.20.0), homebase übernimmt ihn als byte-gleiche Kopie. Nur Simulator und erfundene Daten, kein Merge durch Claude.
 
 ## Frühere Aufträge
 

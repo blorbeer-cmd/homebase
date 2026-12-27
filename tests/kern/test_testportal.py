@@ -606,6 +606,22 @@ class LesedienstGegenTestportal(unittest.TestCase):
         self.assertEqual(ergebnis[MO]["tage"][tag]["grund"], mensamax.WOCHE_OHNE_AKTIONEN)
         self.assertEqual(ergebnis[danach]["tage"][spaeter]["ergebnis"], "bestaetigt")
 
+    def test_zwischenstand_je_woche_nie_fuer_eine_woche_ohne_knoepfe(self):
+        # Kern 1.20.0: Eine Woche ohne Knöpfe kann am Ende noch als geänderte Seite zählen und wird vorher nicht gemeldet.
+        danach, tag = MO + timedelta(days=7), MO + timedelta(days=1)
+        self.heute = MO
+        self.portal.ohne_knopf["anna-test"] = {MO + timedelta(days=i) for i in range(7)}
+        gemeldet = []
+        ergebnis = mensamax.lesen([ANNA, BEN], self.geheim, [MO, danach], browser_kanal(), start_url=self.start_url,
+                                  nach_woche=lambda kind, w, wert: gemeldet.append((kind, w, wert)))
+        self.assertEqual([g[:2] for g in gemeldet], [("anna", danach), ("ben", MO), ("ben", danach)])
+        self.assertTrue(all(ergebnis[kind]["wochen"][w] is wert for kind, w, wert in gemeldet))
+        gemeldet.clear()
+        ergebnis = mensamax.buchen([ANNA, BEN], self.geheim, {"anna": {danach: {danach: PREIS}}, "ben": {MO: {tag: PREIS}}}, "bestellen", lambda kind, t: None,
+                                   browser_kanal(), start_url=self.start_url, nach_woche=lambda kind, w, wert: gemeldet.append((kind, w, wert)))
+        self.assertEqual([(kind, w, [t["ergebnis"] for t in wert["tage"].values()]) for kind, w, wert in gemeldet],
+                         [("anna", danach, ["bestaetigt"]), ("ben", MO, ["bestaetigt"])])
+
     def test_alte_pause_endet_auch_wenn_die_gelesene_woche_vorbei_ist(self):
         # Meldung des Nutzers vom 27.12.2026: Am Sonntag sagte die laufende Woche nichts mehr über die Knöpfe, die Pause blieb für immer.
         from .hilfen import JETZT, speicher_mit_zwei_kindern

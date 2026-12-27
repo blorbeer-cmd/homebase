@@ -12,6 +12,7 @@ const ABSTAND_MS = 2000;
 const TITEL = {bestellen: "Bestellung läuft", abbestellen: "Abbestellung läuft", beides: "Ab- und Bestellung läuft"};
 const TITEL_WARTET = {bestellen: "Bestellung wartet", abbestellen: "Abbestellung wartet", beides: "Ab- und Bestellung wartet"};
 let timer = null, nummer = 0;
+let ansichtVeraltet = false;  // ein Auftrag hat begonnen, eine Woche abgeschlossen oder ist zu Ende: Damit ändern sich auch die Tage der Ansicht
 let gesendet = null;  // Auftrag, den das offene Fenster gerade gesendet hat: {id, knopf, status, wartet}, danach {fertig: true}
 
 /* Die Leiste für die Ansicht. Ohne laufenden Auftrag ist sie verborgen und nimmt keinen Platz ein. */
@@ -117,12 +118,12 @@ async function abbrechen(id) {
   else setzen({abbruchLaeuft: false, fehler: r.daten.fehler || "Abbrechen hat nicht geklappt. Bitte noch einmal versuchen."});
 }
 
-/* Den Stand des Dienstes übernehmen. Rückgabe: ob ein Auftrag begonnen hat oder zu Ende ist (dann ändern sich auch die Tage der Ansicht). */
+/* Den Stand des Dienstes übernehmen. */
 export function bestellungenUebernehmen(daten) {
-  if (!daten) return false;
+  if (!daten) return;
   nummer += 1;  // eine noch laufende Abfrage ist damit überholt
-  const kennungen = (liste) => liste.map((b) => b.id).join();
-  const wechsel = kennungen(zustand.bestellungen.laufend) !== kennungen(daten.laufend);
+  const stand = (liste) => liste.map((b) => `${b.id} ${b.abgeschlossen}`).join();
+  if (stand(zustand.bestellungen.laufend) !== stand(daten.laufend)) ansichtVeraltet = true;  // auch wenn der Status und nicht nachsehen() es meldet
   // Was nur diese Seite weiß (ein Abbruch ist unterwegs oder gescheitert), bleibt über die nächste Abfrage hinaus stehen.
   const alt = Object.fromEntries(zustand.bestellungen.laufend.map((b) => [b.id, b]));
   zustand.bestellungen = {laufend: daten.laufend.map((b) => ({...b, abbruchLaeuft: alt[b.id]?.abbruchLaeuft, fehler: alt[b.id]?.fehler})), ohneAntwort: false};
@@ -132,7 +133,6 @@ export function bestellungenUebernehmen(daten) {
   for (const h of document.querySelectorAll("#ergebnis-hinweis [data-vom-dienst]"))  // inzwischen auf einem anderen Gerät angesehen
     if (!daten.fertig.some((f) => f.id === h.dataset.auftrag)) hinweisEntfernen(h.dataset.auftrag);
   planen();
-  return wechsel;
 }
 
 /* Fragt nach, solange etwas läuft oder diese Seite auf eine Antwort wartet. */
@@ -147,7 +147,9 @@ async function nachsehen() {
   const r = await app.api("GET", "bestellungen");
   if (nr !== nummer) return;
   if (!r.ok) { zustand.bestellungen.ohneAntwort = true; zeigen(); planen(); return; }
-  if (!bestellungenUebernehmen(r.daten)) return;
+  bestellungenUebernehmen(r.daten);
+  if (!ansichtVeraltet) return;
+  ansichtVeraltet = false;
   const ok = await app.statusLaden();  // nennt auch Aufträge, die nichts gesendet haben (abschluesse)
   if (app.sichtbar()) await ansichtAbgleichen(ok);
 }

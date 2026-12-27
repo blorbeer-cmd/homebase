@@ -2,6 +2,12 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Markierung am „i“ und Abstände in „Quellen“, erledigt (PR #101)
+
+**27.12.2026** · Rückmeldung des Nutzers: Beim Überfahren eines „i“ ist die Markierung viel zu groß, und in Profil → Quellen stimmen die Abstände von Knöpfen und Feldern nicht.
+Die Markierung ist jetzt ein kleiner Kreis um das Symbol, die Berührungsfläche bleibt. Quellen bekommt Abstände und Knöpfe nach `DESIGN.md`. Nur Oberfläche und erfundene
+Daten, der Bestellkern bleibt unverändert, kein Merge durch Claude.
+
 ## Fortschritt beim MensaMax-Abruf, erledigt (PR #100)
 
 **27.12.2026** · Frage des Nutzers nach dem Fortschritt beim Abrufen und sein „ja, in lunchloop und homebase“: Während MensaMax gelesen wird, zeigt Essen Kind, Woche, Balken

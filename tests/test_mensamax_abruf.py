@@ -39,7 +39,7 @@ class Lesesimulator:
         self.schritt = None  # optional: wird vor jeder gelesenen Woche (Kind, Montag) aufgerufen
         self.vorher = None  # optional: wird vor dem Ergebnis aufgerufen (z. B. blockieren oder Zuordnung ändern)
 
-    def __call__(self, konten, geheim, wochen, kanal, fortschritt=None, abbruch=None):
+    def __call__(self, konten, geheim, wochen, kanal, fortschritt=None, abbruch=None, nach_woche=None):
         self.aufrufe.append(list(wochen))
         self.konten.append([k.kind for k in konten])
         if self.vorher:
@@ -62,10 +62,14 @@ class Lesesimulator:
                     continue
                 if (konto.kind, w) in self.geschlossen:
                     je_woche[w] = mensamax.woche_auswerten(woche_geschlossen(w), w)
+                    if nach_woche:
+                        nach_woche(konto.kind, w, je_woche[w])
                     continue
                 zellen = [zelle(w + timedelta(i), i + 1, klassen=("speiseplan-menue", "tdselected") if i == 0 else ("speiseplan-menue",))
                           for i in range(5)]
                 je_woche[w] = mensamax.woche_auswerten(woche(*zellen), w)
+                if nach_woche:
+                    nach_woche(konto.kind, w, je_woche[w])
         return ergebnis
 
 

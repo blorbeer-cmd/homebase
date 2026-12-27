@@ -304,7 +304,8 @@ class Bestellsteuerung:
     def bestellungen(self) -> dict:
         """Laufende Aufträge mit Fortschritt und fertige, deren Ergebnis noch keine Seite gezeigt hat. Nur lesen, für jede Seite und jedes
         Gerät: So bleiben Fortschritt und „Abbrechen“ erreichbar, wenn das Bestellfenster oder die App geschlossen war. Eine kombinierte
-        Aktion ist ein Eintrag (Gesamtkennung). „kinder“, „von“ und „bis“ sagen, worum es geht. „gesamt“ zählt die gewählten Tage, nach dem Planen die geplanten. „wartet“: noch nicht an der
+        Aktion ist ein Eintrag (Gesamtkennung). „kinder“, „von“ und „bis“ sagen, worum es geht. „gesamt“ zählt die gewählten Tage, nach dem Planen die geplanten.
+        „abgeschlossen“ zählt die Tage, deren Ausgang feststeht: Steigt die Zahl, haben sich Tage der Ansicht geändert. „wartet“: noch nicht an der
         Reihe, „angehalten“: Grund, warum die Reihe steht (nur beim ersten wartenden)."""
         reihe, angehalten = self._reihe.stand()
         with self._laufend_sperre:
@@ -323,6 +324,7 @@ class Bestellsteuerung:
             laufend.append({"id": k, "aktion": aktion, "automatik": ist_automatik_kennung(k), "abbruch": stopp,
                             "kinder": sorted({kind for _, paare in teile for kind, _ in paare}), "von": tage[0], "bis": tage[-1],
                             "bearbeitet": sum(s["bearbeitet"] for s, _ in staende),
+                            "abgeschlossen": sum(s["abgeschlossen"] for s, _ in staende),
                             "gesamt": sum(s["gesamt"] or len(paare) for s, paare in staende)})
         platz = {e.id: nr for nr, e in enumerate(reihe)}
         for b in laufend:
@@ -351,16 +353,25 @@ class Bestellsteuerung:
         return kosten
 
     def laufende_tage(self) -> dict[tuple[str, str], str]:
-        """(Kind, ISO-Datum) -> „bestellen“ oder „abbestellen“ für jeden Tag eines laufenden Auftrags. Der Stand bleibt „unbekannt“, bis
-        MensaMax ihn bestätigt; die Oberfläche nennt damit nur den Grund („wird bestellt“). Bei der kombinierten Aktion zählen von
-        Anfang an beide Teile."""
+        """(Kind, ISO-Datum) -> „bestellen“ oder „abbestellen“ für jeden Tag, den ein laufender Auftrag noch bearbeitet. Der Stand bleibt
+        „unbekannt“, bis MensaMax ihn bestätigt; die Oberfläche nennt damit nur den Grund („wird bestellt“). Bei der kombinierten Aktion
+        zählen von Anfang an beide Teile."""
+        return {paar: aktion for _, aktion, paare in self._offene_teile() for paar in paare}
+
+    def _laufende_teile(self) -> list[tuple[str, str, list[tuple[str, str]]]]:
+        """(Kennung, Aktion, gewählte Tage) jedes laufenden Auftrags, bei der kombinierten Aktion für beide Teile."""
         with self._laufend_sperre:
-            tage = {paar: aktion for teile in self._beides.values() for _, aktion, paare in teile for paar in paare}
-            for k, versuche in self._laufend.items():
-                for versuch in versuche:
-                    for paar in versuch:
-                        tage[paar] = self._laufend_aktion[k]
-        return tage
+            return [teil for teile in self._beides.values() for teil in teile] + \
+                   [(k, self._laufend_aktion[k], list(v)) for k, versuche in self._laufend.items() for v in versuche if v]
+
+    def _offene_teile(self) -> list[tuple[str, str, list[tuple[str, str]]]]:
+        """Wie _laufende_teile ohne die Tage, deren Ausgang schon gespeichert ist (Kern 1.20.0): Sie zeigen den gelesenen Stand, während der
+        Auftrag mit den übrigen Wochen weiterläuft. Vor dem gelesenen Stand oder in derselben Transaktion lesen."""
+        offen = []
+        for k, aktion, paare in self._laufende_teile():  # ohne _laufend_sperre: Der Speicher hat seine eigene Sperre
+            fertig = {(b["kind"], b["datum"]) for b in self.speicher.buchungen(k) if b["zustand"] not in ("geplant", "gesendet")}
+            offen.append((k, aktion, [paar for paar in paare if paar not in fertig]))
+        return offen
 
     def _abbruch_sichern(self, kennungen) -> None:
         """In einer Transaktion, vor jeder Bestätigung eines Abbruchs (Review PR #38, Runden 6 bis 9): Jede betroffene Kennung, die noch
@@ -399,7 +410,7 @@ class Bestellsteuerung:
 
     def kind_bestellt_gerade(self, kind: str) -> bool:
         """Ob ein laufender oder wartender Auftrag (von Hand oder Automatik) Tage dieses Kindes enthält."""
-        return any(k == kind for k, _ in self.laufende_tage())
+        return any(k == kind for _, _, paare in self._laufende_teile() for k, _ in paare)  # auch schon fertige Tage: Das Konto gilt für den ganzen Auftrag
 
     def reihe_steht(self) -> bool:
         """Ob wartende Bestellungen erst nach „Fortsetzen“ starten: Dann hilft Warten allein nicht. Ohne Sperre lesbar, auch in einer Transaktion."""
@@ -418,10 +429,8 @@ class Bestellsteuerung:
             return len(self._laufend.get(anfrage_id, []))
 
     def laufende_paare(self) -> set[tuple[str, str]]:
-        """Tage mit unbekanntem Stand: laufende Aufträge und offene Einträge des Aktionsprotokolls."""
-        with self._laufend_sperre:
-            paare = {paar for versuche in self._laufend.values() for versuch in versuche for paar in versuch}
-            paare |= {paar for teile in self._beides.values() for _, _, tage in teile for paar in tage}
+        """Tage mit unbekanntem Stand: noch nicht abgeschlossene Tage laufender Aufträge und offene Einträge des Aktionsprotokolls."""
+        paare = {paar for _, _, tage in self._offene_teile() for paar in tage}
         return paare | {(b["kind"], b["datum"]) for b in self.speicher.buchungen(nur_offen=True)}
 
     def _ohne_nachweis(self, daten: dict) -> set[tuple[str, str]]:

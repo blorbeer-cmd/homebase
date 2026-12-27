@@ -103,13 +103,13 @@ function vorratMerken(pfad, nummer, zeit, roh) {
   vorrat.set(pfad, { sitzung: zustand.sitzung, zeit, roh });
   if (vorrat.size > VORRAT_MAX) vorrat.delete(vorrat.keys().next().value);
 }
-// Endet ein Abruf bei MensaMax oder eine Bestellung, ist der Vorrat überholt, auch wenn er erst währenddessen geladen wurde. Das Ende
+// Endet ein Abruf bei MensaMax oder eine Bestellung oder eine ihrer Wochen, ist der Vorrat überholt, auch wenn er erst währenddessen geladen wurde. Das Ende
 // zeigt sich in den Antworten, mit denen die Ansichten ohnehin nachfragen. Liefert, ob sich seit der letzten Antwort etwas getan hat.
 const mensaStaende = new Map();  // Pfad ohne Angaben → zuletzt gemeldeter Stand
 function mensaBewegt(pfad, daten) {
   const [ort, angaben = ""] = pfad.split("?");
-  const abruf = (a) => [a?.zustand, a?.nr, a?.beendet];
-  const auftraege = (b) => [b?.laufend, b?.fertig].map((liste) => (liste || []).map((e) => e.id));
+  const abruf = (a) => [a?.zustand, a?.nr, a?.beendet, a?.fortschritt];
+  const auftraege = (b) => [b?.laufend, b?.fertig].map((liste) => (liste || []).map((e) => [e.id, e.abgeschlossen]));
   let stand;
   if (ort === "/api/essen/status") stand = [abruf(daten.abruf), auftraege(daten.bestellungen)];
   else if (ort === "/api/essen/bestellungen") stand = auftraege(daten);

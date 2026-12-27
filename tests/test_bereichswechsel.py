@@ -212,6 +212,11 @@ class Bereichswechsel(test_essen_neu.EssenNeu):
             self.vorgeladen(seite)
             seite.evaluate("() => api('/api/essen/status')")
             self.assertTrue(seite.evaluate("vorrat.has('/api/planung')"))  # nichts Neues: Der Vorrat bleibt
+            stand = self.zustand.bestellungen()
+            stand["laufend"][0]["abgeschlossen"] = 1  # Kern 1.20.0: ein Tag ist bestätigt, der Auftrag läuft weiter
+            with patch.object(self.zustand, "bestellungen", lambda: stand):
+                seite.evaluate("() => api('/api/essen/status')")
+                self.assertFalse(seite.evaluate("vorrat.has('/api/planung')"))
         seite.evaluate("() => api('/api/essen/status')")
         self.assertEqual(seite.evaluate("[...vorrat.keys()]"), ["/api/essen/status"])
 
