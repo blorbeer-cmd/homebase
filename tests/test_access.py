@@ -1195,6 +1195,26 @@ class FernzugangEinrichtenBrowser(unittest.TestCase):
         zeile.click()  # klappt auf
         s.get_by_label("oder Inhalt einfügen").wait_for()
 
+    def test_markierung_am_i_ist_klein_und_knoepfe_haben_abstand(self):
+        # Rückmeldung des Nutzers vom 27.12.2026: Die Markierung am „i“ überdeckte die Überschrift, Knöpfe klebten an Feld und Linie.
+        s = self.seite
+        s.goto(self.cf.adresse + "#/profil/quellen")
+        s.get_by_text("Verbinden …").click()
+        for breite in (375, 1366):
+            with self.subTest(breite=breite):
+                s.set_viewport_size({"width": breite, "height": 1000})
+                masse = s.evaluate("""() => {
+                    const kasten = (e) => e.getBoundingClientRect(), titel = document.getElementById("google-titel");
+                    const info = titel.parentElement.querySelector(".info-knopf"), stil = getComputedStyle(info), rand = parseFloat(stil.paddingLeft);
+                    const feld = document.querySelector(".familie-details textarea"), knopf = document.querySelector(".familie-details .primary");
+                    return { flaeche: stil.backgroundClip, kreis: kasten(info).width - 2 * rand, luft: kasten(info).left + rand - kasten(titel).right,
+                      unterFeld: kasten(knopf).top - kasten(feld).bottom, unterKnopf: kasten(knopf.closest(".panel")).bottom - kasten(knopf).bottom }; }""")
+                self.assertEqual(masse["flaeche"], "content-box")
+                self.assertAlmostEqual(masse["kreis"], 24, delta=0.5)
+                self.assertGreaterEqual(masse["luft"], 3)
+                self.assertGreaterEqual(masse["unterFeld"], 8)
+                self.assertGreaterEqual(masse["unterKnopf"], 8)
+
     def test_abgebrochener_abschluss_bleibt_als_meldung_stehen(self):
         # Review PR #31: Papa trennt und verbindet neu, während Mamas Abschluss bei Google eingelöst wird. Mamas Ansicht zeigt
         # danach den Abbruch ihres Versuchs, nicht nur „Verbunden“ aus Papas Verbindung.

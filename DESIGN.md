@@ -259,7 +259,7 @@ der Tabelle. Unter iOS bleibt die Schrift in Eingabefeldern 16 px, weil Safari s
   zugänglichen Namen. Ein neues Zeitfeld nimmt immer `zeitEingabe`, nie `input type="time"`; Datumsfelder bleiben `type="date"`.
 - **Zugang** (Profil): „Angemeldet“ und „Code ändern“ stehen links untereinander, „Darstellung“ rechts; keine Lücken im Raster.
 - **Hinweise hinter „i“ (Wunsch des Nutzers vom 08.12.2026):** Erklärungen stehen nicht als Dauertext in der Oberfläche, sondern hinter
-  einem „i“ (Knopf mit Symbol, Berührungsfläche `touch`, `aria-expanded`) neben der Überschrift; der Text klappt darunter auf. **Sichtbar bleiben:**
+  einem „i“ (Knopf mit Symbol, Berührungsfläche `touch`, Markierung und Fokusrahmen nur als kleiner Kreis um das Symbol, `aria-expanded`) neben der Überschrift; der Text klappt darunter auf. **Sichtbar bleiben:**
   Zustände und Fehler („Stand unbekannt“, „veraltet“, Abruffehler), der Grund, warum eine Aktion gesperrt ist, Texte, die vor einer
   folgenreichen Aktion oder Einstellung gelesen werden müssen (Vorschau, Frist, wer eine Notiz sieht, „Gilt ab“, abgemeldete Geräte beim
   Code-Ändern, gespeicherte Termine beim Kalenderzeitraum, automatische Bestellung, gelöschter Stand beim Abmelden) und Schrittfolgen genau dort, wo man sie
