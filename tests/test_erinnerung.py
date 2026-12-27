@@ -95,6 +95,17 @@ class Erinnerung(ErinnerungBasis):
         self.abends(SONNTAG)
         self.assertEqual(self.pruefen(), ["Frist läuft bald ab: Di 08.12.: Essen. Bitte in homebase nachsehen."])
 
+    def test_ausfallende_uhrzeit_erinnert_in_der_nacht_der_sommerzeit_ab_drei_uhr(self):
+        # 02:45 gibt es am 28.03.2027 nicht: Die Prüfung läuft ab 03:00, bis zur Frist um 04:15 bleiben 75 Minuten.
+        einst = Einstellungen(erinnerung_vortag=time(2, 45), bestellen_tage_vorher=2, bestellen_bis=time(4, 15))
+        essen = date(2027, 3, 30)
+        self.assertEqual(erinnerung._erinnern_am(essen, erinnerung._frist(essen, "bestellen", einst), einst), date(2027, 3, 28))
+        tage = [{"datum": str(essen), "kinder": [{"id": k, "essen": {"status": regeln.NICHT_BESTELLT}} for k in ("anna", "ben")],
+                 "hinweise": [{"art": regeln.ESSEN_FEHLT, "kind": "ben", "essen": {"aktion": "bestellen", "vorbei": False}}]}]
+        jetzt = datetime(2027, 3, 28, 3, 0, tzinfo=regeln.ZEITZONE)
+        self.assertTrue(erinnerung.zeit_erreicht(jetzt, einst))
+        self.assertEqual(erinnerung.offene_punkte(tage, jetzt, einst), ({}, {essen: {"Essen": {"ben"}}}))
+
     def test_vorlauf_von_einer_stunde_gilt_auch_wenn_die_pruefung_kurz_nach_der_uhrzeit_laeuft(self):
         # Frist 19:00: Am Montag um 18:01 bliebe keine Stunde mehr, deshalb kommt die Erinnerung schon am Sonntag.
         self.zustand.einstellungen = replace(self.zustand.einstellungen, bestellen_tage_vorher=1, bestellen_bis=time(19, 0))
@@ -320,6 +331,16 @@ class KrankUndAbbestellen(test_buchen.BuchenBasis):
         seite.get_by_role("button", name="Speichern und abbestellen").click()
         seite.locator("#essen-dialog").get_by_text("✓ Anna · ", exact=False).wait_for()
         self.assertEqual([(k, t) for k, t, _ in self.anbieter.gesendet], [("anna", MONTAG)])
+
+    def test_abgelaufene_anmeldung_nach_geaenderten_folgen_fuehrt_zur_anmeldung(self):
+        seite = self.vorschau_oeffnen()
+        self.anbieter.bestellt -= {("anna", DIENSTAG)}
+        self.stand_lesen(self.zustand.jetzt())
+        seite.route("**/api/essen/vorschau", lambda route: route.fulfill(
+            status=401, content_type="application/json", body=json.dumps({"fehler": "Bitte anmelden."})))
+        seite.get_by_role("button", name="Speichern und abbestellen").click()
+        seite.get_by_text("Bitte erneut anmelden.", exact=False).wait_for()
+        self.assertEqual((seite.locator("dialog[open]").count(), self.ausnahmen(), self.anbieter.gesendet), (0, [], []))
 
     def test_verlorene_antwort_beim_speichern_bestellt_erst_nach_der_wiederholung_und_nur_einmal_ab(self):
         seite = self.vorschau_oeffnen()

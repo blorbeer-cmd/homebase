@@ -6641,7 +6641,13 @@ function ausnahmeFenster(planung, vorgabe) {
       if (gesendet !== gepruefte || gesendetStand !== eingabeStand) { meldung.textContent = text; return; }  // Entwurf inzwischen geändert
       if (e.status === 409 && e.daten?.vorschau) {
         // Folgen haben sich geändert: neue Vorschau zeigen, Speichern bestätigt dann genau diese.
-        const neu = await abbestellVorschlag(e.daten.abbestellen, !essen || abbestellen);
+        let neu;
+        try {
+          neu = await abbestellVorschlag(e.daten.abbestellen, !essen || abbestellen);
+        } catch (fehler) {
+          if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
+          throw fehler;
+        }
         if (!form.isConnected || gesendet !== gepruefte || gesendetStand !== eingabeStand) return;
         vorschauZeigen(e.daten, gesendet, neu);
       }
