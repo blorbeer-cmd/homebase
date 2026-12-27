@@ -1,6 +1,6 @@
 /* MensaMax abrufen: Stand und Fortschritt anzeigen, Knöpfe sperren, Abruf starten und abbrechen. */
 import {ansichtAbgleichen, statusZeilenAktualisieren, vonSelbstNeuLaden, zeilenUnbekannt} from "./ansicht.js";
-import {$, el, isoPlus, kalendertage, montagVon, zeit} from "./grund.js";
+import {$, einzeln, el, isoPlus, kalendertage, montagVon, zeit} from "./grund.js";
 import {fokusRetten, laufkreisZeigen, leisteBeobachten} from "./laufkreis.js";
 import {bereichBis, fensterVon} from "./zeitraum.js";
 import {app, heuteIso, zustand} from "./zustand.js";
@@ -120,26 +120,23 @@ function laufUebernehmen(abruf) {
   leisteZeigen();
   planen();
 }
-/* Der Dienst speichert jede Woche, bevor er die nächste meldet: Hat sich der Fortschritt geändert, gibt es in der Ansicht neue Tage. */
+/* Der Dienst speichert jede Woche, bevor er die nächste meldet: Hat sich der Fortschritt geändert, gibt es neue Tage. Der Abgleich läuft neben der Nachfrage
+   her und immer nur einmal (einzeln): Sonst überholte bei langsamen Antworten jede neue Woche die vorige, und die Tage erschienen erst am Ende. */
+let gemeldet = "";     // zuletzt gemeldeter Fortschritt
 let abgeglichen = "";  // Fortschritt, mit dem die Ansicht zuletzt abgeglichen wurde
-let gefragt = "";      // außerhalb der Ansicht: Fortschritt, dessen Statusabfrage noch läuft
-async function wocheUebernehmen(abruf) {
-  laufUebernehmen(abruf);
-  const stand = JSON.stringify([abruf.nr, abruf.fortschritt]);
-  if (stand === abgeglichen) return;
-  if (!app.sichtbar()) return bereichBenachrichtigen(stand);
+const wocheAbgleichen = einzeln(async () => {
+  const stand = gemeldet;
+  if (!zustand.abrufLauf || stand === abgeglichen) return;  // am Ende gleicht der Abruf selbst ab
+  // So erfährt auch die App von der neuen Woche, falls andere Bereiche Essen zeigen. Scheitert die Statusabfrage, folgt mit der nächsten Nachfrage ein neuer Versuch.
+  if (!app.sichtbar()) { if (await app.statusLaden()) abgeglichen = stand; return; }
   if (zustand.laedt || zustand.unbekannt) return;
   abgeglichen = stand;
   await ansichtAbgleichen(true);
-}
-/* So erfährt auch die App von der neuen Woche, falls andere Bereiche Essen zeigen. Scheitert die Statusabfrage, folgt mit der nächsten Nachfrage ein neuer Versuch. */
-async function bereichBenachrichtigen(stand) {
-  if (stand === gefragt) return;
-  gefragt = stand;
-  const ok = await app.statusLaden();
-  if (gefragt !== stand) return;  // inzwischen ist eine neuere Woche gemeldet
-  gefragt = "";
-  if (ok) abgeglichen = stand;
+});
+function wocheUebernehmen(abruf) {
+  laufUebernehmen(abruf);
+  gemeldet = JSON.stringify([abruf.nr, abruf.fortschritt]);
+  if (gemeldet !== abgeglichen) wocheAbgleichen();
 }
 function ohneAntwort() { zustand.abrufLauf.ohneAntwort = true; leisteZeigen(); }
 
@@ -217,7 +214,7 @@ export async function abrufen(alle = false) {
     const s = await app.api("GET", "abruf");
     if (!s.ok && zustand.abrufLauf) { ohneAntwort(); setTimeout(warten, ABSTAND_MS); return; }  // der Dienst liest trotzdem weiter
     if (!(teil && s.daten.zustand === "laeuft")) standSchreiben(abrufText(s.daten) + (teil ? ` (nur ${wochen} von ${zustand.wochen} angezeigten Wochen)` : ""), abrufstandKurz(s.daten));
-    if (s.daten.zustand === "laeuft") { wocheUebernehmen(s.daten); setTimeout(warten, 1500); return; }  // ohne await: Eine späte Antwort auf den Abgleich hält weder Kreis noch Abrufsperre fest
+    if (s.daten.zustand === "laeuft") { wocheUebernehmen(s.daten); setTimeout(warten, 1500); return; }
     zustand.abrufLokal = false;
     laufUebernehmen(s.daten);
     sperren(false);

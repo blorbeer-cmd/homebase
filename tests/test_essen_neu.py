@@ -654,6 +654,46 @@ class OberflaecheEssenNeu(EssenNeu):
         seite.unroute("**/api/essen/status")
         seite.wait_for_function(f"() => JSON.stringify(({bestellt})()) === '[true,true]'")
 
+    def test_offener_tag_laedt_nach_einem_fehler_beim_naechsten_stand_erneut(self):
+        # Review PR #104: Scheiterte genau das ausgelöste Nachladen, blieb der Tag bis zum Fünf-Minuten-Takt bei „Stand unbekannt“.
+        self.stand_lesen(self.zustand.jetzt())
+        mitlesen = "async () => { await (await essenNeuLaden()).mitlesen(); }"
+        for ansicht, api in (("tag", "**/api/tag*"), ("woche", "**/api/woche*")):
+            with self.subTest(ansicht=ansicht):
+                kind = "anna" if ansicht == "tag" else "ben"
+                seite = self.seite(PC)
+                ansicht_oeffnen(seite, f"#/{ansicht}/{FREITAG}")
+                with seite.expect_response(api):  # der erste Stand lädt einmal nach
+                    seite.evaluate(mitlesen)
+                seite.wait_for_function("() => !zustand.offlineAnzeige && zustand.abrufeBeendet > 1")
+                self.assertEqual(self.senden((kind, FREITAG), anfrage_id=f"fehler-{kind}")[0], 201)
+                gescheitert = []
+                seite.route(api, lambda route: (gescheitert.append(1), route.fulfill(status=503, body="")) if not gescheitert else route.continue_())
+                seite.evaluate(mitlesen)
+                seite.wait_for_function("() => zustand.offlineAnzeige")
+                seite.evaluate(mitlesen)
+                seite.wait_for_function("""([kind, datum]) => !zustand.offlineAnzeige && (zustand.gezeichneteDaten.tag ? [zustand.gezeichneteDaten.tag] : zustand.gezeichneteDaten.tage)
+                    .find((t) => t.datum === datum).kinder.find((k) => k.id === kind).essen.status === "bestellt\"""", arg=[kind, FREITAG.isoformat()])
+                self.assertEqual(gescheitert, [1])
+
+    def test_offener_tag_behaelt_den_tastaturfokus_beim_nachladen(self):
+        # Review PR #104: Bestellte ein anderes Gerät, fiel der Fokus vom Essensknopf auf die Seite zurück.
+        self.stand_lesen(self.zustand.jetzt())
+        seite = self.seite(PC)
+        ansicht_oeffnen(seite, f"#/tag/{FREITAG}")
+        mitlesen = "async () => { await (await essenNeuLaden()).mitlesen(); }"
+        name = "() => document.activeElement.getAttribute('aria-label') || document.activeElement.textContent"
+        seite.evaluate(mitlesen)
+        for kind, aktion, knopf, danach in (("anna", "bestellen", seite.get_by_role("button", name="Anna, Freitag, 4. Dezember"), "Anna, Freitag, 4. Dezember: Bestellt"),
+                                            ("ben", "bestellen", seite.get_by_role("button", name="Tag bearbeiten"), "Tag bearbeiten"),
+                                            ("ben", "abbestellen", seite.get_by_role("link", name="Nächster Tag"), "Nächster Tag")):
+            with self.subTest(kind=kind, aktion=aktion):
+                knopf.focus()
+                self.assertEqual(self.senden((kind, FREITAG), aktion=aktion, anfrage_id=f"fokus-{kind}-{aktion}")[0], 201)
+                seite.evaluate(mitlesen)
+                seite.wait_for_function("([kind, soll]) => (zustand.gezeichneteDaten.tag.kinder.find((k) => k.id === kind).essen.status === 'bestellt') === soll", arg=[kind, aktion == "bestellen"])
+                self.assertIn(danach, seite.evaluate(name))
+
     def test_tastaturfokus_bleibt_wenn_der_vorgang_hinter_der_karte_endet(self):
         # Review PR #104: Der Fokus auf „Abbrechen“ fiel mit der Karte auf die Seite zurück.
         for groesse, ziel, danach in ((HANDY, "#/profil", 'nav [aria-current="page"]'), (PC, "#/profil", 'nav [aria-current="page"]'), (PC, f"#/tag/{FREITAG}", "#stand-neu")):

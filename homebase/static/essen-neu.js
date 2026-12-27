@@ -4,7 +4,7 @@
 import { $, ansicht, ansichtAbgleichen, ansichtAufgebaut, auswahlLeeren, datumKurz, einrichten, el, fensterOeffnen, statusUebernehmen, zustand } from "./bestellung/index.js";
 import { abrufText } from "./bestellung/abruf.js";
 import { hinweisEntfernen } from "./bestellung/ergebnis.js";
-import { KUERZEL_TAG } from "./bestellung/grund.js";
+import { einzeln, KUERZEL_TAG } from "./bestellung/grund.js";
 import { laufkreisZeigen } from "./bestellung/laufkreis.js";
 import { waehlbar } from "./bestellung/tage.js";
 import { uebersichtPfad } from "./bestellung/zeitraum.js";
@@ -29,7 +29,8 @@ let offen = null;          // Tag und Herkunft, mit denen geöffnet wurde, solan
 let nachholen = null;      // Ausnahme, deren Prüfung noch kein Ergebnis hat, falls die Ansicht mittendrin ausgeblendet wird
 let wahlAdresse = null;    // Adresse, auf der die gemerkte Wahl vor dem Neuladen galt, bis jemand eine andere öffnet (wahlLaden)
 let vorab = null;          // beim Öffnen: {benutzt}, solange Antworten aus dem Vorrat von app.js genügen, damit die Liste sofort steht (zeigen)
-let gelesen = null;        // letzter Stand außerhalb der Ansicht: Ändert er sich, zeigt der offene Bereich überholte Tage (bereichFolgen)
+let standVomServer = null;  // letzter Bestellstand vom Server, außerhalb der Ansicht
+let standImBereich = null;  // der Stand, den der offene Bereich schon zeigt: Weichen beide ab, lädt er nach (bereichFolgen)
 let vorherigeWahl = null;  // Zeitraum und Filter vor einer Prüfung nach einer Ausnahme (wahlMerken)
 
 /* Einmal je Seitenaufruf. */
@@ -103,20 +104,25 @@ export async function mitlesen() {
 }
 /* Der Stand, den app.js beim Vorladen ohnehin liest, genügt für den Anfang. */
 export function ersterStand(status) {
-  if (gelesen !== null || homebase.sichtbar() || !homebase.wer()) return;
+  if (standVomServer !== null || homebase.sichtbar() || !homebase.wer()) return;
   statusUebernehmen(ohneEigene(status));
   bereichFolgen(status);
 }
 /* Übersicht, Tag und Woche zeigen denselben Bestellstand: Ist eine Woche gelesen oder bestellt oder der Vorgang zu Ende, laden sie neu,
    auch wenn ein anderes Gerät zwischen zwei Nachfragen damit begonnen hat und fertig geworden ist (datenstand; offene_buchungen für einen unklaren Ausgang).
-   Beim ersten Stand laden sie einmal nach: Ob ihre Daten älter sind als er, lässt sich nicht erkennen. */
+   Beim ersten Stand laden sie einmal nach: Ob ihre Daten älter sind als er, lässt sich nicht erkennen. Gelingt das Nachladen nicht, folgt mit dem nächsten Stand
+   ein neuer Versuch; es läuft immer nur einmal, damit bei langsamen Antworten nicht jede neue Woche die vorige verdrängt. */
 function bereichFolgen(status) {
   const eigene = homebase.eigeneAuftraege();  // deren Fenster lädt danach selbst neu
-  const jetzt = JSON.stringify([status.datenstand, status.offene_buchungen, status.abruf?.beendet, status.bestellungen.laufend.filter((b) => !eigene.has(b.id)).map((b) => [b.id, b.abgeschlossen])]);
-  const vorher = gelesen;
-  gelesen = jetzt;
-  if (vorher !== jetzt && !homebase.sichtbar()) homebase.auffrischen();
+  standVomServer = JSON.stringify([status.datenstand, status.offene_buchungen, status.abruf?.beendet, status.bestellungen.laufend.filter((b) => !eigene.has(b.id)).map((b) => [b.id, b.abgeschlossen])]);
+  if (homebase.sichtbar()) standImBereich = standVomServer;
+  else if (standVomServer !== standImBereich) bereichNachladen();
 }
+const bereichNachladen = einzeln(async () => {
+  const stand = standVomServer;
+  if (stand === standImBereich || homebase.sichtbar()) return;
+  if (await homebase.auffrischen() && standVomServer !== null) standImBereich = stand;  // null: inzwischen abgemeldet
+});
 /* Bestellungen aus einem Essensfenster von app.js melden ihren Ausgang dort selbst, solange dieses Fenster auf die Antwort wartet. */
 function ohneEigene(daten) {
   const eigene = homebase.eigeneAuftraege(), fremd = (liste) => liste?.filter((a) => !eigene.has(a.id));
@@ -648,7 +654,8 @@ export function zuruecksetzen() {
   nachholen = null;
   vorherigeWahl = null;
   wahlAdresse = null;
-  gelesen = null;
+  standVomServer = null;
+  standImBereich = null;
   laufkreisZeigen();
   document.body.classList.remove("ohneverbindung");
   $("#ergebnis-hinweis")?.remove();

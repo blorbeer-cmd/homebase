@@ -5,7 +5,7 @@ import {ansichtAbgleichen} from "./ansicht.js";
 import {abbruchHinweis, beidesLesen, stoppHinweis} from "./auftrag.js";
 import {ergebnisAnzeigen, ergebnisZeigen, hinweisEntfernen} from "./ergebnis.js";
 import {fensterOeffnen} from "./fenster.js";
-import {$, datumKnapp, datumKurz, el} from "./grund.js";
+import {$, datumKnapp, datumKurz, einzeln, el} from "./grund.js";
 import {laufkreisZeigen, leisteBeobachten} from "./laufkreis.js";
 import {app, zustand} from "./zustand.js";
 
@@ -154,9 +154,13 @@ async function nachsehen() {
   bestellungenUebernehmen(r.daten);
   if (!ansichtVeraltet) return;
   ansichtVeraltet = false;
+  if (r.daten.laufend.length) zwischenstand(); else await tageAbgleichen();  // das Ende wartet auf keinen früheren Abgleich
+}
+async function tageAbgleichen() {
   const ok = await app.statusLaden();  // nennt auch Aufträge, die nichts gesendet haben (abschluesse)
   if (app.sichtbar()) await ansichtAbgleichen(ok);
 }
+const zwischenstand = einzeln(tageAbgleichen);  // sonst überholte bei langsamen Antworten jede bestätigte Woche den Abgleich der vorigen
 
 /* Ein fertiger Auftrag, dessen Ergebnis noch keine Seite gezeigt hat: als Hinweis mit „Ansehen“. Wartet diese Seite selbst auf die Antwort, zeigt sie das
    Ergebnis dort. */

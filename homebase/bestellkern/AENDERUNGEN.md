@@ -371,4 +371,5 @@ Stand von Abruf und Bestellung überall sichtbar (Wunsch des Nutzers vom 27.12.2
   auch nach dem Drücken (zweiter Review von homebase PR #104).
 - Abruf: Nach jeder gelesenen Woche fragt die Oberfläche auch außerhalb von Essen den Status der App ab, nach einem Fehler erneut. So kann homebase Übersicht, Tag und Woche schon währenddessen erneuern.
   Der Fortschritt wird dabei weiter abgefragt: Bleibt eine dieser Antworten aus, endet der Kreis trotzdem mit dem Abruf (Review von PR #72).
+  Der Abgleich läuft bei Abruf und Bestellung immer nur einmal zugleich (`einzeln` in `grund.js`), damit gelesene Wochen auch bei langsamen Antworten schon währenddessen erscheinen.
 - Python-Teil unverändert.

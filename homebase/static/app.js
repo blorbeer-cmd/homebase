@@ -1077,6 +1077,13 @@ function aktualisieren() {
   if (!DATENANSICHTEN.has(aktuelleRoute().ansicht)) return undefined;
   return route({ hintergrund: true });
 }
+// Für die Bestelloberfläche: den offenen Bereich nach einem neuen Bestellstand laden. Liefert, ob er ihn zeigt (oder keinen zeigt).
+async function bereichAuffrischen() {
+  if (!DATENANSICHTEN.has(aktuelleRoute().ansicht)) return true;
+  const vorher = zustand.letzterAbruf;
+  await aktualisieren();
+  return zustand.letzterAbruf !== vorher && !zustand.offlineAnzeige;
+}
 // Beim Zurückkehren in die App und im Takt: erst abgleichen (dabei meldet der Server seine Version), dann bei Bedarf neu laden.
 async function aktualisierenMitVersion() {
   const abgleich = aktualisieren();
@@ -1879,7 +1886,7 @@ function kuerzelKnopf(kind, tag) {
   const name = `${kind.name}, ${tag.titel}: ${e.text}${e.hinweis ? `, ${e.hinweis}` : ""}. Details öffnen`;
   return el("button", {
     type: "button", class: "kuerzel", "aria-label": name, title: `${kind.name}: ${e.text}`,
-    "aria-haspopup": "dialog", onclick: (ev) => essenDetails(kind, tag, ev.currentTarget),
+    "aria-haspopup": "dialog", "data-fokus": `essen-details-${kind.id}-${tag.datum}`, onclick: (ev) => essenDetails(kind, tag, ev.currentTarget),
   }, kindZeichen(tag, kind));
 }
 
@@ -5682,20 +5689,36 @@ function essenOhneBeleg(daten) {
   return kopie;
 }
 
+// Das Bedienelement mit dem Fokus und sein Nachfolger nach dem Neuzeichnen: an seinem Kennzeichen (data-fokus), sonst an seinem Namen, bei gleichen Namen an der Stelle.
+const FOKUS_ZIELE = "a[href], button:not(:disabled), input, select, textarea, summary, [tabindex]";
+const fokusName = (x) => `${x.tagName}|${x.getAttribute("aria-label") || x.textContent.trim()}`;
+function zeichenFokusMerken() {
+  const x = document.activeElement;
+  if (!inhalt.contains(x) || x === inhalt) return null;
+  const name = fokusName(x), kennzeichen = x.dataset?.fokus || null;
+  if (!kennzeichen && kalenderFokusBeschreiben(x)) return null;  // das übernimmt kalenderFokusZurueck
+  return { kennzeichen, name, stelle: [...inhalt.querySelectorAll(FOKUS_ZIELE)].filter((y) => fokusName(y) === name).indexOf(x) };
+}
+function zeichenFokusFinden({ kennzeichen, name, stelle }) {
+  const ziele = [...inhalt.querySelectorAll(FOKUS_ZIELE)];
+  if (kennzeichen) {
+    // Nach einer Bestellung steht an derselben Stelle „Abbestellen“ und umgekehrt.
+    const gegenstueck = kennzeichen.replace(/-(ab)?bestellen-/, (_, ab) => (ab ? "-bestellen-" : "-abbestellen-"));
+    return ziele.find((x) => x.dataset.fokus === kennzeichen) || ziele.find((x) => x.dataset.fokus === gegenstueck);
+  }
+  return ziele.filter((x) => fokusName(x) === name)[Math.max(stelle, 0)];
+}
 function zeichnen(route, daten, offline = false) {
   daten = mitOffenenAuftraegen(daten);
   if (offline) daten = essenOhneBeleg(daten);
   zustand.gezeichneteDaten = daten;
   zustand.offlineAnzeige = offline;  // Absagen ("Entfällt") nie aus einem Stand zeigen, der nicht aktuell sein kann
   // Fokus merken (Kennzeichen des Bedienelements): Das Neuzeichnen ersetzt die Knöpfe; ohne Nachfolger bleibt der Fokus im Inhalt.
-  const fokusVorher = inhalt.contains(document.activeElement) ? document.activeElement.dataset?.fokus || null : null;
+  const fokusVorher = zeichenFokusMerken();
   const standFokus = standWrap.contains(document.activeElement) ? document.activeElement : null;  // der Datenstand zieht in den neuen Kopf um
   if (route.ansicht === "woche") zeichneWoche(route, daten, offline);
   else zeichneTag(route, daten, offline);
-  if (fokusVorher) {
-    const nachfolger = [...inhalt.querySelectorAll("[data-fokus]")].find((x) => x.dataset.fokus === fokusVorher);
-    (nachfolger || inhalt).focus({ preventScroll: true });
-  }
+  if (fokusVorher && !inhalt.contains(document.activeElement)) (zeichenFokusFinden(fokusVorher) || inhalt).focus({ preventScroll: true });
   standFokus?.focus({ preventScroll: true });
   essenDetailsAuffrischen();  // ein offenes Essens-Detailfenster zeigt nie einen älteren Stand als die Ansicht
 }
@@ -5857,7 +5880,7 @@ async function essenNeuLaden() {
       api: apiAntwort, plusTage, montagVon, sichtbar: essenNeuSichtbar, banner: bannerSetzen,
       // Der Abrufknopf im Kopf der Übersicht; ohne Ansicht mit Datenstand wartet er verborgen in der App-Leiste.
       abrufknopf: () => standWrap.getClientRects().length ? standNeu : null,
-      leistenUnten: ".handy-nav, .handy-datumskarte, .ausnahmen-leiste, .rhythmus-speichern", auffrischen: aktualisieren,
+      leistenUnten: ".handy-nav, .handy-datumskarte, .ausnahmen-leiste, .rhythmus-speichern", auffrischen: bereichAuffrischen,
       eigeneAuftraege: () => new Set([...zustand.offeneAuftraege].filter(([, a]) => a.geklaertUm === null).map(([id]) => id)),
       wer: () => zustand.rolle && `${zustand.rolle}|${zustand.person?.id ?? ""}`,
       adresseVomLaden: () => adresseVomLaden,
