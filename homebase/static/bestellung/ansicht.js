@@ -6,10 +6,11 @@ import {fokusMerken, fokusZurueck} from "./fenster.js";
 import {$, el, euro, montagVon, statusSetzen, symbol} from "./grund.js";
 import {guthabenStand, guthabenText} from "./guthaben.js";
 import {heuteBeobachten} from "./heute.js";
+import {bestellungenUebernehmen, laufendLeiste} from "./laufend.js";
 import {auswahlAktualisieren, auswahlLeiste} from "./leiste.js";
 import {gerichteJeKind, wochenKarte, wochenZaehlung, zelleBedienbar} from "./tafel.js";
 import {bestelltesMenue, kindAktiv, menueWaehlbar, preiseMerken, statusEff, tagAnzeige, tageImBereich, tagSichtbar, uebersichtNormalisieren, waehlbar} from "./tage.js";
-import {aufgabenListe, blockTage, einzelheitenZeigen, guthabenZahl, quadratSetzen, uebersichtLeiste, uebersichtMenues, wochenblockName, wochenwahlSetzen} from "./uebersicht.js";
+import {aufgabenListe, blockTage, einzelheitenZeigen, guthabenZahl, legendeAktualisieren, quadratSetzen, uebersichtLeiste, uebersichtMenues, wochenblockName, wochenwahlSetzen} from "./uebersicht.js";
 import {bereichBis, gezeigteWochen, UEBERSICHT_WOCHEN, uebersichtPfad, zeitraumFestlegen} from "./zeitraum.js";
 import {app, heuteIso, zustand} from "./zustand.js";
 
@@ -55,7 +56,7 @@ export async function ansicht(ziel) {
     return;
   }
   const fokus = ziel.contains(document.activeElement) ? fokusMerken() : null;
-  ziel.replaceChildren(kopf, aufgabenListe(u), ...(app.detailtafel ? [wochenKarte(u.kinder, zustand.von), uebersichtLeiste(u, zustand.von)]
+  ziel.replaceChildren(kopf, laufendLeiste(), aufgabenListe(u), ...(app.detailtafel ? [wochenKarte(u.kinder, zustand.von), uebersichtLeiste(u, zustand.von)]
     : [el("div", {klasse: "wochenansicht"}, wochenKarte(u.kinder, zustand.von), uebersichtLeiste(u, zustand.von), el("div", {klasse: "aktionen unten"}, auswahlLeiste(u.kinder)))]));
   auswahlAktualisieren();
   if (!app.detailtafel) heuteBeobachten();
@@ -121,7 +122,7 @@ export async function statusZeilenAktualisieren() {
       const sichtbar = tagSichtbar(t) && erwartet.has(t.datum);  // dieselbe Regel wie in wochenKarte
       if (!!zeile !== sichtbar) abweichung = true;  // fehlende oder nicht mehr erwartete Zeile: Ansicht neu aufbauen
       if (!zeile) continue;
-      if (!!zeile.querySelector("input") !== zelleBedienbar(kind, t)) { abweichung = true; zustand.auswahl.delete(kind.id + "|" + t.datum); }  // Frist vorbei oder neuer Status: Zelle neu aufbauen
+      if (!!zeile.querySelector("input") !== zelleBedienbar(kind, t)) { abweichung = true; if (!zelleBedienbar(kind, t)) zustand.auswahl.delete(kind.id + "|" + t.datum); }  // Frist vorbei oder neuer Status: Zelle neu aufbauen
       if ((zeile.dataset.angebote || "[]") !== JSON.stringify(t.angebote || [])) abweichung = true;  // andere Menüs oder Preise: Zelle samt Menüwahl neu aufbauen
       statusSetzen(zeile.querySelector(".status"), statusEff(kind.id, t));
       zeile.dataset.status = statusEff(kind.id, t);
@@ -142,6 +143,7 @@ export async function statusZeilenAktualisieren() {
   for (const g of document.querySelectorAll("[data-gerichte]")) g.textContent = gerichteJeKind(r.daten.kinder, g.dataset.gerichte);
   for (const z of document.querySelectorAll("[data-zaehlung]")) { const text = wochenZaehlung(r.daten.kinder, z.dataset.zaehlung); z.textContent = text ? "· " + text : ""; }
   for (const block of document.querySelectorAll("[data-montag]")) block.setAttribute("aria-label", wochenblockName(block.dataset.montag, r.daten.kinder));
+  legendeAktualisieren(r.daten);
   zustand.uebersicht = r.daten;
   einzelheitenZeigen();
   zustand.kinder = r.daten.kinder;  // Gruppenkästchen und Sammelknöpfe prüfen denselben, aktuellen Stand wie die Zeilen
@@ -159,6 +161,7 @@ export function statusUebernehmen(daten) {
   zustand.status = daten;
   abrufstandZeigen(daten.abruf);
   abschluesseZeigen(daten.abschluesse);
+  bestellungenUebernehmen(daten.bestellungen);
 }
 
 /* Die sichtbare Ansicht mit dem Dienst abgleichen, nachdem die App ihren Status geladen hat (ok: ob das gelang). Neu aufgebaut wird nur bei Abweichungen

@@ -96,6 +96,8 @@ class PwaDateien(unittest.TestCase):
         # Hinter Cloudflare Access lädt der Browser das Manifest sonst ohne Anmelde-Cookie: Access leitet zur
         # Anmeldeseite um und die App lässt sich nicht installieren (Versuch ADR 0007, 06.12.2026).
         self.assertIn('href="manifest.webmanifest" crossorigin="use-credentials"', text)
+        # Die Kopfzeile zeigt dasselbe Logo wie das App-Symbol.
+        self.assertIn('<img class="brand-icon" src="icon.svg" alt=""', text)
 
     def test_service_worker_wird_ohne_langes_zwischenspeichern_ausgeliefert(self):
         status, typ, cache, koerper = self.holen("/sw.js")

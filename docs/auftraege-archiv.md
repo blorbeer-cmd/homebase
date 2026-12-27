@@ -2,6 +2,83 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Schnellere CI, erledigt (PR #98)
+
+**26.12.2026** · Frage des Nutzers, ob Tests und CI schneller gehen, und sein „Ja“ zum Vorschlag: Die Browsertests laufen auf vier Rechnern mit je drei Prozessen, und 78
+Browsertests zum Bestellen, die inhaltlich gleich im gemeinsamen Kern stehen (`tests/kern/`), laufen nur noch einmal. App und Bestellkern bleiben
+unverändert. LunchLoop folgt demselben Weg (LunchLoop PR #68). Kein Merge durch Claude.
+
+## Flüssiger Wechsel zwischen den Bereichen, erledigt (PR #97)
+
+**26.12.2026** · Rückmeldung des Nutzers: Der Wechsel von einem Bereich zum anderen dauert zu lange und lädt jedes Mal kurz. Übersicht, Essen und Ausnahmen stehen
+künftig sofort da und lesen den Stand gleich danach neu (`homebase/static/app.js`, „Vorrat“). Der Bestellkern bleibt unverändert. Nur Simulator und
+erfundene Daten, kein Merge durch Claude.
+
+## Datumszeile der Übersicht wie in Essen, zwei Kästen in Essen, erledigt (PR #95)
+
+**26.12.2026** · Rückmeldung des Nutzers vom Handy, Entwurf bestätigt („Passt so“): (1) Die Datumszeile der Übersicht sieht aus wie der Zeitraum in Essen, gleich hoch und an
+derselben Stelle; auch der Abrufknopf oben ist derselbe. (2) In Essen sind Zeitraum und Auswahl zwei getrennte Kästen: ganz unten der Zeitraum, knapp darüber die
+Auswahl. Umgesetzt im gemeinsamen Kern (LunchLoop PR #67, `kern-v1.18.0`), homebase übernimmt ihn als byte-gleiche Kopie. Nur Simulator und erfundene
+Daten, kein Merge durch Claude.
+
+## Nächtliche Windows-Tests reparieren, erledigt (PR #93)
+
+**26.12.2026** · Freigabe des Nutzers („Ja“) auf die Frage, ob die Ursache der roten Windows-Nachtläufe vom 25. und 26.12. gesucht und behoben werden soll. Drei Ursachen: Beim Speichern
+vieler Wochen auf einer langsamen Platte kam keine andere Anfrage an die Datenbank („database is locked“, `homebase/speicher.py`); ein Test verlangte am Handy noch 44 px statt
+der seit 24.12. geltenden 36 px; ein Test wartete nicht auf das Ende des Ladens. Dazu zwei Funde nach der Übernahme von PR #92: Am PC klappte „Stand“ auch bei ruhender Maus auf und verdeckte die Woche
+(`homebase/static/app.js`), und zwei Tests prüften, bevor Fenster und Kalender fertig aufgebaut waren. Sonst bleibt alles unverändert. Nur erfundene Daten, kein Merge durch Claude.
+
+## Neues Logo „Licht an“, erledigt (PR #94, #96)
+
+**26.12.2026** · Auftrag des Nutzers („Überleg dir dann nochmal für homebase ein cooles logo“), Auswahl unter zehn Entwürfen („Nimm einfach A“): Ein weißes h als Haus,
+in dessen Tür Licht brennt, ersetzt das einfache „h“ in der Kopfzeile, im Browser-Tab und als App-Symbol auf Handy und Tablet. Nur Oberfläche, kein Merge durch Claude.
+
+Teil 2 (PR #96), Wunsch des Nutzers vom 26.12.2026, 13:30 Uhr („In der app sollte es oben links aber auch noch passen oder?“): Das Logo steht auch am Handy
+oben links neben dem Titel, dazu groß auf der Anmeldeseite.
+
+## Übersicht und Ausnahmen an Essen angleichen, erledigt (PR #92)
+
+**26.12.2026** · Auftrag des Nutzers nach vier Entwurfsrunden („Ja, mach es so“): Ausnahmen und Übersicht sollen so aussehen und sich so bedienen lassen wie
+Essen. Alles in einem PR (Entscheidung vom 26.12.2026), der gemeinsame Kern vorher in einem eigenen PR in LunchLoop: (1) Ausnahmen: Liste zuerst, Eintragen, Vorschau und Löschen als Fenster, Filter wie in Essen, Zeichen je Kind. (2) Übersicht:
+Datumszeile am Handy unten mit aufklappbarem Kalender und einem Knopf Tag/Woche in fester Breite, ein Zeichen je Kind, einheitlicher Abrufknopf. (3) Essen:
+Datumszeile am Handy unten, im gemeinsamen Kern (zuerst LunchLoop). (4) Essen beginnt mit der Woche der
+Übersicht, ohne Wahl mit der laufenden, und zeigt zwölf Wochen (Wunsch vom 26.12.2026, 11:21 Uhr). Nur Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Pushnachrichten, erledigt (PR #91)
+
+**26.12.2026** · Auftrag des Nutzers („Schaffe die möglichkeit, pushnachrichten zu schicken“), nachdem er wissen wollte, welche Tage einer Bestellung nicht geklappt
+haben. homebase schickt Eltern auf eingeschaltete Geräte eine Nachricht, auch bei geschlossener App ([`docs/push.md`](push.md)): Anzahl und Datum der Tage, die nicht
+geklappt haben oder nicht bestätigt sind, auch bei der automatischen Bestellung. Der Bestellweg und das Anhalten der Reihe bleiben unverändert. Erinnerungen
+(Etappe D) sind ein eigener, späterer Auftrag. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Weitere Bestellungen einreihen (Bestellkern 1.16.0), erledigt (PR #90)
+
+**25.12.2026** · Auftrag des Nutzers („Starte auch das einreihen“): Während eine Bestellung läuft, lassen sich weitere abschicken. Sie warten auf dem Server,
+starten von selbst nacheinander und werden vor dem Senden neu geprüft. Jede ist einzeln abbrechbar; nach einer fehlenden Bestätigung hält die Reihe an, nach
+einem Neustart wird nichts nachgeholt. Umgesetzt ist das im gemeinsamen Bestellkern (LunchLoop PR #65, `kern-v1.16.0`), homebase übernimmt ihn als
+byte-gleiche Kopie und bindet ihn an (Rechte, Familie, „Tag bearbeiten“, Essenssymbol). Nur Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Fortschritt der Bestellung auch bei geschlossenem Fenster (Bestellkern 1.15.0), erledigt (PR #89)
+
+**25.12.2026** · Rückmeldung des Nutzers: Wer Fenster oder App während einer größeren Bestellung schließt, sieht nur „Stand unbekannt“. Künftig zeigt Essen
+eine Leiste mit Fortschritt und „Abbrechen“, auch nach dem erneuten Öffnen und auf anderen Geräten. Die Tage heißen überall „Wird bestellt“ oder „Wird
+abbestellt“, bis MensaMax sie bestätigt. Umgesetzt ist das in der gemeinsamen Bestelloberfläche (LunchLoop PR #64, `kern-v1.15.0`), homebase übernimmt sie als byte-gleiche
+Kopie und passt Heute, Tag und Woche an. Weitere Bestellungen einreihen (Warteschlange) ist ein eigener, späterer Auftrag. Nur Simulator und erfundene
+Daten, kein Merge durch Claude.
+
+## Filter in Essen beim Neuladen behalten, erledigt (PR #88)
+
+**25.12.2026** · Rückmeldung des Nutzers: Beim Aktualisieren der Seite verliert Essen die eingestellten Filter. Zeitraum, Kinder und Wochentage bleiben
+jetzt erhalten, bis der Tab geschlossen wird oder man sich abmeldet (`homebase/static/essen-neu.js`). Angehakte Tage gehören nicht dazu. Der gemeinsame
+Bestellkern bleibt unverändert. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Vorschau ohne „außerhalb“, kürzere Leiste (Bestellkern 1.14.0), erledigt (PR #87)
+
+**25.12.2026** · Rückmeldung des Nutzers am Handy: Die Bestellvorschau soll nicht unterscheiden, ob gewählte Tage gerade zu sehen sind, und der Hinweis
+„außerhalb“ in der Auswahlleiste ist missverständlich. Die Unterscheidung in der Vorschau entfällt; in der Leiste steht „✓ 10 (3)“, in Klammern die gewählten
+Tage, die gerade nicht zu sehen sind. Umgesetzt ist das in der gemeinsamen Bestelloberfläche (LunchLoop PR #62, `kern-v1.14.0`), homebase übernimmt sie als
+byte-gleiche Kopie. Kein Eingriff in den Bestellweg. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+
 ## Karussell beim Wischen (Bestellkern 1.13.0), erledigt (PR #86)
 
 **25.12.2026** · Entscheidung des Nutzers unter drei Animationen: Beim Wischen dreht sich der Nachbar wie auf einem Würfel schon beim Ziehen mit

@@ -51,7 +51,8 @@ bestelltes Menü und die Kürzel in der Übersicht werden trotzdem angezeigt. De
 (`MENUEWAHL = False` in der Steuerung des Bestellkerns).
 
 **Ohne Detailtafel** (`detailtafel: false`) bleiben Zeitraum, Kalender, Pfeile, Kinder und Wochentage wie in der Tafel; „Heute“ schwebt über der
-Leiste, sobald die aktuelle Woche nicht zu sehen ist. Am Handy ist die Wahl eine flache Zeile mit Datum und Zahl der Wochen, die beim Scrollen oben stehen bleibt. Darunter stehen statt
+Leiste, sobald die aktuelle Woche nicht zu sehen ist. Am Handy ist die Wahl eine flache Zeile mit Datum und Zahl der Wochen, die ganz unten
+schwebt, knapp unter der Aktionsleiste; das Filterfeld öffnet über beiden. Darüber stehen statt
 Tafel und Übersicht nur die Wochen des Zeitraums (Vorgabe: vier) als Liste. Der Kopf einer Woche klappt Gerichte, Preise und Hinweise auf
 (`zustand.offeneWochen`, Montage). Die Leiste meint ohne Haken die offenen Tage des Zeitraums, mit Haken nur die gewählten; was Kinder, Wochentage oder
 eigener Zeitraum ausschließen, ist blass. Zu einer anderen Woche springt die App mit `zustand.von` (Montag) und bei Bedarf `zustand.spanne` (Wochen, höchstens
@@ -69,6 +70,16 @@ auf ein Foto, das noch geöffnet wird; bei `null` war es nicht lesbar, dann nich
 `foto_pruefen` und liefert Fotos nur an Personen, die die Kinder sehen dürfen. Das Formular steht in einem Element mit der Klasse
 `bestellung`.
 
+**Laufende Aufträge** (`laufend.js`): Der Status enthält unter `bestellungen` das Ergebnis von `Bestellsteuerung.bestellungen()`, `GET bestellungen` liefert
+dasselbe ohne den übrigen Status. Solange etwas läuft, fragt die Oberfläche alle zwei Sekunden nach und zeigt die Leiste mit „Abbrechen“. Der Weg muss deshalb
+schnell antworten. Häkchen auf Tagen in Arbeit ruhen (`zustand.ruhend`) und kehren zurück, wenn der Auftrag dort nichts erreicht hat; zum Leeren der Auswahl
+nimmt die App deshalb `auswahlLeeren()`. In der Übersicht liefert die App an jedem Tag aus `laufende_tage()` zusätzlich `auftrag` („bestellen“ oder „abbestellen“) und lässt
+`status` auf „unbekannt“. Damit fertige Aufträge gemeldet werden, ruft der Server nach jedem Bestellen `abschluss_merken()` auf. Fehlen die Angaben, bleibt die Leiste leer.
+
+**Eingereihte Bestellungen:** Wartet ein Auftrag (`wartet`), zeigt die Leiste ihn ohne Balken. `kinder`, `von` und `bis` unterscheiden mehrere Bestellungen. Steht dort `angehalten`, erscheint der Text mit „Fortsetzen“
+(`POST bestellen/fortsetzen` mit `anfrage_id`, Antwort `{"fortgesetzt": …}`, dieselben Rechte wie Bestellen). Je Kind der Übersicht zieht die Oberfläche
+`vorgemerkt_cent` vom Guthaben ab (`eingereihte()` vor und `vorgemerkte_kosten()` in der Transaktion lesen, in der auch das Guthaben gelesen wird). Jede wartende Bestellung hält ihre Anfrage offen; Zeitlimits des Servers und davor (Proxy) dürfen sie abbrechen, dann liest die Oberfläche nach.
+
 ## Bewegungen
 
 `bewegung.js` und `bestellung.css` enthalten kurze Bewegungen: Häkchen-Welle, rollende Zahlen, Fortschritt im Knopf, Menü aus dem Pfeil, gleitende
@@ -83,16 +94,16 @@ Zeitraum-Markierung und am Handy Fenster als Blatt von unten, das sich am Kopf w
 Mit dem Finger lässt sich der Zeitraum blättern (`wischen.js`): nach links wischen weiter, nach rechts zurück, in derselben Schrittweite wie die Pfeile. Der
 Nachbar-Zeitraum liegt wie die nächste Seite eines Würfels daneben und dreht sich beim Ziehen mit herein (`WINKEL`, `SICHT`). Er rastet ein (0,32 s; eine neue Berührung schließt das sofort ab, damit schnelles Wischen keinen Schritt verliert), danach lädt die Oberfläche den neuen Zeitraum
 wie bei den Pfeilen. Bis dahin ist der Nachbar nur ein Bild (`inert`, ohne Kennungen) aus dem geladenen Fenster oder aus einem eigenen `GET uebersicht`; ohne
-gültigen Stand steht dort „wird geladen“. Die App schneidet am Rand ab, was hinausgleitet: Ihr Hauptbereich braucht `overflow-x: clip` (kein Scrollcontainer, sonst haftet die Zeile mit dem Zeitraum nicht mehr). Nicht geblättert wird
+gültigen Stand steht dort „wird geladen“. Die App schneidet am Rand ab, was hinausgleitet: Ihr Hauptbereich braucht `overflow-x: clip` (kein Scrollcontainer, sonst haftet nichts mehr am Rand). Nicht geblättert wird
 mit zwei Fingern, auf einer vergrößerten Seite und auf einer Tafel, die breiter als ihr Rahmen ist: Dort verschiebt der Finger wie gewohnt den Ausschnitt.
 
 ## Pfade der API
 
 `GET uebersicht`, `POST vorschau`, `POST bestellen`, `POST bestellen/beides`, `POST bestellen/abbrechen`, `GET auftrag/<Kennung>`,
-`GET fortschritt/<Kennung>`, `GET abruf`, `POST abruf`, `POST abschluesse/quittieren`. Ein- und Ausgaben entsprechen dem Bestellkern
+`GET fortschritt/<Kennung>`, `GET bestellungen`, `POST bestellen/fortsetzen`, `GET abruf`, `POST abruf`, `POST abschluesse/quittieren`. Ein- und Ausgaben entsprechen dem Bestellkern
 (`steuerung.Bestellsteuerung`). Heißen die Pfade in einer App anders, übersetzt ihre `api`-Funktion.
 
-Aus dem Status liest die Oberfläche `jetzt`, `abrufbar_bis`, `max_essen`, `abruf` und `abschluesse`.
+Aus dem Status liest die Oberfläche `jetzt`, `abrufbar_bis`, `max_essen`, `abruf`, `abschluesse` und `bestellungen`.
 
 ## CSS-Variablen der App
 
@@ -102,8 +113,9 @@ Farben für hell und dunkel, Schriftgrößen, Abstände und Maße kommen aus der
 - Hauptfarbe: `--plum`, `--on-plum`, `--lilac`
 - Zustände: `--mint`, `--pine`, `--apricot`, `--alert`, `--rose`, `--berry`, `--stone`, `--stone-ink`, `--sq-rand`
 - Schrift und Maße: `--text-s`, `--text-m`, `--text-l`, `--text-xl`, `--space-1` bis `--space-5`, `--radius-s`, `--radius-m`, `--touch`, `--knopf`
-- Handy: `--leiste-unten`, die Höhe einer festen Leiste der App am unteren Rand (sonst `0px`); darüber schwebt die Aktionsleiste; `--leiste-oben` ebenso am oberen
-  Rand (sonst `0px`): Darunter bleibt in der Wochenliste die Zeile mit dem Zeitraum stehen
+- Handy: `--leiste-unten`, die Höhe einer festen Leiste der App am unteren Rand (sonst `0px`); darüber schwebt in der Wochenliste
+  die Zeile mit dem Zeitraum und über ihr als eigener Kasten die Aktionsleiste; `--leiste-oben` ebenso am oberen Rand (sonst `0px`): Darunter beginnt die Liste nach dem Blättern.
+  Die Höhen der beiden schwebenden Teile (`--leiste-hoehe`, `--zeile-hoehe`) misst die Oberfläche selbst, die App liefert sie nicht
 - `#ergebnis-hinweis` (Hinweis auf einen fertigen Auftrag, direkt nach `#banner`): Die App gestaltet ihn und hält ihn beim Scrollen sichtbar (`position: sticky`).
 
 Die Schriftart erbt die Oberfläche von der App.

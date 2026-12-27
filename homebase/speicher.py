@@ -132,6 +132,10 @@ CREATE TABLE IF NOT EXISTS abruf_protokoll (
     ok INTEGER NOT NULL,
     meldung TEXT
 );
+CREATE TABLE IF NOT EXISTS push_geraete (
+    endpunkt TEXT PRIMARY KEY, konto TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, schluessel TEXT NOT NULL,
+    auch_fertig INTEGER NOT NULL, gesehen TEXT NOT NULL, zuletzt TEXT, fehler TEXT
+);
 CREATE TABLE IF NOT EXISTS verworfene_anfragen (
     anfrage_id TEXT PRIMARY KEY,
     verworfen TEXT NOT NULL
@@ -223,6 +227,7 @@ class Speicher:
         self.basis = copy.deepcopy(basis_roh)
         self.sperre = threading.RLock()  # Reihenfolge überall: erst diese Sperre, dann die Datenbank (BEGIN IMMEDIATE)
         self._offen = threading.local()  # gemeinsame Transaktion (eine_transaktion)
+        self._anstehen = threading.Lock()  # nur einer wartet auf die Datenbank, die übrigen hinter ihm (_Transaktion)
         with self._verbindung() as db:
             for befehl in filter(str.strip, SCHEMA.split(";")):
                 db.execute(befehl)
@@ -263,7 +268,7 @@ class Speicher:
         db = sqlite3.connect(self.pfad, timeout=10, isolation_level=None)
         db.execute("PRAGMA foreign_keys = ON")
         db.execute("PRAGMA secure_delete = ON")  # Gelöschtes (z. B. das Foto eines Kindes) auch in der Datei überschreiben
-        return _Transaktion(db)
+        return _Transaktion(db, self._anstehen)
 
     @contextmanager
     def eine_transaktion(self):
@@ -451,8 +456,14 @@ class Speicher:
 
     def kinderzeichen(self) -> dict[str, dict]:
         """Farbe und Foto (data:-Adresse) je Kind, soweit eingestellt (bestellkern.kinderzeichen)."""
-        with self._verbindung() as db:
-            return {kind: {"farbe": farbe, "foto": foto} for kind, farbe, foto in db.execute("SELECT kind, farbe, foto FROM kinderzeichen")}
+        abfrage = "SELECT kind, farbe, foto FROM kinderzeichen"
+        offen = getattr(self._offen, "db", None)
+        if offen is not None:
+            zeilen = offen.execute(abfrage).fetchall()
+        else:  # nur lesen, ohne Schreibsperre: Tag und Woche warten sonst, bis eine laufende Bestellung gespeichert ist
+            with closing(sqlite3.connect(self.pfad, timeout=10, isolation_level=None)) as db:
+                zeilen = db.execute(abfrage).fetchall()
+        return {kind: {"farbe": farbe, "foto": foto} for kind, farbe, foto in zeilen}
 
     def kinderzeichen_setzen(self, kind: str, werte: dict) -> bool:
         """Setzt die genannten Angaben (farbe, foto; schon geprüft), die andere bleibt. False: Das Kind gibt es nicht (mehr)."""
@@ -729,7 +740,8 @@ class Speicher:
         with self._verbindung() as db:
             db.execute("INSERT OR REPLACE INTO meta VALUES ('widerruf', ?)", (secrets.token_hex(8),))
             db.execute("DELETE FROM meta WHERE schluessel LIKE 'google_verbindung/%'")
-            for tabelle in ("abruf_essen", "abruf_guthaben", "abruf_kalender", "abruf_protokoll", "buchungen", "hinweise"):
+            for tabelle in ("abruf_essen", "abruf_guthaben", "abruf_kalender", "abruf_protokoll", "buchungen", "hinweise",
+                            "push_geraete"):
                 db.execute(f"DELETE FROM {tabelle}")
             db.execute("DELETE FROM meta WHERE schluessel = 'seitencheck'")
             db.execute("DELETE FROM bestellanfragen WHERE ergebnis LIKE '%\"simulation\": false%'")
@@ -980,6 +992,56 @@ class Speicher:
             else:
                 db.execute("INSERT OR REPLACE INTO meta VALUES ('automatik_wartet', ?)", (json.dumps(wert),))
 
+    # --- Geräte mit Pushnachrichten (push.py) ---
+    def push_geraete(self) -> list[dict]:
+        with self._verbindung() as db:
+            zeilen = db.execute("SELECT endpunkt, konto, p256dh, auth, schluessel, auch_fertig, zuletzt, fehler FROM push_geraete "
+                                "ORDER BY gesehen DESC, rowid DESC").fetchall()
+        return [dict(zip(("endpunkt", "konto", "p256dh", "auth", "schluessel", "auch_fertig", "zuletzt", "fehler"), z)) for z in zeilen]
+
+    def push_geraet_setzen(self, konto: str, geraet: dict, schluessel: str, jetzt: datetime, hoechstens: int) -> None:
+        """Trägt ein Gerät ein oder frischt es auf; je Konto bleiben die zuletzt gesehenen."""
+        with self.sperre, self._verbindung() as db:
+            db.execute("INSERT INTO push_geraete VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL) ON CONFLICT (endpunkt) DO UPDATE SET "
+                       "konto = excluded.konto, p256dh = excluded.p256dh, auth = excluded.auth, schluessel = excluded.schluessel, "
+                       "auch_fertig = excluded.auch_fertig, gesehen = excluded.gesehen",
+                       (geraet["endpunkt"], konto, geraet["p256dh"], geraet["auth"], schluessel, int(geraet["auch_fertig"]),
+                        jetzt.astimezone(timezone.utc).isoformat()))
+            db.execute("DELETE FROM push_geraete WHERE konto = ?1 AND endpunkt <> ?2 AND endpunkt NOT IN (SELECT endpunkt FROM push_geraete "
+                       "WHERE konto = ?1 AND endpunkt <> ?2 ORDER BY gesehen DESC, rowid DESC LIMIT ?3)",
+                       (konto, geraet["endpunkt"], hoechstens - 1))
+
+    def push_geraet_loeschen(self, endpunkt: str, konto: str | None = None) -> bool:
+        with self.sperre, self._verbindung() as db:
+            return db.execute("DELETE FROM push_geraete WHERE endpunkt = ? AND konto = COALESCE(?, konto)", (endpunkt, konto)).rowcount == 1
+
+    def push_konto_loeschen(self, konto: str) -> None:
+        with self.sperre, self._verbindung() as db:
+            db.execute("DELETE FROM push_geraete WHERE konto = ?", (konto,))
+
+    def push_ergebnis(self, endpunkt: str, fehler: str | None, jetzt: datetime) -> None:
+        """Ausgang des letzten Versands an dieses Gerät (für Profil → Zugang)."""
+        with self.sperre, self._verbindung() as db:
+            db.execute("UPDATE push_geraete SET zuletzt = ?, fehler = ? WHERE endpunkt = ?",
+                       (jetzt.isoformat(timespec="seconds"), fehler, endpunkt))
+
+    def warteschlange_laden(self) -> list[list[str]]:
+        """Bestellungen, die beim Ende der App noch in der Warteschlange standen (Bestellkern)."""
+        with self._verbindung() as db:
+            zeile = db.execute("SELECT wert FROM meta WHERE schluessel = 'warteschlange'").fetchone()
+        try:
+            wert = json.loads(zeile[0]) if zeile else []
+        except (TypeError, ValueError):
+            return []
+        return [e for e in wert if isinstance(e, list) and all(isinstance(k, str) for k in e)] if isinstance(wert, list) else []
+
+    def warteschlange_setzen(self, kennungen: list[list[str]]) -> None:
+        with self.sperre, self._verbindung() as db:
+            if kennungen:
+                db.execute("INSERT OR REPLACE INTO meta VALUES ('warteschlange', ?)", (json.dumps(kennungen),))
+            else:
+                db.execute("DELETE FROM meta WHERE schluessel = 'warteschlange'")
+
     def bestellanfragen(self, praefix: str, anzahl: int) -> list[tuple[str, dict, str]]:
         """Die neuesten gespeicherten Ergebnisse, deren Kennung mit `praefix` beginnt: (Kennung, Ergebnis, erstellt)."""
         muster = praefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
@@ -996,13 +1058,26 @@ class Speicher:
 
 
 class _Transaktion:
-    """Eine Verbindung je Vorgang; alles darin wird gemeinsam gespeichert oder verworfen."""
+    """Eine Verbindung je Vorgang; alles darin wird gemeinsam gespeichert oder verworfen.
 
-    def __init__(self, db: sqlite3.Connection):
+    SQLite kennt keine Reihenfolge: Wer wartet, fragt in Abständen bis 0,1 Sekunden nach. Schreibt ein Abruf viele Wochen dicht
+    hintereinander, käme eine Anfrage sonst nie dazwischen und bräche mit „database is locked“ ab. `anstehen` hält deshalb, wer
+    gerade auf die Datenbank wartet; der nächste Schreibvorgang stellt sich dahinter an. Die Sperre endet mit dem Beginn der
+    Transaktion. Nach WARTEN Sekunden geht es ohne sie weiter, damit sich lange Wartezeiten nicht aufaddieren."""
+
+    WARTEN = 10
+
+    def __init__(self, db: sqlite3.Connection, anstehen: threading.Lock):
         self.db = db
+        self.anstehen = anstehen
 
     def __enter__(self) -> sqlite3.Connection:
-        self.db.execute("BEGIN IMMEDIATE")
+        dran = self.anstehen.acquire(timeout=self.WARTEN)
+        try:
+            self.db.execute("BEGIN IMMEDIATE")
+        finally:
+            if dran:
+                self.anstehen.release()
         return self.db
 
     def __exit__(self, typ, wert, spur):

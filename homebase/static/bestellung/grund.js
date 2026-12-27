@@ -1,7 +1,7 @@
 /* Kleine Helfer ohne Zustand: Elemente bauen, Datum, Beträge, Symbole und Statusmarken. */
 /* Inhalte aus der API werden immer als Text eingesetzt (nie als HTML). */
-export const STATUS_TEXT = {bestellt: "Bestellt", nicht_bestellt: "Nicht bestellt", kein_angebot: "Kein Angebot", unbekannt: "Stand unbekannt", abbestellt: "Abbestellt", nicht_bestellbar: "Noch nicht bestellbar"};
-export const STATUS_KURZ = {bestellt: "bestellt", nicht_bestellt: "offen", kein_angebot: "kein Angebot", unbekannt: "unbekannt", abbestellt: "abbestellt", nicht_bestellbar: "noch nicht bestell\u00ADbar"};  // für die schmalen Felder am Handy; vorgelesen wird immer STATUS_TEXT
+export const STATUS_TEXT = {bestellt: "Bestellt", nicht_bestellt: "Nicht bestellt", kein_angebot: "Kein Angebot", unbekannt: "Stand unbekannt", abbestellt: "Abbestellt", nicht_bestellbar: "Noch nicht bestellbar", wird_bestellt: "Wird bestellt", wird_abbestellt: "Wird abbestellt"};
+export const STATUS_KURZ = {bestellt: "bestellt", nicht_bestellt: "offen", kein_angebot: "kein Angebot", unbekannt: "unbekannt", abbestellt: "abbestellt", nicht_bestellbar: "noch nicht bestell\u00ADbar", wird_bestellt: "wird bestellt", wird_abbestellt: "wird ab\u00ADbestellt"};  // für die schmalen Felder am Handy; vorgelesen wird immer STATUS_TEXT
 export const WOCHENTAGE = [["mo", "Mo"], ["di", "Di"], ["mi", "Mi"], ["do", "Do"], ["fr", "Fr"]];
 export const WOCHENTAGE_ALLE = [...WOCHENTAGE, ["sa", "Sa"], ["so", "So"]];  // Kinderformular: ein gespeicherter Sa/So bleibt sichtbar und änderbar
 export const KUERZEL_TAG = ["so", "mo", "di", "mi", "do", "fr", "sa"];
@@ -65,7 +65,7 @@ export const SYMBOLE = {
   kreis: "M12 5a7 7 0 1 0 0 14a7 7 0 1 0 0-14", strich: "M7 12h10", essen: "M4 3v7a3 3 0 0 0 6 0V3M7 3v18M17 3c-2 2-3 4-3 7s1 3 3 3v8",
   runter: "M6 9l6 6 6-6", regler: "M4 7h9M17 7h3M4 17h3M11 17h9M13 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0", uhr: "M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16M12 8v4l3 2", hinweis: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 11v5M12 8h.01",
 };
-export const STATUS_SYMBOL = {bestellt: "haken", nicht_bestellt: "kreis", unbekannt: "frage", kein_angebot: "strich", abbestellt: "kreis", nicht_bestellbar: "schloss"};
+export const STATUS_SYMBOL = {bestellt: "haken", nicht_bestellt: "kreis", unbekannt: "frage", kein_angebot: "strich", abbestellt: "kreis", nicht_bestellbar: "schloss", wird_bestellt: "uhr", wird_abbestellt: "uhr"};
 
 export function symbol(name) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");

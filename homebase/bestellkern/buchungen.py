@@ -140,13 +140,18 @@ def ausfuehren(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, s
     return ergebnis
 
 
+def ohne_bestaetigung(b: dict) -> bool:
+    """Gesendet, aber von MensaMax nicht bestätigt, oder noch offen: Danach wird ohne Rückfrage nichts weiter gesendet."""
+    return b["zustand"] != "bestaetigt" and (b["zustand"] != "nicht_gebucht" or bool(b["gesendet"]) or bool(b["manuell"]))
+
+
 def _block_unklar(speicher, anfrage_id: str, block: list[dict]) -> bool:
     """Im Durchgang: Wurde in diesem Teil ein Tag gesendet, den MensaMax danach nicht bestätigt (unklar, keine Änderung, unbekannte
     Frage, Fristmeldung), oder ist ein Zustand nicht lesbar? Dann keine weiteren Klicks. Ungesendete Tage (schon bestellt, kein Angebot,
     Frist, geänderte Seite vor dem Klick) halten die übrigen Teile nicht auf; jeder Teil prüft Seite, Pause und Frist vor jedem Klick neu."""
     try:
         enthalten = {(z["kind"], z["datum"]) for z in block}
-        return any(b["zustand"] != "bestaetigt" and (b["zustand"] != "nicht_gebucht" or b["gesendet"] or b["manuell"])
+        return any(ohne_bestaetigung(b)
                    for b in speicher.buchungen(anfrage_id) if (b["kind"], b["datum"]) in enthalten)
     except Exception:  # noqa: BLE001 - ohne lesbares Protokoll nie weiter senden
         return True

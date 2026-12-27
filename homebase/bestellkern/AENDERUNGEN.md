@@ -257,3 +257,70 @@ Vorschau ohne „außerhalb“ und kürzere Auswahlleiste (Rückmeldung des Nutz
 - In der Leiste steht statt „10 gewählt“ und dem Chip „3 außerhalb“ nur noch „✓ 10 (3)“. In Klammern stehen die gewählten Tage, die gerade nicht zu
   sehen sind; ohne solche Tage entfällt die Klammer. Tooltip und Vorleser sagen es ausgeschrieben. Die Zahlen je Kind und der Hauptknopf bleiben.
 - `ausserhalbEintraege` heißt jetzt `anzahlAusserhalb` und liefert die Zahl. Entfallen: `auswahlHinweis`, `#auswahlliste`, `.chip-knopf`.
+
+## 1.15.0
+
+Fortschritt und Abbrechen auch bei geschlossenem Fenster (Entscheidung des Nutzers vom 25.12.2026). Am Bestellweg selbst ändert sich nichts.
+
+- Neu in `steuerung.Bestellsteuerung`: `bestellungen()` liefert laufende Aufträge mit Fortschritt (`laufend`; eine kombinierte Aktion zählt als einer)
+  und fertige, deren Ergebnis noch niemand gesehen hat (`fertig`, höchstens 20, nur bis zum Neustart des Dienstes). `laufende_tage()` nennt je Kind und
+  Tag, ob ein Auftrag gerade bestellt oder abbestellt. `auftrag_laufend` nimmt dafür die Aktion entgegen.
+- `laufende_paare()` enthält bei der kombinierten Aktion von Anfang an die Tage beider Teile.
+- Die App liefert `GET bestellungen`, im Status das Feld `bestellungen` und in der Übersicht je Tag in Arbeit `auftrag` („bestellen“ oder „abbestellen“). Der
+  `status` bleibt dort „unbekannt“, bis MensaMax die Buchung zeigt.
+- Oberfläche (`laufend.js`): Die Leiste „Bestellung läuft“ zeigt über der Ansicht den Fortschritt mit „Abbrechen“, auch nach dem erneuten Öffnen und auf anderen
+  Geräten. Automatische Bestellungen haben dort keinen Knopf. Danach erscheint der Hinweis „Eine Bestellung ist fertig.“ mit „Ansehen“.
+- Tage in Arbeit heißen „Wird bestellt“ oder „Wird abbestellt“ statt „Stand unbekannt“ und lassen sich so lange nicht wählen.
+- Geht die Antwort auf eine Bestellung verloren, fragt das Fenster weiter nach und zeigt „Bestellung läuft noch“, solange der Dienst arbeitet. „Ausgang
+  unklar“ steht dort nur noch, wenn der Dienst nicht antwortet.
+- Häkchen auf Tagen in Arbeit ruhen so lange. Hat der Auftrag dort nichts gesendet, sind die Tage danach wieder gewählt. Apps leeren die Auswahl mit
+  `auswahlLeeren()`.
+- Ein Häkchen gilt nur für die Aktion, die der Tag beim Ankreuzen anbot. Wird er woanders bestellt oder abbestellt, entfällt es, statt die Gegenaktion
+  anzubieten.
+- Scheitert „Abbrechen“ in der Leiste, bleibt der Grund dort stehen, bis man es erneut versucht oder der Auftrag endet.
+
+## 1.16.0
+
+Weitere Bestellungen einreihen (Entscheidung des Nutzers vom 25.12.2026).
+
+- Neu `warteschlange.py`: Bestellungen von Hand laufen nacheinander in der Reihenfolge der Bestätigung, höchstens drei warten. Bisher lehnte der Dienst
+  eine zweite Bestellung ab, solange die erste lief. Eine kombinierte Aktion belegt einen Platz. Auf eine sendende Automatik wird ebenfalls gewartet.
+- Alle Prüfungen (Vorschau, Konto, Pause, Frist) laufen erst, wenn die Bestellung an der Reihe ist. Hat sich etwas geändert, wird nichts gesendet.
+- Fehlt der vorigen Bestellung oder der Automatik, auf die gewartet wurde, eine Bestätigung von MensaMax, hält die Reihe an, bis jemand sie fortsetzt (`bestellung_fortsetzen`) oder abbricht.
+- Wartende Bestellungen lassen sich einzeln abbrechen. Nach einem Neustart werden sie nie nachgeholt, sondern als „nicht gesendet“ gemeldet
+  (`wartende_abschliessen`), bis eine Seite die Meldung gezeigt hat.
+- `bestellungen()` nennt je Auftrag zusätzlich `wartet` und beim ersten wartenden `angehalten` (Grund). `eingereihte()` und `vorgemerkte_kosten()` liefern der
+  App, was laufende und wartende Bestellungen je Kind noch verbrauchen (Feld `vorgemerkt_cent` der Übersicht).
+- Neu für die App: Speicher mit `warteschlange_laden` und `warteschlange_setzen`, Weg `POST bestellen/fortsetzen`, einmal `wartende_abschliessen()` nach dem
+  Start und `BELEGT`, falls `browser_belegen()` eine andere Ausnahme als `Belegt` meldet.
+- Oberfläche: Die Leiste zeigt „Bestellung wartet“ mit „Abbrechen“ und bei angehaltener Reihe „Fortsetzen“. Das Bestellfenster sagt vor und nach dem
+  Bestätigen, dass eingereiht wird. „danach ca.“ und die Warnung zum Guthaben ziehen laufende und wartende Bestellungen ab.
+- Lädt eine fertige Bestellung weitere Wochen nach, kehrt kein Häkchen mehr auf einen Tag zurück, an dem noch eine andere Bestellung arbeitet.
+- Gespeichert wird je Kind das Guthaben der zuletzt gelesenen Woche, bisher das der ersten. Nach einer Bestellung über mehrere Wochen fehlte sonst ein Teil
+  der Abbuchungen.
+- `bestellung_laeuft()` und `kind_bestellt_gerade()` zählen auch wartende kombinierte Aktionen. Neu `reihe_steht()`: Die App nennt damit „Fortsetzen“ statt
+  „bitte warten“. Eine wartende Bestellung mit ungelesenen Tagen sperrt „Abrufen“ nicht mehr.
+- Eine volle Reihe, die angehalten ist, nennt „fortsetzen oder abbrechen“ (`VOLL_ANGEHALTEN`), und das Bestellfenster verspricht kein Einreihen, wenn schon drei
+  warten.
+- `bestellungen()` nennt je Auftrag `kinder`, `von` und `bis`. Die Leiste zeigt sie („Ben · Di., 08.12.“), auch im zugänglichen Namen der Knöpfe.
+- Eine Bestellung ohne bestätigten Tag aus der Auswahl wird sofort abgelehnt (400), statt sich einzureihen.
+
+## 1.17.0
+
+Zeitraum in Daumennähe (Entscheidung des Nutzers vom 26.12.2026).
+
+- Wochenliste am Handy: Die Zeile mit dem Zeitraum (blättern, Zeitraum, Filter) steht nicht mehr oben, sondern bildet unten mit der Aktionsleiste eine
+  schwebende Karte. Das Filterfeld öffnet nach oben, „Heute“ schwebt darüber. Am PC und in der Ansicht mit Detailtafel ändert sich nichts.
+- `--leiste-oben` gilt weiter: Darunter beginnt die Liste nach dem Blättern. Blendet eine App die Aktionsleiste aus, rundet sie die Zeile unten selbst ab.
+- Bei großer Schrift bleibt unter der Liste genau so viel Platz, wie die Karte braucht: Sie verdeckt weder angesprungene Tage noch die Legende.
+
+## 1.18.0
+
+Zeitraum und Auswahl als zwei Kästen (Entscheidung des Nutzers vom 26.12.2026).
+
+- Wochenliste am Handy: Die Zeile mit dem Zeitraum und die Aktionsleiste schweben als zwei getrennte Kästen. Ganz unten steht der Zeitraum, knapp darüber
+  (`--space-1`) die Aktionsleiste. Bisher bildeten beide eine Karte mit dem Zeitraum oben.
+- Das Filterfeld öffnet über beiden Kästen, die Zahlen der Auswahl bleiben beim Filtern sichtbar. Aktionsmenü und Filterfeld bleiben auch im niedrigen
+  Fenster unter einer festen Kopfzeile der App. Reicht der Platz über dem Knopf nicht für gut zwei Einträge, legt sich das Menü über die Kästen. Mit den Pfeiltasten bleibt
+  der gewählte Eintrag dabei im Bild.
+- Blendet eine App die Aktionsleiste aus, braucht die Zeile keine eigene Rundung mehr. Am PC und in der Ansicht mit Detailtafel ändert sich nichts.

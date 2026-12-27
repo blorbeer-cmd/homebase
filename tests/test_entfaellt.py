@@ -1,6 +1,7 @@
 """Abgesagte Vorkommen von Google-Serien ("Entfällt: …"): Lesen, Speichern, Rechte und Anzeige. Nur Simulator, erfundene Daten."""
 
 import json
+import re
 import tempfile
 import threading
 import unittest
@@ -10,9 +11,9 @@ from homebase import abruf, regeln, server
 from homebase import speicher as speicher_modul
 from homebase.quellen import google_kalender, konfiguration
 
-from . import test_api
+from . import test_abrufzeitraum, test_api
 from .hilfen import ansicht_oeffnen
-from .test_abrufzeitraum import (EINSTELLUNG, FAMILIE_KAL, GROESSEN, PFLICHT, AbrufenBasis, AbrufenImBrowser, roh_zwei_kinder,
+from .test_abrufzeitraum import (EINSTELLUNG, FAMILIE_KAL, GROESSEN, PFLICHT, AbrufenBasis, roh_zwei_kinder,
                                  serie, sync_playwright)
 from .test_quellen import JETZT, GoogleSimulator, LesebetriebMitSpeicher, ereignis
 
@@ -359,9 +360,9 @@ class AbsageImBrowser(AbrufenBasis):
     """Tages- und Wochenansicht bei 375 px und am PC: Text "Entfällt: …", kein seitliches Scrollen."""
 
     # Browserstart und Anmeldung wie beim Knopf "Kalender abrufen" (ohne dessen Testfälle zu erben).
-    setUpClass = classmethod(AbrufenImBrowser.setUpClass.__func__)
-    tearDownClass = classmethod(AbrufenImBrowser.tearDownClass.__func__)
-    seite = AbrufenImBrowser.seite
+    setUpClass = classmethod(test_abrufzeitraum.AbrufenImBrowser.setUpClass.__func__)
+    tearDownClass = classmethod(test_abrufzeitraum.AbrufenImBrowser.tearDownClass.__func__)
+    seite = test_abrufzeitraum.AbrufenImBrowser.seite
 
     def setUp(self):
         super().setUp()
@@ -425,9 +426,9 @@ class AbsageMitOffenerVorschau(unittest.TestCase):
     """Review PR #11 (Codex, Runde 3, P1): „Entfällt“ in „Tag bearbeiten“ bleibt auch bei offener oder ladender
     Essensvorschau nie aus einem überholten oder nicht ladbaren Stand stehen (Beispielbetrieb mit Beispieldaten)."""
 
-    setUpClass = classmethod(lambda cls: (AbrufenImBrowser.setUpClass.__func__(cls)))
-    tearDownClass = classmethod(AbrufenImBrowser.tearDownClass.__func__)
-    seite = AbrufenImBrowser.seite
+    setUpClass = classmethod(lambda cls: (test_abrufzeitraum.AbrufenImBrowser.setUpClass.__func__(cls)))
+    tearDownClass = classmethod(test_abrufzeitraum.AbrufenImBrowser.tearDownClass.__func__)
+    seite = test_abrufzeitraum.AbrufenImBrowser.seite
 
     def setUp(self):
         from homebase import daten as daten_modul
@@ -453,7 +454,7 @@ class AbsageMitOffenerVorschau(unittest.TestCase):
         dialog.get_by_text("Entfällt: Probetraining (15:00)").wait_for()
         angehalten = []
         seite.route("**/api/essen/vorschau", lambda route: angehalten.append(route))
-        dialog.locator(".schnell > li", has_text="Mila: Nicht bestellt").get_by_role("button", name="Bestellen").click()
+        dialog.locator(".schnell > li", has_text=re.compile("Mila: (Nicht bestellt|Essen fehlt)")).get_by_role("button", name="Bestellen").click()
         for _ in range(300):
             if angehalten:
                 break

@@ -1,6 +1,6 @@
 /* Tafel des angezeigten Zeitraums: Tage als Zeilen, Kinder als Spalten. */
 import {zeilenUnbekannt} from "./ansicht.js";
-import {auswahlMerken, menueHinweisLoeschen} from "./auswahl.js";
+import {auswahlMerken, kindAbwaehlen, menueHinweisLoeschen} from "./auswahl.js";
 import {ruhig} from "./bewegung.js";
 import {fensterOeffnen} from "./fenster.js";
 import {$, dargestellt, datumKnapp, datumKurz, el, euro, isoPlus, kalenderwoche, KUERZEL_TAG, kurzname, montagVon, statusMarke, symbol, WOCHENTAGE, WOCHENTAGE_ALLE} from "./grund.js";
@@ -9,7 +9,7 @@ import {guthabenStand, guthabenText} from "./guthaben.js";
 import {auswahlAktualisieren, auswahlLeiste} from "./leiste.js";
 import {bestelltesMenue, fristVorbei, kindAktiv, menueDe, menueWaehlbar, preiseMerken, statusEff, tagAnzeige, tageImBereich, tagInTafel, tagSichtbar, waehlbar, wochentagAus} from "./tage.js";
 import {menueKuerzel} from "./uebersicht.js";
-import {aktuellerZeitraum, bereichBis, kalenderOeffnen, SPANNEN, spanneSetzen, wocheSetzen} from "./zeitraum.js";
+import {aktuellerZeitraum, bereichBis, kalenderOeffnen, SPANNEN, spanneSetzen, wocheSetzen, zeileUnten} from "./zeitraum.js";
 import {app, wochenName, zustand} from "./zustand.js";
 
 /* Passt die Tafel nicht in ihren Rahmen (viele Kinder, mittlere Breite), schiebt der Finger sie seitlich, statt den Zeitraum zu blättern (wischen.js). */
@@ -75,7 +75,7 @@ export function kindUmschalten(kind, aktiv) {
   else {
     if ((zustand.kinder || []).filter((k) => kindAktiv(k.id)).length <= 1) return;  // mindestens ein Kind bleibt gewählt
     zustand.kinderAus.add(kind.id);
-    zustand.auswahl = new Set([...zustand.auswahl].filter((s) => s.split("|")[0] !== kind.id));  // ein abgewähltes Kind wird nie mitbestellt
+    kindAbwaehlen(kind.id);  // ein abgewähltes Kind wird nie mitbestellt
   }
   wocheNeuZeichnen();
   document.querySelector(`[data-kind-chip="${CSS.escape(kind.id)}"]`)?.focus();
@@ -84,7 +84,7 @@ export function kindUmschalten(kind, aktiv) {
 /* Zahl der Tage je Status in einer Woche (gewählte Kinder und Wochentage) als Text für die Wochenzeile. */
 export function wochenZaehlung(kinder, m) {
   const zahl = (status) => kinder.filter((k) => kindAktiv(k.id)).flatMap((k) => k.tage.filter((t) => t.datum >= m && t.datum <= isoPlus(m, 6) && tagSichtbar(t) && !wochentagAus(t.datum) && statusEff(k.id, t) === status)).length;
-  return [[zahl("nicht_bestellt"), "offen"], [zahl("bestellt"), "bestellt"], [zahl("unbekannt"), "unbekannt"], [zahl("nicht_bestellbar"), "noch nicht bestellbar"]].filter(([n]) => n).map(([n, t]) => `${n} ${t}`).join(" · ");
+  return [[zahl("nicht_bestellt"), "offen"], [zahl("bestellt"), "bestellt"], [zahl("wird_bestellt"), "wird bestellt"], [zahl("wird_abbestellt"), "wird abbestellt"], [zahl("unbekannt"), "unbekannt"], [zahl("nicht_bestellbar"), "noch nicht bestellbar"]].filter(([n]) => n).map(([n, t]) => `${n} ${t}`).join(" · ");
 }
 
 /* Planhinweis: Text der App zu einem Tag aus ihrem eigenen Plan (Feld „planhinweis“ des Tages, etwa „Abholung klären“). Er wird nur angezeigt und
@@ -113,7 +113,7 @@ export function filterSetzen(offen, fokus = false) {
   if (!knopf) return;
   knopf.setAttribute("aria-expanded", String(offen));
   $("#wochenkarte").classList.toggle("filter-offen", offen);
-  if (offen && !ruhig() && dargestellt(knopf)) document.querySelector(".filterfeld").animate([{opacity: 0, translate: "0 -8px"}, {}], {duration: 160, easing: "ease-out"});
+  if (offen && !ruhig() && dargestellt(knopf)) document.querySelector(".filterfeld").animate([{opacity: 0, translate: zeileUnten() ? "0 8px" : "0 -8px"}, {}], {duration: 160, easing: "ease-out"});
   if (fokus) knopf.focus();
 }
 const imFilter = (ziel) => !!ziel?.closest?.(".filterfeld, #filter-umschalten, dialog");  // der Kalender gehört dazu

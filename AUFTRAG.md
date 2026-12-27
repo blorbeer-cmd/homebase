@@ -1,9 +1,8 @@
-# Aktueller Auftrag: Vorschau ohne „außerhalb“, kürzere Leiste (Bestellkern 1.14.0)
+# Aktueller Auftrag: Doppelt laufende Browsertests entfernen
 
-**25.12.2026** · Rückmeldung des Nutzers am Handy: Die Bestellvorschau soll nicht unterscheiden, ob gewählte Tage gerade zu sehen sind, und der Hinweis
-„außerhalb“ in der Auswahlleiste ist missverständlich. Die Unterscheidung in der Vorschau entfällt; in der Leiste steht „✓ 10 (3)“, in Klammern die gewählten
-Tage, die gerade nicht zu sehen sind. Umgesetzt ist das in der gemeinsamen Bestelloberfläche (LunchLoop PR #62, `kern-v1.14.0`), homebase übernimmt sie als
-byte-gleiche Kopie. Kein Eingriff in den Bestellweg. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+**26.12.2026** · Auftrag des Nutzers („Entferne sie“) nach einem Hinweis aus dem Review von PR #98: 31 Browsertests liefen je Durchgang zweimal, weil `tests/test_push.py` und
+`tests/test_entfaellt.py` ganze Testklassen aus anderen Testmodulen importierten. Jeder Test läuft jetzt einmal, ein neuer Test verhindert die Wiederholung. App und Bestellkern
+bleiben unverändert. Kein Merge durch Claude.
 
 ## Frühere Aufträge
 

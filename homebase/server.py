@@ -30,7 +30,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from . import ansicht, daten as daten_modul, regeln, speicher as speicher_modul, zugang
-from . import abruf as abruf_modul, einrichten, familie as familie_modul, geheim as geheim_modul
+from . import abruf as abruf_modul, einrichten, familie as familie_modul, geheim as geheim_modul, push as push_modul
 from .bestellkern import ablauf as kern_ablauf, automatik as automatik_modul, buchungen as buchen_modul, kinderzeichen, mensamax, sim as mensamax_sim, steuerung
 from .quellen import google_kalender, konfiguration
 from .ansicht import ELTERN, FAMILIE
@@ -83,6 +83,7 @@ class Zustand(steuerung.Bestellsteuerung):
     20.12.2026)."""
 
     MENUEWAHL = False
+    BELEGT = (steuerung.Belegt, abruf_modul.AbrufBelegt)  # browser_belegen: auch der Zeitplan-Dienst kann den Browser halten
 
     def __init__(self, daten: dict, codes: dict[str, str], jetzt_fest: datetime | None = None,
                  datenordner: Path | str | None = None, iterationen: int = zugang.ITERATIONEN,
@@ -175,6 +176,8 @@ class Zustand(steuerung.Bestellsteuerung):
         self._mensamax_abbruch = threading.Event()
         self._letzter_mensamax: float | None = None  # zeit.monotonic() des letzten Starts
         self._nachlesen_zeit: float | None = None  # zeit.monotonic() des letzten Nachlesens offener Buchungen
+        # Pushnachrichten an die Geräte der Eltern (push.py): nur mit echten Daten; ohne eingeschaltetes Gerät geschieht nichts
+        self.push = push_modul.Push(self.speicher, self.geheim, self.jetzt, self._push_konto_gilt) if echt else None
         self._hintergrund: threading.Thread | None = None  # regelmäßige Klärung offener Buchungen (hintergrund_starten)
         self._ende = threading.Event()
 
@@ -376,6 +379,39 @@ class Zustand(steuerung.Bestellsteuerung):
             raise geheim_modul.GeheimFehler("Ohne Datenordner lassen sich keine Zugänge speichern.")
         return geheim_modul.fuer_datenordner(self.speicher, self.geheim_fabrik())
 
+    def _push_konto_gilt(self, konto: str) -> bool:
+        """Ein Gerät bekommt nur Nachrichten, solange sein Konto zu einem Elternteil gehört."""
+        person = self.person(konto)
+        if person is None:
+            return konto == ELTERN and ELTERN in self.pruefer
+        return (self.daten["personen"].get(person) or {}).get("art") == "elternteil"
+
+    def _push_stoerung(self, meldung: dict | None, kennung: str) -> None:
+        """Steht wegen dieses Auftrags die Reihe, sagt die Nachricht das mit: Die übrigen Bestellungen starten nicht von selbst."""
+        self.push.senden(push_modul.reihe_angehalten(meldung) if self.reihe_steht() else meldung, kennung)
+
+    def push_neustart(self) -> None:
+        """Nach dem Start: wartende Bestellungen, die nicht gesendet wurden und die noch niemand in homebase gesehen hat."""
+        if offen := self._reihe.nachzumelden:
+            self.push.senden(push_modul.neustart_nachricht(len(offen)), offen[0][0])
+
+    def push_automatik(self, kennung: str, ziel: date) -> None:
+        """Nach einem abgeschlossenen Lauf der Automatik. Scheitert die Nachricht, bleibt der Lauf trotzdem abgeschlossen."""
+        try:
+            ergebnis = self._automatik_einordnen(kennung, self.speicher.bestellanfrage_laden(kennung) or {})
+            self._push_stoerung(push_modul.automatik_nachricht(ergebnis, ziel), kennung)
+        except Exception as fehler:  # noqa: BLE001
+            print(f"Pushnachricht nicht verschickt: {type(fehler).__name__}", file=sys.stderr, flush=True)
+
+    def push_bestellung(self, eingabe, status: HTTPStatus, ergebnis: dict, dauer: float) -> None:
+        """Nach einem Auftrag von Hand. Scheitert die Nachricht, geht das Ergebnis trotzdem unverändert an die Oberfläche."""
+        if not isinstance(eingabe, dict):
+            return
+        try:
+            self._push_stoerung(push_modul.bestell_nachricht(eingabe, status, ergebnis, dauer), str(eingabe.get("anfrage_id")))
+        except Exception as fehler:  # noqa: BLE001
+            print(f"Pushnachricht nicht verschickt: {type(fehler).__name__}", file=sys.stderr, flush=True)
+
     def auffrischen(self) -> None:
         """Lesebetrieb: Hat ein Abruf (python -m homebase.abruf) neue Stände gespeichert, Daten neu laden."""
         if not self.echt:
@@ -409,9 +445,12 @@ class Zustand(steuerung.Bestellsteuerung):
 
     def hintergrund_starten(self, intervall: float = 60.0) -> None:
         """Lesebetrieb: Prüft offene Buchungen ab sofort und danach in Abständen, auch ohne dass jemand die App öffnet (E5:
-        Nach einem Neustart liest homebase offene Aktionen selbst nach). Fehler hier stoppen die Prüfung nie."""
+        Nach einem Neustart liest homebase offene Aktionen selbst nach). Fehler hier stoppen die Prüfung nie. Bestellungen, die beim
+        Ende noch warteten, werden vorher als „nicht gesendet“ gemeldet; nur hier, nie im Zeitplan-Dienst."""
         if not self.echt or self.speicher is None or self._hintergrund is not None:
             return
+        self.wartende_abschliessen()  # vor der ersten Anfrage: nie nachholen, was beim Ende noch in der Reihe wartete
+        self.push_neustart()
         self._ende = threading.Event()
 
         def lauf() -> None:
@@ -566,6 +605,7 @@ class Zustand(steuerung.Bestellsteuerung):
                         or self.auftrag_laeuft(kennung)):
                     continue
                 self._automatik_nachbereiten(kennung, letzter=True)
+                self.push_automatik(kennung, date.fromisoformat(min(b["datum"] for b in zeilen)))
         finally:
             with self._auto_sperre:
                 self._auto["laeuft"] = False
@@ -595,6 +635,8 @@ class Zustand(steuerung.Bestellsteuerung):
                 self._auto["naechster_versuch"] = None
                 self._auto["versuche"].pop(ziel, None)
                 self._automatik_wartet_speichern()
+            if abgeschlossen:
+                self.push_automatik(kennung, ziel)
             return "fertig"
 
         def aufgeben(text: str) -> str:
@@ -614,6 +656,12 @@ class Zustand(steuerung.Bestellsteuerung):
         except (abruf_modul.AbrufFehler, geheim_modul.GeheimFehler) as fehler:
             return aufgeben(str(fehler)) if letzter else spaeter(str(fehler))
         kanal = os.environ.get("HOMEBASE_BROWSER_KANAL", "msedge") or None
+
+        def eingereihte_abwarten() -> str:
+            return spaeter("Eine eingereihte Bestellung enthält Tage dieser Woche. Die Automatik startet, sobald sie fertig oder abgebrochen ist "
+                           "(siehe „Essen“).", automatik_modul.PAUSE_BELEGT, zaehlt=False)
+        if self._automatik_wartet_auf(ziel, jetzt):  # vor dem Lesen: MensaMax nicht alle zwei Minuten umsonst abfragen
+            return eingereihte_abwarten()
         try:
             with abruf_modul.allein(self.datenordner):  # dieselbe Sperre wie jeder Abruf und jede Buchung
                 # Zuerst die Zielwoche lesen: Der geplante Abruf liest nur laufende und nächste Woche.
@@ -640,6 +688,8 @@ class Zustand(steuerung.Bestellsteuerung):
                     if automatik_modul.zielwoche(self.jetzt(), einst.wochen_voraus) != ziel:
                         return "spaeter"  # „Wie weit im Voraus“ geändert: die nächste Runde nimmt die neue Zielwoche
                     jetzt = self.jetzt()
+                    if self._automatik_wartet_auf(ziel, jetzt):  # während des Lesens eingereiht
+                        return eingereihte_abwarten()
                     konten = self.speicher.mensamax_kennzeichen()
                     kinder = [k.kind for k in quellen.mensamax]
                     vorschau = ansicht.bestell_vorschau(self.daten, automatik_modul.paare(self.daten, kinder, ziel), jetzt,
@@ -790,45 +840,50 @@ class Zustand(steuerung.Bestellsteuerung):
             if ergebnis.get("wiederholen") or woche in gesehen or len(gesehen) == 4:
                 continue
             gesehen.add(woche)
-            unbekannt = ergebnis.get("unklar", []) + ergebnis.get("stand_unbekannt", [])
-            ueber = ergebnis.get("uebersprungen", [])
-            # Gesendet und als nicht bestellt geschlossen, ohne dass MensaMax das Ergebnis dieser Bestellung belegt: nie als „nicht
-            # bestellt“ anzeigen, sondern als Stand unbekannt mit Grund. Das gilt, wenn der Ausgang nur in MensaMax zu klären ist
-            # (weitere Tage geändert, MensaMax-Konto nach dem Senden gewechselt – der Stand des neuen Kontos sagt nichts darüber)
-            # oder MensaMax das Essen inzwischen als bestellt zeigt.
-            zeilen = self.speicher.buchungen(kennung)
-            gesendet = {(b["kind"], b["datum"]): b for b in zeilen if b["gesendet"]}
-            # Läuft der Versuch noch (oder brach er ab und ist noch nicht geklärt), steht die gespeicherte Grundlage schon da; offene
-            # Aufträge, die sie noch nicht nennt, erscheinen als „Stand unbekannt“, nie als fehlend oder „nicht bestellt“.
-            genannt = {(z["kind"], z["datum"]) for liste in ("gebucht", "nicht_gebucht", "unklar", "stand_unbekannt", "uebersprungen")
-                       for z in ergebnis.get(liste, [])}
-            unbekannt = unbekannt + [{**buchen_modul._zeile(self.daten, b), "grund": "Bestellung läuft oder ist noch nicht von "
-                                      "MensaMax bestätigt – homebase liest nach."}
-                                     for b in zeilen if b["zustand"] in speicher_modul.BUCHUNG_OFFEN
-                                     and (b["kind"], b["datum"]) not in genannt]
-            for z in ergebnis.get("nicht_gebucht", []):
-                zeile = gesendet.get((z["kind"], z["datum"]))
-                if zeile is None:  # nie gesendet: sicher nicht von der Automatik bestellt
-                    # Versuch nie zu Ende gelaufen (Abbruch vor der Nachbereitung): Ohne lesbaren Stand heißt der Tag „Stand
-                    # unbekannt“, wie es die Nachbereitung eingeordnet hätte. Nur in der Anzeige: Der Versuch bleibt wiederholbar.
-                    if not ergebnis.get("lauf_fertig"):
-                        eintrag = regeln.essen_eintrag(self.daten, z["kind"], date.fromisoformat(z["datum"]))
-                        if eintrag is None or eintrag.get("abruf_fehler") or "status" not in eintrag:
-                            unbekannt = unbekannt + [{**z, "grund": f"{automatik_modul.UNLESBAR} – {z['grund']}"}]
-                    continue
-                if zeile["manuell"]:
-                    unbekannt = unbekannt + [{**z, "grund": f"{automatik_modul.UNLESBAR} – {z['grund']}"}]
-                    continue
-                eintrag = regeln.essen_eintrag(self.daten, z["kind"], date.fromisoformat(z["datum"]))
-                if eintrag is not None and not eintrag.get("abruf_fehler") and eintrag.get("status") == regeln.BESTELLT:
-                    unbekannt = unbekannt + [{**z, "grund": "MensaMax zeigt das Essen als bestellt; ob die Automatik es bestellt hat, ist "
-                                                            f"unklar ({z['grund']}) – bitte in MensaMax prüfen."}]
-            anders = {(z["kind"], z["datum"]) for z in unbekannt + ueber}
-            antwort["ergebnisse"].append({
-                "woche": woche, "stand": erstellt, "fehler": ergebnis.get("fehler"), "gebucht": ergebnis.get("gebucht", []),
-                "nicht_gebucht": [z for z in ergebnis.get("nicht_gebucht", []) if (z["kind"], z["datum"]) not in anders],
-                "unklar": unbekannt, "summe_cent": ergebnis.get("summe_cent", 0), "uebersprungen": ueber})
+            antwort["ergebnisse"].append({"woche": woche, "stand": erstellt, **self._automatik_einordnen(kennung, ergebnis)})
         return antwort
+
+    def _automatik_einordnen(self, kennung: str, ergebnis: dict) -> dict:
+        """Ergebnis eines Laufs, wie Profil und Pushnachricht es zeigen: Jeder Tag steht in genau einer Liste, und ein nicht belegter Stand
+        heißt nie „nicht bestellt“. Im gespeicherten Ergebnis stehen solche Tage zusätzlich unter „nicht_gebucht“."""
+        unbekannt = ergebnis.get("unklar", []) + ergebnis.get("stand_unbekannt", [])
+        ueber = ergebnis.get("uebersprungen", [])
+        # Gesendet und als nicht bestellt geschlossen, ohne dass MensaMax das Ergebnis dieser Bestellung belegt: nie als „nicht
+        # bestellt“ anzeigen, sondern als Stand unbekannt mit Grund. Das gilt, wenn der Ausgang nur in MensaMax zu klären ist
+        # (weitere Tage geändert, MensaMax-Konto nach dem Senden gewechselt – der Stand des neuen Kontos sagt nichts darüber)
+        # oder MensaMax das Essen inzwischen als bestellt zeigt.
+        zeilen = self.speicher.buchungen(kennung)
+        gesendet = {(b["kind"], b["datum"]): b for b in zeilen if b["gesendet"]}
+        # Läuft der Versuch noch (oder brach er ab und ist noch nicht geklärt), steht die gespeicherte Grundlage schon da; offene
+        # Aufträge, die sie noch nicht nennt, erscheinen als „Stand unbekannt“, nie als fehlend oder „nicht bestellt“.
+        genannt = {(z["kind"], z["datum"]) for liste in ("gebucht", "nicht_gebucht", "unklar", "stand_unbekannt", "uebersprungen")
+                   for z in ergebnis.get(liste, [])}
+        unbekannt = unbekannt + [{**buchen_modul._zeile(self.daten, b), "grund": "Bestellung läuft oder ist noch nicht von "
+                                  "MensaMax bestätigt – homebase liest nach."}
+                                 for b in zeilen if b["zustand"] in speicher_modul.BUCHUNG_OFFEN
+                                 and (b["kind"], b["datum"]) not in genannt]
+        for z in ergebnis.get("nicht_gebucht", []):
+            zeile = gesendet.get((z["kind"], z["datum"]))
+            if zeile is None:  # nie gesendet: sicher nicht von der Automatik bestellt
+                # Versuch nie zu Ende gelaufen (Abbruch vor der Nachbereitung): Ohne lesbaren Stand heißt der Tag „Stand
+                # unbekannt“, wie es die Nachbereitung eingeordnet hätte. Nur in der Anzeige: Der Versuch bleibt wiederholbar.
+                if not ergebnis.get("lauf_fertig"):
+                    eintrag = regeln.essen_eintrag(self.daten, z["kind"], date.fromisoformat(z["datum"]))
+                    if eintrag is None or eintrag.get("abruf_fehler") or "status" not in eintrag:
+                        unbekannt = unbekannt + [{**z, "grund": f"{automatik_modul.UNLESBAR} – {z['grund']}"}]
+                continue
+            if zeile["manuell"]:
+                unbekannt = unbekannt + [{**z, "grund": f"{automatik_modul.UNLESBAR} – {z['grund']}"}]
+                continue
+            eintrag = regeln.essen_eintrag(self.daten, z["kind"], date.fromisoformat(z["datum"]))
+            if eintrag is not None and not eintrag.get("abruf_fehler") and eintrag.get("status") == regeln.BESTELLT:
+                unbekannt = unbekannt + [{**z, "grund": "MensaMax zeigt das Essen als bestellt; ob die Automatik es bestellt hat, ist "
+                                                        f"unklar ({z['grund']}) – bitte in MensaMax prüfen."}]
+        anders = {(z["kind"], z["datum"]) for z in unbekannt + ueber}
+        return {
+            "fehler": ergebnis.get("fehler"), "gebucht": ergebnis.get("gebucht", []),
+            "nicht_gebucht": [z for z in ergebnis.get("nicht_gebucht", []) if (z["kind"], z["datum"]) not in anders],
+            "unklar": unbekannt, "summe_cent": ergebnis.get("summe_cent", 0), "uebersprungen": ueber}
 
     def frist_gemeldet(self) -> frozenset[tuple[str, str]]:
         """(Kind, ISO-Datum), für die MensaMax beim Abbestellen nach der abgelaufenen Bestellfrist gefragt hat: Die Vorschau warnt
@@ -920,6 +975,8 @@ class Zustand(steuerung.Bestellsteuerung):
                 self.gespeichert[konto] = eintrag
                 self.pruefer[konto] = zugang.Pruefer(eintrag=eintrag)
                 self.sitzungen = {t: s for t, s in self.sitzungen.items() if s[0] != konto or t == token}
+            if self.push is not None:  # auch keine Nachrichten mehr an abgemeldete Geräte; dieses hier meldet sich selbst wieder an
+                self.speicher.push_konto_loeschen(konto)
         betroffene = "mit Eltern-Zugang" if konto == ELTERN else "mit diesem Zugang"
         return HTTPStatus.OK, f"Gespeichert. Andere Geräte {betroffene} sind abgemeldet."
 
@@ -1019,6 +1076,34 @@ class Zustand(steuerung.Bestellsteuerung):
         with self._laufend_sperre:
             return {paar for versuche in self._laufend.values() for versuch in versuche for paar in versuch}
 
+    def wartende_tage(self) -> dict[tuple[str, str], str]:
+        """(Kind, ISO-Datum) -> „wartet“ oder „angehalten“ (die Reihe startet erst nach „Fortsetzen“) für Tage eingereihter Bestellungen,
+        von denen noch nichts gesendet ist."""
+        eintraege, angehalten = self._reihe.stand()
+        wartend = {k for e in eintraege if e.wartet for k in e.kennungen}
+        if not wartend:
+            return {}
+        with self._laufend_sperre:
+            je_kennung = [(k, paare) for teile in self._beides.values() for k, _, paare in teile]
+            je_kennung += [(k, versuch) for k, versuche in self._laufend.items() for versuch in versuche]
+        wartend -= {k for k in wartend if self.speicher.buchungen(k)}  # erster Teil einer kombinierten Aktion: schon gesendet
+        laufend = {paar for k, paare in je_kennung if k not in wartend for paar in paare}
+        return {paar: "angehalten" if angehalten else "wartet"
+                for k, paare in je_kennung if k in wartend for paar in paare if paar not in laufend}
+
+    def _automatik_wartet_auf(self, ziel: date, jetzt: datetime) -> bool:
+        """Ob die Automatik eine eingereihte Bestellung mit Tagen der Zielwoche abwartet. Sie ließe sie sonst aus und schlösse die Woche ab,
+        auch wenn die Bestellung danach abgebrochen wird. Eine vergessene Bestellung darf die übrigen Tage aber nie die Frist kosten:
+        Gewartet wird nur bis AUTOMATIK_VOR_FRIST vor der nächsten Bestellfrist der Woche und nie am Sonntag, dem letzten fälligen Tag."""
+        heute = regeln.lokal(jetzt).date()
+        tage = [ziel + timedelta(days=i) for i in range(7)]
+        if heute.weekday() == 6 or not any(date.fromisoformat(tag) in tage for _, tag in self.wartende_tage()):
+            return False
+        fristen = [regeln.frist(tag, self.einstellungen.bestellen_tage_vorher, self.einstellungen.bestellen_bis) for tag in tage]
+        if None in fristen:  # keine Frist hinterlegt: vorsichtshalber nur warten, wenn die Woche noch mehr als sieben Tage entfernt ist
+            return ziel - heute > timedelta(days=7)
+        return not any(regeln.frist_abgelaufen(jetzt + AUTOMATIK_VOR_FRIST, f) and not regeln.frist_abgelaufen(jetzt, f) for f in fristen)
+
     def unklare_paare(self) -> set[tuple[str, str]]:
         """Tage, deren Auftrag nicht mehr läuft, aber nicht geklärt ist (gesendet oder unklar im Aktionsprotokoll)."""
         if not self.echt or self.speicher is None:
@@ -1028,7 +1113,10 @@ class Zustand(steuerung.Bestellsteuerung):
 
     def essen_uebersicht(self, von: date, wochen: int) -> dict:
         """Stand aller Kinder für die Essen-Ansicht (ansicht.essen_uebersicht). Liest nur gespeicherte Abrufe, nie bei MensaMax."""
+        eingereiht = self.eingereihte()
         with self.speicher.eine_transaktion():  # ein Stand: erst die offenen Aufträge, dann Essensdaten, Plan und Konten
+            vorgemerkt = self.vorgemerkte_kosten(eingereiht)
+            in_arbeit = self.laufende_tage()
             offen = self.laufende_paare()  # ein Auftrag, der danach endet, hat seine Daten schon gespeichert und wird mitgelesen
             daten = self.speicher.daten()
             kennzeichen = self.speicher.mensamax_kennzeichen()
@@ -1036,9 +1124,10 @@ class Zustand(steuerung.Bestellsteuerung):
             offen |= self._ohne_nachweis(daten)
             zeichen = self.kinderzeichen()
         konten = {k["id"]: buchen_modul.konto_stand(kennzeichen, [k["id"]]) for k in daten["kinder"]}
-        uebersicht = ansicht.essen_uebersicht(daten, von, wochen, self.jetzt(), self.einstellungen, offen, menues, konten)
+        uebersicht = ansicht.essen_uebersicht(daten, von, wochen, self.jetzt(), self.einstellungen, offen, menues, konten, in_arbeit)
         for kind in uebersicht["kinder"]:
             kind.update(zeichen.get(kind["id"], {"farbe": None, "foto": None}))
+            kind["vorgemerkt_cent"] = vorgemerkt.get(kind["id"], 0)  # verbrauchen laufende und wartende Bestellungen vom Guthaben noch
         return uebersicht
 
     def kinderzeichen(self) -> dict[str, dict]:
@@ -1047,12 +1136,12 @@ class Zustand(steuerung.Bestellsteuerung):
                 for kind, z in self.speicher.kinderzeichen().items()}
 
     def essen_status(self) -> dict:
-        """Kopfdaten der Essen-Ansicht: Uhrzeit des Servers, Grenzen, laufender Abruf, noch nicht gezeigte Ausgänge und Störungen."""
+        """Kopfdaten der Essen-Ansicht: Uhrzeit des Servers, Grenzen, laufender Abruf, laufende Aufträge, noch nicht gezeigte Ausgänge und Störungen."""
         jetzt = self.jetzt()
         letzter = ansicht.tag_montag(regeln.lokal(jetzt).date()) + timedelta(weeks=abruf_modul.MENSAMAX_MAX_WOCHEN_VORAUS)
         return {"jetzt": regeln.lokal(jetzt).isoformat(timespec="seconds"), "max_essen": MAX_ESSEN, "abrufbar_bis": letzter.isoformat(),
-                "abruf": self.essen_abrufstand(jetzt), "abschluesse": self.abschluesse(), "buchen": self.buchen,
-                "seitencheck": self.speicher.seitencheck_laden(), "offene_buchungen": len(self.speicher.buchungen(nur_offen=True))}
+                "abruf": self.essen_abrufstand(jetzt), "abschluesse": self.abschluesse(), "bestellungen": self.bestellungen(), "buchen": self.buchen,
+                "seitencheck": self.speicher.seitencheck_laden(), "offene_buchungen": len(self.unklare_paare())}  # ohne laufende Aufträge
 
     def essen_abrufstand(self, jetzt: datetime) -> dict:
         """Abrufstand für die Essen-Ansicht: der letzte Abruf aus der App oder, wenn er jünger ist, der letzte gespeicherte.
@@ -1125,6 +1214,7 @@ def einstellungen_als_json(einst: Einstellungen) -> dict:
     }
 
 
+AUTOMATIK_VOR_FRIST = timedelta(hours=3)  # Luft für das Lesen und bis zu vier Versuche im Abstand von 30 Minuten
 FRIST_TAGE = ("bestellen_tage_vorher", "abbestellen_tage_vorher")
 FRIST_ZEIT = ("bestellen_bis", "abbestellen_bis")
 
@@ -1276,12 +1366,20 @@ def planung_als_json(z: "Zustand", person: str | None, rolle: str = ELTERN) -> d
         "heute": heute,
         "kinder": [{"id": k["id"], "name": k["name"], "essen_aktiv": k.get("essen", True)} for k in roh["kinder"]],
         "personen": [{"id": p["id"], "name": p["name"], "art": p["art"]} for p in roh["personen"]],
+        "zeichen": z.kinderzeichen(),  # Farbe und Foto je Kind, wie in der Essen-Ansicht
         "rhythmus": bearbeiten,
         "rhythmen": versionen,  # alle Versionen: Vorlage passend zum gewählten Gültigkeitsdatum
         "rhythmus_stand": speicher_modul.rhythmus_stand(roh["wochenrhythmus"]),
         "versionen": [v["gueltig_ab"] for v in versionen],
         "ausnahmen": ausnahmen,
     }
+
+
+def _kinderzeichen_ergaenzen(antwort: dict, zeichen: dict[str, dict]) -> None:
+    """Farbe und Foto je Kind an jedem Tag einer Tages- oder Wochenantwort, wie in der Essen-Ansicht."""
+    for tag in [antwort.get("tag"), antwort.get("morgen"), *(antwort.get("tage") or []), *(antwort.get("feed") or [])]:
+        for kind in (tag or {}).get("kinder", []):
+            kind.update(zeichen.get(kind["id"], {"farbe": None, "foto": None}))
 
 
 def bestell_aktion(eingabe) -> str:
@@ -1553,9 +1651,9 @@ class Anfrage(BaseHTTPRequestHandler):
         teile = urlsplit(self.path)
         if teile.path.startswith("/api/"):
             abfrage = parse_qs(teile.query)
-            # Der Fortschritt eines laufenden Auftrags liest nur das Aktionsprotokoll. Ohne Auffrischen wartet er nicht auf die
+            # Der Fortschritt laufender Aufträge liest nur das Aktionsprotokoll. Ohne Auffrischen wartet er nicht auf die
             # Schreibsperre, die der Kern während eines einzelnen Klicks hält (klick_sperre).
-            if not (teile.path == "/api/essen/auftrag" and abfrage.get("fortschritt") == ["1"]):
+            if not (teile.path == "/api/essen/bestellungen" or (teile.path == "/api/essen/auftrag" and abfrage.get("fortschritt") == ["1"])):
                 self.zustand.auffrischen()
             return self._api_get(teile.path, abfrage)
         return self._statisch(teile.path)
@@ -1610,12 +1708,19 @@ class Anfrage(BaseHTTPRequestHandler):
             if self._alltag_pruefen() is None:
                 return None
             return self._bestellung_abbrechen()
+        if pfad == "/api/essen/fortsetzen":
+            if self._alltag_pruefen() is None:
+                return None
+            return self._bestellung_fortsetzen()
         if pfad in ("/api/ausnahmen", "/api/ausnahmen/vorschau"):
             konto = self._alltag_pruefen()
             if konto is None:
                 return None
             return self._ausnahme(speichern=pfad == "/api/ausnahmen", person=self.zustand.person(konto),
                                   rolle=self.zustand._rolle(konto))
+        if pfad.startswith("/api/push/"):
+            konto = self._eltern_pruefen()
+            return None if konto is None else self._push(pfad.removeprefix("/api/push/"), konto)
         if pfad == "/api/quellen/google/verbinden":
             if self._eltern_pruefen() is None:
                 return None
@@ -1701,6 +1806,34 @@ class Anfrage(BaseHTTPRequestHandler):
             self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen das ändern.")
             return None
         return konto
+
+    def _push(self, aktion: str, konto: str):
+        """Pushnachrichten für das anfragende Gerät (nur Eltern): Schlüssel holen, einschalten, ausschalten, Testnachricht. Die Adresse des
+        Geräts steht nur im Körper der Anfrage, nie in der URL und nie in einer Antwort."""
+        z = self.zustand
+        if z.push is None:
+            return self._fehler(HTTPStatus.CONFLICT, "Nachrichten gibt es nur mit echten Daten.")
+        try:
+            eingabe = self._koerper()
+            if aktion == "schluessel":
+                return self._json(HTTPStatus.OK, {"schluessel": z.push.oeffentlicher_schluessel()})
+            if aktion == "ein":
+                return self._json(HTTPStatus.OK, z.push.anmelden(konto, eingabe))
+            if aktion not in ("aus", "test"):
+                return self._fehler(HTTPStatus.NOT_FOUND, "Nicht gefunden.")
+            if not isinstance(eingabe, dict) or set(eingabe) != {"endpunkt"} or not isinstance(eingabe["endpunkt"], str):
+                raise ValueError("Ungültige Angaben zum Gerät.")
+            if aktion == "aus":
+                z.speicher.push_geraet_loeschen(eingabe["endpunkt"], konto)
+                return self._json(HTTPStatus.OK, {"ein": False})
+            problem = z.push.test(konto, eingabe["endpunkt"])
+            if problem is not None:
+                return self._fehler(HTTPStatus.CONFLICT, problem)
+            return self._json(HTTPStatus.OK, z.push.stand(konto, eingabe["endpunkt"]))
+        except ValueError as fehler:
+            return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+        except push_modul.PushFehler as fehler:
+            return self._fehler(HTTPStatus.CONFLICT, str(fehler))
 
     def _alltag_pruefen(self) -> str | None:
         """Liefert das angemeldete Konto oder sendet eine Fehlerantwort. Im Alltag (Ausnahmen, Planen, Essen, Termine,
@@ -1870,9 +2003,11 @@ class Anfrage(BaseHTTPRequestHandler):
             except ValueError as fehler:
                 return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
             # Die Kontozuordnung braucht nur der Durchgang mit ungelesenen Tagen („lesen“), wie die Vorschau
+            beginn = zeit.monotonic()
             status, ergebnis = z.bestellen(z.bestell_konten(eingabe) if isinstance(eingabe, dict) and eingabe.get("lesen") else eingabe)
             z.daten_neu_laden()
             z.abschluss_merken(eingabe.get("anfrage_id") if isinstance(eingabe, dict) else None, status, ergebnis)
+            z.push_bestellung(eingabe, status, ergebnis, zeit.monotonic() - beginn)
             return self._json(status, ergebnis)
         try:
             anfrage_id = eingabe.get("anfrage_id") if isinstance(eingabe, dict) else None
@@ -1892,7 +2027,7 @@ class Anfrage(BaseHTTPRequestHandler):
         # gespeichert und der Datenstand aktualisiert ist. Die Antwort geht erst hinaus, wenn der Auftrag nicht mehr als laufend gilt.
         betroffen = [(kind, tag) for kind, tag in paare if (kind, tag.isoformat()) in bestaetigt[0]]
         try:
-            with z.auftrag_laufend(anfrage_id, betroffen):
+            with z.auftrag_laufend(anfrage_id, betroffen, aktion):
                 status, inhalt = self._bestellen_ausfuehren(anfrage_id, aktion, bestaetigt, paare)
         except AuftragVerworfen:
             return self._fehler(HTTPStatus.CONFLICT, "Dieser Auftrag kam zu spät an und wurde bereits als nicht angekommen "
@@ -1912,9 +2047,11 @@ class Anfrage(BaseHTTPRequestHandler):
                                          for aktion in ("abbestellen", "bestellen") if isinstance(teil := eingabe.get(aktion), dict)}}
         except ValueError as fehler:
             return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+        beginn = zeit.monotonic()
         status, ergebnis = z.beides(eingabe)
         z.daten_neu_laden()
         z.abschluss_merken(eingabe.get("anfrage_id") if isinstance(eingabe, dict) else None, status, ergebnis)
+        z.push_bestellung(eingabe, status, ergebnis, zeit.monotonic() - beginn)
         return self._json(status, ergebnis)
 
     def _abschluss_quittieren(self):
@@ -1943,16 +2080,23 @@ class Anfrage(BaseHTTPRequestHandler):
     def _bestellung_abbrechen(self):
         """„Bestellung abbrechen“ (Entscheidung des Nutzers vom 20.12.2026): vor dem ersten Klick wird nichts gesendet, danach bleiben
         gesendete Tage, jeder weitere wird übersprungen. Schließen der Seite bricht nichts ab."""
+        return self._auftrag_steuern(self.zustand.bestellung_abbrechen, "Abbrechen")
+
+    def _bestellung_fortsetzen(self):
+        """Nach einer fehlenden Bestätigung von MensaMax hält die Reihe der wartenden Bestellungen an, bis jemand sie fortsetzt."""
+        return self._auftrag_steuern(self.zustand.bestellung_fortsetzen, "Fortsetzen")
+
+    def _auftrag_steuern(self, steuern, wort: str):
         z = self.zustand
         if not z.echt or z.speicher is None:
-            return self._fehler(HTTPStatus.CONFLICT, "Abbrechen gibt es nur bei Bestellungen mit echtem MensaMax.")
+            return self._fehler(HTTPStatus.CONFLICT, f"{wort} gibt es nur bei Bestellungen mit echtem MensaMax.")
         try:
             eingabe = self._koerper()
         except ValueError as fehler:
             return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
         if not isinstance(eingabe, dict) or set(eingabe) != {"anfrage_id"}:
             return self._fehler(HTTPStatus.BAD_REQUEST, "Anfrage-Kennung fehlt.")
-        return self._json(*z.bestellung_abbrechen(eingabe["anfrage_id"]))
+        return self._json(*steuern(eingabe["anfrage_id"]))
 
     def _bestellen_ausfuehren(self, anfrage_id, aktion, bestaetigt, paare) -> tuple[HTTPStatus, dict]:
         """Beispielbetrieb: bucht im Simulator, liest nach und speichert das Ergebnis mit der Kennung (Rückgabe: Status, Inhalt)."""
@@ -2409,10 +2553,12 @@ class Anfrage(BaseHTTPRequestHandler):
                 # hinzu, wird nichts gespeichert und die neue Vorschau gezeigt.
                 if wirkung and eingabe.get("bestaetigt") != wirkung:
                     return self._json(HTTPStatus.CONFLICT, {"fehler": "Bitte die Folgen bestätigen.", "wirkung": wirkung})
-                if z.echt and z.laufende_auftraege() and z.speicher._quellen_aus(alt)[0] != z.speicher._quellen_aus(neu)[0]:
-                    # Ein laufender Bestellauftrag hält sein MensaMax-Konto bis zum Klick fest: Die Zuordnung ändert sich erst danach.
-                    return self._fehler(HTTPStatus.CONFLICT, "Gerade läuft eine Bestellung bei MensaMax. Die MensaMax-Zuordnung kann "
-                                        "erst danach geändert werden. Bitte in einer Minute erneut speichern.")
+                if z.echt and z.bestellung_laeuft() and z.speicher._quellen_aus(alt)[0] != z.speicher._quellen_aus(neu)[0]:
+                    # Ein laufender oder wartender Bestellauftrag hält sein MensaMax-Konto bis zum Klick fest: Die Zuordnung ändert sich erst danach.
+                    return self._fehler(HTTPStatus.CONFLICT, "Gerade läuft oder wartet eine Bestellung bei MensaMax. Die MensaMax-Zuordnung kann "
+                                        "erst danach geändert werden. " + (
+                                            "Die Reihe ist angehalten. Bitte unter „Essen“ fortsetzen oder abbrechen und danach erneut speichern."
+                                            if z.reihe_steht() else "Bitte in einer Minute erneut speichern."))
                 z.daten = z.speicher.familie_speichern(neu, alt["stand"], google)
             except speicher_modul.GoogleVerbindungGeaendert:
                 return self._json(HTTPStatus.CONFLICT, {"fehler": "Der Google-Zugang wurde inzwischen neu verbunden. Bitte den "
@@ -2764,6 +2910,10 @@ class Anfrage(BaseHTTPRequestHandler):
                     return self._fehler(HTTPStatus.CONFLICT, NUR_ECHT)
                 # Der Zugang geht mit: Die Seite merkt so einen Wechsel der Anmeldung in einem anderen Tab.
                 return self._json(HTTPStatus.OK, {**z.essen_status(), "rolle": rolle, "person": z.person(konto)})
+            if pfad == "/api/essen/bestellungen":  # laufende Aufträge mit Fortschritt, fertige ohne gezeigtes Ergebnis
+                if not z.echt or z.speicher is None:
+                    return self._fehler(HTTPStatus.CONFLICT, NUR_ECHT)
+                return self._json(HTTPStatus.OK, z.bestellungen())
             if pfad == "/api/essen/auftrag":
                 return self._auftrag_status(abfrage)
             if pfad == "/api/persoenliche-aenderungen":
@@ -2779,17 +2929,21 @@ class Anfrage(BaseHTTPRequestHandler):
                 tag = self._datum_param(abfrage)
                 # Erst die laufenden Aufträge, dann den Datenstand lesen: Ist ein Auftrag schon fertig, ist auch der
                 # Datenstand schon der neue.
+                in_arbeit = z.laufende_tage()
+                wartend = z.wartende_tage()
                 laufend = z.laufende_paare()
                 unklar = z.unklare_paare()
                 daten = z.daten
                 erzeugen = ansicht.tagesansicht if pfad == "/api/tag" else ansicht.wochenansicht
                 antwort = erzeugen(daten, tag, z.jetzt(), z.einstellungen, rolle, z.person(konto))
+                if z.speicher is not None:
+                    _kinderzeichen_ergaenzen(antwort, z.kinderzeichen())
                 antwort["beispieldaten"] = not z.echt
                 antwort["lesebetrieb"] = z.echt
                 antwort["buchen"] = z.buchen
                 # Automatisch bestellen wirkt (Datenstand-Menü nennt es neben den Buchungen von Hand)
                 antwort["automatik"] = bool(z.echt and z.buchen and z.speicher is not None and z.automatik.ein)
-                return self._json(HTTPStatus.OK, ansicht.essen_in_bearbeitung(antwort, laufend, unklar))
+                return self._json(HTTPStatus.OK, ansicht.essen_in_bearbeitung(antwort, laufend, unklar, in_arbeit, wartend))
         except ValueError as fehler:
             return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler) or "Ungültige Anfrage.")
         return self._fehler(HTTPStatus.NOT_FOUND, "Nicht gefunden.")

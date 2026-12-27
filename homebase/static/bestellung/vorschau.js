@@ -6,6 +6,7 @@ import {wegziehen, zahlenRollen} from "./bewegung.js";
 import {fensterAbbrechen, fensterOeffnen} from "./fenster.js";
 import {$, datumKurz, el, euro} from "./grund.js";
 import {guthabenHinweise, guthabenVorschau, saldo, saldoText} from "./guthaben.js";
+import {nichtImFenster} from "./laufend.js";
 import {auswahlAktualisieren, MAX_TAGE_AUFTRAG} from "./leiste.js";
 import {ungelesenLesbar} from "./tage.js";
 import {eintraegeAus, eintraegeOffen, vorschauWochen} from "./vorschauwochen.js";
@@ -44,14 +45,16 @@ function unveraendert(tage) {
 
 export function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitraum = null} = {}) {
   const abwahl = new Set(), kaesten = new Map();
+  const reihe = el("p", {klasse: "meldung", id: "eingereiht", role: "status", hidden: true});  // füllt laufend.js
   const hinweise = el("div", {klasse: "v-meldungen"}), status = el("p", {klasse: "meldung", id: "lesen-status", role: "status", hidden: true});
-  const liste = el("div", {klasse: "v-liste"}, status, hinweis, hinweise);
+  const liste = el("div", {klasse: "v-liste"}, kuerzen ? null : reihe, status, hinweis, hinweise);
   const okText = el("span");  // eigener Knoten: Der Knopf ordnet seine Kinder nebeneinander an, rollende Zahlen brauchen fortlaufenden Text
   const ok = el("button", {klasse: "knopf haupt", type: "button", id: "bestaetigen"}, okText);
   const abbrechen = el("button", {klasse: "knopf", type: "button",
     onclick: () => fensterAbbrechen(f)}, kuerzen ? "Schließen" : "Abbrechen");
   const titel = ab && be ? "abbestellen und bestellen" : ab ? "abbestellen" : "bestellen";
   const f = fensterOeffnen(kuerzen ? "Auswahl verkleinern" : "Vorschau: " + titel, liste, el("div", {klasse: "zeile v-aktionen"}, kuerzen ? null : ok, abbrechen));
+  nichtImFenster();
   const konten = zeitraum?.konten || {...zustand.auswahlKonto};
   let version = 0, warten = null, zahlen = new Map();  // zahlen: zuletzt gezeigte Texte mit Zahlen, von dort rollen sie zum neuen Wert
   function uebernehmen() {
@@ -211,7 +214,7 @@ export function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitrau
       : `${app.name} sendet nur die angehakten Aktionen und prüft das Ergebnis bei MensaMax.`;
     ok.onclick = () => {
       if (ok.disabled) return;
-      if (nl && abrufLaeuft()) {
+      if (nl && abrufLaeuft() && !zustand.leseAuftraege.size) {
         status.hidden = false;
         status.textContent = "Es läuft gerade ein MensaMax-Abruf. Bitte kurz warten und erneut bestätigen. Es wurde nichts gesendet.";
         liste.scrollTop = 0;

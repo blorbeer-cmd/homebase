@@ -91,6 +91,8 @@ def mensamax_speichern(speicher, konten, ergebnis: dict, wochen: list, jetzt: da
     for konto in konten:
         quelle = kennzeichen.get(konto.kind, "")
         je_woche = ergebnis.get(konto.kind, {}).get("wochen", {})
+        # Das Guthaben der zuletzt gelesenen Woche: Beim Bestellen ist erst dort alles davor schon abgebucht (Review LunchLoop PR #65).
+        letzte = next((w for w in reversed(wochen) if isinstance(je_woche.get(w), dict) and je_woche[w].get("guthaben_cent") is not None), None)
         for start in wochen:
             if abgebrochen and start not in je_woche:
                 continue
@@ -102,7 +104,7 @@ def mensamax_speichern(speicher, konten, ergebnis: dict, wochen: list, jetzt: da
                 speicher.protokollieren("mensamax", f"{konto.kind} {start.isoformat()}", False, wert, jetzt)
                 meldungen.append(f"{konto.kind}, Woche ab {start:%d.%m.}: Stand unbekannt – {wert}")
                 continue
-            if not speicher.essen_speichern(konto.kind, wert["tage"], wert["guthaben_cent"] if start == wochen[0] else None,
+            if not speicher.essen_speichern(konto.kind, wert["tage"], wert["guthaben_cent"] if start == letzte else None,
                                             jetzt, quelle):
                 text = "Zuordnung wurde während des Abrufs geändert – nicht gespeichert."
                 speicher.protokollieren("mensamax", f"{konto.kind} {start.isoformat()}", False, text, jetzt)

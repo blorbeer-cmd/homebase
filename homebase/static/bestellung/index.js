@@ -10,7 +10,7 @@ import {wischenEinrichten} from "./wischen.js";
 import {verbinden} from "./zustand.js";
 
 export {ansicht, ansichtAbgleichen, ansichtAufgebaut, statusUebernehmen} from "./ansicht.js";
-export {auswahlVerwerfen} from "./auswahl.js";
+export {auswahlLeeren, auswahlVerwerfen} from "./auswahl.js";
 export {ergebnisListe, ergebnisZeigen} from "./ergebnis.js";
 export {fensterOeffnen} from "./fenster.js";
 export {$, datumKurz, el, euro, WOCHENTAGE_ALLE, zeit} from "./grund.js";

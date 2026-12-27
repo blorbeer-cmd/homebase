@@ -176,6 +176,30 @@ class SpeicherTest(unittest.TestCase):
             s.rhythmus_speichern(version, JETZT)
         self.assertEqual(s.roh(), vorher)
 
+    def test_lesen_kommt_auch_waehrend_vieler_langsamer_schreibvorgaenge_an_die_reihe(self):
+        # Nachtlauf vom 26.12.2026: Ein Abruf über 13 Wochen speicherte auf einer langsamen Platte so dicht hintereinander, dass eine
+        # Anfrage zehn Sekunden lang nie an die Reihe kam („database is locked“).
+        sp = speicher.Speicher(self._ordner.name, self.basis)
+        laeuft, gelesen, danach = threading.Event(), threading.Event(), []
+
+        def schreiben():
+            for _ in range(60):
+                with sp._verbindung() as db:
+                    db.execute("INSERT OR REPLACE INTO meta VALUES ('abruf_version', 'neu')")
+                    if laeuft.is_set():
+                        danach.append(1)
+                    laeuft.set()
+                    sleep(0.05)  # langsame Platte: die Datenbank bleibt bis zum Ende des Schreibens belegt
+                if gelesen.is_set():
+                    return
+        schreiber = threading.Thread(target=schreiben)
+        schreiber.start()
+        self.assertTrue(laeuft.wait(10))
+        self.assertEqual(sp.abruf_version(), "neu")
+        gelesen.set()
+        schreiber.join(10)
+        self.assertLess(len(danach), 10)  # nicht erst, wenn alle 60 Schreibvorgänge fertig sind
+
 
 class PlanenApi(ServerTest):
     def setUp(self):
@@ -708,7 +732,12 @@ class PlanenApi(ServerTest):
             self.assertEqual((mila()["essen"]["status"], mila()["essen"]["in_bearbeitung"]), ("unbekannt", True))
             woche = self.json("GET", "/api/woche?datum=2026-12-07")
             montag = next(t for t in woche["tage"] if t["datum"] == "2026-12-07")
-            self.assertNotIn(("mila", "Essen fehlt"), [(h["kind"], h["text"]) for h in montag["hinweise"]])
+            texte = [(h["kind"], h["text"]) for h in montag["hinweise"]]
+            self.assertNotIn(("mila", "Essen fehlt"), texte)
+            # Seit dem 25.12.2026 heißt es dabei „wird bestellt“ statt „Mittagessen prüfen“.
+            self.assertEqual((mila()["essen"]["auftrag"], mila()["essen"]["text"]), ("bestellen", "Wird bestellt – noch nicht bestätigt"))
+            self.assertIn(("mila", "Essen wird bestellt"), texte)
+            self.assertNotIn(("mila", "Mittagessen prüfen"), texte)
             self.assertEqual(self.json("GET", "/api/essen/auftrag?id=laufend-00001")["status"], "laeuft")
             weiter.set()
             faden.join(5)
@@ -789,8 +818,8 @@ class PlanenApi(ServerTest):
         anmelden = self.zustand.auftrag_laufend
 
         @contextmanager
-        def gemeldet(anfrage_id, paare):
-            with anmelden(anfrage_id, paare):
+        def gemeldet(anfrage_id, *angaben):
+            with anmelden(anfrage_id, *angaben):
                 angemeldet.append(anfrage_id)
                 if len(angemeldet) == 2:
                     zweiter_angemeldet.set()

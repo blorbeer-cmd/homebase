@@ -32,7 +32,7 @@ Bei Zielkonflikten gewinnt die weiter oben stehende Priorität.
 | Prototyp | Windows-App in Python 3.12 (Tkinter, Playwright mit Microsoft Edge, pywin32); seit 07.12.2026 nur noch Rückweg, Betriebsweg ist homebase auf dem Home-Lab-Server (Buchen dort schaltet der Nutzer nach Home-Lab-Anleitung `homebase-echte-daten.md` Abschnitt 9 ein, nachdem der Prototyp nicht mehr bucht; `docs/mensamax-buchen.md`) | – | Entfernen des Prototyps |
 | Datenquellen | Google Kalender für Termine (Calendar API, OAuth nur mit Leserechten für Termine und Kalenderliste), MensaMax für den Bestellstatus (Playwright mit Microsoft Edge, im Container-Image mit dem zu Playwright gehörenden Chromium, `docs/server-browser.md`; nur im Bestellkern, `homebase/bestellkern/mensamax.py`); seit 12/2026 lesender Pilot lokal auf dem Windows-PC (`docs/lesender-pilot.md`); auf dem Home-Lab-Server hinter dem Schalter `HOMEBASE_SERVER` mit Zeitplan-Dienst und Zugangsdaten auf eigenem Datenträger (`docs/server-betrieb.md`, ADR 0007) | – | Listen-App |
 | Datenhaltung | seit Etappe B SQLite (`homebase.sqlite3` im Datenordner) für Wochenrhythmus und Ausnahmen; jede Änderung wird vor dem Schreiben vollständig geprüft | ein Dienst mit SQLite auf dem Home-Lab-Server; je Eintrag Quelle, Abrufzeit, Gültigkeit | Rollen und Geräte |
-| Web-App (seit Etappe A) | Python 3.12 nur mit Standardbibliothek (`http.server`, `zoneinfo`), Zusatzpaket nur `tzdata`; Ordner `homebase/`. **Ausnahme (ADR 0007 im Home-Lab-Repo, 12/2026):** PyJWT und `cryptography` mit fester Version, nur für die Prüfung des Cloudflare-Access-Nachweises am Fernzugang (`homebase/access.py`, geladen nur mit `HOMEBASE_ACCESS=ein`); Lizenzen MIT bzw. Apache-2.0/BSD | – | Framework erst bei belegtem Bedarf |
+| Web-App (seit Etappe A) | Python 3.12 nur mit Standardbibliothek (`http.server`, `zoneinfo`), Zusatzpaket nur `tzdata`; Ordner `homebase/`. **Ausnahme (ADR 0007 im Home-Lab-Repo, 12/2026):** PyJWT und `cryptography` mit fester Version, nur für die Prüfung des Cloudflare-Access-Nachweises am Fernzugang (`homebase/access.py`, geladen nur mit `HOMEBASE_ACCESS=ein`), und seit 26.12.2026 für die Verschlüsselung der Pushnachrichten (`homebase/push.py`, geladen erst beim Einschalten); Lizenzen MIT bzw. Apache-2.0/BSD | – | Framework erst bei belegtem Bedarf |
 | Oberfläche | eigene responsive Webansicht nach `DESIGN.md`: HTML, CSS und JavaScript ohne Framework, ohne fremde CDN, Systemschriften (keine Schriftdateien) | – | Basis eigene App oder Yuvomi-Modul (Prüfung laut Marktvergleich) |
 | Android-App (Widgets) | eigene kleine App in Kotlin mit Jetpack Glance, Code im Ordner `android/`, alle Regeln bleiben auf dem Server (Home-Lab-Repo, ADR 0009, Entscheidung des Nutzers vom 24.12.2026); zuerst ein befristeter Versuch der Anmeldung (`android/versuch/`) | – | – |
 | Zugänge | Persönliche Elternzugänge und Gerätezugang fürs Küchentablet (Alltag wie Eltern, ohne Profil-Einstellungen) per Code, Sitzung als `HttpOnly`-Cookie. Die API prüft Rolle und Identität. Persönliche Codes sind in der App änderbar und werden nur als Hash (PBKDF2-SHA256, 600 000 Durchläufe) im Datenordner gespeichert. Der gemeinsame Eltern-Code ist nur vor der Umstellung verfügbar. Hinter Traefik zählen Fehlversuche je Gerät (`HOMEBASE_PROXY`), das Cookie trägt dort `Secure`. **Fernzugang** (ADR 0007, Schalter `HOMEBASE_ACCESS`, standardmäßig aus): eigener Eingang nur mit geprüftem Cloudflare-Access-Nachweis, E-Mail → Elternprofil, ohne Code-Anmeldung und Familienbildschirm (`docs/fernzugang.md`). **Einrichten von Familie und Zugängen** (MensaMax-Kennwörter, Google) in der App: am PC selbst (`localhost`); auf dem Home-Lab-Server (`HOMEBASE_SERVER=ein`) nach Entscheidung des Nutzers vom 07.12.2026 auch im Heimnetz und über den Fernzugang, aber nur mit persönlichem Elternzugang (nie gemeinsamer Eltern-Code, nie Küchentablet) und nur verschlüsselt (Fernzugang oder Traefik mit HTTPS). Kennwörter werden nur geschrieben, nie zurückgegeben; Google mit eingefügter Rückleitungsadresse (`docs/server-betrieb.md`) | – | Anbindung an Home-Lab-Anmeldung |
@@ -77,9 +77,9 @@ Zustimmung des Nutzers.
 - Die Tests der Web-App liegen in `tests/`: Regeln (`test_regeln.py`), API und Rechte
   (`test_api.py`) laufen überall; die Browsertests (`test_oberflaeche.py` und je eine Klasse in
   weiteren Testdateien) brauchen Playwright und Microsoft Edge und sind in der CI im Job
-  „Browsertests (Linux)“ Pflicht. Dieser Job läuft in drei parallelen Teilen
-  (`python -m tests.teilen <nummer> 3`); jeder Test läuft in genau einem Teil, und vor dem Merge
-  müssen alle drei grün sein. Die CI baut zusätzlich das Container-Image und prüft, dass die API
+  „Browsertests (Linux)“ Pflicht. Dieser Job läuft in vier parallelen Teilen
+  mit je drei Prozessen (`python -m tests.teilen <nummer> 4 3`); jeder Test läuft in genau einem Teil, und vor dem Merge
+  müssen alle vier grün sein. Die CI baut zusätzlich das Container-Image und prüft, dass die API
   ohne Anmeldung nichts liefert.
 - Die Python-Tests (`test_mensa.py`) laufen offline gegen eine lokale Testseite und brauchen
   Windows und Microsoft Edge. In der CI laufen sie im Job „Tests (Windows)“ (Teil 1 von 3) zusammen mit einem Drittel
@@ -96,6 +96,9 @@ Zustimmung des Nutzers.
   auf Knopfdruck für den aktuellen Head und nennt das Ergebnis im PR; nur dann ist Windows
   Merge-Voraussetzung. Ein roter nächtlicher Windows-Lauf wird wie ein Fehler auf `main`
   behandelt und vor weiterer Arbeit behoben.
+- Was der gemeinsame Kern schon prüft (`tests/kern/`: Klickablauf und Testportal), wird in `tests/` nicht noch einmal geprüft.
+- Braucht ein Testmodul etwas aus einer Testklasse eines anderen Moduls, importiert es das Modul (`from . import test_buchen`), nicht die Klasse;
+  sonst laufen deren Tests doppelt (`tests/test_teilen.py` prüft das).
 - Test-Server beenden sich in den Tests sofort (`tests/__init__.py`); neue Tests mit eigenem Server
   brauchen dafür nichts Zusätzliches. Feste Wartezeiten (`wait_for_timeout`, `sleep`) nur, wenn es
   kein Ereignis gibt, auf das gewartet werden kann.

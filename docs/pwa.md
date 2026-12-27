@@ -31,6 +31,10 @@ liegen nicht darin.
 Am Fernzugang über Cloudflare speichert die App nur, wenn das im Browser eingeschaltet ist; Einzelheiten in
 [`docs/fernzugang.md`](fernzugang.md).
 
+**Zeitraum und Filter in Essen** (`essen-neu.js`, Browserspeicher `sessionStorage`, Schlüssel `homebase-essen-wahl`): Zeitraum, abgewählte Kinder (nur ihre
+Kennung) und abgewählte Wochentage überstehen das Neuladen der Seite. Sie gelten nur in diesem Tab und für dieselbe Anmeldung; gelöscht wird beim Abmelden,
+bei einer abgelaufenen Sitzung und mit dem Schließen des Tabs. Angehakte Tage und Bestellungen liegen nicht darin.
+
 ## Ohne Netz
 
 Ist der Server nicht erreichbar (kein Netz, Server aus, Proxy meldet 5xx), startet die Oberfläche aus dem Zwischenspeicher und
@@ -63,6 +67,7 @@ Version lädt sich die App höchstens einmal selbst neu.
 
 ## Symbole
 
+Das Logo heißt „Licht an“: ein weißes h als Haus, in dessen Tür Licht brennt ([`DESIGN.md`](../DESIGN.md), Abschnitt „Logo“).
 `icon.svg` (Vorlage), `icon-maskable.svg` (Vollfläche für runde/abgerundete Symbole von Android),
 daraus erzeugt: `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`.
 Ändert sich das Symbol, die PNG-Dateien neu aus den SVGs rendern (gleiche Größen beibehalten; der Test
@@ -75,4 +80,4 @@ daraus erzeugt: `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-
 3. Flugmodus aus, „Erneut versuchen“: normale Ansicht.
 4. Küchentablet: wie 1 bis 3. Nach „Abmelden“ ist der letzte Stand gelöscht (Flugmodus: nur Anmeldeseite).
 
-Nicht enthalten: Push-Benachrichtigungen (spätere Etappe, eigener Auftrag).
+Pushnachrichten empfängt derselbe Service Worker: [`docs/push.md`](push.md).
