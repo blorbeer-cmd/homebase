@@ -3587,7 +3587,7 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
           const zeile = dialog.querySelector("[data-laufend]");  // der Dialog kann inzwischen neu gezeichnet sein
           if (tagDialogLaufend === laufend && zeile) zeile.lastElementChild.textContent = laufend.text;
         }) : () => {};
-        auftragOffen(anfrageId, paar);  // bis zur lesbaren Rückmeldung: Stand unbekannt
+        auftragOffen(anfrageId, paar, () => dialog.open && tagDialogAnsicht?.datum === tag.datum);  // bis zur lesbaren Rückmeldung: Stand unbekannt
         let e;
         try {
           e = await api("/api/essen/bestellen", { method: "POST",
@@ -5478,8 +5478,9 @@ async function zeichneQuellen() {
 // Aufträge, deren Rückmeldung sie nicht lesen konnte, und fragt den Server per Kennung, ob sie erledigt sind.
 // Beim Absenden nur merken (nicht neu zeichnen: die Bestätigung mit "Wird gesendet …" bleibt stehen). Jede weitere
 // Anzeige zeigt die Tage dann als "Stand unbekannt".
-function auftragOffen(anfrageId, paare) {
-  zustand.offeneAuftraege.set(anfrageId, { paare: paare.map(({ kind, datum }) => ({ kind, datum })), geklaertUm: null, unterwegs: true });
+// fensterOffen: ob das Fenster, aus dem gesendet wurde, den Ausgang noch zeigen kann.
+function auftragOffen(anfrageId, paare, fensterOffen) {
+  zustand.offeneAuftraege.set(anfrageId, { paare: paare.map(({ kind, datum }) => ({ kind, datum })), geklaertUm: null, unterwegs: true, fensterOffen });
 }
 
 // Die eigene Anfrage ist beendet, aber ohne lesbare Rückmeldung: Erst ab jetzt darf homebase beim Server nachfragen
@@ -5487,6 +5488,13 @@ function auftragOffen(anfrageId, paare) {
 function auftragOhneRueckmeldung(anfrageId) {
   const auftrag = zustand.offeneAuftraege.get(anfrageId);
   if (auftrag) auftrag.unterwegs = false;
+}
+
+// Der Server meldet Aufträge als fertig, auf deren Antwort diese Seite noch wartet: Ist ihr Fenster zu, klärt homebase sie gleich beim Server.
+function auftraegeFertig(ids) {
+  const wartend = ids.map((id) => zustand.offeneAuftraege.get(id)).filter((a) => a?.unterwegs && a.geklaertUm === null && !a.fensterOffen());
+  for (const auftrag of wartend) auftrag.unterwegs = false;
+  if (wartend.length) offeneAuftraegeKlaeren();
 }
 
 // Auftrag ist geklärt (Ergebnis bekannt). Die Tage bleiben "Stand unbekannt", bis frische Daten des Servers da sind.
@@ -5881,7 +5889,7 @@ async function essenNeuLaden() {
       // Der Abrufknopf im Kopf der Übersicht; ohne Ansicht mit Datenstand wartet er verborgen in der App-Leiste.
       abrufknopf: () => standWrap.getClientRects().length ? standNeu : null,
       leistenUnten: ".handy-nav, .handy-datumskarte, .ausnahmen-leiste, .rhythmus-speichern", auffrischen: bereichAuffrischen,
-      eigeneAuftraege: () => new Set([...zustand.offeneAuftraege].filter(([, a]) => a.geklaertUm === null).map(([id]) => id)),
+      eigeneAuftraege: () => new Set([...zustand.offeneAuftraege].filter(([, a]) => a.geklaertUm === null && a.fensterOffen()).map(([id]) => id)), auftraegeFertig,
       wer: () => zustand.rolle && `${zustand.rolle}|${zustand.person?.id ?? ""}`,
       adresseVomLaden: () => adresseVomLaden,
       nichtAngemeldet: (fehler) => fehler instanceof NichtAngemeldet,
@@ -6147,7 +6155,7 @@ async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, 
   ja.textContent = "Wird gesendet …";
   abbrechen.disabled = !schliessbar;
   status.closest(".essen-schnell")?.removeAttribute("data-bestaetigung");  // gesendet: keine offene Bestätigung mehr
-  auftragOffen(anfrageId, paare);
+  auftragOffen(anfrageId, paare, aktuell);
   const wartet = el("span", { class: "muted", "data-wartet": "" });
   status.append(wartet);
   const wartenEnde = echtGebucht(v) ? wartenVerfolgen(anfrageId, (grund) => {

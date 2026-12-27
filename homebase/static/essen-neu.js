@@ -123,8 +123,9 @@ const bereichNachladen = einzeln(async () => {
   if (stand === standImBereich || homebase.sichtbar()) return;
   if (await homebase.auffrischen() && standVomServer !== null) standImBereich = stand;  // null: inzwischen abgemeldet
 });
-/* Bestellungen aus einem Essensfenster von app.js melden ihren Ausgang dort selbst, solange dieses Fenster auf die Antwort wartet. */
+/* Bestellungen aus einem Essensfenster von app.js melden ihren Ausgang dort selbst, solange dieses Fenster offen ist und auf die Antwort wartet. */
 function ohneEigene(daten) {
+  homebase.auftraegeFertig([...(daten.bestellungen ?? daten).fertig || [], ...daten.abschluesse || []].map((a) => a.id));
   const eigene = homebase.eigeneAuftraege(), fremd = (liste) => liste?.filter((a) => !eigene.has(a.id));
   if (!eigene.size) return daten;
   if (daten.bestellungen) return { ...daten, abschluesse: fremd(daten.abschluesse), bestellungen: ohneEigene(daten.bestellungen) };

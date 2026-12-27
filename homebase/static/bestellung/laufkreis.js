@@ -1,6 +1,6 @@
 /* Fortschrittskreis, solange MensaMax gelesen oder bestellt wird, in jedem Bereich der App. Er steht links neben dem Abrufknopf der Ansicht (#laufkreis-oben); ist
    der nicht im Bild oder gibt es keinen, schwebt er unten rechts (#laufkreis). Er nennt nur den Fortschritt, keine Namen. Antippen klappt die ausführliche
-   Leiste mit „Abbrechen“ auf (#laufkarte); steht sie in der Bestellansicht ohnehin im Bild, bekommt sie den Fokus. */
+   Leiste mit „Abbrechen“ auf (#laufkarte), auch wenn sie in der Bestellansicht schon im Bild ist. */
 import {abrufLeiste, fokusAufAbruf} from "./abruf.js";
 import {$, dargestellt, el} from "./grund.js";
 import {laufendLeiste} from "./laufend.js";
@@ -158,8 +158,6 @@ export function laufkreisEinrichten() {
 let karte = null;
 const sichtbarerKreis = () => { const oben = $("#laufkreis-oben"), unten = $("#laufkreis"); return unten && !unten.hidden ? unten : oben; };
 function antippen(kreis) {
-  const leiste = LEISTEN.map($).find(leisteImBild);
-  if (leiste) { leiste.tabIndex = -1; leiste.focus(); return; }
   if (karte) return karteSchliessen();
   karte = el("div", {id: "laufkarte", role: "group", "aria-label": "Laufende Vorgänge bei MensaMax", tabIndex: -1}, el("div", {klasse: "bestellung"}, laufendLeiste(true), abrufLeiste(true)));
   document.body.append(karte);

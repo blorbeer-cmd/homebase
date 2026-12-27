@@ -1127,6 +1127,43 @@ class OberflaecheEssenNeu(EssenNeu):
                             self.zustand.bestellung_abbrechen(b["id"])
         self.assertEqual(self.anbieter.gesendet, [])
 
+    def test_geschlossenes_fenster_ergebnis_steht_da_auch_wenn_die_antwort_haengt(self):
+        # Review PR #104: Der Kreis verschwand, aber der fertige Auftrag galt weiter als Sache des geschlossenen Fensters.
+        for ort, kind in (("tag", "anna"), ("schnell", "ben")):
+            with self.subTest(ort=ort):
+                self.stand_lesen(self.zustand.jetzt())
+                gehalten = []
+                seite = self.seite(HANDY)
+                seite.route("**/api/essen/bestellen", lambda route: gehalten.append((route, route.fetch())))  # angekommen und fertig, nur die Antwort fehlt
+                ansicht_oeffnen(seite, f"#/tag/{FREITAG}")
+                if ort == "tag":
+                    seite.get_by_role("button", name="Tag bearbeiten").click()
+                    fenster = seite.get_by_role("dialog", name="Tag bearbeiten · Freitag, 4. Dezember")
+                    fenster.locator(".schnell > li", has_text=re.compile("Anna: (Nicht bestellt|Essen fehlt)")).get_by_role("button", name="Bestellen", exact=True).click()
+                    fenster.get_by_role("button", name="Jetzt bestellen").click()
+                else:
+                    seite.evaluate("""() => essenSchnell(essenTagSuchen("2026-12-04"), ["ben"], "bestellen", document.body)""")
+                    fenster = seite.get_by_role("dialog", name="Bestellen · Freitag, 4. Dezember")
+                    fenster.get_by_role("button", name="Bestellen", exact=True).click()
+                seite.wait_for_function("() => zustand.offeneAuftraege.size === 1")
+                while not gehalten:
+                    seite.wait_for_timeout(20)
+                mitlesen = "async () => { await (await essenNeuLaden()).mitlesen(); }"
+                hinweis = seite.locator("#ergebnis-hinweis [data-fertig]")
+                seite.evaluate(mitlesen)
+                self.assertEqual(hinweis.count(), 0)  # das offene Fenster zeigt den Ausgang selbst
+                seite.evaluate("() => document.querySelector('dialog[open]').close()")
+                seite.evaluate(mitlesen)
+                hinweis.wait_for()
+                seite.wait_for_function("(kind) => zustand.gezeichneteDaten.tag.kinder.find((k) => k.id === kind).essen.status === 'bestellt'", arg=kind)
+                route, antwort = gehalten[0]
+                with seite.expect_response("**/api/essen/bestellen"):
+                    route.fulfill(response=antwort)
+                seite.evaluate(mitlesen)
+                self.assertEqual(hinweis.count(), 1)  # die späte Antwort meldet nichts doppelt und nimmt nichts weg
+                self.api("POST", "/api/essen/abschluesse/quittieren", {"anfrage_id": hinweis.get_attribute("data-auftrag")})
+        self.assertEqual(len(self.anbieter.gesendet), 2)
+
     def test_spaeter_abgelehnte_bestellung_nennt_den_grund_und_bleibt_sonst_in_essen_stehen(self):
         # Review PR #90, Runde 2: Lehnt homebase eine wartende Bestellung erst ab, wenn sie an der Reihe ist, stand da „Nicht angekommen“. Bei
         # geschlossenem Fenster galt der Hinweis als gezeigt, obwohl ihn niemand gesehen hatte.

@@ -154,13 +154,17 @@ async function nachsehen() {
   bestellungenUebernehmen(r.daten);
   if (!ansichtVeraltet) return;
   ansichtVeraltet = false;
-  if (r.daten.laufend.length) zwischenstand(); else await tageAbgleichen();  // das Ende wartet auf keinen früheren Abgleich
+  if (r.daten.laufend.length) return zwischenstand();
+  abschluesse += 1;  // das Ende wartet auf keinen früheren Abgleich
+  await tageAbgleichen();
 }
+let abschluesse = 0;
 async function tageAbgleichen() {
-  const ok = await app.statusLaden();  // nennt auch Aufträge, die nichts gesendet haben (abschluesse)
-  if (app.sichtbar()) await ansichtAbgleichen(ok);
+  const nr = abschluesse, ok = await app.statusLaden();  // nennt auch Aufträge, die nichts gesendet haben (abschluesse im Status)
+  if (nr === abschluesse && app.sichtbar()) await ansichtAbgleichen(ok);  // sonst holt das Ende die Tage schon selbst: Eine weitere Abfrage verdrängte seine Antwort
 }
-const zwischenstand = einzeln(tageAbgleichen);  // sonst überholte bei langsamen Antworten jede bestätigte Woche den Abgleich der vorigen
+/* Immer nur einmal zugleich: Sonst überholte bei langsamen Antworten jede bestätigte Woche den Abgleich der vorigen. */
+const zwischenstand = einzeln(async () => { if (zustand.bestellungen.laufend.length) await tageAbgleichen(); });
 
 /* Ein fertiger Auftrag, dessen Ergebnis noch keine Seite gezeigt hat: als Hinweis mit „Ansehen“. Wartet diese Seite selbst auf die Antwort, zeigt sie das
    Ergebnis dort. */
