@@ -118,14 +118,24 @@ function laufUebernehmen(abruf) {
 }
 /* Der Dienst speichert jede Woche, bevor er die nächste meldet: Hat sich der Fortschritt geändert, gibt es in der Ansicht neue Tage. */
 let abgeglichen = "";  // Fortschritt, mit dem die Ansicht zuletzt abgeglichen wurde
+let gefragt = "";      // außerhalb der Ansicht: Fortschritt, dessen Statusabfrage noch läuft
 async function wocheUebernehmen(abruf) {
   laufUebernehmen(abruf);
   const stand = JSON.stringify([abruf.nr, abruf.fortschritt]);
   if (stand === abgeglichen) return;
-  if (!app.sichtbar()) { abgeglichen = stand; await app.statusLaden(); return; }  // so erfährt auch die App von der neuen Woche, falls andere Bereiche Essen zeigen
+  if (!app.sichtbar()) return bereichBenachrichtigen(stand);
   if (zustand.laedt || zustand.unbekannt) return;
   abgeglichen = stand;
   await ansichtAbgleichen(true);
+}
+/* So erfährt auch die App von der neuen Woche, falls andere Bereiche Essen zeigen. Scheitert die Statusabfrage, folgt mit der nächsten Nachfrage ein neuer Versuch. */
+async function bereichBenachrichtigen(stand) {
+  if (stand === gefragt) return;
+  gefragt = stand;
+  const ok = await app.statusLaden();
+  if (gefragt !== stand) return;  // inzwischen ist eine neuere Woche gemeldet
+  gefragt = "";
+  if (ok) abgeglichen = stand;
 }
 function ohneAntwort() { zustand.abrufLauf.ohneAntwort = true; leisteZeigen(); }
 

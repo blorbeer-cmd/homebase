@@ -87,7 +87,7 @@ In anderen Bereichen ruft die Oberfläche dafür `statusLaden()` auf; zeigt die 
 
 **Fortschrittskreis** (`laufkreis.js`): Solange ein Abruf oder eine Bestellung läuft oder wartet, zeigt ein Kreis den Fortschritt, in jedem Bereich der App. Er steht links neben dem Abrufknopf der Ansicht
 (in der Bestellansicht `#abrufen`, sonst `abrufknopf()`), der stehen bleibt. Ist der Knopf nicht im Bild oder gibt es keinen, schwebt der Kreis unten rechts
-über den Leisten aus `leistenUnten`. Antippen klappt die ausführliche Leiste mit „Abbrechen“ auf. Endet der Vorgang, während der Fokus auf Karte oder Kreis
+über den Leisten aus `leistenUnten`. Antippen klappt die ausführliche Leiste mit „Abbrechen“ auf. Endet der Vorgang, während der Fokus auf Karte, Leiste oder Kreis
 steht, geht er auf den Abrufknopf oder, ohne einen im Bild, auf den Eintrag des Bereichs in der Navigation (`nav [aria-current="page"]`). Der Kreis selbst nennt keine Namen. Nachgefragt wird deshalb in jedem Bereich, solange etwas läuft; damit
 er dort auch von selbst erscheint, übergibt die App ihren Status überall mit `statusUebernehmen()`.
 
