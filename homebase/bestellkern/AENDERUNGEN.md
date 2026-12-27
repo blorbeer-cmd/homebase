@@ -347,7 +347,7 @@ Tage schon während des Vorgangs aktualisieren (Entscheidung des Nutzers vom 27.
   und bis dahin nicht vorab gespeichert.
 - Bestellen und Abbestellen: Nach jeder Woche, die MensaMax beim erneuten Lesen zeigt, stehen ihr Stand, der Ausgang ihrer Tage und das Guthaben sofort fest.
   Nur die übrigen Tage heißen noch „Wird bestellt“ oder „Wird abbestellt“. Bisher wechselten alle Tage eines Teils (bis 40 Essen) erst an dessen Ende.
-  Eine bestellte Woche ohne lesbares Guthaben wartet auf das Ende, damit ihre Kosten bis dahin vorgemerkt bleiben.
+  Eine bestellte Woche ohne lesbares Guthaben wartet auf das nächste Guthaben des Kindes oder das Ende, damit ihre Kosten nie fehlen oder doppelt zählen.
 - Was bis zu einem Abbruch oder Ausfall des Browsers gelesen oder bestätigt ist, bleibt erhalten. Nach einem Ausfall beim Abruf endet keine Pause wegen
   „Seite geändert“.
 - Neu für die App: `mensamax.lesen` und `mensamax.buchen` nehmen `nach_woche` an und rufen es nach jeder Woche auf. Eigene Leser und Simulatoren

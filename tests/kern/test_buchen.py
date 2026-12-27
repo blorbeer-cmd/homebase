@@ -411,20 +411,54 @@ class Zwischenstand(BuchenBasis):
 
     def test_bestellte_woche_ohne_lesbares_guthaben_wartet_auf_das_ende(self):
         self.abrufen([MONTAG, self.ZWEITE])
-        original = auswertung
-
-        def ohne_guthaben(*args, **kwargs):
-            return {**original(*args, **kwargs), "guthaben_cent": None}
         paare = [("anna", MONTAG), ("ben", MONTAG)]
         for aktion, erwartet in (("bestellen", ["gesendet", "gesendet"]), ("abbestellen", ["bestaetigt", "bestaetigt"])):
             with self.subTest(aktion=aktion):
                 self.jetzt += timedelta(minutes=5)
                 staende = []
                 self.anbieter.nach_woche = lambda kind, woche: staende.append(self.zustaende()[(kind, woche.isoformat())])
-                with patch.object(sys.modules[__name__], "auswertung", ohne_guthaben):
+                with self.ohne_guthaben(*paare):
                     _, ergebnis = self.senden(*paare, aktion=aktion)
                 self.assertEqual(staende, erwartet)  # sonst wären die Kosten weder abgebucht noch vorgemerkt
                 self.assertEqual(len(ergebnis["gebucht"]), 2)
+
+    def ohne_guthaben(self, *ohne):
+        """Das Guthaben dieser (Kind, Montag) ist nicht lesbar, sonst 10,00 € weniger 3,80 € je Bestellung des Kindes."""
+        original = auswertung
+
+        def lesen(start, bestellt, preise=None, kind="anna", *rest):
+            cent = None if (kind, start) in ohne else 1000 - 380 * sum(k == kind for k, _ in bestellt)
+            return {**original(start, bestellt, preise, kind, *rest), "guthaben_cent": cent}
+        return patch.object(sys.modules[__name__], "auswertung", lesen)
+
+    def test_wieder_lesbares_guthaben_schliesst_auch_die_woche_davor_ab(self):
+        # Review PR #70: Das zweite Guthaben enthält schon beide Abbuchungen; die erste Woche darf dann nicht mehr vorgemerkt sein.
+        paare = [("anna", MONTAG), ("anna", self.ZWEITE), ("ben", MONTAG)]
+        staende = []
+
+        def fertig(kind, woche):
+            z = self.zustaende()
+            offen = sum(z[(k, t.isoformat())] in ("geplant", "gesendet") for k, t in paare if k == "anna")
+            staende.append((z[("anna", MONTAG.isoformat())], self.guthaben()["anna"] - 380 * offen))
+        with self.ohne_guthaben(("anna", MONTAG)):
+            self.abrufen([MONTAG, self.ZWEITE])
+            self.anbieter.nach_woche = fertig
+            _, ergebnis = self.senden(*paare)
+        self.assertEqual(staende, [("gesendet", 240), ("bestaetigt", 240), ("bestaetigt", 240)])  # verfügbar bleibt durchgehend 2,40 €
+        self.assertEqual(len(ergebnis["gebucht"]), 3)
+        zeilen = [p["ziel"] for p in self.speicher.protokoll(200) if p["quelle"] == "mensamax-buchen"]
+        self.assertEqual(len(zeilen), 3)
+
+    def test_nachgelesene_woche_ohne_guthaben_ueberlebt_den_ausfall(self):
+        def ausfall(kind, woche):
+            raise ConnectionResetError
+        with self.ohne_guthaben(("anna", MONTAG)):
+            self.abrufen([MONTAG])
+            self.anbieter.nach_woche = ausfall
+            _, ergebnis = self.senden(("anna", MONTAG), ("ben", MONTAG))
+        self.assertEqual(([z["kind"] for z in ergebnis["gebucht"]], ergebnis["unklar"]), (["anna"], []))
+        self.assertEqual([z["kind"] for z in ergebnis["nicht_gebucht"]], ["ben"])
+        self.assertEqual(self.stand("anna", MONTAG), regeln.BESTELLT)
 
     def test_kontowechsel_waehrend_des_abrufs_speichert_nichts_mehr(self):
         def wechseln(kind, woche):

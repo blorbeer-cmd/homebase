@@ -229,29 +229,38 @@ def _block(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, sende
     # Bestellung von einem Abruf (letzter_mensamax_abruf).
     vorab: list[tuple[dict, tuple[str, str | None, bool]]] = []
 
+    ungesichert: dict[str, dict[date, dict]] = {}  # Kind -> Montag -> nachgelesene Woche, die noch nicht gesichert ist
+
     def woche_sichern(kind: str, montag: date, wert: dict) -> None:
         """Zwischenstand (Kern 1.20.0): Eine gesendete und nachgelesene Woche gilt sofort, während die übrigen noch laufen. Ausgang, gelesener Stand,
         Guthaben und Ergebnis gehören in eine Transaktion: Ein bestätigter Tag zählt genau dann nicht mehr zu den vorgemerkten Kosten, wenn das
-        Guthaben ihn schon enthält. Eine geänderte oder nicht lesbare Seite wartet auf das Ende, weil dort auch die Pause gesetzt wird,
-        eine bestellte Woche ohne lesbares Guthaben, weil ihre Kosten sonst weder abgebucht noch vorgemerkt wären."""
+        Guthaben ihn schon enthält. Eine bestellte Woche ohne lesbares Guthaben wartet deshalb auf das nächste Guthaben des Kindes (es enthält sie
+        dann) oder auf das Ende, eine geänderte oder nicht lesbare Seite immer auf das Ende, weil dort auch die Pause gesetzt wird."""
         woche = wert.get("woche")
-        if not isinstance(woche, dict) or (aktion == "bestellen" and woche["guthaben_cent"] is None):
+        if not isinstance(woche, dict):
+            return
+        offen = ungesichert.setdefault(kind, {})
+        offen[montag] = wert
+        if aktion == "bestellen" and woche["guthaben_cent"] is None:
             return
         geschlossen = []
         try:
             with speicher.eine_transaktion():
-                if not speicher.essen_speichern(kind, woche["tage"], woche["guthaben_cent"], jetzt_fn(), kennzeichen.get(kind, "")):
-                    return  # Konto inzwischen geändert: das Ende entscheidet wie bisher
+                for m, w in offen.items():
+                    if not speicher.essen_speichern(kind, w["woche"]["tage"], woche["guthaben_cent"] if m == montag else None, jetzt_fn(), kennzeichen.get(kind, "")):
+                        return  # Konto inzwischen geändert: das Ende entscheidet wie bisher
+                fertig = {tag.isoformat(): r for w in offen.values() for tag, r in w["tage"].items()}
                 for b in speicher.buchungen(anfrage_id):
-                    r = wert["tage"].get(date.fromisoformat(b["datum"])) if b["kind"] == kind else None
+                    r = fertig.get(b["datum"]) if b["kind"] == kind else None
                     if r is not None and b["zustand"] in ("geplant", "gesendet"):
                         geschlossen.append((b, (r["ergebnis"], r["grund"], bool(r.get("manuell")))))
                         zeile_setzen(*geschlossen[-1])
                 # Auch das Ergebnis: Endet die App jetzt, darf es nie hinter den schon geschlossenen Zeilen zurückbleiben.
                 ergebnis_erneuern(speicher, speicher.daten(), anfrage_id, grundlage, jetzt_fn())
-        except Exception:  # noqa: BLE001 - nichts davon ist gespeichert; am Ende wird alles noch einmal gespeichert oder als Fehler gemeldet
+        except Exception:  # noqa: BLE001 - nichts davon ist gespeichert; die nächste Woche oder das Ende holt es nach
             return
-        gesichert.add((kind, montag))
+        gesichert.update((kind, m) for m in offen)
+        offen.clear()
         vorab.extend(geschlossen)
 
     ergebnisse: dict = {}
@@ -272,6 +281,8 @@ def _block(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, sende
             fehler_text = f"Playwright fehlt. {abruf_modul.INSTALLIEREN}"
         except Exception as fehler:  # noqa: BLE001 - Details nur als Art des Fehlers, nie Kontodaten
             fehler_text = f"Der Browser für MensaMax ist ausgefallen ({type(fehler).__name__})."
+        if fehler_text:  # schon nachgelesen, nur noch nicht gesichert: Das bleibt trotz des Ausfalls das Ergebnis dieser Wochen
+            ergebnisse = {kind: {"wochen": dict(wochen)} for kind, wochen in ungesichert.items()}
 
     # Endgültige Zustände zuerst nur berechnen; gespeichert wird alles zusammen mit dem gelesenen Stand in einer Transaktion.
     endgueltig: dict[tuple[str, str], tuple[str, str | None, bool]] = {}  # (Kind, Datum) -> (Zustand, Grund, manuell) aus dem Browserlauf
