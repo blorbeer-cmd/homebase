@@ -1400,8 +1400,11 @@ class ReviewBefunde(FamilieApi):
         bestellt = mensamax.woche_auswerten(woche(zelle(DONNERSTAG, 1, klassen=("speiseplan-menue", "tdselected"))), MO)
         gelesen = []
 
-        def lesen(konten, geheim, wochen, kanal):
+        def lesen(konten, geheim, wochen, kanal, nach_woche):
             gelesen.append({k.kind: k.benutzer for k in konten})
+            for k in konten:
+                for w in wochen:
+                    nach_woche(k.kind, w, bestellt)
             return {k.kind: {"wochen": {w: bestellt for w in wochen}} for k in konten}
 
         with patch.object(mensamax, "lesen", side_effect=lesen):
@@ -1410,12 +1413,12 @@ class ReviewBefunde(FamilieApi):
         self.assertEqual(self.tag()["tag"]["kinder"][0]["essen"]["status"], regeln.BESTELLT)
 
         # Wechsel genau während des Lesens: nichts wird gespeichert, der Stand bleibt beim neuen Konto unbekannt.
-        def lesen_und_wechseln(konten, geheim, wochen, kanal):
+        def lesen_und_wechseln(konten, geheim, wochen, kanal, nach_woche):
             neu = self.lesen()
             alt = neu["kinder"][0]["mensamax"]["benutzer"]
             neu["kinder"][0]["mensamax"]["benutzer"] = "anna-dritt" if alt != "anna-dritt" else "anna-viert"
             self.assertEqual(self.speichern(neu)[0].status, 200)
-            return lesen(konten, geheim, wochen, kanal)
+            return lesen(konten, geheim, wochen, kanal, nach_woche)
 
         for _ in range(2):
             with patch.object(mensamax, "lesen", side_effect=lesen_und_wechseln):

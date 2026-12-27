@@ -159,6 +159,46 @@ class BeidesUndAbbrechen(KernServer):
         self.assertEqual(status, 401)
 
 
+class Zwischenstand(KernServer):
+    """Kern 1.20.0 (Auftrag des Nutzers vom 27.12.2026): Bestätigte Wochen gelten, während der Auftrag weiterläuft. Hier die Anbindung an Tag und Woche."""
+
+    def test_tag_zeigt_bestaetigte_woche_waehrend_der_rest_noch_bestellt_wird(self):
+        fertig, weiter, halt = threading.Event(), threading.Event(), threading.Event()
+        self.addCleanup(halt.set)
+        self.addCleanup(weiter.set)
+
+        def klick(kind, tag):  # vor dem ersten Klick bis zur Anfrage unten warten
+            weiter.wait(20)
+
+        def nach_woche(kind, montag):
+            if (kind, montag) == ("ben", MO):
+                fertig.set()
+                halt.wait(20)
+        self.anbieter.beim_klick, self.anbieter.nach_woche = klick, nach_woche
+        antwort = []
+        faden = threading.Thread(target=lambda: antwort.append(self.senden(("ben", FREITAG), ("ben", MONTAG))), daemon=True)
+        faden.start()
+        ende = time.monotonic() + 15
+        while not self.zustand.laufende_tage():
+            self.assertLess(time.monotonic(), ende)
+            time.sleep(0.01)
+        echt = self.zustand.laufende_tage
+
+        def woche_endet_mitten_in_der_anfrage():  # nach dem Auffrischen am Anfang der Anfrage, vor dem Lesen der laufenden Tage
+            weiter.set()
+            self.assertTrue(fertig.wait(15))
+            return echt()
+        with patch.object(self.zustand, "laufende_tage", woche_endet_mitten_in_der_anfrage):
+            self.assertEqual(self.essen("ben", FREITAG)["status"], "bestellt")  # nie kurz „nicht bestellt“
+        offen = self.essen("ben", MONTAG)
+        self.assertEqual((offen["status"], offen["auftrag"]), ("unbekannt", "bestellen"))
+        halt.set()
+        faden.join(20)
+        self.assertEqual((antwort[0][0], len(antwort[0][1]["gebucht"])), (201, 2))
+        self.assertEqual(self.essen("ben", MONTAG)["status"], "bestellt")
+        self.assertEqual(len(self.anbieter.gesendet), 2)
+
+
 class Einreihen(KernServer):
     """Kern 1.16.0 (Auftrag des Nutzers vom 25.12.2026): Weitere Bestellungen warten auf dem Server. Die Reihe selbst prüft LunchLoop, hier die Anbindung."""
 

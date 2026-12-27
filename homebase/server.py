@@ -415,12 +415,19 @@ class Zustand(steuerung.Bestellsteuerung):
         if self._aufgeraeumt is None or not timedelta(0) <= jetzt - self._aufgeraeumt < timedelta(hours=1):
             self.speicher.aufraeumen(jetzt)
             self._aufgeraeumt = jetzt
+        self.stand_nachladen()
+        self.buchungen_klaeren()
+
+    def stand_nachladen(self) -> None:
+        """Lesebetrieb: Datenstand neu laden, wenn inzwischen ein Abruf oder eine bestätigte Woche gespeichert ist. Wer laufende Aufträge und
+        Datenstand zusammen zeigt, ruft das nach den Aufträgen auf: Seit Kern 1.20.0 endet ein Tag, während sein Auftrag weiterläuft."""
+        if not self.echt or self.speicher is None:
+            return
         version = self.speicher.abruf_version()
         if version != self._abruf_version:
             with self.schreib_sperre:
                 self.daten = self.speicher.daten()
                 self._abruf_version = version
-        self.buchungen_klaeren()
 
     def _stand_laden(self) -> None:
         """Gespeicherte Stände neu laden (unter schreib_sperre). Die Abrufversion wird vor den Daten gelesen: Speichert ein Abruf
@@ -1069,6 +1076,11 @@ class Zustand(steuerung.Bestellsteuerung):
             return super().laufende_paare()
         with self._laufend_sperre:
             return {paar for versuche in self._laufend.values() for versuch in versuche for paar in versuch}
+
+    def _offene_teile(self) -> list[tuple[str, str, list[tuple[str, str]]]]:
+        """Der Beispielbetrieb bucht einen Auftrag am Stück in einer Transaktion: Bis dahin ist jeder Tag offen, und die Frage nach fertigen
+        Tagen würde auf das Ende dieser Transaktion warten."""
+        return super()._offene_teile() if self.echt and self.speicher is not None else self._laufende_teile()
 
     def wartende_tage(self) -> dict[tuple[str, str], str]:
         """(Kind, ISO-Datum) -> „wartet“ oder „angehalten“ (die Reihe startet erst nach „Fortsetzen“) für Tage eingereihter Bestellungen,
@@ -2922,11 +2934,12 @@ class Anfrage(BaseHTTPRequestHandler):
             if pfad in ("/api/tag", "/api/woche"):
                 tag = self._datum_param(abfrage)
                 # Erst die laufenden Aufträge, dann den Datenstand lesen: Ist ein Auftrag schon fertig, ist auch der
-                # Datenstand schon der neue.
+                # Datenstand schon der neue. Ein Tag kann auch enden, während sein Auftrag weiterläuft: deshalb nachladen.
                 in_arbeit = z.laufende_tage()
                 wartend = z.wartende_tage()
                 laufend = z.laufende_paare()
                 unklar = z.unklare_paare()
+                z.stand_nachladen()
                 daten = z.daten
                 erzeugen = ansicht.tagesansicht if pfad == "/api/tag" else ansicht.wochenansicht
                 antwort = erzeugen(daten, tag, z.jetzt(), z.einstellungen, rolle, z.person(konto))

@@ -337,3 +337,16 @@ Fortschritt beim Abruf und Ende einer alten Pause (Entscheidung und Meldung des 
   laufende Woche), auch wenn sie noch vom Fehlalarm vor 1.7.1 stammte. Besteht so eine Pause, sieht jeder Abruf aller Kinder jetzt auch dann in den Nachbarwochen
   nach (`mensamax.lesen(aktionen_suchen=True)`). Zeigen sie die Knöpfe, endet die Pause. Sie bleibt, wenn bei einem Kind die Knöpfe überall fehlen, seine
   Seite dabei geändert aussieht oder keine seiner Wochen lesbar war (Abbruch, Verbindung, Anmeldung). Nur ein Kind ohne hinterlegtes Kennwort zählt nicht.
+
+## 1.20.0
+
+Tage schon während des Vorgangs aktualisieren (Entscheidung des Nutzers vom 27.12.2026).
+
+- Abruf: Jede Woche wird gespeichert und angezeigt, sobald sie für ein Kind gelesen ist. Die übrigen Wochen behalten so lange ihren bisherigen Stand. Guthaben,
+  Meldungen und die Warnung „Seite geändert“ kommen wie bisher am Ende. Eine Woche ohne die Knöpfe „Bestellen“ und „Stornieren“ wird erst am Ende bewertet
+  und bis dahin nicht vorab gespeichert.
+- Bestellen und Abbestellen: Nach jeder Woche, die MensaMax beim erneuten Lesen zeigt, stehen ihr Stand, der Ausgang ihrer Tage und das Guthaben sofort fest.
+  Nur die übrigen Tage heißen noch „Wird bestellt“ oder „Wird abbestellt“. Bisher wechselten alle Tage eines Teils (bis 40 Essen) erst an dessen Ende.
+- Was bis zu einem Abbruch oder Ausfall des Browsers gelesen oder bestätigt ist, bleibt erhalten.
+- Neu für die App: `mensamax.lesen` und `mensamax.buchen` nehmen `nach_woche` an und rufen es nach jeder Woche auf. Eigene Leser und Simulatoren
+  müssen den Parameter annehmen. `bestellungen` nennt je Auftrag `abgeschlossen` (Tage mit feststehendem Ausgang).

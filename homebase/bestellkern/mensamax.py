@@ -1343,7 +1343,8 @@ def _ohne_aktionen_melden(wochen_ergebnis: dict[date, dict | str], sitzung: Port
 
 
 def lesen(konten, geheim, wochen: list[date], kanal: str | None = "msedge", start_url: str = START_URL,
-          portal=Portal, fortschritt=None, abbruch=None, menue: str | dict[str, str] = MENUE, aktionen_suchen: bool = False) -> dict:
+          portal=Portal, fortschritt=None, abbruch=None, menue: str | dict[str, str] = MENUE, aktionen_suchen: bool = False,
+          nach_woche=None) -> dict:
     """Liest je Kind die angegebenen Wochen. Ergebnis je Kind: {"wochen": {start: auswertung | Fehlertext}}.
 
     Ein Fehler betrifft nur das Kind bzw. die Woche, in der er auftritt.
@@ -1351,6 +1352,8 @@ def lesen(konten, geheim, wochen: list[date], kanal: str | None = "msedge", star
     abbruch() -> bool wird vor jedem Kind und jeder Woche gefragt, auch beim Nachsehen in Nachbarwochen; bei True endet das Lesen. Nicht gelesene Wochen
     fehlen dann im Ergebnis (sie gelten nicht als Fehler und überschreiben keinen früheren Stand).
     aktionen_suchen: siehe _ohne_aktionen_melden.
+    nach_woche(kind, start, auswertung) wird nach jeder lesbaren Woche gerufen (Zwischenstand). Eine Woche ohne Knöpfe fehlt dort: Ob sie als geänderte
+    Seite zählt, entscheidet erst _ohne_aktionen_melden. Maßgeblich bleibt das Ergebnis am Ende.
     """
     from playwright.sync_api import Error as BrowserFehler, sync_playwright
 
@@ -1397,6 +1400,9 @@ def lesen(konten, geheim, wochen: list[date], kanal: str | None = "msedge", star
                             wochen_ergebnis[w] = sitzung.woche_lesen(w)
                         except (MensaMaxFehler, BrowserFehler) as fehler:
                             wochen_ergebnis[w] = str(fehler) if isinstance(fehler, MensaMaxFehler) else NICHT_ERREICHBAR
+                        else:
+                            if nach_woche and wochen_ergebnis[w].get("aktionen_sichtbar") is not False:
+                                nach_woche(konto.kind, w, wochen_ergebnis[w])
                     _ohne_aktionen_melden(wochen_ergebnis, sitzung, abbruch, aktionen_suchen)
                 finally:
                     _schliessen(kontext)
@@ -1419,7 +1425,7 @@ def _ungelesene_kinder_offen(konten, ergebnis: dict[str, dict]) -> None:
 
 def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None]]], aktion: str, vor_senden, kanal: str | None = "msedge",
            start_url: str = START_URL, portal=Portal, klick_sperre=None, menue: str | dict[str, str] = MENUE, trotz_frist: frozenset = frozenset(),
-           menue_je_tag: dict[str, dict[date, str]] | None = None, preis_offen: bool = False) -> dict:
+           menue_je_tag: dict[str, dict[date, str]] | None = None, preis_offen: bool = False, nach_woche=None) -> dict:
     """Bucht je Kind die Tage der Aufträge (Kind -> Wochenmontag -> Tag -> bestätigter Preis).
 
     Ergebnis je Kind: {"wochen": {Montag: Ergebnis von Portal.buchen_woche | Fehlertext}}. Ein Fehlertext heißt: In dieser Woche
@@ -1428,6 +1434,7 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
     mit dem Preis, den MensaMax vor dem Klick zeigt); klick_sperre siehe Portal.buchen_woche.
     menue_je_tag: Kind -> Tag -> Menü dieses Tages (siehe Portal.buchen_woche, menues); ohne Eintrag gilt das Menü des Kindes.
     preis_offen: siehe Portal.buchen_woche (ein Durchgang mit ungelesenen Tagen nimmt jeden Preis an und meldet ihn danach).
+    nach_woche(kind, montag, ergebnis) wird gerufen, sobald Portal.buchen_woche mit einer Woche fertig ist (gesendet und nachgelesen).
     """
     from playwright.sync_api import Error as BrowserFehler, sync_playwright
 
@@ -1493,6 +1500,9 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
                                 seitenstopp = je_woche[w]  # geänderte Seite: auch die übrigen Wochen und Kinder nicht mehr anfassen
                         except BrowserFehler:
                             je_woche[w] = f"{NICHT_ERREICHBAR} Nichts gesendet."
+                        else:
+                            if nach_woche:
+                                nach_woche(konto.kind, w, je_woche[w])
                     gestoppt = _stopp_text(sitzung) if sitzung.unbekannte_frage else None
                 finally:
                     _schliessen(kontext)

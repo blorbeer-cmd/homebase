@@ -73,7 +73,7 @@ class Anbieter:
         self.nach_klick = None  # optional: nach den Klicks einer Woche, vor dem Nachlesen (z. B. Uhr weiterstellen)
 
     def __call__(self, konten, geheim_, auftraege, aktion, vor_senden, kanal=None, klick_sperre=None, trotz_frist=frozenset(),
-                 start_url=None, menue=None, menue_je_tag=None):
+                 start_url=None, menue=None, menue_je_tag=None, nach_woche=None):
         self.aufrufe.append({"aktion": aktion, "auftraege": auftraege})
         self.trotz.append(sorted(trotz_frist))
         frist_nein: set[tuple[str, date]] = set()
@@ -138,13 +138,20 @@ class Anbieter:
                             ergebnis_tage[tag].update(ergebnis="unklar", manuell=True,
                                                       grund="In MensaMax haben sich auch nicht gesendete Tage geändert (08.12.) – bitte dort prüfen.")
                 je_woche[montag] = {"woche": woche_, "tage": ergebnis_tage}
+                if nach_woche:
+                    nach_woche(konto.kind, montag, je_woche[montag])
         return ergebnis
 
-    def lesen(self, konten, geheim_, wochen, kanal=None, fortschritt=None, abbruch=None):
+    def lesen(self, konten, geheim_, wochen, kanal=None, fortschritt=None, abbruch=None, nach_woche=None):
         """Ersatz für mensamax.lesen: liest den Stand dieses Anbieters."""
         self.lesen_aufrufe.append(list(wochen))
-        return {k.kind: {"wochen": {w: (self.lesen_fehler or auswertung(w, self.bestellt, self.preise, k.kind)) for w in wochen}}
-                for k in konten}
+        ergebnis = {k.kind: {"wochen": {w: (self.lesen_fehler or auswertung(w, self.bestellt, self.preise, k.kind)) for w in wochen}}
+                    for k in konten}
+        if nach_woche and not self.lesen_fehler:
+            for kind, wert in ergebnis.items():
+                for w, woche in wert["wochen"].items():
+                    nach_woche(kind, w, woche)
+        return ergebnis
 
 
 class BuchenBasis(test_api.ServerTest):
@@ -515,7 +522,7 @@ class Vorschau(BuchenBasis):
         self.assertTrue(self.senden(*paare, vorschau=e)[1]["wiederholt"])
         self.assertEqual(len(self.anbieter.aufrufe), 2)
         self.assertEqual(self.api("GET", "/api/essen/auftrag?fortschritt=1&id=auftrag-0001")[1],
-                         {"gesamt": 50, "bearbeitet": 50})
+                         {"gesamt": 50, "bearbeitet": 50, "abgeschlossen": 50})
 
 
 class Fehlerfaelle(BuchenBasis):

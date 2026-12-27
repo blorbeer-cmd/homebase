@@ -110,6 +110,15 @@ function laufUebernehmen(abruf) {
   leisteFuellen();
   planen();
 }
+/* Der Dienst speichert jede Woche, bevor er die nächste meldet: Hat sich der Fortschritt geändert, gibt es in der Ansicht neue Tage. */
+let abgeglichen = "";  // Fortschritt, mit dem die Ansicht zuletzt abgeglichen wurde
+async function wocheUebernehmen(abruf) {
+  laufUebernehmen(abruf);
+  const stand = JSON.stringify([abruf.nr, abruf.fortschritt]);
+  if (stand === abgeglichen || !app.sichtbar() || zustand.laedt || zustand.unbekannt) return;
+  abgeglichen = stand;
+  await ansichtAbgleichen(true);
+}
 function ohneAntwort() { zustand.abrufLauf.ohneAntwort = true; leisteFuellen(); }
 
 /* Fragt nach, solange ein Abruf läuft, den dieses Fenster nicht selbst gestartet hat oder den es nach dem erneuten Öffnen vorfindet. */
@@ -122,7 +131,7 @@ async function nachsehen() {
   const r = await app.api("GET", "abruf");
   if (zustand.abrufLokal || !zustand.abrufLauf) return;  // inzwischen hier neu gestartet oder schon beendet
   if (!r.ok) { ohneAntwort(); return planen(); }
-  if (r.daten.zustand === "laeuft") return laufUebernehmen(r.daten);
+  if (r.daten.zustand === "laeuft") return wocheUebernehmen(r.daten);
   laufUebernehmen(r.daten);
   const ok = await app.statusLaden();
   if (app.sichtbar()) await ansichtAbgleichen(ok);
@@ -186,7 +195,7 @@ export async function abrufen(alle = false) {
     const s = await app.api("GET", "abruf");
     if (!s.ok && zustand.abrufLauf) { ohneAntwort(); setTimeout(warten, ABSTAND_MS); return; }  // der Dienst liest trotzdem weiter
     if (!(teil && s.daten.zustand === "laeuft")) standSchreiben(abrufText(s.daten) + (teil ? ` (nur ${wochen} von ${zustand.wochen} angezeigten Wochen)` : ""), abrufstandKurz(s.daten));
-    if (s.daten.zustand === "laeuft") { laufUebernehmen(s.daten); setTimeout(warten, 1500); return; }
+    if (s.daten.zustand === "laeuft") { await wocheUebernehmen(s.daten); setTimeout(warten, 1500); return; }
     zustand.abrufLokal = false;
     laufUebernehmen(s.daten);
     sperren(false);

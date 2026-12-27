@@ -515,7 +515,7 @@ class Eingaben(ServerTest):
     def test_bestellfortschritt_ohne_datenordner(self):
         antwort, inhalt = self.anfrage("GET", "/api/essen/auftrag?fortschritt=1&id=auftrag-0001", keks=self.anmelden(ELTERN))
         self.assertEqual(antwort.status, 200)
-        self.assertEqual(json.loads(inhalt), {"bearbeitet": 0, "gesamt": 0})
+        self.assertEqual(json.loads(inhalt), {"bearbeitet": 0, "gesamt": 0, "abgeschlossen": 0})
 
     def test_ungueltiges_datum(self):
         keks = self.anmelden(ELTERN)

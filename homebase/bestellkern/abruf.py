@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import re
+from contextlib import suppress
 from datetime import date, datetime, timedelta
 
 from . import mensamax, regeln, seitencheck
@@ -122,7 +123,9 @@ def mensamax_abrufen(speicher, geheim, jetzt: datetime, kanal: str | None,
                      anbieter: dict | None = None) -> list[str]:
     """Liest MensaMax für alle Kinder mit Konto. anbieter: start_url und menue (einstellungen.Anbieter.als_parameter). wochen: Montage der zu lesenden Wochen (Webansicht); ohne Angabe die
     laufende und die nächste Woche (geplanter Abruf). kind: nur dieses Kind (Einzelabruf). fortschritt und abbruch:
-    siehe mensamax.lesen; nach einem Abbruch bleiben nicht gelesene Wochen unverändert."""
+    siehe mensamax.lesen; nach einem Abbruch bleiben nicht gelesene Wochen unverändert.
+    Jede lesbare Woche wird sofort gespeichert (Kern 1.20.0) und ist damit zu sehen, während die übrigen noch gelesen werden. Guthaben, Pause bei
+    geänderter Seite, Protokoll und Meldungen folgen am Ende mit dem vollständigen Ergebnis."""
     if wochen is None:
         start = mensamax.montag(regeln.lokal(jetzt).date())
         wochen = [start + timedelta(days=7 * i) for i in range(MENSAMAX_WOCHEN)]
@@ -142,8 +145,16 @@ def mensamax_abrufen(speicher, geheim, jetzt: datetime, kanal: str | None,
         ziel = kind or "MensaMax"
         return [f"{ziel}: Stand unbekannt – Es ist kein MensaMax-Konto (mehr) zugeordnet."]
     fehlertext = None
+    gelesen: dict[str, dict[date, dict]] = {k.kind: {} for k in konten}
+
+    def zwischenstand(kind_: str, woche: date, wert: dict) -> None:
+        gelesen[kind_][woche] = wert
+        with suppress(Exception):  # z. B. Datenträger voll: Gespeichert und gemeldet wird am Ende ohnehin alles
+            speicher.essen_speichern(kind_, wert["tage"], None, jetzt, kennzeichen.get(kind_, ""))
+
     try:
         zusatz = {n: w for n, w in (("fortschritt", fortschritt), ("abbruch", abbruch)) if w is not None}
+        zusatz["nach_woche"] = zwischenstand
         zusatz.update(anbieter or {})
         pause = speicher.seitencheck_laden()
         if pause and seitencheck.AKTIONEN in pause["text"] and len(konten) == alle:
@@ -155,10 +166,9 @@ def mensamax_abrufen(speicher, geheim, jetzt: datetime, kanal: str | None,
     except Exception:  # Browser startet nicht o. Ä.: nie "nicht bestellt", sondern unbekannt
         fehlertext = f"Browser für MensaMax nicht startbar.{' Ist Microsoft Edge installiert?' if kanal == 'msedge' else ''}"
     if fehlertext is not None:
-        if abbruch and abbruch():
-            # Abgebrochen und danach ist das Lesen gescheitert: Es wurde keine Woche gelesen, also auch kein Fehler eingetragen;
-            # der bisherige Stand bleibt.
-            ergebnis = {k.kind: {"wochen": {}} for k in konten}
-        else:
-            ergebnis = {k.kind: {"wochen": {w: fehlertext for w in wochen}} for k in konten}
+        # Schon gelesene Wochen bleiben gelesen. Ob die Knöpfe der übrigen Wochen und Kinder fehlen, ist aber offen (seite_pruefen).
+        # Nach einem Abbruch wird für die übrigen kein Fehler eingetragen: Ihr bisheriger Stand bleibt.
+        rest = {} if abbruch and abbruch() else {w: fehlertext for w in wochen}
+        ergebnis = {kind_: {"wochen": {**rest, **{w: {**wert, "aktionen_offen": True} for w, wert in je_woche.items()}}}
+                    for kind_, je_woche in gelesen.items()}
     return mensamax_speichern(speicher, konten, ergebnis, wochen, jetzt, kennzeichen, abgebrochen=bool(abbruch and abbruch()))

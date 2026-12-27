@@ -123,9 +123,10 @@ vom 23.12.2026). Gestaltet wird sie in LunchLoop. Für homebase gilt zusätzlich
 - Die Aktionsleiste schwebt am unteren Rand, am Handy über der Navigation, dort nur mit den Zahlen je Kind und den Knöpfen. Der Hinweis auf einen fertigen Auftrag bleibt beim Scrollen oben sichtbar.
 - Solange eine Bestellung läuft, steht unter der Überschrift „Bestellung läuft“ mit „12 von 40 bearbeitet“, Balken und „Abbrechen“, auch nach dem erneuten
   Öffnen der App und auf anderen Geräten. Die Tage heißen dort und in Heute, Tag und Woche „Wird bestellt“ bzw. „Wird abbestellt“ statt „Stand unbekannt“;
-  „Bestellt“ steht erst da, wenn MensaMax es bestätigt (Entscheidung des Nutzers vom 25.12.2026).
+  „Bestellt“ steht erst da, wenn MensaMax es bestätigt (Entscheidung des Nutzers vom 25.12.2026), und zwar Woche für Woche schon während des Auftrags.
 - Während eines Abrufs aus der App (nicht beim geplanten Abruf und nicht, wenn die Automatik liest) steht an derselben Stelle „Abruf läuft“ mit „Kind 1 von 2, Woche 3 von 12“, Balken und „Abbrechen“, auch nach dem erneuten Öffnen
   der App und auf anderen Geräten. Ein Abbruch liest die aktuelle Woche zu Ende, die übrigen behalten ihren Stand (Entscheidung des Nutzers vom 27.12.2026).
+  Jede Woche erscheint, sobald sie gelesen ist; Guthaben und Meldungen folgen am Ende.
 - Weitere Bestellungen werden eingereiht (höchstens drei warten) und starten von selbst nacheinander. Die Vorschau sagt das vor dem Bestätigen. Darunter steht je
   wartender Bestellung „Bestellung wartet“ mit Kindern, Datum, Zahl der Tage und „Abbrechen“. Fehlt der vorigen eine Bestätigung von MensaMax, hält die Reihe an, bis
   jemand „Fortsetzen“ tippt. „Tag bearbeiten“ und die Schnellbestellung am Essenssymbol nennen das Warten, auch wenn die Antwort

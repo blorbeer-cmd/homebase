@@ -8,7 +8,7 @@ import unittest
 from datetime import date, timedelta
 from unittest.mock import patch
 
-from .app import Speicher, abruf, anbieter as anbieter_modul, kind_speichern, mensamax, regeln
+from .app import Speicher, abruf, anbieter as anbieter_modul, automatik, kind_speichern, mensamax, regeln, seitencheck
 from .app import buchungen as buchen, vorschau as ansicht
 from .hilfen import MensaMaxKonto
 
@@ -65,6 +65,7 @@ class Anbieter:
         self.lesen_fehler: str | None = None
         self.nebenwirkung: set[tuple[str, date]] = set()  # Klick ändert auch andere Tage: Ergebnis "unklar" mit Warnung (manuell)
         self.vor_hook = None  # optional: wird unmittelbar vor dem Speichern von "gesendet" gerufen (Kind, Tag)
+        self.nach_woche = None  # optional: wenn eine Woche gesendet oder gelesen und der Zwischenstand gemeldet ist (Kind, Montag)
         self.beim_klick = None  # optional: nach dem Speichern von "gesendet", unmittelbar vor dem Klick (Kind, Tag)
         self.frist_meldung: set[tuple[str, date]] = set()  # Stornieren nur nach „Ja“ auf die Fristmeldung (trotz_frist, aus homebase)
         self.trotz: list[list[date]] = []  # trotz_frist (Tage) je Aufruf
@@ -80,7 +81,7 @@ class Anbieter:
         return bool(self.menue_je_kind) and self.menue_je_kind.get(kind, mensamax.MENUE) != mensamax.menue_von(menue if menue is not None else mensamax.MENUE, kind)
 
     def __call__(self, konten, geheim_, auftraege, aktion, vor_senden, kanal=None, klick_sperre=None, start_url=None, menue=None,
-                 trotz_frist=frozenset(), menue_je_tag=None, preis_offen=False):
+                 trotz_frist=frozenset(), menue_je_tag=None, preis_offen=False, nach_woche=None):
         self.aufrufe.append({"aktion": aktion, "auftraege": auftraege, "start_url": start_url, "menue": menue, "menue_je_tag": menue_je_tag,
                              "preis_offen": preis_offen})
         self.trotz.append(sorted(trotz_frist))
@@ -166,16 +167,34 @@ class Anbieter:
                             ergebnis_tage[tag].update(ergebnis="unklar", manuell=True,
                                                       grund="In MensaMax haben sich auch nicht gesendete Tage geändert (08.12.) – bitte dort prüfen.")
                 je_woche[montag] = {"woche": woche_, "tage": ergebnis_tage}
+                if nach_woche:
+                    nach_woche(konto.kind, montag, je_woche[montag])
+                if self.nach_woche:
+                    self.nach_woche(konto.kind, montag)
         return ergebnis
 
-    def lesen(self, konten, geheim_, wochen, kanal=None, fortschritt=None, abbruch=None, start_url=None, menue=None, aktionen_suchen=False):
+    def lesen(self, konten, geheim_, wochen, kanal=None, fortschritt=None, abbruch=None, start_url=None, menue=None, aktionen_suchen=False, nach_woche=None):
         """Ersatz für mensamax.lesen: liest den Stand dieses Anbieters."""
         self.lesen_aufrufe.append(list(wochen))
         self.menue_gelesen = {k.kind: mensamax.menue_von(menue if menue is not None else mensamax.MENUE, k.kind) for k in konten}
-        return {k.kind: {"wochen": {w: ("Menüzeile im Speiseplan nicht erkennbar." if self._zeile_fehlt(k.kind, menue)
-                                        else self.lesen_fehler or auswertung(w, self.bestellt, self.preise, k.kind, self.zeilen, self.bestellt_menue,
-                                                                              self.menue_gelesen[k.kind], self.ohne_standard, self.fremd_markiert)) for w in wochen}}
-                for k in konten}
+        ergebnis = {}
+        for nr, k in enumerate(konten, 1):
+            je_woche = {}
+            for woche_nr, w in enumerate(wochen, 1):
+                if abbruch and abbruch():
+                    break
+                if fortschritt:
+                    fortschritt(nr, len(konten), woche_nr, len(wochen))
+                je_woche[w] = ("Menüzeile im Speiseplan nicht erkennbar." if self._zeile_fehlt(k.kind, menue)
+                               else self.lesen_fehler or auswertung(w, self.bestellt, self.preise, k.kind, self.zeilen, self.bestellt_menue,
+                                                                    self.menue_gelesen[k.kind], self.ohne_standard, self.fremd_markiert))
+                if nach_woche and isinstance(je_woche[w], dict):
+                    nach_woche(k.kind, w, je_woche[w])
+                if self.nach_woche:
+                    self.nach_woche(k.kind, w)
+            if je_woche or not (abbruch and abbruch()):
+                ergebnis[k.kind] = {"wochen": je_woche}
+        return ergebnis
 
 
 class BuchenBasis(unittest.TestCase):
@@ -263,7 +282,7 @@ class Normalfall(BuchenBasis):
         with self.assertRaisesRegex(buchen.BuchungAbgelehnt, "schon verwendet"):
             buchen.planen(self.speicher, "gross-0001", "bestellen", vorschau, auswahl, self.jetzt, konten)
         self.assertEqual((len(self.anbieter.gesendet), len(self.anbieter.aufrufe)), (50, 2))
-        self.assertEqual(buchen.fortschritt(self.speicher, "gross-0001"), {"gesamt": 50, "bearbeitet": 50})
+        self.assertEqual(buchen.fortschritt(self.speicher, "gross-0001"), {"gesamt": 50, "bearbeitet": 50, "abgeschlossen": 50})
 
     def test_drei_bloecke_eine_kennung(self):
         wochen = [MONTAG + timedelta(weeks=i) for i in range(12)]
@@ -272,7 +291,7 @@ class Normalfall(BuchenBasis):
         for aktion in ("bestellen", "abbestellen"):
             kennung, e = self.senden(*paare, aktion=aktion)
             self.assertEqual((len(e["gebucht"]), e["summe_cent"]), (120, 120 * 380))
-            self.assertEqual(buchen.fortschritt(self.speicher, kennung), {"gesamt": 120, "bearbeitet": 120})
+            self.assertEqual(buchen.fortschritt(self.speicher, kennung), {"gesamt": 120, "bearbeitet": 120, "abgeschlossen": 120})
         self.assertEqual(len(self.anbieter.aufrufe), 6)
         self.assertEqual(len(set(self.anbieter.gesendet)), 240)
 
@@ -328,6 +347,127 @@ class Normalfall(BuchenBasis):
         tage = {t["datum"]: t for t in vorschau["kinder"][0]["tage"]}
         self.assertEqual((tage["2026-12-07"]["art"], tage["2026-12-08"]["art"]), ("bestellen", "ausgelassen"))
         self.assertEqual(vorschau["anzahl"], 1)
+
+
+class Zwischenstand(BuchenBasis):
+    """Jede fertige Woche gilt sofort, während die übrigen noch laufen (Kern 1.20.0, Wunsch des Nutzers vom 27.12.2026)."""
+    ZWEITE = MONTAG + timedelta(weeks=1)
+
+    def stand(self, kind, tag):
+        eintrag = regeln.essen_eintrag(self.speicher.daten(), kind, tag)
+        return None if eintrag is None or eintrag.get("abruf_fehler") else eintrag["status"]
+
+    def guthaben(self):
+        return {g["kind"]: g["betrag_cent"] for g in self.speicher.daten()["essen"]["guthaben"]}
+
+    def test_abruf_speichert_jede_gelesene_woche_sofort_und_guthaben_erst_am_ende(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        staende = []
+        self.anbieter.nach_woche = lambda kind, woche: staende.append((kind, [self.stand(k, w) for k in ("anna", "ben") for w in (MONTAG, self.ZWEITE)],
+                                                                       self.guthaben(), len(self.speicher.protokoll())))
+        self.assertEqual(len(self.abrufen([MONTAG, self.ZWEITE])), 4)
+        B, N = regeln.BESTELLT, regeln.NICHT_BESTELLT
+        self.assertEqual([s[1] for s in staende], [[B, None, None, None], [B, N, None, None], [B, N, N, None], [B, N, N, N]])
+        self.assertTrue(all(s[2] == {} and s[3] == 0 for s in staende))  # Guthaben und Protokoll einmal, am Ende
+        self.assertEqual(set(self.guthaben()), {"anna", "ben"})
+        self.assertEqual(len(self.speicher.protokoll()), 4)
+
+    def test_browser_faellt_beim_abruf_aus_gelesene_wochen_bleiben(self):
+        for abgebrochen in (False, True):
+            with self.subTest(abgebrochen=abgebrochen):
+                self.anbieter.nach_woche = None
+                self.abrufen([MONTAG, self.ZWEITE])  # bisheriger Stand
+                self.jetzt += timedelta(minutes=5)
+                self.anbieter.bestellt = {("anna", MONTAG), ("ben", MONTAG)}
+                ende = []
+
+                def ausfall(kind, woche):
+                    ende.append(kind)
+                    raise ConnectionResetError
+                self.anbieter.nach_woche = ausfall
+                self.speicher.seitencheck_setzen(seitencheck.meldung([seitencheck.AKTIONEN]), self.jetzt)
+                meldungen = abruf.mensamax_abrufen(self.speicher, self.geheim, self.jetzt, None, [MONTAG, self.ZWEITE], abbruch=lambda: abgebrochen and bool(ende))
+                self.assertEqual(self.stand("anna", MONTAG), regeln.BESTELLT)
+                for kind, tag in (("anna", self.ZWEITE), ("ben", MONTAG)):  # nie gelesen: unbekannt, nach einem Abbruch der bisherige Stand
+                    self.assertEqual(self.stand(kind, tag), regeln.NICHT_BESTELLT if abgebrochen else None)
+                self.assertEqual(len(meldungen), 1 if abgebrochen else 4)
+                self.assertIsNotNone(automatik.pause_grund(self.speicher))  # über Ben sagt der Abruf nichts: die Pause bleibt
+                self.anbieter.bestellt = set()
+                self.speicher.seitencheck_setzen(None, self.jetzt)
+                self.jetzt += timedelta(minutes=5)
+
+    def test_kontowechsel_waehrend_des_abrufs_speichert_nichts_mehr(self):
+        def wechseln(kind, woche):
+            if (kind, woche) == ("anna", MONTAG):
+                kind_speichern(self.speicher, "anna", "Anna", MensaMaxKonto("anna", "Testprojekt", "Kita-Sonnenschein", "anna-neu"))
+        self.anbieter.nach_woche = wechseln
+        meldungen = self.abrufen([MONTAG, self.ZWEITE])
+        self.assertIsNone(self.stand("anna", self.ZWEITE))
+        self.assertEqual(self.stand("ben", self.ZWEITE), regeln.NICHT_BESTELLT)
+        self.assertEqual(sum("Zuordnung" in m for m in meldungen), 2)
+
+    def test_bestellen_und_abbestellen_schliessen_jede_bestaetigte_woche_sofort_ab(self):
+        self.abrufen([MONTAG, self.ZWEITE])
+        paare = [("anna", MONTAG), ("anna", self.ZWEITE), ("ben", MONTAG)]
+        for aktion, ziel in (("bestellen", regeln.BESTELLT), ("abbestellen", regeln.NICHT_BESTELLT)):
+            with self.subTest(aktion=aktion):
+                self.jetzt += timedelta(minutes=5)
+                staende = []
+
+                def fertig(kind, woche):
+                    kennung = f"auftrag-{self.nummer:04d}"
+                    ergebnis = self.speicher.bestellanfrage_laden(kennung)
+                    self.assertFalse([p for p in self.speicher.protokoll(200) if p["ziel"].endswith(" " + aktion)])
+                    staende.append(({(b["kind"], b["datum"]): b["zustand"] for b in self.speicher.buchungen(kennung)}, self.stand(kind, woche),
+                                    len(ergebnis["gebucht"]), buchen.fortschritt(self.speicher, kennung)["abgeschlossen"]))
+                self.anbieter.nach_woche = fertig
+                kennung, ergebnis = self.senden(*paare, aktion=aktion)
+                self.assertEqual([[z for z in s[0].values()].count("bestaetigt") for s in staende], [1, 2, 3])
+                self.assertEqual([s[1:] for s in staende], [(ziel, 1, 1), (ziel, 2, 2), (ziel, 3, 3)])
+                self.assertEqual(len(ergebnis["gebucht"]), 3)
+                self.assertEqual(self.speicher.protokoll(1)[0]["quelle"], "mensamax-buchen")  # immer nach dem gelesenen Stand: So unterscheidet homebase Bestellung und Abruf
+                zeilen = [p for p in self.speicher.protokoll(200) if p["quelle"] == "mensamax-buchen" and p["ziel"].endswith(" " + aktion)]
+                self.assertEqual(len(zeilen), 3)  # je Tag eine Zeile, auch wenn am Ende noch einmal gespeichert wird
+        self.assertEqual(len(self.anbieter.gesendet), 6)
+
+    def test_nicht_bestaetigte_und_unlesbare_woche_wird_nie_vorzeitig_bestellt(self):
+        self.abrufen([MONTAG, self.ZWEITE])
+        self.anbieter.ablehnen = {("anna", MONTAG)}
+        self.anbieter.nach_senden_defekt = {("ben", MONTAG)}
+        staende = []
+        self.anbieter.nach_woche = lambda kind, woche: staende.append(self.zustaende()[(kind, woche.isoformat())])
+        _, ergebnis = self.senden(("anna", MONTAG), ("ben", MONTAG), ("ben", self.ZWEITE))
+        self.assertEqual(staende, ["nicht_gebucht", "gesendet", "bestaetigt"])  # die unlesbare Woche wartet auf das Ende
+        self.assertEqual((len(ergebnis["gebucht"]), len(ergebnis["unklar"]), len(ergebnis["nicht_gebucht"])), (1, 1, 1))
+        self.assertEqual(self.zustaende()[("ben", MONTAG.isoformat())], "unklar")
+
+    def test_bestaetigte_woche_ueberlebt_ausfall_und_vollen_datentraeger(self):
+        for datentraeger_voll in (False, True):
+            with self.subTest(datentraeger_voll=datentraeger_voll):
+                self.anbieter.nach_woche = None
+                self.jetzt += timedelta(minutes=5)
+                self.abrufen([MONTAG])
+                self.jetzt += timedelta(minutes=5)
+                aus = []
+
+                def ausfall(kind, woche):
+                    aus.append(kind)
+                    raise ConnectionResetError
+                self.anbieter.nach_woche = ausfall
+                original = Speicher.bestellanfrage_ersetzen
+
+                def speichern(*args, **kwargs):
+                    if datentraeger_voll and aus:
+                        raise sqlite3.OperationalError("disk full")
+                    return original(*args, **kwargs)
+                tag = MONTAG + timedelta(days=int(datentraeger_voll))
+                with patch.object(Speicher, "bestellanfrage_ersetzen", speichern):
+                    kennung, ergebnis = self.senden(("anna", tag), ("ben", tag))
+                self.assertEqual([(z["kind"], z["preis_cent"]) for z in ergebnis["gebucht"]], [("anna", 380)])
+                self.assertEqual([z["kind"] for z in ergebnis["nicht_gebucht"]], ["ben"])
+                self.assertEqual((ergebnis["summe_cent"], ergebnis["unklar"]), (380, []))
+                self.assertEqual({b["kind"]: b["zustand"] for b in self.speicher.buchungen(kennung)}, {"anna": "bestaetigt", "ben": "nicht_gebucht"})
+                self.assertEqual(self.stand("anna", tag), regeln.BESTELLT)  # der Ausfall danach macht den gelesenen Stand nicht wieder unbekannt
 
 
 class Wiederholung(BuchenBasis):
