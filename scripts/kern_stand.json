@@ -1,10 +1,10 @@
 {
   "quelle": "blorbeer-cmd/lunchloop",
-  "stand": "c1bb4db116a62e328e28f37860cf91caf3ce919d",
-  "commit": "c1bb4db116a62e328e28f37860cf91caf3ce919d",
+  "stand": "f545aec1184e7486e618f5fd79488a75e9e57975",
+  "commit": "f545aec1184e7486e618f5fd79488a75e9e57975",
   "version": "1.21.1",
   "dateien": {
-    "homebase/bestellkern/AENDERUNGEN.md": "0feace5e872bf97e1c91ba89f14c7c21bf226d756d6bf9f65284e8701f4a6f33",
+    "homebase/bestellkern/AENDERUNGEN.md": "1a37f67a74f33b929803f75f2f0372ecfb446a3473cfe8fb9c3138af4d9f8e9c",
     "homebase/bestellkern/LICENSE": "a8950720278d9b8704d3f67d8efb3f20cff9c7a735d30651cb8d52efb97a6e66",
     "homebase/bestellkern/VERSION": "d41ddd0252685d9b7797956399957e1a65ce1c124b4e14794430fb8275ef6618",
     "homebase/bestellkern/__init__.py": "807baea64f479e7a3818b1226c28873b635d97747d9bc07d6a6308090978474e",
@@ -40,7 +40,7 @@
     "homebase/static/bestellung/index.js": "178a3bc2986c822c7616427bb7bbe01a9934d8221e8479141a80c81e3814f3d5",
     "homebase/static/bestellung/kinderzeichen.js": "58e2897a63585f2b8b4e67fe618512902b2ab0d16d7b500b7b549e8fc6c50a8a",
     "homebase/static/bestellung/laufend.js": "146bef9a996b4991113ae738a92b76cd2c2a5b3d505883e783512f5f6967e6c4",
-    "homebase/static/bestellung/laufkreis.js": "66439c39b6c1ab6978b092293c4e8cdc2052269d4068e0ad85ee45afb3bc7f61",
+    "homebase/static/bestellung/laufkreis.js": "71386f57422eb1ce7fcf8d9bd564134506a658c4db56cc873de642ef1722f1c5",
     "homebase/static/bestellung/leiste.js": "cea499e202e08d39cd0e0b1267cee07f64283449002cb616a5c04c3973ae14af",
     "homebase/static/bestellung/tafel.js": "dbb486d77355782c71b2dc1e0ab4944ae5e6d9d54422c9993f19a6a972862af3",
     "homebase/static/bestellung/tage.js": "81d8bf94c9f1b6f5e1ff0c247e795ffc9bc4df69d27636dd60ef4859cf5481c1",

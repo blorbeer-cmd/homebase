@@ -372,5 +372,6 @@ Stand von Abruf und Bestellung überall sichtbar (Wunsch des Nutzers vom 27.12.2
 - Abruf: Nach jeder gelesenen Woche fragt die Oberfläche auch außerhalb von Essen den Status der App ab, nach einem Fehler erneut. So kann homebase Übersicht, Tag und Woche schon währenddessen erneuern.
   Der Fortschritt wird dabei weiter abgefragt: Bleibt eine dieser Antworten aus, endet der Kreis trotzdem mit dem Abruf (Review von PR #72).
   Der Abgleich läuft bei Abruf und Bestellung immer nur einmal zugleich (`einzeln` in `grund.js`), damit gelesene Wochen auch bei langsamen Antworten schon währenddessen erscheinen.
-- Antippen des Kreises klappt die Karte auch dann auf und zu, wenn die ausführliche Leiste im Bild ist (Review von homebase PR #104).
+- Antippen des Kreises klappt die Karte auch dann auf und zu, wenn die ausführliche Leiste im Bild ist. Escape schließt sie, ohne die
+  Seite zu verschieben: Ist der Kreis weggescrollt, geht der Fokus auf die ausführliche Leiste (Reviews von homebase PR #104).
 - Python-Teil unverändert.
