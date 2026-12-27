@@ -41,6 +41,7 @@ export const zustand = {
   aktionModus: null, aktionEff: null, hatteAuswahl: false,  // im Menü gewählte und tatsächlich angebotene Aktion
   laedt: false, unbekannt: false,             // Zeitraum lädt gerade; kein gültiger Stand
   abrufLokal: false, abrufAbgelehnt: null, abrufTeil: "",  // Abruf aus diesem Fenster
+  abrufLauf: null,                            // laufender Abruf laut Dienst, auch aus einem anderen Fenster (abruf.js)
   dialogNr: 0, zeilenNr: 0,                   // laufende Nummern gegen verspätete Antworten
   leseAuftraege: new Set(),                   // davon Bestellungen mit ungelesenen Tagen: So lange startet hier kein Abruf
   wartet: new Set(),                          // Kennungen, auf deren Antwort diese Seite noch wartet

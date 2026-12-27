@@ -2,6 +2,12 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Doppelt laufende Browsertests entfernen, erledigt (PR #99)
+
+**26.12.2026** · Auftrag des Nutzers („Entferne sie“) nach einem Hinweis aus dem Review von PR #98: 31 Browsertests liefen je Durchgang zweimal, weil `tests/test_push.py` und
+`tests/test_entfaellt.py` ganze Testklassen aus anderen Testmodulen importierten. Jeder Test läuft jetzt einmal, ein neuer Test verhindert die Wiederholung. App und Bestellkern
+bleiben unverändert. Kein Merge durch Claude.
+
 ## Schnellere CI, erledigt (PR #98)
 
 **26.12.2026** · Frage des Nutzers, ob Tests und CI schneller gehen, und sein „Ja“ zum Vorschlag: Die Browsertests laufen auf vier Rechnern mit je drei Prozessen, und 78

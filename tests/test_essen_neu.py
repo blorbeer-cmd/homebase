@@ -20,6 +20,7 @@ from datetime import date, timedelta
 from unittest.mock import patch
 
 from homebase import abruf, server
+from homebase.bestellkern import mensamax
 
 from . import test_api
 from .hilfen import ansicht_oeffnen, ausnahme_formular, ausnahme_kinder_waehlen, ausnahme_loeschen, ausnahme_tage_waehlen, HANDY_TIPP
@@ -440,6 +441,50 @@ class OberflaecheEssenNeu(EssenNeu):
                 seite.keyboard.press("Escape")
                 self.auf_stand_warten(seite, "anna", tag, "Bestellt")
         self.assertEqual(len(self.anbieter.gesendet), 6)  # je Kind und Tag genau einmal
+
+    def test_abruf_zeigt_kind_und_woche_nach_dem_erneuten_oeffnen_und_auf_dem_tablet_und_laesst_sich_abbrechen(self):
+        weiter, erreicht, echt = threading.Event(), threading.Event(), self.anbieter.lesen
+        self.addCleanup(weiter.set)
+
+        def lesen(konten, geheim_, wochen, *angaben, fortschritt=None, abbruch=None, **zusatz):
+            ergebnis = {k.kind: {"wochen": {}} for k in konten}
+            for kind_nr, konto in enumerate(konten, 1):
+                for woche_nr, w in enumerate(wochen, 1):
+                    if abbruch():
+                        return ergebnis
+                    fortschritt(kind_nr, len(konten), woche_nr, len(wochen))
+                    if (kind_nr, woche_nr) == (2, 3):
+                        erreicht.set()
+                        weiter.wait(25)
+                    ergebnis[konto.kind]["wochen"].update(echt([konto], geheim_, [w])[konto.kind]["wochen"])
+            return ergebnis
+        muster = patch.object(mensamax, "lesen", lesen)
+        muster.start()
+        self.addCleanup(muster.stop)
+        seite = self.seite(HANDY)
+        ansicht_oeffnen(seite, "#/organisieren/essen")
+        self.assertTrue(seite.locator("#abruf-laeuft").is_hidden())
+        seite.locator("#abrufen").click()
+        self.assertTrue(erreicht.wait(15))
+        seite.locator("#abruf-laeuft").get_by_text("Kind 2 von 2, Woche 3 von 12").wait_for()
+        seite.close()
+        fenster = [self.seite(HANDY), self.seite(TABLET, test_api.FAMILIE)]
+        for neu in fenster:
+            ansicht_oeffnen(neu, "#/organisieren/essen")
+            leiste = neu.locator("#abruf-laeuft")
+            leiste.get_by_text("Kind 2 von 2, Woche 3 von 12").wait_for()
+            self.assertEqual(leiste.locator("progress").evaluate("(b) => [b.value, b.max]"), [14, 24])
+            self.assertLessEqual(neu.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
+        fenster[0].context.set_offline(True)
+        fenster[0].locator("#abruf-abbrechen").click()
+        fenster[0].locator("#abruf-laeuft").get_by_text("Das Abbrechen ist nicht angekommen, der Abruf kann weiterlaufen.").wait_for()
+        fenster[0].context.set_offline(False)
+        leiste.get_by_role("button", name="Abruf abbrechen").click()  # das Küchentablet darf im Alltag alles, was Eltern dürfen
+        leiste.get_by_text("Endet nach der aktuellen Woche").wait_for()
+        weiter.set()
+        for neu in fenster:
+            neu.locator("#abruf-laeuft").wait_for(state="hidden")
+            neu.locator("#abrufstand").get_by_text("abgebrochen: 15 von 24 Kind-Wochen gelesen").wait_for()
 
     def test_bestellung_laeuft_nach_dem_schliessen_der_app_sichtbar_weiter(self):
         # Rückmeldung des Nutzers vom 25.12.2026: Nach dem Schließen stand dort nur „Stand unbekannt“.

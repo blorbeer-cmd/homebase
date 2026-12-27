@@ -324,3 +324,16 @@ Zeitraum und Auswahl als zwei Kästen (Entscheidung des Nutzers vom 26.12.2026).
   Fenster unter einer festen Kopfzeile der App. Reicht der Platz über dem Knopf nicht für gut zwei Einträge, legt sich das Menü über die Kästen. Mit den Pfeiltasten bleibt
   der gewählte Eintrag dabei im Bild.
 - Blendet eine App die Aktionsleiste aus, braucht die Zeile keine eigene Rundung mehr. Am PC und in der Ansicht mit Detailtafel ändert sich nichts.
+
+## 1.19.0
+
+Fortschritt beim Abruf und Ende einer alten Pause (Entscheidung und Meldung des Nutzers vom 27.12.2026).
+
+- Während MensaMax gelesen wird, steht über der Ansicht „Abruf läuft“ mit „Kind 1 von 2, Woche 3 von 12“, Balken und „Abbrechen“, auch nach dem erneuten
+  Öffnen und in anderen Fenstern. Bisher stand dort nur „MensaMax wird gelesen …“. Ein Abbruch liest die aktuelle Woche zu Ende, die übrigen behalten ihren Stand.
+- Ohne Verbindung fragt die Oberfläche weiter nach, statt den laufenden Abruf als gescheitert zu melden.
+- Neu für die App: `POST abruf/abbrechen` mit `nr`; `abruf` nennt während des Lesens `nr`, `fortschritt` und `abbruch` (README der Bestelloberfläche).
+- Eine Pause wegen fehlender Knöpfe „Bestellen“ und „Stornieren“ blieb stehen, solange nur Wochen ohne änderbare Tage gelesen wurden (z. B. sonntags die
+  laufende Woche), auch wenn sie noch vom Fehlalarm vor 1.7.1 stammte. Besteht so eine Pause, sieht jeder Abruf aller Kinder jetzt auch dann in den Nachbarwochen
+  nach (`mensamax.lesen(aktionen_suchen=True)`). Zeigen sie die Knöpfe, endet die Pause. Sie bleibt, wenn bei einem Kind die Knöpfe überall fehlen, seine
+  Seite dabei geändert aussieht oder keine seiner Wochen lesbar war (Abbruch, Verbindung, Anmeldung). Nur ein Kind ohne hinterlegtes Kennwort zählt nicht.

@@ -1,5 +1,6 @@
-/* MensaMax abrufen: Stand anzeigen, Knöpfe sperren, Abruf starten. */
-import {statusZeilenAktualisieren, vonSelbstNeuLaden, zeilenUnbekannt} from "./ansicht.js";
+/* MensaMax abrufen: Stand und Fortschritt anzeigen, Knöpfe sperren, Abruf starten und abbrechen. */
+import {ansichtAbgleichen, statusZeilenAktualisieren, vonSelbstNeuLaden, zeilenUnbekannt} from "./ansicht.js";
+import {fokusZurueck} from "./fenster.js";
 import {$, el, isoPlus, kalendertage, montagVon, zeit} from "./grund.js";
 import {bereichBis, fensterVon} from "./zeitraum.js";
 import {app, heuteIso, zustand} from "./zustand.js";
@@ -7,6 +8,7 @@ import {app, heuteIso, zustand} from "./zustand.js";
 /* Der sichtbare Abrufstand folgt dem Dienst, auch wenn ein anderes Fenster den Abruf gestartet hat (das startende Fenster schreibt ihn selbst). */
 export function abrufstandZeigen(abruf) {
   if (!zustand.abrufLokal && !bestellungLiest()) standSchreiben(abrufstandText(abruf), abrufstandKurz(abruf));
+  if (!zustand.abrufLokal) laufUebernehmen(abruf);  // sonst fragt abrufen() selbst nach; eine ältere Statusantwort ändert dann nichts
   abrufSperreAnwenden();
 }
 
@@ -62,6 +64,78 @@ export function abrufGesperrt() { return abrufLaeuft() || !!zustand.laedt; }
 export function abrufSperreAnwenden() {
   const an = abrufGesperrt();
   for (const k of document.querySelectorAll("#abrufen, #abrufen-alle, [data-abrufen]")) k.disabled = an;
+  if (fokusOffen && !an) { fokusOffen = false; fokusZurueck("#abrufen"); }
+}
+
+/* --- Laufender Abruf ------------------------------------------------------------------------------------------------- */
+/* Die Leiste „Abruf läuft“ für die Ansicht, gebaut wie „Bestellung läuft“ (laufend.js). Ohne laufenden Abruf ist sie verborgen und nimmt keinen Platz ein. */
+const ABSTAND_MS = 2000;
+let timer = null;
+let fokusOffen = false;  // die Leiste verschwand mit dem Fokus auf „Abbrechen“: Er geht auf den Abrufknopf, sobald der wieder frei ist (abrufSperreAnwenden)
+
+export function abrufLeiste() {
+  const leiste = el("section", {id: "abruf-laeuft", klasse: "laufend", "aria-label": "Laufender Abruf"}, el("div", {klasse: "lauf"},
+    el("div", {klasse: "lauf-text"}, el("strong", {}, "Abruf läuft"), el("span", {klasse: "muted small", "data-lauf-zahl": ""})),
+    el("button", {klasse: "knopf gefahr", type: "button", id: "abruf-abbrechen", onclick: abrufAbbrechen}, "Abbrechen"),
+    el("progress", {"aria-label": "Gelesene Wochen"}), el("p", {klasse: "lauf-fehler small", role: "alert", hidden: true})));
+  leisteFuellen(leiste);
+  return leiste;
+}
+
+/* An Ort und Stelle, damit Fokus und Berührung auf „Abbrechen“ den nächsten Stand überstehen. */
+function leisteFuellen(leiste = $("#abruf-laeuft")) {
+  if (!leiste) return;
+  const a = zustand.abrufLauf;
+  if (!a && leiste.contains(document.activeElement)) { fokusOffen = true; document.activeElement.blur(); }
+  leiste.hidden = !a;
+  if (!a) return;
+  const f = a.fortschritt, balken = leiste.querySelector("progress"), knopf = leiste.querySelector("button"), fehler = leiste.querySelector(".lauf-fehler");
+  // Der Dienst meldet jede Woche, bevor er sie liest: Fertig sind die Wochen davor.
+  balken.max = f ? f.kinder * f.wochen : 1;
+  balken.value = f ? (f.kind_nr - 1) * f.wochen + f.woche_nr - 1 : 0;
+  leiste.querySelector("[data-lauf-zahl]").textContent = a.ohneAntwort ? "Gerade keine Verbindung, der Stand ist unbekannt"
+    : a.abbruch ? "Endet nach der aktuellen Woche" : f ? `${f.kinder > 1 ? `Kind ${f.kind_nr} von ${f.kinder}, ` : ""}Woche ${f.woche_nr} von ${f.wochen}` : "Wird gestartet …";
+  const abbruch = a.abbruch || a.abbruchLaeuft, text = (!abbruch && a.fehler) || "";
+  knopf.setAttribute("aria-disabled", String(!!abbruch));  // nicht disabled: Sonst ginge der Tastaturfokus mit dem Drücken verloren
+  knopf.textContent = abbruch ? "Wird abgebrochen …" : "Abbrechen";
+  knopf.setAttribute("aria-label", abbruch ? "Abruf wird abgebrochen …" : "Abruf abbrechen");
+  if (fehler.textContent !== text) fehler.textContent = text;  // nur bei einer Änderung: Vorleser sagen es einmal an
+  fehler.hidden = !text;
+}
+
+/* Den Abruf des Dienstes übernehmen, egal welche Seite ihn gestartet hat. Was nur diese Seite weiß (Abbruch unterwegs oder gescheitert), bleibt stehen. */
+function laufUebernehmen(abruf) {
+  const alt = zustand.abrufLauf, laeuft = abruf?.zustand === "laeuft" && abruf.nr;
+  zustand.abrufLauf = !laeuft ? null : {...abruf, ...(alt?.nr === abruf.nr ? {abbruchLaeuft: alt.abbruchLaeuft, fehler: alt.fehler} : {})};
+  leisteFuellen();
+  planen();
+}
+function ohneAntwort() { zustand.abrufLauf.ohneAntwort = true; leisteFuellen(); }
+
+/* Fragt nach, solange ein Abruf läuft, den dieses Fenster nicht selbst gestartet hat oder den es nach dem erneuten Öffnen vorfindet. */
+function planen() {
+  clearTimeout(timer);
+  if (zustand.abrufLauf && !zustand.abrufLokal) timer = setTimeout(nachsehen, ABSTAND_MS);
+}
+async function nachsehen() {
+  if (document.hidden || !app.sichtbar()) return planen();
+  const r = await app.api("GET", "abruf");
+  if (zustand.abrufLokal || !zustand.abrufLauf) return;  // inzwischen hier neu gestartet oder schon beendet
+  if (!r.ok) { ohneAntwort(); return planen(); }
+  if (r.daten.zustand === "laeuft") return laufUebernehmen(r.daten);
+  laufUebernehmen(r.daten);
+  const ok = await app.statusLaden();
+  if (app.sichtbar()) await ansichtAbgleichen(ok);
+}
+
+/* Bricht genau den angezeigten Abruf ab (Nummer): Der Dienst liest die aktuelle Woche zu Ende, der Stand der übrigen bleibt. */
+async function abrufAbbrechen() {
+  const {nr, abbruch, abbruchLaeuft} = zustand.abrufLauf || {};
+  if (!nr || abbruch || abbruchLaeuft) return;
+  const setzen = (werte) => { if (zustand.abrufLauf?.nr === nr) { Object.assign(zustand.abrufLauf, werte); leisteFuellen(); } };
+  setzen({abbruchLaeuft: true, fehler: null});
+  const r = await app.api("POST", "abruf/abbrechen", {nr});
+  setzen(r.ok ? {abbruchLaeuft: false, abbruch: true} : {abbruchLaeuft: false, fehler: r.daten.fehler || "Abbrechen hat nicht geklappt. Bitte noch einmal versuchen."});
 }
 
 export function abrufText(a) {
@@ -107,11 +181,14 @@ export async function abrufen(alle = false) {
   }
   if (teil) standSchreiben(`Es werden nur ${wochen} von ${zustand.wochen} angezeigten Wochen gelesen (vergangene Wochen und Wochen weiter voraus sind bei MensaMax nicht abrufbar).`);
   zustand.abrufLokal = true;  // dieses Fenster schreibt den Abrufstand selbst, bis der Abruf endet
+  laufUebernehmen(r.daten);
   const warten = async () => {
     const s = await app.api("GET", "abruf");
+    if (!s.ok && zustand.abrufLauf) { ohneAntwort(); setTimeout(warten, ABSTAND_MS); return; }  // der Dienst liest trotzdem weiter
     if (!(teil && s.daten.zustand === "laeuft")) standSchreiben(abrufText(s.daten) + (teil ? ` (nur ${wochen} von ${zustand.wochen} angezeigten Wochen)` : ""), abrufstandKurz(s.daten));
-    if (s.daten.zustand === "laeuft") { setTimeout(warten, 1500); return; }
+    if (s.daten.zustand === "laeuft") { laufUebernehmen(s.daten); setTimeout(warten, 1500); return; }
     zustand.abrufLokal = false;
+    laufUebernehmen(s.daten);
     sperren(false);
     await app.statusLaden();
     if (app.sichtbar() && !$("#fenster").open) vonSelbstNeuLaden();
