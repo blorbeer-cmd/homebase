@@ -74,12 +74,13 @@ auf ein Foto, das noch geöffnet wird; bei `null` war es nicht lesbar, dann nich
 dasselbe ohne den übrigen Status. Solange etwas läuft, fragt die Oberfläche alle zwei Sekunden nach und zeigt die Leiste mit „Abbrechen“. Der Weg muss deshalb
 schnell antworten. Häkchen auf Tagen in Arbeit ruhen (`zustand.ruhend`) und kehren zurück, wenn der Auftrag dort nichts erreicht hat; zum Leeren der Auswahl
 nimmt die App deshalb `auswahlLeeren()`. In der Übersicht liefert die App an jedem Tag aus `laufende_tage()` zusätzlich `auftrag` („bestellen“ oder „abbestellen“) und lässt
-`status` auf „unbekannt“. Damit fertige Aufträge gemeldet werden, ruft der Server nach jedem Bestellen `abschluss_merken()` auf. Fehlen die Angaben, bleibt die Leiste leer.
+`status` auf „unbekannt“. Tage mit feststehendem Ausgang nennt `laufende_tage()` nicht mehr; steigt ihre Zahl (`abgeschlossen` je Auftrag), lädt die Ansicht
+neu, während der Auftrag weiterläuft. Damit fertige Aufträge gemeldet werden, ruft der Server nach jedem Bestellen `abschluss_merken()` auf. Fehlen die Angaben, bleibt die Leiste leer.
 
 **Laufender Abruf** (`abruf.js`): Solange ein Abruf aus der App läuft (nicht, wenn die Automatik liest), steht über der Ansicht „Abruf läuft“ mit Kind, Woche, Balken und „Abbrechen“, auch wenn ein
 anderes Fenster den Abruf gestartet hat oder die App dazwischen geschlossen war. Dafür enthält `abruf` im Status und in `GET abruf` während des Lesens `nr`
 (Nummer des Abrufs), `fortschritt` (`kind_nr`, `kinder`, `woche_nr`, `wochen`; `null` bis zur ersten Woche) und `abbruch`. `POST abruf/abbrechen` mit `nr` beendet
-genau diesen Abruf nach der aktuellen Woche, mit denselben Rechten wie der Start. Ohne `nr` bleibt die Leiste verborgen.
+genau diesen Abruf nach der aktuellen Woche, mit denselben Rechten wie der Start. Ohne `nr` bleibt die Leiste verborgen. Ändert sich `fortschritt`, lädt die Ansicht neu: Jede gelesene Woche ist dann schon gespeichert.
 
 **Eingereihte Bestellungen:** Wartet ein Auftrag (`wartet`), zeigt die Leiste ihn ohne Balken. `kinder`, `von` und `bis` unterscheiden mehrere Bestellungen. Steht dort `angehalten`, erscheint der Text mit „Fortsetzen“
 (`POST bestellen/fortsetzen` mit `anfrage_id`, Antwort `{"fortgesetzt": …}`, dieselben Rechte wie Bestellen). Je Kind der Übersicht zieht die Oberfläche

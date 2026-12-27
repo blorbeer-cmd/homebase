@@ -98,7 +98,8 @@ def fortschritt(speicher, anfrage_id: str) -> dict:
     """Nur lesen. Eine noch nicht eingetroffene Kennung darf hier nie verworfen werden. Ohne Speicher (homebase ohne Datenordner) gibt
     es keine Aufträge."""
     zeilen = speicher.buchungen(anfrage_id) if speicher is not None else []
-    return {"bearbeitet": sum(b["zustand"] != "geplant" for b in zeilen), "gesamt": len(zeilen)}
+    return {"bearbeitet": sum(b["zustand"] != "geplant" for b in zeilen), "gesamt": len(zeilen),
+            "abgeschlossen": sum(b["zustand"] not in ("geplant", "gesendet") for b in zeilen)}
 
 
 def ausfuehren(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, senden: list[dict], jetzt_fn,
@@ -216,6 +217,52 @@ def _block(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, sende
         else:
             speicher.buchung_senden(anfrage_id, kind, tag.isoformat(), jetzt_fn())
 
+    def zeile_setzen(b: dict, neu: tuple[str, str | None, bool]) -> None:
+        speicher.buchung_setzen(anfrage_id, b["kind"], b["datum"], neu[0], neu[1], jetzt_fn(), nur_aus=("geplant", "gesendet"), manuell=neu[2])
+
+    def protokollieren(b: dict, neu: tuple[str, str | None, bool]) -> None:
+        speicher.protokollieren("mensamax-buchen", f"{b['kind']} {b['datum']} {b['aktion']}", neu[0] == "bestaetigt",
+                                f"{neu[0]}: {neu[1]}" if neu[1] else neu[0], jetzt_fn())
+
+    gesichert: set[tuple[str, date]] = set()  # (Kind, Montag) der Wochen, die woche_sichern gespeichert hat
+    # Ihre Tage kommen erst am Ende ins Protokoll, wie immer nach dem gelesenen Stand: An dieser Reihenfolge unterscheidet homebase eine
+    # Bestellung von einem Abruf (letzter_mensamax_abruf).
+    vorab: list[tuple[dict, tuple[str, str | None, bool]]] = []
+
+    ungesichert: dict[str, dict[date, dict]] = {}  # Kind -> Montag -> nachgelesene Woche, die noch nicht gesichert ist
+
+    def woche_sichern(kind: str, montag: date, wert: dict) -> None:
+        """Zwischenstand (Kern 1.20.0): Eine gesendete und nachgelesene Woche gilt sofort, während die übrigen noch laufen. Ausgang, gelesener Stand,
+        Guthaben und Ergebnis gehören in eine Transaktion: Ein bestätigter Tag zählt genau dann nicht mehr zu den vorgemerkten Kosten, wenn das
+        Guthaben ihn schon enthält. Eine bestellte Woche ohne lesbares Guthaben wartet deshalb auf das nächste Guthaben des Kindes (es enthält sie
+        dann) oder auf das Ende, eine geänderte oder nicht lesbare Seite immer auf das Ende, weil dort auch die Pause gesetzt wird."""
+        woche = wert.get("woche")
+        if not isinstance(woche, dict):
+            return
+        offen = ungesichert.setdefault(kind, {})
+        offen[montag] = wert
+        if aktion == "bestellen" and woche["guthaben_cent"] is None:
+            return
+        geschlossen = []
+        try:
+            with speicher.eine_transaktion():
+                for m, w in offen.items():
+                    if not speicher.essen_speichern(kind, w["woche"]["tage"], woche["guthaben_cent"] if m == montag else None, jetzt_fn(), kennzeichen.get(kind, "")):
+                        return  # Konto inzwischen geändert: das Ende entscheidet wie bisher
+                fertig = {tag.isoformat(): r for w in offen.values() for tag, r in w["tage"].items()}
+                for b in speicher.buchungen(anfrage_id):
+                    r = fertig.get(b["datum"]) if b["kind"] == kind else None
+                    if r is not None and b["zustand"] in ("geplant", "gesendet"):
+                        geschlossen.append((b, (r["ergebnis"], r["grund"], bool(r.get("manuell")))))
+                        zeile_setzen(*geschlossen[-1])
+                # Auch das Ergebnis: Endet die App jetzt, darf es nie hinter den schon geschlossenen Zeilen zurückbleiben.
+                ergebnis_erneuern(speicher, speicher.daten(), anfrage_id, grundlage, jetzt_fn())
+        except Exception:  # noqa: BLE001 - nichts davon ist gespeichert; die nächste Woche oder das Ende holt es nach
+            return
+        gesichert.update((kind, m) for m in offen)
+        offen.clear()
+        vorab.extend(geschlossen)
+
     ergebnisse: dict = {}
     fehler_text = None
     if auftraege:
@@ -226,6 +273,7 @@ def _block(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, sende
                 zusatz["menue_je_tag"] = menues
             if trotz_frist and aktion == "abbestellen":  # nur für diese Tage darf das Portal die Fristmeldung mit „Ja“ bestätigen
                 zusatz["trotz_frist"] = frozenset(trotz_frist)
+            zusatz["nach_woche"] = woche_sichern
             if durchgang and aktion == "bestellen":  # jeder Preis vor dem Klick gilt; er kommt mit dem Ergebnis zurück
                 zusatz["preis_offen"] = True
             ergebnisse = buchen_fn([konten[k] for k in auftraege], geheim, auftraege, aktion, vor_senden, kanal, **zusatz)
@@ -233,6 +281,8 @@ def _block(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, sende
             fehler_text = f"Playwright fehlt. {abruf_modul.INSTALLIEREN}"
         except Exception as fehler:  # noqa: BLE001 - Details nur als Art des Fehlers, nie Kontodaten
             fehler_text = f"Der Browser für MensaMax ist ausgefallen ({type(fehler).__name__})."
+        if fehler_text:  # schon nachgelesen, nur noch nicht gesichert: Das bleibt trotz des Ausfalls das Ergebnis dieser Wochen
+            ergebnisse = {kind: {"wochen": dict(wochen)} for kind, wochen in ungesichert.items()}
 
     # Endgültige Zustände zuerst nur berechnen; gespeichert wird alles zusammen mit dem gelesenen Stand in einer Transaktion.
     endgueltig: dict[tuple[str, str], tuple[str, str | None, bool]] = {}  # (Kind, Datum) -> (Zustand, Grund, manuell) aus dem Browserlauf
@@ -258,7 +308,8 @@ def _block(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, sende
     if fehler_text:
         for kind, wochen in auftraege.items():
             for montag in wochen:
-                gelesen.setdefault(kind, {}).setdefault(montag, fehler_text)
+                if (kind, montag) not in gesichert:  # sonst ersetzte der Ausfall den schon bestätigten Stand durch „unbekannt“
+                    gelesen.setdefault(kind, {}).setdefault(montag, fehler_text)
     # Folgeblöcke bleiben geplant, frühere Ergebnisse bleiben unverändert.
     enthalten = {(z["kind"], z["datum"]) for z in senden}
     zeilen = [b for b in speicher.buchungen(anfrage_id) if (b["kind"], b["datum"]) in enthalten]
@@ -282,13 +333,13 @@ def _block(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, sende
             wochen = sorted({m for w in gelesen.values() for m in w})
             abruf_modul.mensamax_speichern(speicher, [konten[k] for k in gelesen], {kind: {"wochen": w} for kind, w in gelesen.items()},
                                            wochen, jetzt_fn(), kennzeichen, abgebrochen=True)
+        for b, neu in vorab:
+            protokollieren(b, neu)
         for b in zeilen:
             neu = zustand_von(b)
             if neu is not None:
-                speicher.buchung_setzen(anfrage_id, b["kind"], b["datum"], neu[0], neu[1], jetzt_fn(), nur_aus=("geplant", "gesendet"),
-                                        manuell=neu[2])
-                speicher.protokollieren("mensamax-buchen", f"{b['kind']} {b['datum']} {b['aktion']}", neu[0] == "bestaetigt",
-                                        f"{neu[0]}: {neu[1]}" if neu[1] else neu[0], jetzt_fn())
+                zeile_setzen(b, neu)
+                protokollieren(b, neu)
         return ergebnis_erneuern(speicher, speicher.daten(), anfrage_id, grundlage, jetzt_fn())
 
     try:
@@ -309,14 +360,20 @@ def _block(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, sende
         except Exception:  # noqa: BLE001 - Antwort aus dem Speicher, wenn auch die Datenbank nicht antwortet
             # Der letzte gesicherte Stand enthält die Bestätigungen und Kosten der vorigen Teile.
             # Seine Platzhalter für die noch geplanten Tage durch den Ausgang dieses Teils ersetzen.
-            gesendet = {(b["kind"], b["datum"]) for b in zeilen if b["zustand"] == "gesendet"}
-            unklar, nicht_gebucht = [], list(ergebnis["nicht_gebucht"])
+            # Wochen, die schon während des Laufs gesichert wurden (woche_sichern), behalten ihren Ausgang.
+            je_tag = {(b["kind"], b["datum"]): b for b in zeilen}
+            gebucht, unklar, nicht_gebucht = list(ergebnis["gebucht"]), [], list(ergebnis["nicht_gebucht"])
             for z in senden:
-                if (z["kind"], z["datum"]) in gesendet:
-                    unklar.append({**z, "grund": text})
+                b = je_tag.get((z["kind"], z["datum"]), {})
+                if b.get("zustand") == "bestaetigt":
+                    hinweis = b["grund"] or b.get("preis_hinweis")
+                    gebucht.append({**z, "preis_cent": b["preis_cent"], **({"grund": hinweis} if hinweis else {})})
+                elif b.get("zustand") in ("gesendet", "unklar"):
+                    unklar.append({**z, "grund": b["grund"] or text})
                 else:
-                    nicht_gebucht.append({**z, "grund": "Nicht gesendet."})
-            return {**ergebnis, "unklar": unklar, "nicht_gebucht": nicht_gebucht, "ohne_preis": ergebnis.get("ohne_preis", 0)}
+                    nicht_gebucht.append({**z, "grund": b.get("grund") or "Nicht gesendet."})
+            return {**ergebnis, "gebucht": gebucht, "unklar": unklar, "nicht_gebucht": nicht_gebucht,
+                    "summe_cent": sum(z["preis_cent"] or 0 for z in gebucht), "ohne_preis": sum(z["preis_cent"] is None for z in gebucht)}
 
 
 def _anderes_menue(eintrag: dict, buchung: dict, standard: str | None) -> str | None:

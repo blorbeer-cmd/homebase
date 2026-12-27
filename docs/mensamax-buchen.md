@@ -152,7 +152,8 @@ Stelle; die Zustandsprüfung im Portal (siehe 3) schützt vor Doppelbuchung, sti
 | `unklar` | nach dem Senden nicht lesbar | ja |
 
 Offene Tage haben in der API den Status „unbekannt“. Die Oberfläche zeigt sie als „Wird bestellt“ oder „Wird abbestellt“, solange der
-Auftrag läuft, sonst als „Stand unbekannt“, nie als „bestellt“ oder „nicht bestellt“.
+Auftrag läuft, sonst als „Stand unbekannt“, nie als „bestellt“ oder „nicht bestellt“. Bestätigt MensaMax eine Woche, werden Stand,
+Ausgang ihrer Tage und Guthaben sofort gespeichert und angezeigt, während der Auftrag mit den übrigen Wochen weiterläuft (Kern 1.20.0).
 
 ## 5. Fehlerfälle
 

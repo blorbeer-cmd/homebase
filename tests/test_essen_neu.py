@@ -446,7 +446,7 @@ class OberflaecheEssenNeu(EssenNeu):
         weiter, erreicht, echt = threading.Event(), threading.Event(), self.anbieter.lesen
         self.addCleanup(weiter.set)
 
-        def lesen(konten, geheim_, wochen, *angaben, fortschritt=None, abbruch=None, **zusatz):
+        def lesen(konten, geheim_, wochen, *angaben, fortschritt=None, abbruch=None, nach_woche=None, **zusatz):
             ergebnis = {k.kind: {"wochen": {}} for k in konten}
             for kind_nr, konto in enumerate(konten, 1):
                 for woche_nr, w in enumerate(wochen, 1):
@@ -457,6 +457,7 @@ class OberflaecheEssenNeu(EssenNeu):
                         erreicht.set()
                         weiter.wait(25)
                     ergebnis[konto.kind]["wochen"].update(echt([konto], geheim_, [w])[konto.kind]["wochen"])
+                    nach_woche(konto.kind, w, ergebnis[konto.kind]["wochen"][w])
             return ergebnis
         muster = patch.object(mensamax, "lesen", lesen)
         muster.start()
@@ -464,9 +465,12 @@ class OberflaecheEssenNeu(EssenNeu):
         seite = self.seite(HANDY)
         ansicht_oeffnen(seite, "#/organisieren/essen")
         self.assertTrue(seite.locator("#abruf-laeuft").is_hidden())
+        self.anbieter.bestellt |= {("anna", DONNERSTAG), ("ben", DONNERSTAG)}  # inzwischen anderswo bestellt
         seite.locator("#abrufen").click()
         self.assertTrue(erreicht.wait(15))
         seite.locator("#abruf-laeuft").get_by_text("Kind 2 von 2, Woche 3 von 12").wait_for()
+        for kind in ("anna", "ben"):  # Kern 1.20.0: gelesene Wochen erscheinen, während der Abruf noch läuft
+            self.auf_stand_warten(seite, kind, DONNERSTAG, "Bestellt")
         seite.close()
         fenster = [self.seite(HANDY), self.seite(TABLET, test_api.FAMILIE)]
         for neu in fenster:

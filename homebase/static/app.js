@@ -103,13 +103,13 @@ function vorratMerken(pfad, nummer, zeit, roh) {
   vorrat.set(pfad, { sitzung: zustand.sitzung, zeit, roh });
   if (vorrat.size > VORRAT_MAX) vorrat.delete(vorrat.keys().next().value);
 }
-// Endet ein Abruf bei MensaMax oder eine Bestellung, ist der Vorrat überholt, auch wenn er erst währenddessen geladen wurde. Das Ende
+// Endet ein Abruf bei MensaMax oder eine Bestellung oder eine ihrer Wochen, ist der Vorrat überholt, auch wenn er erst währenddessen geladen wurde. Das Ende
 // zeigt sich in den Antworten, mit denen die Ansichten ohnehin nachfragen. Liefert, ob sich seit der letzten Antwort etwas getan hat.
 const mensaStaende = new Map();  // Pfad ohne Angaben → zuletzt gemeldeter Stand
 function mensaBewegt(pfad, daten) {
   const [ort, angaben = ""] = pfad.split("?");
-  const abruf = (a) => [a?.zustand, a?.nr, a?.beendet];
-  const auftraege = (b) => [b?.laufend, b?.fertig].map((liste) => (liste || []).map((e) => e.id));
+  const abruf = (a) => [a?.zustand, a?.nr, a?.beendet, a?.fortschritt];
+  const auftraege = (b) => [b?.laufend, b?.fertig].map((liste) => (liste || []).map((e) => [e.id, e.abgeschlossen]));
   let stand;
   if (ort === "/api/essen/status") stand = [abruf(daten.abruf), auftraege(daten.bestellungen)];
   else if (ort === "/api/essen/bestellungen") stand = auftraege(daten);
@@ -5391,7 +5391,7 @@ async function zeichneQuellen() {
         const datei = el("input", { id: `g-${g.konto}-datei`, type: "file", accept: ".json,application/json" });
         datei.addEventListener("change", async () => { if (datei.files[0]) client.value = await datei.files[0].text(); });
         const verbinden = el("button", { type: "button", class: "primary klein" }, g.status === "verbunden" ? "Neu verbinden" : "Mit Google verbinden");
-        const link = el("div", { class: "small" });
+        const link = el("div", { class: "small familie-anmeldung" });
         const linkZeigen = (adresse) => link.replaceChildren(el("p", {},
           el("a", { id: `g-${g.konto}-link`, href: adresse, target: "_blank", rel: "noopener noreferrer" }, "Google-Anmeldung öffnen"),
           g.einfuegen ? " – dort beide Leserechte erlauben." : " – dort beide Leserechte erlauben. Danach hier „Status aktualisieren“."),
@@ -5413,7 +5413,7 @@ async function zeichneQuellen() {
             rueck.textContent = fehler.message;
           } finally { verbinden.disabled = false; }
         });
-        const trennen = el("button", { type: "button", class: "ghost klein", disabled: !["verbunden", "neu_verbinden"].includes(g.status) && g.verbindung !== "wartet" }, "Trennen");
+        const trennen = el("button", { type: "button", class: "ghost", disabled: !["verbunden", "neu_verbinden"].includes(g.status) && g.verbindung !== "wartet" }, "Trennen");
         trennen.addEventListener("click", async () => {
           if (!confirm(`Google-Zugang „${g.konto}“ aus dem Anmeldespeicher entfernen? Termine werden dann nicht mehr gelesen.`)) return;
           eigeneMeldung.delete(g.konto);

@@ -1,8 +1,8 @@
-# Aktueller Auftrag: Fortschritt beim MensaMax-Abruf
+# Aktueller Auftrag: Tage schon während des Vorgangs aktualisieren
 
-**27.12.2026** · Frage des Nutzers nach dem Fortschritt beim Abrufen und sein „ja, in lunchloop und homebase“: Während MensaMax gelesen wird, zeigt Essen Kind, Woche, Balken
-und „Abbrechen“, auch nach dem erneuten Öffnen. Dazu endet die Pause „MensaMax hat seine Seite geändert“ künftig auch, wenn die gelesene Woche keine änderbaren Tage mehr hat.
-Umgesetzt im gemeinsamen Kern (LunchLoop PR #69, Kern 1.19.0), homebase übernimmt ihn als byte-gleiche Kopie. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+**27.12.2026** · Frage des Nutzers, ob sich beim Abrufen und Bestellen die Tage schon währenddessen richtig anzeigen lassen, und sein „Ja“ zum Vorschlag: Beim Abrufen erscheint
+jede Woche, sobald sie gelesen ist. Beim Bestellen und Abbestellen wechseln die Tage, sobald MensaMax ihre Woche bestätigt, auch in Heute, Tag und Woche. Umgesetzt im gemeinsamen
+Kern (LunchLoop PR #70, Kern 1.20.0), homebase übernimmt ihn als byte-gleiche Kopie. Nur Simulator und erfundene Daten, kein Merge durch Claude.
 
 ## Frühere Aufträge
 

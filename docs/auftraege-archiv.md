@@ -2,6 +2,18 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Markierung am „i“ und Abstände in „Quellen“, erledigt (PR #101)
+
+**27.12.2026** · Rückmeldung des Nutzers: Beim Überfahren eines „i“ ist die Markierung viel zu groß, und in Profil → Quellen stimmen die Abstände von Knöpfen und Feldern nicht.
+Die Markierung ist jetzt ein kleiner Kreis um das Symbol, die Berührungsfläche bleibt. Quellen bekommt Abstände und Knöpfe nach `DESIGN.md`. Nur Oberfläche und erfundene
+Daten, der Bestellkern bleibt unverändert, kein Merge durch Claude.
+
+## Fortschritt beim MensaMax-Abruf, erledigt (PR #100)
+
+**27.12.2026** · Frage des Nutzers nach dem Fortschritt beim Abrufen und sein „ja, in lunchloop und homebase“: Während MensaMax gelesen wird, zeigt Essen Kind, Woche, Balken
+und „Abbrechen“, auch nach dem erneuten Öffnen. Dazu endet die Pause „MensaMax hat seine Seite geändert“ künftig auch, wenn die gelesene Woche keine änderbaren Tage mehr hat.
+Umgesetzt im gemeinsamen Kern (LunchLoop PR #69, Kern 1.19.0), homebase übernimmt ihn als byte-gleiche Kopie. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+
 ## Doppelt laufende Browsertests entfernen, erledigt (PR #99)
 
 **26.12.2026** · Auftrag des Nutzers („Entferne sie“) nach einem Hinweis aus dem Review von PR #98: 31 Browsertests liefen je Durchgang zweimal, weil `tests/test_push.py` und
