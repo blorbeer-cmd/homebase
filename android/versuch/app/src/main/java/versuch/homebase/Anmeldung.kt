@@ -92,13 +92,14 @@ class Anmeldung(private val netz: Netz, private val melden: (String) -> Unit) {
         val verweis = Regex("resource_metadata=\"([^\"]+)\"").find(erste.kopf["www-authenticate"].orEmpty())?.groupValues?.get(1)
         val ressourceDaten = verweis?.let { jsonLesen(it, host, "Angaben zur Ressource") }
         val aussteller = ressourceDaten?.optJSONArray("authorization_servers")?.optString(0).orEmpty()
+        // Feste Bezeichnungen statt der Adressen: Ein Pfad von außen könnte Kennungen enthalten, und das Protokoll lässt sich teilen.
         val kandidaten = buildList {
-            if (aussteller.isNotEmpty()) add(wohlbekannt(aussteller))
-            add("https://$host/.well-known/oauth-authorization-server/api/app")
-            add("https://$host/.well-known/oauth-authorization-server")
-        }.distinct()
-        for (adresse in kandidaten) {
-            val daten = jsonLesen(adresse, host, "Anmeldedaten unter ${URI(adresse).path}") ?: continue
+            if (aussteller.isNotEmpty()) add("laut Hinweis" to wohlbekannt(aussteller))
+            add("der Testadresse für die App" to "https://$host/.well-known/oauth-authorization-server/api/app")
+            add("der Testadresse" to "https://$host/.well-known/oauth-authorization-server")
+        }.distinctBy { it.second }
+        for ((name, adresse) in kandidaten) {
+            val daten = jsonLesen(adresse, host, "Anmeldedaten $name") ?: continue
             val verfahren = daten.optJSONArray("code_challenge_methods_supported")
             val s256 = verfahren != null && (0 until verfahren.length()).any { verfahren.optString(it) == "S256" }
             melden("PKCE mit S256 angekündigt: ${jaNein(s256)}")
@@ -206,7 +207,7 @@ class Anmeldung(private val netz: Netz, private val melden: (String) -> Unit) {
     /** Nur die vollständige Antwort der Testinstanz belegt die Anmeldung, nicht irgendein lesbares JSON mit HTTP 200. */
     private fun vonHomebase(daten: JSONObject): Boolean {
         val ausgestellt = daten.optLong("ausgestellt")
-        return (daten.opt("person") as? String).orEmpty().isNotBlank() && ausgestellt > 0 &&
+        return Regex("[a-z0-9_-]{1,40}").matches((daten.opt("person") as? String).orEmpty()) && ausgestellt > 0 &&
             daten.optLong("gueltig_bis") > ausgestellt && daten.opt("daten") == "erfunden"
     }
 
@@ -260,7 +261,7 @@ class Anmeldung(private val netz: Netz, private val melden: (String) -> Unit) {
     /** Ort der Anmeldedaten nach RFC 8414: der feste Pfad steht vor dem Pfad des Ausstellers. */
     private fun wohlbekannt(aussteller: String): String = try {
         val u = URI(aussteller)
-        "${u.scheme}://${u.authority}/.well-known/oauth-authorization-server${u.path.orEmpty().trimEnd('/')}"
+        "${u.scheme}://${u.authority}/.well-known/oauth-authorization-server${u.rawPath.orEmpty().trimEnd('/')}"
     } catch (_: Exception) {
         throw Stoerung("Unerwartete Adresse in den Anmeldedaten")
     }

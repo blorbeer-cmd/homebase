@@ -1,6 +1,8 @@
 package versuch.homebase
 
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -22,6 +24,7 @@ private class Gegenstelle : Netz {
     }
     var stand: () -> Antwort = { Antwort(200, emptyMap(), """{"person":"mama","ausgestellt":1000,"gueltig_bis":1900,"daten":"erfunden"}""") }
     var token = "$TEAM/token"
+    var aussteller = TEAM
 
     override fun senden(methode: String, url: String, kopf: Map<String, String>, koerper: String?): Antwort {
         anfragen += Triple(methode, url, koerper)
@@ -33,7 +36,7 @@ private class Gegenstelle : Netz {
                 "",
             )
             url.endsWith("/.well-known/oauth-protected-resource/api/app") ->
-                Antwort(200, emptyMap(), """{"resource":"https://$HOST/api/app","authorization_servers":["$TEAM"]}""")
+                Antwort(200, emptyMap(), """{"resource":"https://$HOST/api/app","authorization_servers":["$aussteller"]}""")
             url == "$TEAM/.well-known/oauth-authorization-server" -> Antwort(
                 200,
                 emptyMap(),
@@ -125,7 +128,7 @@ class AnmeldungTest {
     @Test
     fun nurDieVollstaendigeAntwortDerTestinstanzZaehlt() {
         val gut = """{"person":"mama","ausgestellt":1000,"gueltig_bis":1900,"daten":"erfunden"}"""
-        for (text in listOf("{}", "[]", "<html>", gut.replace("\"mama\"", "\"\""), gut.replace("\"mama\"", "null"),
+        for (text in listOf("{}", "[]", "<html>", gut.replace("\"mama\"", "\"\""), gut.replace("\"mama\"", "null"), gut.replace("mama", "mama@example.org"),
             gut.replace("\"person\"", "\"name\""), gut.replace("1000", "0"), gut.replace("1900", "1000"),
             gut.replace("\"gueltig_bis\":1900,", ""), gut.replace("erfunden", "echt"), gut.replace(",\"daten\":\"erfunden\"", ""))) {
             gegenstelle.stand = { Antwort(200, emptyMap(), text) }
@@ -204,5 +207,38 @@ class AnmeldungTest {
         abrufen(Zugang("alt", "erneuern-1", 0))
         val text = meldungen.joinToString("\n")
         for (geheim in listOf("zugang-2", "erneuern-1", "erneuern-2", "example.org", "testfamilie")) assertFalse(geheim, text.contains(geheim))
+    }
+
+    @Test
+    fun pfadDesAusstellersStehtNieImProtokoll() {
+        gegenstelle.aussteller = "$TEAM/kennung-4711/person%40example.org"
+        assertThrows(Stoerung::class.java) { anmeldung.entdecken(HOST) }
+        assertTrue(gegenstelle.anfragen.any { it.second.endsWith("/oauth-authorization-server/kennung-4711/person%40example.org") })
+        val text = meldungen.joinToString("\n")
+        for (fremd in listOf("4711", "person", "example.org")) assertFalse(fremd, text.contains(fremd))
+    }
+
+    @Test
+    fun abmeldenGiltAuchWennEineErneuerungNochLief() {
+        var ablage = Stand.zugangSetzen(JSONObject().put("host", HOST), Zugang("zugang-1", "erneuern-1", 900), 0)
+        val erneuerungLaeuft = CountDownLatch(1)
+        val cloudflareAntwortet = CountDownLatch(1)
+        val fertig = CountDownLatch(2)
+        Arbeit.starten { // begonnen in der ersten Ansicht, die Android danach ersetzt
+            val stand = JSONObject(ablage.toString())
+            erneuerungLaeuft.countDown()
+            cloudflareAntwortet.await(5, TimeUnit.SECONDS)
+            ablage = Stand.zugangSetzen(stand, Zugang("zugang-2", "erneuern-2", 900), 0)
+            fertig.countDown()
+        }
+        assertTrue(erneuerungLaeuft.await(5, TimeUnit.SECONDS))
+        Arbeit.starten { // „Abmelden“ in der neuen Ansicht, bevor die Antwort da ist
+            ablage = Stand.abgemeldet(ablage)
+            fertig.countDown()
+        }
+        assertFalse(fertig.await(200, TimeUnit.MILLISECONDS)) // Abmelden überholt die Erneuerung nicht
+        cloudflareAntwortet.countDown()
+        assertTrue(fertig.await(5, TimeUnit.SECONDS))
+        assertEquals(listOf("host"), ablage.keys().asSequence().toList())
     }
 }

@@ -12,15 +12,14 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import java.lang.ref.WeakReference
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.Executors
 import org.json.JSONObject
 
 /** Eine Seite mit den Schritten des Versuchs und einem Protokoll. Das Protokoll enthält keine Schlüssel und keine Adressen. */
 class MainActivity : Activity() {
-    private val arbeit = Executors.newSingleThreadExecutor()
     private lateinit var ablage: Ablage
     private lateinit var adresse: EditText
     private lateinit var protokoll: TextView
@@ -76,17 +75,14 @@ class MainActivity : Activity() {
             fitsSystemWindows = true
             addView(spalte)
         })
+        sichtbar = WeakReference(this)
+        aktiv(schritte == 0)
         if (savedInstanceState == null) rueckleitung(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         rueckleitung(intent)
-    }
-
-    override fun onDestroy() {
-        arbeit.shutdown()
-        super.onDestroy()
     }
 
     // --- Schritte (laufen nacheinander außerhalb der Oberfläche) ---
@@ -198,15 +194,16 @@ class MainActivity : Activity() {
     }
 
     private fun abmelden() {
-        ablage.stand = JSONObject().put("host", ablage.stand.optString("host"))
+        ablage.stand = Stand.abgemeldet(ablage.stand)
         melden("Abgemeldet, Schlüssel auf diesem Gerät gelöscht.")
     }
 
     // --- Hilfen ---
 
     private fun starten(aktion: () -> Unit) {
+        schritte++
         aktiv(false)
-        arbeit.execute {
+        Arbeit.starten {
             try {
                 aktion()
             } catch (fehler: Abgelehnt) {
@@ -217,7 +214,10 @@ class MainActivity : Activity() {
             } catch (fehler: Exception) {
                 melden("Unerwarteter Fehler in der App: ${fehler.javaClass.simpleName}")
             } finally {
-                runOnUiThread { aktiv(true) }
+                runOnUiThread {
+                    schritte--
+                    aktuelle().aktiv(schritte == 0)
+                }
             }
         }
     }
@@ -230,9 +230,12 @@ class MainActivity : Activity() {
         val zeit = SimpleDateFormat("EE dd.MM. HH:mm:ss", Locale.GERMANY).format(Date())
         runOnUiThread {
             ablage.protokoll += "$zeit  $text\n"
-            protokoll.text = ablage.protokoll
+            aktuelle().protokoll.text = ablage.protokoll
         }
     }
+
+    /** Die Ansicht auf dem Bildschirm: Ein Schritt kann in einer Ansicht begonnen haben, die Android inzwischen ersetzt hat. */
+    private fun aktuelle(): MainActivity = sichtbar.get() ?: this
 
     private fun teilen() = startActivity(Intent.createChooser(
         Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, ablage.protokoll), "Protokoll teilen"))
@@ -256,6 +259,10 @@ class MainActivity : Activity() {
         ?.let { Zugang(it, stand.optString("erneuern").ifEmpty { null }, 0) }
 
     private companion object {
+        /** Zuletzt erstellte Ansicht und Zahl der laufenden und wartenden Schritte; beides nur in der Oberfläche benutzen. */
+        var sichtbar = WeakReference<MainActivity>(null)
+        var schritte = 0
+
         const val PROBE_KEINE = "keine"
         const val PROBE_OHNE = Anmeldung.PROBE_OHNE
         const val PROBE_FALSCH = Anmeldung.PROBE_FALSCH

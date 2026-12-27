@@ -18,6 +18,9 @@ object Stand {
     fun zugangSetzen(stand: JSONObject, zugang: Zugang, jetzt: Long): JSONObject = stand.put("schluessel", zugang.schluessel)
         .put("erneuern", zugang.erneuern).put("ablauf", jetzt + zugang.gueltigSekunden * 1000)
 
+    /** Nach dem Abmelden bleibt nur die Adresse; eine noch offene Anmeldung lässt sich nicht mehr abschließen. */
+    fun abgemeldet(stand: JSONObject): JSONObject = JSONObject().put("host", stand.optString("host"))
+
     /** Vorschlag für das Eingabefeld: Adresse des Zugangs, sonst die der begonnenen Anmeldung. */
     fun adresse(stand: JSONObject): String =
         stand.optString("host").ifEmpty { stand.optJSONObject("offen")?.optString("host").orEmpty() }
