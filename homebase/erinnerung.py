@@ -7,7 +7,7 @@ Auf dem Sperrbildschirm stehen nur Tag, Aufgabe und Anzahl der Kinder, nie Namen
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from . import ansicht, push, regeln
 from .regeln import Einstellungen
@@ -28,9 +28,11 @@ def _frist(tag: date, aktion: str | None, einst: Einstellungen) -> datetime | No
 
 
 def _erinnern_am(tag: date, grenze: datetime | None, einst: Einstellungen) -> date:
-    """Der Abend der Erinnerung: der Vortag, bei einer früheren Frist der letzte Abend, an dem dafür noch Zeit bleibt."""
+    """Der Abend der Erinnerung: der Vortag, bei einer früheren Frist der letzte Abend, an dem dafür noch Zeit bleibt. Gerechnet auf der
+    durchgehenden Zeitachse (UTC): In der Nacht der Zeitumstellung ist der Abstand der Ortszeiten eine Stunde falsch."""
     abend = tag - timedelta(days=1)
-    while grenze is not None and regeln.lokal(datetime.combine(abend, einst.erinnerung_vortag)) + VORLAUF > grenze:
+    while grenze is not None and (regeln.lokal(datetime.combine(abend, einst.erinnerung_vortag)).astimezone(timezone.utc) + VORLAUF
+                                      > grenze.astimezone(timezone.utc)):
         abend -= timedelta(days=1)
     return abend
 
@@ -56,13 +58,16 @@ def offene_punkte(tage: list[dict], jetzt: datetime, einst: Einstellungen) -> tu
                 if stand.get("auftrag") and stand.get("wartet") != "angehalten":
                     continue  # wird gerade bestellt oder abbestellt; klappt es nicht, meldet sich der Auftrag selbst
                 info = h.get("essen") or {}
+                # Ohne eindeutige Aktion (geänderte Betreuungszeit, die Eltern entscheiden) sagt der Status, was noch zu ändern wäre.
+                bekannt = stand["status"] != regeln.UNBEKANNT
+                aktion = info.get("aktion") or (("abbestellen" if stand["status"] == regeln.BESTELLT else "bestellen") if bekannt else None)
                 if info.get("vorbei") and (info["aktion"] == "abbestellen" or not ist_morgen):
                     continue  # nicht mehr zu ändern; ein fehlendes Essen für morgen bleibt trotzdem zu klären
                 if not ist_morgen:
-                    grenze = _frist(tag, info.get("aktion"), einst)
+                    grenze = _frist(tag, aktion, einst)
                     if grenze is None or regeln.frist_abgelaufen(jetzt, grenze) or _erinnern_am(tag, grenze, einst) != heute:
                         continue
-                punkt = "Essen" if info else "Essen (Stand unbekannt)"
+                punkt = "Essen" if bekannt else "Essen (Stand unbekannt)"
             else:
                 continue
             (morgen if ist_morgen else spaeter).setdefault(tag, {}).setdefault(punkt, set()).add(h["kind"])

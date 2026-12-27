@@ -6,10 +6,11 @@ Nur Simulator und erfundene Daten für zwei Kinder; kein Test spricht einen Push
 import json
 import unittest
 from dataclasses import replace
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from unittest.mock import patch
 
-from homebase import regeln, server
+from homebase import erinnerung, regeln, server
+from homebase.regeln import Einstellungen
 
 from . import test_api, test_buchen, test_push
 from .hilfen import ansicht_oeffnen, ausnahme_formular, ausnahme_kinder_waehlen, ausnahme_tage_waehlen
@@ -109,6 +110,26 @@ class Erinnerung(ErinnerungBasis):
         self.stand_lesen(self.zustand.jetzt())  # Donnerstag; am Sonntagabend zu alt
         self.abends(SONNTAG, lesen=False)
         self.assertEqual(self.pruefen(), ["Mo 07.12.: Essen (Stand unbekannt) (2 Kinder). Bitte in homebase nachsehen."])
+
+    def test_geaenderte_betreuungszeit_mit_bekanntem_stand_heisst_nicht_unbekannt(self):
+        # Anna wird vor dem Mittagessen abgeholt: Die Eltern entscheiden, der Stand („bestellt“ bzw. „nicht bestellt“) ist aber bekannt.
+        self.ausnahme(art="frueher_abholen", kind="anna", datum=DIENSTAG.isoformat(), abholen="11:00")
+        self.zustand.einstellungen = replace(self.zustand.einstellungen, bestellen_tage_vorher=7, bestellen_bis=time(8, 0),
+                                             abbestellen_tage_vorher=1, abbestellen_bis=time(8, 0))
+        self.abends(SONNTAG)  # bestellt: Es zählt die Abbestellfrist am Montagmorgen, die Bestellfrist ist längst vorbei
+        self.assertEqual(self.pruefen(), ["Frist läuft bald ab: Di 08.12.: Essen. Bitte in homebase nachsehen."])
+        self.post.clear()
+        self.anbieter.bestellt -= {("anna", DIENSTAG)}
+        self.abends(MONTAG)
+        self.assertEqual(self.pruefen(), ["Di 08.12.: Essen. Bitte in homebase nachsehen."])
+
+    def test_vorlauf_gilt_auch_in_der_nacht_der_zeitumstellung(self):
+        # Am 28.03.2027 springt die Uhr von 02:00 auf 03:00, am 31.10.2027 von 03:00 auf 02:00.
+        for essen, bis, am in ((date(2027, 3, 30), time(3, 0), date(2027, 3, 27)), (date(2027, 3, 30), time(3, 30), date(2027, 3, 28)),
+                               (date(2027, 11, 2), time(3, 0), date(2027, 10, 31))):
+            with self.subTest(essen=essen, bis=bis):
+                einst = Einstellungen(erinnerung_vortag=time(1, 30), bestellen_tage_vorher=2, bestellen_bis=bis)
+                self.assertEqual(erinnerung._erinnern_am(essen, erinnerung._frist(essen, "bestellen", einst), einst), am)
 
     def test_laufende_abbestellung_zaehlt_nicht_als_offen(self):
         self.ausnahme(art="krank", kind="anna", datum=MONTAG.isoformat())
