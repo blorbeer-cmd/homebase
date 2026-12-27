@@ -102,7 +102,7 @@ class Vorschau(unittest.TestCase):
         v = ansicht.vorschau(vorher, nachher, [MO, date(2026, 12, 8)], JETZT, Einstellungen())
         montag, dienstag = (t["aenderungen"] for t in v["tage"])
         self.assertIn("Anna: Krank · bleibt zu Hause", montag)
-        self.assertTrue(any("Mittagessen ist bestellt. Bitte abbestellen, das geschieht nicht von selbst." in z for z in montag))
+        self.assertTrue(any("Mittagessen ist bestellt und bleibt es ohne Abbestellung." in z for z in montag))
         self.assertTrue(any(z.startswith("Neu zu klären: Anna · Essen noch bestellt") for z in montag))
         self.assertIn("Erledigt: Anna · Essen fehlt", dienstag)
         self.assertFalse(any("Ben" in z for z in montag + dienstag), "anderes Kind betroffen")
@@ -673,7 +673,7 @@ class PlanenApi(ServerTest):
     def test_ausnahme_mit_geaenderten_folgen_wird_nicht_gespeichert(self):
         krank = {"art": "krank", "kind": "mila", "datum": "2026-12-07"}
         vorab = self.json("POST", "/api/ausnahmen/vorschau", {"ausnahme": krank})
-        self.assertNotIn("Bitte abbestellen", json.dumps(vorab, ensure_ascii=False))
+        self.assertNotIn("bleibt es ohne Abbestellung", json.dumps(vorab, ensure_ascii=False))
         # Ohne Stand der Vorschau wird nichts gespeichert.
         self.anfrage("POST", "/api/ausnahmen", {"ausnahme": krank, "anfrage_id": "ohne-stand-01"})
         fehler = self.json("POST", "/api/ausnahmen", {"ausnahme": krank, "anfrage_id": "ohne-stand-01", "vorschau_stand": 1}, status=400)
@@ -685,7 +685,7 @@ class PlanenApi(ServerTest):
         anzahl = len(self.json("GET", "/api/planung")["ausnahmen"])
         konflikt = self.json("POST", "/api/ausnahmen", {"ausnahme": krank, "anfrage_id": "krank-alt-0001",
                                                        "vorschau_stand": vorab["vorschau_stand"]}, status=409)
-        self.assertIn("Bitte abbestellen", json.dumps(konflikt["vorschau"], ensure_ascii=False))
+        self.assertIn("bleibt es ohne Abbestellung", json.dumps(konflikt["vorschau"], ensure_ascii=False))
         self.assertEqual(len(self.json("GET", "/api/planung")["ausnahmen"]), anzahl)  # nichts gespeichert
         # Mit der neuen Vorschau bestätigt: gespeichert; dieselbe Anfrage erneut: nichts doppelt.
         neu = {"ausnahme": krank, "anfrage_id": "krank-alt-0001", "vorschau_stand": konflikt["vorschau_stand"]}
@@ -939,7 +939,7 @@ class PlanenApi(ServerTest):
         self.assertEqual(self.kind_am("mila", "2026-12-03")["essen"]["hinweis_art"], "mittagessen_pruefen")
         v = self.json("POST", "/api/ausnahmen/vorschau", {"ausnahme": {"art": "krank", "kind": "mila", "datum": "2026-12-03"}})
         text = json.dumps(v["vorschau"], ensure_ascii=False)
-        self.assertIn("Bitte abbestellen", text)
+        self.assertIn("bleibt es ohne Abbestellung", text)
         self.assertIn("Abbestellen möglich bis", text)
 
     def test_vergangene_essen_lassen_sich_nicht_aendern(self):

@@ -2575,7 +2575,7 @@ class OberflaecheA6(unittest.TestCase):
         ansicht_oeffnen(seite, "#/profil/einstellungen")
         seite.get_by_role("heading", name="Einstellungen", level=1).wait_for()
         text = seite.locator("main").inner_text()
-        self.assertIn("Erinnerung (noch nicht aktiv)", text)
+        self.assertIn("Erinnerung am Vorabend", text)
         self.assertNotIn("Erinnerungen werden noch nicht verschickt", text)
         self.assertNotIn("Betreuung, Bringen, Abholen, Essen und Arbeitszeiten", text)
         self.assertNotIn("Kostet ein Essen mehr", text)  # Preisgrenze: Erklärung hinter dem „i“
@@ -4170,7 +4170,7 @@ class OberflaecheA6(unittest.TestCase):
         anzahl = len(z.daten["ausnahmen"])
         speichern.click()
         seite.get_by_text("Die Folgen haben sich seit der Vorschau geändert").wait_for()
-        self.assertIn("Bitte abbestellen", seite.locator("#ausnahme-dialog .vorschau-box").inner_text())
+        self.assertIn("bleibt es ohne Abbestellung", seite.locator("#ausnahme-dialog .vorschau-box").inner_text())
         self.assertEqual(len(z.speicher.daten()["ausnahmen"]), anzahl)  # noch nicht gespeichert
         speichern.click()
         seite.get_by_text("✓ Gespeichert.").wait_for()
@@ -4211,7 +4211,7 @@ class OberflaecheA6(unittest.TestCase):
         angehalten[0].fulfill(status=409, content_type="application/json", body=json.dumps({
             "fehler": "Die Folgen haben sich seit der Vorschau geändert.", "vorschau_stand": "alt",
             "vorschau": {"anzahl": 1, "tage": [{"datum": "2026-12-07", "titel": "Montag, 7. Dezember",
-                                                "aenderungen": ["Mila: Mittagessen ist bestellt. Bitte abbestellen"]}]}}))
+                                                "aenderungen": ["Mila: Mittagessen ist bestellt und bleibt es ohne Abbestellung."]}]}}))
         seite.wait_for_timeout(300)
         self.assertNotIn("Mila: Mittagessen ist bestellt", seite.locator("#ausnahme-dialog .vorschau-box").inner_text())
         self.assertEqual(ausnahme_kinder(seite), "jonas")

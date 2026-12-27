@@ -522,10 +522,10 @@ class PushOberflaeche(PushBasis):
             with self.subTest(groesse=groesse):
                 seite, karte = self.seite(groesse)
                 karte.get_by_text("Ausgeschaltet.", exact=True).wait_for()
-                haken = karte.get_by_label("Melden, wenn eine Bestellung nicht klappt")
+                haken = karte.get_by_label("Melden, wenn etwas offen ist oder nicht klappt")
                 haken.check()
                 karte.get_by_text("Eingeschaltet. Noch keine Nachricht verschickt.").wait_for()
-                karte.get_by_label("Auch melden, wenn alles geklappt hat").check()
+                karte.get_by_label("Auch melden, wenn eine Bestellung geklappt hat").check()
                 karte.get_by_role("button", name="Testnachricht schicken").click()
                 karte.get_by_text("vom Push-Dienst angenommen", exact=False).wait_for()
                 self.assertEqual([g["auch_fertig"] for g in self.zustand.speicher.push_geraete()], [1])
@@ -536,7 +536,7 @@ class PushOberflaeche(PushBasis):
 
     def test_meldet_sich_von_selbst_wieder_an_und_abmelden_schaltet_aus(self):
         seite, karte = self.seite(HANDY)
-        karte.get_by_label("Melden, wenn eine Bestellung nicht klappt").check()
+        karte.get_by_label("Melden, wenn etwas offen ist oder nicht klappt").check()
         karte.get_by_text("Eingeschaltet.", exact=False).wait_for()
         alt = seite.evaluate("pushAbo()")
         self.zustand.speicher.push_ergebnis(alt, push.WEG, self.zustand.jetzt())  # der Push-Dienst kennt die Adresse nicht mehr
@@ -552,7 +552,7 @@ class PushOberflaeche(PushBasis):
     def test_blockiert_nennt_den_grund(self):
         _, karte = self.seite(HANDY, "denied")
         karte.get_by_text("Nachrichten sind für homebase blockiert.", exact=False).wait_for()
-        self.assertTrue(karte.get_by_label("Melden, wenn eine Bestellung nicht klappt").is_disabled())
+        self.assertTrue(karte.get_by_label("Melden, wenn etwas offen ist oder nicht klappt").is_disabled())
 
     def test_service_worker_zeigt_die_nachricht_und_oeffnet_den_tag(self):
         seite, karte = self.seite(PC)

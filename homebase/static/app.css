@@ -1208,6 +1208,12 @@ input[type="file"]:hover::file-selector-button { background: var(--lilac); borde
 /* Am Handy steht die Liste allein; die Aufforderung „Wähle …“ ergibt nur neben der Liste einen Sinn */
 @media (max-width: 759px) { .nur-pc { display: none; } }
 
+/* „Essen gleich abbestellen“ in der Vorschau einer Ausnahme (27.12.2026) */
+.essen-gleich { display: grid; gap: var(--space-2); margin-bottom: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--edge); border-radius: var(--radius-m); }
+.essen-gleich :is(p, ul) { margin: 0; }
+.essen-gleich ul { padding-left: var(--space-4); }
+.essen-gleich .haken { font-weight: 600; }
+
 /* Essen eines Tages für alle Kinder (Dialog aus der Handy-Woche) */
 /* Schnell bestellen/abbestellen (14.12.2026): eine Bestätigung im Essensfenster */
 .essen-schnell { display: grid; gap: var(--space-3); }

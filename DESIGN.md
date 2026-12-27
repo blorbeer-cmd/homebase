@@ -70,6 +70,11 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
   Solange gespeichert wird, bleibt das Fenster offen. Hinweise mit „Ausnahme eintragen“ öffnen es vorausgefüllt. Unter dem
   Feld „Notiz zum Kind“ steht, wer sie liest: bei „Krank“ nur die Eltern, sonst auch das Küchentablet. Mehrere Kinder heißt: eine
   Vorschau, ein Speichern, gespeichert wird je Kind eine eigene, einzeln löschbare Ausnahme.
+- **Essen gleich abbestellen** (Auftrag des Nutzers vom 27.12.2026): Ist bei „Krank“ oder „Isst nicht mit“ für die Tage Essen bestellt, steht in „Das ändert sich“ zuerst
+  ein Kasten mit Haken, Tagen, Kindern, Frist und Erstattung. Der Haken ist gesetzt, der Knopf heißt dann „Speichern und abbestellen“: eine Bestätigung für beides. Ist
+  die Bestellfrist für einen Tag vorbei, steht die Warnung dabei und der Haken ist nicht gesetzt. Tage mit unbekanntem Stand oder abgelaufener Abbestellfrist stehen mit
+  Grund unter „Nicht dabei“. homebase speichert zuerst die Ausnahme und bestellt danach ab. Das Ergebnis steht je Kind und Tag in einem Fenster, das während des Sendens
+  zugehen darf. Klappt das Abbestellen nicht, bleibt die Ausnahme gespeichert, und „Abbestellung prüfen“ führt zu Essen. Ohne echtes Buchen fehlt der Kasten.
 - **Ausnahme löschen** fragt in einem eigenen Fenster nach und nennt, was danach gilt (Wochenrhythmus oder weitere Ausnahmen an diesen
   Tagen). Der Fokus steht auf „Behalten“. Schlägt es fehl, bleibt das Fenster mit dem Grund offen.
 - **Nächste Schritte:** Nach dem Speichern oder Löschen steht das Ergebnis über der Liste, darunter ein Kasten mit Vorschlägen und dem Hinweis, dass nichts

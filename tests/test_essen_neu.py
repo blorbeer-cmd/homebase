@@ -736,6 +736,7 @@ class OberflaecheEssenNeu(EssenNeu):
         ausnahme_kinder_waehlen(seite, "anna")
         ausnahme_tage_waehlen(seite, MONTAG.isoformat(), DIENSTAG.isoformat())
         seite.get_by_role("button", name="Weiter zur Vorschau").click()
+        seite.get_by_label("Essen gleich abbestellen").uncheck()
         seite.get_by_role("button", name="Speichern", exact=True).click()
         seite.get_by_role("button", name="Abbestellung prüfen: Anna").click()
         seite.locator("#essen-neu-hinweis").get_by_text("2 Tage sind zum Abbestellen angehakt", exact=False).wait_for()
