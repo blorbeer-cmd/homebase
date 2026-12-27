@@ -148,9 +148,10 @@ export function laufkreisEinrichten() {
   });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !karte || document.querySelector("dialog[open]")) return;
-    const kreis = sichtbarerKreis();
     karteSchliessen();
-    kreis?.focus();
+    laufkreisZeigen();  // ohne die Karte darüber kann der schwebende Kreis fällig sein
+    const kreis = sichtbarerKreis();
+    imBild(kreis) ? kreis.focus({preventScroll: true}) : fokusRetten(true);  // weggescrollt: auf die ausführliche Leiste, ohne zum Kreis zurückzuspringen
   });
 }
 
@@ -173,9 +174,9 @@ function karteSchliessen() {
 /* Unter dem Kreis neben dem Abrufknopf, sonst über dem schwebenden; dort, wo mehr Platz ist. */
 function karteAusrichten(kreis = sichtbarerKreis()) {
   if (!dargestellt(kreis)) return karteSchliessen();
-  const r = kreis.getBoundingClientRect(), darunter = r.top < innerHeight / 2;
-  karte.style.top = darunter ? `${Math.max(r.bottom, 0) + ABSTAND}px` : "auto";
+  const r = kreis.getBoundingClientRect(), darunter = r.top < innerHeight / 2, unterkante = Math.max(r.bottom, 0);
+  karte.style.top = darunter ? `${unterkante + ABSTAND}px` : "auto";
   karte.style.bottom = darunter ? "auto" : `${innerHeight - r.top + ABSTAND}px`;
-  karte.style.maxHeight = `${(darunter ? innerHeight - r.bottom : r.top) - 2 * ABSTAND}px`;
+  karte.style.maxHeight = `${(darunter ? innerHeight - unterkante : r.top) - 2 * ABSTAND}px`;
   for (const k of document.querySelectorAll(".laufkreis")) k.setAttribute("aria-expanded", String(k === kreis));
 }
