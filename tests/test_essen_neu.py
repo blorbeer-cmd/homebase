@@ -793,10 +793,12 @@ class OberflaecheEssenNeu(EssenNeu):
         seite.context.set_offline(True)
         seite.evaluate("async () => { await aktualisieren(); }")
         seite.wait_for_function("() => zustand.standUngeprueft")
+        seite.route("**/api/tag*", lambda r: r.abort())  # sonst holt die Übersicht ihren Stand manchmal noch vor dem Wechsel nach und der Merker ist weg
         seite.context.set_offline(False)
         ansicht_oeffnen(seite, f"#/organisieren/essen/{DONNERSTAG}")
         self.zelle(seite, "anna", DONNERSTAG).wait_for()
         self.assertTrue(seite.evaluate("() => zustand.standUngeprueft"))
+        seite.unroute("**/api/tag*")
         seite.evaluate("() => { window.altesProgramm = true; }")
         with patch.object(server, "oberflaeche_version", return_value="neu-1"):
             seite.evaluate("() => { aktualisierenMitVersion(); }")
