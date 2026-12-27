@@ -1104,7 +1104,7 @@ function bannerSetzen(text) {
 // bei Ausnahmen oder beim Umplanen haben keinen Bestellstand und bleiben bedienbar (der Server prüft dort selbst).
 const ESSEN_VORSCHAUEN = ".einzel-bestaetigung, .essen-schnell[data-bestaetigung]";
 const BESTAETIGUNGEN = ".einzel-bestaetigung .actions .primary, "
-  + ".essen-schnell[data-bestaetigung] .actions .primary";
+  + ".essen-schnell[data-bestaetigung] .fenster-fuss .primary";
 function bestaetigungenSperren() {
   if (!zustand.standUngeprueft) return;
   // Jede Vorschau enthält Aussagen zum Bestellstand, auch eine ohne mögliche Aktion: alle kennzeichnen, nicht nur die mit Knopf.
@@ -3976,7 +3976,7 @@ function terminUmplanen(t, ausloeser = null) {
       el("div", { class: "dialog-head" }, el("h2", { id: "termin-dialog-titel" }, `Umgeplant: ${t.titel}`)),
       el("p", { class: "pill sim" }, "Simulation – im Kalender wird noch nichts geändert"),
       el("p", { role: "status" }, `✓ Gespeichert. Neuer Zeitpunkt: ${termin.neu} (bisher ${termin.bisher}).`),
-      el("div", { class: "actions links" }, fertig));
+      el("div", { class: "fenster-fuss" }, fertig));
     fertig.focus();
     route();
   }
@@ -3992,10 +3992,10 @@ function terminUmplanen(t, ausloeser = null) {
       el("div", { class: "rhythmus-raster zeitraum-daten" }, feldZeile("Beginn", "u-von", von), feldZeile("Ende", "u-bis", bis)),
       dauer,
       el("div", { class: "actions links" }, vorschauKnopf),
-      vorschauBox, meldung,
+      vorschauBox,
+      el("p", { class: "small muted" }, "Andere Teilnehmer werden dabei nicht benachrichtigt. Wiederkehrende Termine bitte im Kalender ändern."),
       // Speichern steht unter den Folgen: erst lesen, dann bestätigen.
-      el("div", { class: "actions links" }, speichern),
-      el("p", { class: "small muted" }, "Andere Teilnehmer werden dabei nicht benachrichtigt. Wiederkehrende Termine bitte im Kalender ändern.")));
+      el("div", { class: "fenster-fuss" }, meldung, speichern)));
   dauerZeigen();
   dialog.showModal();
 }
@@ -6041,8 +6041,8 @@ async function essenSchnell(tag, kindIds, aktion, ausloeser = null, { trotzTage 
   document.getElementById("essen-titel").textContent = `${ab ? "Abbestellen" : "Bestellen"} · ${tag.titel}`;
   const inhaltFenster = document.getElementById("essen-inhalt");
   const status = el("p", { class: "small", role: "status", tabindex: "-1" });
-  const abbrechen = el("button", { type: "button", class: "ghost", "data-fokus": "schnell-abbrechen", onclick: () => dialog.close() }, "Abbrechen");
-  const knoepfe = el("div", { class: "actions links" }, abbrechen);
+  const abbrechen = el("button", { type: "button", class: "ghost", "data-fokus": "schnell-abbrechen", "data-schliesst": "", onclick: () => dialog.close() }, "Abbrechen");
+  const knoepfe = el("div", { class: "fenster-fuss" }, abbrechen);
   const bereich = el("div", { class: "essen-schnell" }, status, knoepfe);
   inhaltFenster.replaceChildren(bereich);
   if (!dialog.open) {
@@ -6126,7 +6126,7 @@ async function essenSchnell(tag, kindIds, aktion, ausloeser = null, { trotzTage 
     nicht.length ? el("ul", { class: "schnell-liste muted" }, nicht) : null].filter(Boolean));
   const ja = el("button", { type: "button", class: `primary essen-aktion`, "data-fokus": "schnell-ja",
     disabled: Boolean(zustand.essenAuftragLaeuft) }, trotz.length ? "Trotzdem abbestellen" : ab ? "Abbestellen" : "Bestellen");
-  knoepfe.replaceChildren(ja, abbrechen);
+  knoepfe.replaceChildren(abbrechen, ja);
   bereich.dataset.bestaetigung = "";  // Schutz bei Verbindungsstörung (bestaetigungenSperren), bis gesendet wird
   bestaetigungenSperren();
   ja.focus({ preventScroll: true });
@@ -6216,7 +6216,7 @@ async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, 
     ja.remove();
     status.closest(".essen-schnell")?.querySelector("[data-fokus='schnell-trotz']")?.remove();
     if (fristKinder.length) {
-      abbrechen.before(el("button", { type: "button", class: "primary essen-aktion", "data-fokus": "schnell-trotz",
+      abbrechen.after(el("button", { type: "button", class: "primary essen-aktion", "data-fokus": "schnell-trotz",
         onclick: async (ev) => {
           ev.currentTarget.disabled = true;
           await auffrischen.catch(() => {});
@@ -6945,8 +6945,8 @@ function essenNachAusnahme({ anfrage, v, trotz }, a) {
   document.getElementById("essen-titel").textContent = "Essen abbestellen";
   const status = el("p", { role: "status", tabindex: "-1" }, "Ausnahme gespeichert. Essen wird abbestellt …");
   const ja = el("button", { type: "button", class: "primary" }, "Wird gesendet …");
-  const schliessen = el("button", { type: "button", class: "ghost", "data-fokus": "schnell-abbrechen", onclick: () => dialog.close() }, "Schließen");
-  const bereich = el("div", { class: "essen-schnell" }, status, el("div", { class: "actions links" }, ja, schliessen));
+  const schliessen = el("button", { type: "button", class: "ghost", "data-fokus": "schnell-abbrechen", "data-schliesst": "", onclick: () => dialog.close() }, "Schließen");
+  const bereich = el("div", { class: "essen-schnell" }, status, el("div", { class: "fenster-fuss" }, schliessen, ja));
   document.getElementById("essen-inhalt").replaceChildren(bereich);
   const aktuell = () => nr === essenSchnellNr && sitzung === zustand.sitzung && dialog.open && bereich.isConnected;
   dialog.addEventListener("close", () => { essenDetailsAnsicht = null; }, { once: true });
@@ -6955,7 +6955,7 @@ function essenNachAusnahme({ anfrage, v, trotz }, a) {
   // Was offen bleibt, lässt sich in „Essen“ mit denselben Tagen erneut prüfen.
   const pruefen = () => {
     bereich.querySelector("[data-fokus='schnell-pruefen']")?.remove();
-    schliessen.before(el("button", { type: "button", class: "primary", "data-fokus": "schnell-pruefen", onclick: () => {
+    schliessen.after(el("button", { type: "button", class: "primary", "data-fokus": "schnell-pruefen", onclick: () => {
       dialog.close();
       essenZeitraumOeffnen("abbestellen", [...new Set(anfrage.tage.map((t) => t.kind))], ...ausnahmeTage(a));
     } }, "Abbestellung prüfen"));
@@ -7103,7 +7103,7 @@ function ausnahmeLoeschen(a, planung, namen) {
   const weitere = planung.ausnahmen.filter((x) => x.id !== a.id && (x.kind || x.person) === (a.kind || a.person)
     && ausnahmeTage(x)[0] <= bis && ausnahmeTage(x)[1] >= von);
   const meldung = el("p", { class: "form-meldung", role: "alert" });
-  const behalten = el("button", { type: "button", class: "ghost", onclick: () => dialog.close() }, "Behalten");
+  const behalten = el("button", { type: "button", class: "ghost", "data-schliesst": "", onclick: () => dialog.close() }, "Behalten");
   const loeschen = el("button", { type: "button", class: "ghost abbestellen" }, "Löschen");
   let laeuft = false, offen = false;  // offen: Die Antwort ging verloren, vielleicht ist schon gelöscht
   dialog.oncancel = (e) => { if (laeuft) e.preventDefault(); };
@@ -7146,7 +7146,7 @@ function ausnahmeLoeschen(a, planung, namen) {
   });
   dialog.replaceChildren(
     el("div", { class: "dialog-head" }, el("h2", { id: "ausnahme-loeschen-titel" }, "Ausnahme löschen?"),
-      kreuzKnopf("Schließen", { onclick: () => dialogAbbrechen(dialog) })),
+      kreuzKnopf("Schließen", { onclick: () => dialogAbbrechen(dialog) })),  // nur solange „Behalten“ gesperrt ist
     el("div", { class: "ausnahme-worum" }, personZeichen(planung, a.kind || a.person),
       el("div", { class: "t-text" }, el("strong", {}, `${t.wer} · ${t.art}`), el("span", { class: "t-meta" }, t.wann))),
     weitere.length ? el("div", {}, el("p", {}, "An diesen Tagen gelten weiter:"),
@@ -7178,9 +7178,9 @@ function ausnahmenZeitraumWaehlen(filter, heute, fertig) {
     dialog.close();
     fertig(von.value, bis.value);
   } }, "Übernehmen");
-  dialog.replaceChildren(el("div", { class: "dialog-head" }, el("h2", { id: "ausnahmen-zeitraum-titel" }, "Eigener Zeitraum"),
-    kreuzKnopf("Schließen", { onclick: () => dialogAbbrechen(dialog) })),
-  monatsZeitraum(von, bis, heute, { schluessel: "filter" }), el("div", { class: "fenster-fuss" }, uebernehmen));
+  const abbrechen = el("button", { type: "button", class: "ghost", "data-schliesst": "", onclick: () => dialogAbbrechen(dialog) }, "Abbrechen");
+  dialog.replaceChildren(el("div", { class: "dialog-head" }, el("h2", { id: "ausnahmen-zeitraum-titel" }, "Eigener Zeitraum")),
+  monatsZeitraum(von, bis, heute, { schluessel: "filter" }), el("div", { class: "fenster-fuss" }, abbrechen, uebernehmen));
   dialog.showModal();
 }
 

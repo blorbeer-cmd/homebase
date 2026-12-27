@@ -13,7 +13,7 @@ import {verbinden} from "./zustand.js";
 export {ansicht, ansichtAbgleichen, ansichtAufgebaut, statusUebernehmen} from "./ansicht.js";
 export {auswahlLeeren, auswahlVerwerfen} from "./auswahl.js";
 export {ergebnisListe, ergebnisZeigen} from "./ergebnis.js";
-export {fensterOeffnen} from "./fenster.js";
+export {fensterFuss, fensterOeffnen, schliessenKnopf} from "./fenster.js";
 export {$, datumKurz, el, euro, WOCHENTAGE_ALLE, zeit} from "./grund.js";
 export {kinderzeichen, kinderzeichenFelder} from "./kinderzeichen.js";
 export {zustand} from "./zustand.js";

@@ -1103,7 +1103,7 @@ class OberflaecheA6(unittest.TestCase):
         seite.context.set_offline(False)
 
     def test_fenster_haben_kreuz_und_schliessen_beim_tipp_daneben(self):
-        # Alle Fenster gleich (Wunsch des Nutzers vom 08.12.2026): Kreuz statt Textknopf „Schließen“, Tipp neben das Fenster schließt.
+        # Alle Fenster gleich (Wunsch des Nutzers vom 08.12.2026): Ohne Textknopf zum Schließen steht das Kreuz da, Tipp neben das Fenster schließt.
         self.planen_einrichten()
         seite = self.seite(ELTERN, 1366, 900, "light")
         ansicht_oeffnen(seite, "#/tag/2026-12-03")
@@ -1135,6 +1135,27 @@ class OberflaecheA6(unittest.TestCase):
         box = umplanen.bounding_box()
         seite.mouse.click(box["x"] + box["width"] + 40, box["y"] + box["height"] / 2)
         umplanen.wait_for(state="hidden")
+
+    def test_fenster_haben_gleiche_abstaende_und_nur_einen_knopf_zum_schliessen(self):
+        # Rückmeldung des Nutzers vom 27.12.2026: Abstand unter dem Titel zu groß, über den Knöpfen zu klein, Kreuz neben „Abbrechen“ überflüssig.
+        self.planen_einrichten()
+        masse = """(f) => { const r = (e) => e.getBoundingClientRect(), k = f.querySelector('.dialog-head'), kreuz = f.querySelector('.dialog-kreuz'), fuss = f.querySelector('.fenster-fuss');
+          const rand = r(f).right - f.clientLeft - parseFloat(getComputedStyle(f).paddingRight);
+          return {kopf: Math.round(r(k).height - parseFloat(getComputedStyle(k).paddingTop) - r(k.querySelector('h2')).height), kreuz: !!kreuz && r(kreuz).width > 0,
+            kreuzRechts: kreuz && r(kreuz).width ? Math.abs(rand - r(kreuz.querySelector('svg')).right) : 0,
+            knopfRechts: Math.abs(rand - r([...fuss.querySelectorAll('button')].filter((b) => r(b).width).at(-1)).right), quer: f.scrollWidth - f.clientWidth}; }"""
+        for breite in (390, 1366):
+            with self.subTest(breite=breite):
+                seite = self.seite(ELTERN, breite, 900, "light")
+                _, _, umplanen = self.umplanen_oeffnen(seite)
+                m = umplanen.evaluate(masse)  # kein Textknopf zum Schließen: das Kreuz, bündig und ohne den Kopf höher zu machen
+                self.assertEqual((m["kopf"], m["kreuz"], m["quer"]), (0, True, 0))
+                self.assertLessEqual(max(m["kreuzRechts"], m["knopfRechts"]), 2)
+                # Steht unten ein Knopf zum Schließen, fehlt das Kreuz; ist er gesperrt, steht es wieder da.
+                umplanen.evaluate("(f) => { const b = document.createElement('button'); b.id = 'zu'; b.dataset.schliesst = ''; b.textContent = 'Abbrechen'; f.querySelector('.fenster-fuss').prepend(b); }")
+                self.assertFalse(umplanen.evaluate(masse)["kreuz"])
+                umplanen.evaluate("(f) => { f.querySelector('#zu').disabled = true; }")
+                self.assertTrue(umplanen.evaluate(masse)["kreuz"])
 
     def test_knoepfe_sind_40_px_hoch_mit_44_px_beruehrflaeche(self):
         self.planen_einrichten()

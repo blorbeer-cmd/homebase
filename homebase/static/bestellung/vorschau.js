@@ -3,7 +3,7 @@ import {abrufLaeuft} from "./abruf.js";
 import {lesenDannBestellen, senden, sendenBeides} from "./auftrag.js";
 import {auswahlPruefen, auswahlTage, auswahlVerwerfen} from "./auswahl.js";
 import {wegziehen, zahlenRollen} from "./bewegung.js";
-import {fensterAbbrechen, fensterOeffnen} from "./fenster.js";
+import {fensterAbbrechen, fensterFuss, fensterOeffnen, schliessenKnopf} from "./fenster.js";
 import {$, datumKurz, el, euro} from "./grund.js";
 import {guthabenHinweise, guthabenVorschau, saldo, saldoText} from "./guthaben.js";
 import {nichtImFenster} from "./laufend.js";
@@ -24,7 +24,7 @@ export function abwahlFragen(f, anzahl, uebernehmen) {
   };
   frage.append(el("div", {klasse: "kopf"}, el("h2", {id: "abwahl-titel"}, `${anzahl} ${anzahl === 1 ? "Tag" : "Tage"} wirklich abwählen?`)),
     el("p", {}, "Das ändert nur deine Auswahl. Es wird nichts bestellt oder abbestellt."),
-    el("div", {klasse: "zeile"},
+    el("div", {klasse: "f-fuss"},
       el("button", {klasse: "knopf haupt", type: "button", onclick: () => schliessen(true)}, "Abwahl übernehmen"),
       el("button", {klasse: "knopf", type: "button", onclick: () => schliessen(false)}, "Bisherige Auswahl behalten"), zurueck));
   f.append(frage);
@@ -50,10 +50,9 @@ export function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitrau
   const liste = el("div", {klasse: "v-liste"}, kuerzen ? null : reihe, status, hinweis, hinweise);
   const okText = el("span");  // eigener Knoten: Der Knopf ordnet seine Kinder nebeneinander an, rollende Zahlen brauchen fortlaufenden Text
   const ok = el("button", {klasse: "knopf haupt", type: "button", id: "bestaetigen"}, okText);
-  const abbrechen = el("button", {klasse: "knopf", type: "button",
-    onclick: () => fensterAbbrechen(f)}, kuerzen ? "Schließen" : "Abbrechen");
+  const abbrechen = schliessenKnopf(kuerzen ? "Schließen" : "Abbrechen", {onclick: () => fensterAbbrechen(f)});
   const titel = ab && be ? "abbestellen und bestellen" : ab ? "abbestellen" : "bestellen";
-  const f = fensterOeffnen(kuerzen ? "Auswahl verkleinern" : "Vorschau: " + titel, liste, el("div", {klasse: "zeile v-aktionen"}, kuerzen ? null : ok, abbrechen));
+  const f = fensterOeffnen(kuerzen ? "Auswahl verkleinern" : "Vorschau: " + titel, liste, el("div", {klasse: "f-fuss v-aktionen"}, abbrechen, kuerzen ? null : ok));
   nichtImFenster();
   const konten = zeitraum?.konten || {...zustand.auswahlKonto};
   let version = 0, warten = null, zahlen = new Map();  // zahlen: zuletzt gezeigte Texte mit Zahlen, von dort rollen sie zum neuen Wert
@@ -325,7 +324,7 @@ export async function vorschauBeides(zeitraum) {
   if (!be) return;
   if (stand() !== vorher) {  // während des Ladens wurde angehakt oder abgewählt: die Teile passen nicht mehr zusammen, nichts davon zeigen
     fensterOeffnen("Auswahl geändert", el("p", {klasse: "meldung", id: "auswahl-geaendert"}, "Die Auswahl hat sich beim Laden der Vorschau geändert. Es wurde nichts gesendet. Bitte die Aktion noch einmal starten."),
-      el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen"));
+      fensterFuss(schliessenKnopf()));
     return;
   }
   if (ab.leer && be.leer) { fensterOeffnen("Nichts gewählt", el("p", {}, "Unter den gewählten Tagen ist keiner bestellt oder noch nicht bestellt.")); return; }

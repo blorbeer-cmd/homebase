@@ -4,7 +4,7 @@ import {abrufSperreAnwenden} from "./abruf.js";
 import {ansichtAbgleichen} from "./ansicht.js";
 import {abbruchHinweis, beidesLesen, stoppHinweis} from "./auftrag.js";
 import {ergebnisAnzeigen, ergebnisZeigen, hinweisEntfernen} from "./ergebnis.js";
-import {fensterOeffnen} from "./fenster.js";
+import {fensterFuss, fensterOeffnen, schliessenKnopf} from "./fenster.js";
 import {$, datumKnapp, datumKurz, einzeln, el} from "./grund.js";
 import {laufkreisZeigen, leisteBeobachten} from "./laufkreis.js";
 import {app, zustand} from "./zustand.js";
@@ -179,7 +179,7 @@ async function fertigOeffnen(f) {
   const s = f.beides ? await beidesLesen(f.id) : await auftragLesen(f.id);
   if (s.status !== "fertig") {
     fensterOeffnen("Ergebnis nicht geladen", el("p", {klasse: "meldung schlecht"}, "Das Ergebnis der Bestellung ließ sich gerade nicht laden. Der Hinweis erscheint gleich wieder. Bitte nicht erneut bestellen."),
-      el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen"));
+      fensterFuss(schliessenKnopf()));
     return false;  // nicht gezeigt: Der Dienst hält es weiter vor
   }
   const [erster, zweiter] = f.beides ? [s.ergebnis.abbestellen, s.ergebnis.bestellen] : [s.ergebnis, null];

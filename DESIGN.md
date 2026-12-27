@@ -43,7 +43,7 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
   Zeile oder das Datum öffnet den Tag. Heute steht das Datum als dunkle Marke. Das Essen je Kind steht als kleines Zeichen (Farbe oder Foto mit Plakette)
   unter dem Datum; zusammen sind sie ein Knopf (Berührungsfläche `touch`), der das Essen des Tages mit
   ausgeschriebenem Status je Kind öffnet und von dort die Details eines Kindes. Das Essensfenster
-  schließt ein kleines Kreuz oben rechts oder ein Tipp neben das Fenster. Waagerechtes Wischen über die Liste wechselt die
+  schließt der Knopf unten, sonst ein kleines Kreuz oben rechts, oder ein Tipp neben das Fenster. Waagerechtes Wischen über die Liste wechselt die
   Woche. Ein unklarer Stand steht einmal als Text über der Liste
   und als „?“ am Datum des Tages; eine Zeile ohne bekannte Änderung nennt dann „Stand unklar“
   statt „Kita wie geplant“.
@@ -256,8 +256,11 @@ der Tabelle. Unter iOS bleibt die Schrift in Eingabefeldern 16 px, weil Safari s
 - **Abstände nur aus der Skala** `space-1` … `space-5`: zwischen Knöpfen einer Reihe `space-2` (klein: `space-2`), zwischen Feld und
   Knopfreihe `space-3` bis `space-4`, zwischen Karten `space-4`, zwischen Abschnitten in einem Fenster `space-4`. Ein Knopf klebt nie am Text darüber.
 - **Aufklappbare Aktionen** („Neu verbinden …“) sehen aus wie ein Knopf mit kleinem Pfeil, nicht wie eine Überschrift.
-- **Fenster (Dialoge) sind alle gleich:** Titel links, Kreuz rechts oben (zugänglicher Name „Schließen“ bzw. „Abbrechen“), kein Textknopf
-  „Schließen“. Ein Tipp neben das Fenster oder Esc schließt es, genau wie das Kreuz. Ein Fenster, das gerade etwas speichert (Umplanen), schließt
+- **Fenster (Dialoge) sind alle gleich** (Rückmeldung des Nutzers vom 27.12.2026): Titel links und genau ein sichtbarer Knopf zum Schließen. Steht unten
+  „Abbrechen“, „Behalten“, „Schließen“ oder „Fertig“ (`data-schliesst`), entfällt das Kreuz; sonst steht es rechts oben (zugänglicher Name „Schließen“ bzw.
+  „Abbrechen“), auch solange der Knopf unten gesperrt ist. Das Kreuz macht den Kopf nicht höher und steht bündig mit dem Inhalt. Knopfreihe unten
+  (`.fenster-fuss`): links zurück, rechts die Hauptaktion, die die Reihe füllt; darüber `space-4`, zwischen Titel und Inhalt `space-3`. Ein Tipp neben das
+  Fenster, Esc und am Handy das Wegziehen schließen es ebenso. Ein Fenster, das gerade etwas speichert (Umplanen), schließt
   nicht. „Tag bearbeiten“ darf während eines Essensauftrags schließen: Der Auftrag läuft weiter, und das Fenster zeigt beim Öffnen
   „Wird gesendet …“ bzw. die Rückmeldung. Ein Tipp, der im Fenster beginnt (Text markieren), schließt es nicht.
 - **Wortwahl „Betreuung“** (Wunsch des Nutzers vom 09.12.2026): Wo ein Kind betreut wird, heißt es in der Oberfläche einheitlich „Betreuung“

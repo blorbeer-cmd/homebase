@@ -590,7 +590,16 @@
   /* Am PC blendet das Fenster in der Mitte ein und ist beim Schließen sofort weg. Das Blatt am Handy steht am Ende der Datei. */
   dialog[open], dialog[open]::backdrop { transition: opacity 0.16s; }
   @starting-style { dialog[open], dialog[open]::backdrop { opacity: 0; } }
-  dialog .kopf { display: flex; justify-content: space-between; align-items: start; gap: var(--space-3); margin-bottom: var(--space-3); }
+  /* Abstände in jedem Fenster: Titel, Inhalt und Knopfreihe. Das Kreuz ragt in den Innenabstand: Der Kopf ist so hoch wie der Titel, das Zeichen steht
+     bündig am rechten Rand des Inhalts. Es fehlt, solange unten ein Knopf zum Schließen steht (fenster.js). */
+  dialog .kopf { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); }
+  dialog:not(.kalender, :has(.v-liste)) > .kopf ~ * + * { margin-top: var(--space-3); }
+  dialog .schliessen { display: grid; place-items: center; flex: none; margin: calc(-1 * var(--space-3)); }
+  dialog:has([data-schliesst]:not([hidden], :disabled)) > .kopf > .schliessen { display: none; }
+  .f-fuss { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+  .f-fuss > .knopf { white-space: normal; }
+  .f-fuss > .knopf:is(:last-child, .haupt) { flex: 1 1 auto; }  /* die Hauptaktion füllt die Reihe, auch ein einzelnes „Schließen“ */
+  dialog:not(.kalender, :has(.v-liste)) > .kopf ~ .f-fuss { margin-top: var(--space-4); }
   /* Titel mit Zeichen im Ergebnis: Der Haken zeichnet sich nur neben bestätigten Tagen. */
   .mit-zeichen { display: flex; align-items: center; gap: var(--space-2); }
   .mit-zeichen .symbol { width: 20px; height: 20px; stroke-width: 3; }
@@ -629,13 +638,14 @@
   .kal-status { margin: 0; padding: var(--space-2) var(--space-3); background: var(--paper); border-radius: var(--radius-s); min-height: 2.5rem; }
   .kal-unten { position: sticky; bottom: calc(-1 * var(--space-4)); display: grid; gap: var(--space-2); background: var(--sheet); padding: var(--space-2) 0 var(--space-4); margin-bottom: calc(-1 * var(--space-4)); }  /* am Handy bleiben Zeitraum und Knöpfe beim Blättern sichtbar */
   @media (max-width: 40rem) { dialog.kalender { padding: var(--space-3); } }  /* sieben Spalten à mindestens 44 px */
-  @media (max-width: 24rem) { dialog.kalender { padding-inline: 2px; border-inline-width: 0; } }  /* 320 px: sieben Spalten à 44 px = 308 px */
-  .kal-fuss { display: flex; justify-content: flex-end; gap: var(--space-2); }
+  /* 320 px: sieben Spalten à 44 px = 308 px. Titel und Knöpfe behalten den Abstand der anderen Fenster. */
+  @media (max-width: 24rem) { dialog.kalender { padding-inline: 2px; border-inline-width: 0; } .kalender .kopf, .kal-unten { padding-inline: calc(var(--space-4) - 2px); } }
   .kal-knopf { font: inherit; background: none; color: inherit; }
   .kal-knopf::before { content: none; }
   .kal-knopf .symbol { width: 1rem; height: 1rem; }
   .kal-knopf.aktiv { background: var(--lilac); border-color: var(--plum); color: var(--plum); }
-  .schliessen { min-width: var(--touch); min-height: var(--touch); border: 0; background: none; font-size: 1.4rem; cursor: pointer; color: var(--ink); }
+  .schliessen { width: var(--touch); height: var(--touch); padding: 0; border: 0; border-radius: var(--radius-s); background: none; cursor: pointer; color: var(--muted-ink); }
+  .schliessen:hover { background: var(--lilac); color: var(--plum); }
   .meldung { padding: var(--space-3); border-radius: var(--radius-s); background: var(--apricot); color: var(--alert); }
   .meldung.gut { background: var(--mint); color: var(--pine); }
   .meldung.schlecht { background: var(--rose); color: var(--berry); }
@@ -682,11 +692,9 @@
     padding: var(--space-2); background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m);
     box-shadow: 0 -4px 16px var(--schatten);
   }
-  .v-aktionen .knopf { white-space: normal; min-width: 0; padding-block: var(--space-2); }
+  .v-aktionen .knopf { min-width: 0; padding-block: var(--space-2); }
   .v-aktionen .haupt { flex: 1 1 9rem; }
   .v-liste { padding-bottom: var(--space-4); scroll-padding-bottom: var(--space-4); overflow: auto; overflow-wrap: anywhere; }
-  #abwahl-frage p { margin: var(--space-2) 0 var(--space-4); }
-  #abwahl-frage .knopf { white-space: normal; }
   @media (max-width: 36rem) { #abwahl-frage .knopf { width: 100%; } }
   @media (max-height: 22rem) {
     dialog[open]:has(.v-liste) { padding-block: var(--space-1); }
