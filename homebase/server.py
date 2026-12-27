@@ -1164,10 +1164,12 @@ class Zustand(steuerung.Bestellsteuerung):
                 for kind, z in self.speicher.kinderzeichen().items()}
 
     def essen_status(self) -> dict:
-        """Kopfdaten der Essen-Ansicht: Uhrzeit des Servers, Grenzen, laufender Abruf, laufende Aufträge, noch nicht gezeigte Ausgänge und Störungen."""
-        jetzt = self.jetzt()
+        """Kopfdaten der Essen-Ansicht: Uhrzeit des Servers, Grenzen, laufender Abruf, laufende Aufträge, noch nicht gezeigte Ausgänge und Störungen.
+        datenstand: ändert sich mit jeder gespeicherten Woche, auch wenn deren Abruf oder Bestellung ganz zwischen zwei Nachfragen lag. Er wird zuerst
+        gelesen: Speichert jemand dazwischen, meldet ihn die nächste Nachfrage."""
+        jetzt, datenstand = self.jetzt(), self.speicher.abruf_version()
         letzter = ansicht.tag_montag(regeln.lokal(jetzt).date()) + timedelta(weeks=abruf_modul.MENSAMAX_MAX_WOCHEN_VORAUS)
-        return {"jetzt": regeln.lokal(jetzt).isoformat(timespec="seconds"), "max_essen": MAX_ESSEN, "abrufbar_bis": letzter.isoformat(),
+        return {"jetzt": regeln.lokal(jetzt).isoformat(timespec="seconds"), "max_essen": MAX_ESSEN, "abrufbar_bis": letzter.isoformat(), "datenstand": datenstand,
                 "abruf": self.essen_abrufstand(jetzt), "abschluesse": self.abschluesse(), "bestellungen": self.bestellungen(), "buchen": self.buchen,
                 "seitencheck": self.speicher.seitencheck_laden(), "offene_buchungen": len(self.unklare_paare())}  # ohne laufende Aufträge
 

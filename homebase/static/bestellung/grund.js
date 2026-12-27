@@ -7,6 +7,19 @@ export const WOCHENTAGE_ALLE = [...WOCHENTAGE, ["sa", "Sa"], ["so", "So"]];  // 
 export const KUERZEL_TAG = ["so", "mo", "di", "mi", "do", "fr", "sa"];
 export const $ = (sel) => document.querySelector(sel);
 
+/* Eine Arbeit, die immer nur einmal zugleich läuft: Aufrufe währenddessen merkt sie sich und holt sie danach mit einem weiteren Durchgang nach.
+   Antwortet ein Durchgang gar nicht mehr, hält er nach einer halben Minute keinen neuen auf. */
+const HAENGT_MS = 30000;
+export function einzeln(arbeit) {
+  let lauf = null;
+  return async function starten() {
+    if (lauf && Date.now() - lauf.seit < HAENGT_MS) { lauf.nochmal = true; return; }
+    const dieser = lauf = {seit: Date.now(), nochmal: false};
+    try { await arbeit(); } finally { if (lauf === dieser) lauf = null; }
+    if (dieser.nochmal && !lauf) await starten();
+  };
+}
+
 /* Kürzel eines Kinds für schmale Stellen: der Anfangsbuchstabe, bei gleichem Anfang so viele Buchstaben, bis er eindeutig ist („Ann“, „Ant“).
    Wären das mehr als drei, reichen bei Doppelnamen die Anfänge der Teile („AL“ und „AM“ für Anna-Lena und Anna-Marie). */
 export function kurzname(name, namen) {

@@ -155,6 +155,7 @@ async function essenVorladen(holen) {
   if (!essenNeuAktiv()) return;
   const [modul] = await Promise.all([essenNeuLaden(), holen("/api/essen/status")]);
   const status = vorratHolen("/api/essen/status")?.daten;
+  if (status) modul.ersterStand(status);
   if (status) await holen(modul.uebersichtZiel(zustand.wahlDatum && erlaubtesDatum(zustand.wahlDatum) ? zustand.wahlDatum : null, status));
 }
 // Erscheint erst nach kurzer Zeit (app.css), damit ein schneller Abruf nicht aufblitzt.
@@ -1076,6 +1077,13 @@ function aktualisieren() {
   if (!DATENANSICHTEN.has(aktuelleRoute().ansicht)) return undefined;
   return route({ hintergrund: true });
 }
+// Für die Bestelloberfläche: den offenen Bereich nach einem neuen Bestellstand laden. Liefert, ob er ihn zeigt (oder keinen zeigt).
+async function bereichAuffrischen() {
+  if (!DATENANSICHTEN.has(aktuelleRoute().ansicht)) return true;
+  const vorher = zustand.letzterAbruf;
+  await aktualisieren();
+  return zustand.letzterAbruf !== vorher && !zustand.offlineAnzeige;
+}
 // Beim Zurückkehren in die App und im Takt: erst abgleichen (dabei meldet der Server seine Version), dann bei Bedarf neu laden.
 async function aktualisierenMitVersion() {
   const abgleich = aktualisieren();
@@ -1741,6 +1749,7 @@ async function mensaStarten({ woche, anzahl, kind }) {
     mensaStatus = antwort;
     abrufAktualisieren();
     mensaAbwarten(sitzung);
+    mensaMitlesen();  // der Fortschrittskreis zeigt ihn in jedem Bereich
   } catch (fehler) {
     if (sitzung !== zustand.sitzung) return;
     if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
@@ -1877,7 +1886,7 @@ function kuerzelKnopf(kind, tag) {
   const name = `${kind.name}, ${tag.titel}: ${e.text}${e.hinweis ? `, ${e.hinweis}` : ""}. Details öffnen`;
   return el("button", {
     type: "button", class: "kuerzel", "aria-label": name, title: `${kind.name}: ${e.text}`,
-    "aria-haspopup": "dialog", onclick: (ev) => essenDetails(kind, tag, ev.currentTarget),
+    "aria-haspopup": "dialog", "data-fokus": `essen-details-${kind.id}-${tag.datum}`, onclick: (ev) => essenDetails(kind, tag, ev.currentTarget),
   }, kindZeichen(tag, kind));
 }
 
@@ -3377,13 +3386,14 @@ function warteGrund(laufend, anfrageId) {
 // Rückgabe: beendet das Nachfragen.
 function wartenVerfolgen(anfrageId, zeigen) {
   const sitzung = zustand.sitzung;
-  let zeitgeber = null;
+  let zeitgeber = null, gemeldet = false;
   let ende = false;
   const fragen = async () => {
     let laufend = null;
     try { ({ laufend } = await api("/api/essen/bestellungen")); } catch { /* nur Anzeige: die Antwort auf die Bestellung zählt */ }
     if (ende || sitzung !== zustand.sitzung) return;
     if (laufend) zeigen(warteGrund(laufend, anfrageId));
+    if (laufend?.length && !gemeldet) { gemeldet = true; mensaMitlesen(); }  // auch wer das Fenster schließt, sieht den Fortschritt
     zeitgeber = setTimeout(fragen, 2000);
   };
   zeitgeber = setTimeout(fragen, 1000);
@@ -3577,7 +3587,7 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
           const zeile = dialog.querySelector("[data-laufend]");  // der Dialog kann inzwischen neu gezeichnet sein
           if (tagDialogLaufend === laufend && zeile) zeile.lastElementChild.textContent = laufend.text;
         }) : () => {};
-        auftragOffen(anfrageId, paar);  // bis zur lesbaren Rückmeldung: Stand unbekannt
+        auftragOffen(anfrageId, paar, () => dialog.open && tagDialogAnsicht?.datum === tag.datum);  // bis zur lesbaren Rückmeldung: Stand unbekannt
         let e;
         try {
           e = await api("/api/essen/bestellen", { method: "POST",
@@ -5468,8 +5478,9 @@ async function zeichneQuellen() {
 // Aufträge, deren Rückmeldung sie nicht lesen konnte, und fragt den Server per Kennung, ob sie erledigt sind.
 // Beim Absenden nur merken (nicht neu zeichnen: die Bestätigung mit "Wird gesendet …" bleibt stehen). Jede weitere
 // Anzeige zeigt die Tage dann als "Stand unbekannt".
-function auftragOffen(anfrageId, paare) {
-  zustand.offeneAuftraege.set(anfrageId, { paare: paare.map(({ kind, datum }) => ({ kind, datum })), geklaertUm: null, unterwegs: true });
+// fensterOffen: ob das Fenster, aus dem gesendet wurde, den Ausgang noch zeigen kann.
+function auftragOffen(anfrageId, paare, fensterOffen) {
+  zustand.offeneAuftraege.set(anfrageId, { paare: paare.map(({ kind, datum }) => ({ kind, datum })), geklaertUm: null, unterwegs: true, fensterOffen });
 }
 
 // Die eigene Anfrage ist beendet, aber ohne lesbare Rückmeldung: Erst ab jetzt darf homebase beim Server nachfragen
@@ -5477,6 +5488,13 @@ function auftragOffen(anfrageId, paare) {
 function auftragOhneRueckmeldung(anfrageId) {
   const auftrag = zustand.offeneAuftraege.get(anfrageId);
   if (auftrag) auftrag.unterwegs = false;
+}
+
+// Der Server meldet Aufträge als fertig, auf deren Antwort diese Seite noch wartet: Ist ihr Fenster zu, klärt homebase sie gleich beim Server.
+function auftraegeFertig(ids) {
+  const wartend = ids.map((id) => zustand.offeneAuftraege.get(id)).filter((a) => a?.unterwegs && a.geklaertUm === null && !a.fensterOffen());
+  for (const auftrag of wartend) auftrag.unterwegs = false;
+  if (wartend.length) offeneAuftraegeKlaeren();
 }
 
 // Auftrag ist geklärt (Ergebnis bekannt). Die Tage bleiben "Stand unbekannt", bis frische Daten des Servers da sind.
@@ -5488,6 +5506,7 @@ function auftragGeklaert(anfrageId) {
 // Dieser Ausgang steht hier in einem offenen Fenster: Die Essen-Ansicht meldet ihn nicht noch einmal. War das Fenster schon
 // geschlossen, bleibt er beim Server vorgemerkt, und „Essen“ zeigt ihn (Review PR #90, Runde 2).
 function ausgangGezeigt(anfrageId) {
+  essenNeuModul?.ausgangGezeigt(anfrageId);
   if (essenNeuAktiv()) api("/api/essen/abschluesse/quittieren", { method: "POST", body: JSON.stringify({ anfrage_id: anfrageId }) }).catch(() => {});
 }
 
@@ -5678,20 +5697,36 @@ function essenOhneBeleg(daten) {
   return kopie;
 }
 
+// Das Bedienelement mit dem Fokus und sein Nachfolger nach dem Neuzeichnen: an seinem Kennzeichen (data-fokus), sonst an seinem Namen, bei gleichen Namen an der Stelle.
+const FOKUS_ZIELE = "a[href], button:not(:disabled), input, select, textarea, summary, [tabindex]";
+const fokusName = (x) => `${x.tagName}|${x.getAttribute("aria-label") || x.textContent.trim()}`;
+function zeichenFokusMerken() {
+  const x = document.activeElement;
+  if (!inhalt.contains(x) || x === inhalt) return null;
+  const name = fokusName(x), kennzeichen = x.dataset?.fokus || null;
+  if (!kennzeichen && kalenderFokusBeschreiben(x)) return null;  // das übernimmt kalenderFokusZurueck
+  return { kennzeichen, name, stelle: [...inhalt.querySelectorAll(FOKUS_ZIELE)].filter((y) => fokusName(y) === name).indexOf(x) };
+}
+function zeichenFokusFinden({ kennzeichen, name, stelle }) {
+  const ziele = [...inhalt.querySelectorAll(FOKUS_ZIELE)];
+  if (kennzeichen) {
+    // Nach einer Bestellung steht an derselben Stelle „Abbestellen“ und umgekehrt.
+    const gegenstueck = kennzeichen.replace(/-(ab)?bestellen-/, (_, ab) => (ab ? "-bestellen-" : "-abbestellen-"));
+    return ziele.find((x) => x.dataset.fokus === kennzeichen) || ziele.find((x) => x.dataset.fokus === gegenstueck);
+  }
+  return ziele.filter((x) => fokusName(x) === name)[Math.max(stelle, 0)];
+}
 function zeichnen(route, daten, offline = false) {
   daten = mitOffenenAuftraegen(daten);
   if (offline) daten = essenOhneBeleg(daten);
   zustand.gezeichneteDaten = daten;
   zustand.offlineAnzeige = offline;  // Absagen ("Entfällt") nie aus einem Stand zeigen, der nicht aktuell sein kann
   // Fokus merken (Kennzeichen des Bedienelements): Das Neuzeichnen ersetzt die Knöpfe; ohne Nachfolger bleibt der Fokus im Inhalt.
-  const fokusVorher = inhalt.contains(document.activeElement) ? document.activeElement.dataset?.fokus || null : null;
+  const fokusVorher = zeichenFokusMerken();
   const standFokus = standWrap.contains(document.activeElement) ? document.activeElement : null;  // der Datenstand zieht in den neuen Kopf um
   if (route.ansicht === "woche") zeichneWoche(route, daten, offline);
   else zeichneTag(route, daten, offline);
-  if (fokusVorher) {
-    const nachfolger = [...inhalt.querySelectorAll("[data-fokus]")].find((x) => x.dataset.fokus === fokusVorher);
-    (nachfolger || inhalt).focus({ preventScroll: true });
-  }
+  if (fokusVorher && !inhalt.contains(document.activeElement)) (zeichenFokusFinden(fokusVorher) || inhalt).focus({ preventScroll: true });
   standFokus?.focus({ preventScroll: true });
   essenDetailsAuffrischen();  // ein offenes Essens-Detailfenster zeigt nie einen älteren Stand als die Ansicht
 }
@@ -5841,12 +5876,20 @@ let ruecksprungStelle = null;   // {ziel, oben}: Adresse und Scrollstand, von de
 const essenNeuAktiv = () => Boolean(zustand.rolle && zustand.lesebetrieb);
 const essenNeuSichtbar = () => essenNeuAktiv() && aktuelleRoute().ansicht === "essen";
 
+// Hier hat gerade etwas bei MensaMax begonnen: Der Fortschrittskreis zeigt es in jedem Bereich, auch wenn die Essen-Ansicht noch nicht geladen ist.
+function mensaMitlesen() {
+  if (essenNeuAktiv()) essenNeuLaden().then((modul) => modul.mitlesen()).catch(() => {});  // nur Anzeige
+}
 async function essenNeuLaden() {
   if (essenNeuModul) return essenNeuModul;
   const modul = await import("/essen-neu.js");
   if (!essenNeuModul) {
     modul.starten({
       api: apiAntwort, plusTage, montagVon, sichtbar: essenNeuSichtbar, banner: bannerSetzen,
+      // Der Abrufknopf im Kopf der Übersicht; ohne Ansicht mit Datenstand wartet er verborgen in der App-Leiste.
+      abrufknopf: () => standWrap.getClientRects().length ? standNeu : null,
+      leistenUnten: ".handy-nav, .handy-datumskarte, .ausnahmen-leiste, .rhythmus-speichern", auffrischen: bereichAuffrischen,
+      eigeneAuftraege: () => new Set([...zustand.offeneAuftraege].filter(([, a]) => a.geklaertUm === null && a.fensterOffen()).map(([id]) => id)), auftraegeFertig,
       wer: () => zustand.rolle && `${zustand.rolle}|${zustand.person?.id ?? ""}`,
       adresseVomLaden: () => adresseVomLaden,
       nichtAngemeldet: (fehler) => fehler instanceof NichtAngemeldet,
@@ -6112,7 +6155,7 @@ async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, 
   ja.textContent = "Wird gesendet …";
   abbrechen.disabled = !schliessbar;
   status.closest(".essen-schnell")?.removeAttribute("data-bestaetigung");  // gesendet: keine offene Bestätigung mehr
-  auftragOffen(anfrageId, paare);
+  auftragOffen(anfrageId, paare, aktuell);
   const wartet = el("span", { class: "muted", "data-wartet": "" });
   status.append(wartet);
   const wartenEnde = echtGebucht(v) ? wartenVerfolgen(anfrageId, (grund) => {

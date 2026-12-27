@@ -34,6 +34,8 @@ Beim Start ruft sie einmal `einrichten({...})` auf. Fehlt eine Angabe oder ist e
 | `statusLaden()` | holt den Stand der App, gibt ihn an `statusUebernehmen()` und liefert, ob das gelang | `GET status` |
 | `neuLaden()` | baut die sichtbare Ansicht neu auf | Router |
 | `sichtbar()` | zeigt die App gerade die Bestellansicht? | Adresse `#/woche` |
+| `abrufknopf()` | Abrufknopf des gerade gezeigten anderen Bereichs oder `null`; solange etwas läuft, steht daneben der Fortschrittskreis | `null` |
+| `leistenUnten` | CSS-Auswahl der Leisten, die in der App unten haften (sonst `""`) | `.navigation` |
 
 Reihenfolge beim Start: `einrichten()`, dann den Status laden und mit `statusUebernehmen(daten)` übergeben, dann `ansicht(ziel)`. Die Ansicht braucht
 aus dem Status das heutige Datum (`jetzt`, ISO-Zeit in Europe/Berlin). Fehlt es, ruft sie selbst `statusLaden()` auf; gelingt auch das nicht, zeigt sie
@@ -71,7 +73,7 @@ auf ein Foto, das noch geöffnet wird; bei `null` war es nicht lesbar, dann nich
 `bestellung`.
 
 **Laufende Aufträge** (`laufend.js`): Der Status enthält unter `bestellungen` das Ergebnis von `Bestellsteuerung.bestellungen()`, `GET bestellungen` liefert
-dasselbe ohne den übrigen Status. Solange etwas läuft, fragt die Oberfläche alle zwei Sekunden nach und zeigt die Leiste mit „Abbrechen“. Der Weg muss deshalb
+dasselbe ohne den übrigen Status. Solange etwas läuft, fragt die Oberfläche alle zwei Sekunden nach, auch in anderen Bereichen der App, und zeigt die Leiste mit „Abbrechen“. Der Weg muss deshalb
 schnell antworten. Häkchen auf Tagen in Arbeit ruhen (`zustand.ruhend`) und kehren zurück, wenn der Auftrag dort nichts erreicht hat; zum Leeren der Auswahl
 nimmt die App deshalb `auswahlLeeren()`. In der Übersicht liefert die App an jedem Tag aus `laufende_tage()` zusätzlich `auftrag` („bestellen“ oder „abbestellen“) und lässt
 `status` auf „unbekannt“. Tage mit feststehendem Ausgang nennt `laufende_tage()` nicht mehr; steigt ihre Zahl (`abgeschlossen` je Auftrag), lädt die Ansicht
@@ -81,6 +83,13 @@ neu, während der Auftrag weiterläuft. Damit fertige Aufträge gemeldet werden,
 anderes Fenster den Abruf gestartet hat oder die App dazwischen geschlossen war. Dafür enthält `abruf` im Status und in `GET abruf` während des Lesens `nr`
 (Nummer des Abrufs), `fortschritt` (`kind_nr`, `kinder`, `woche_nr`, `wochen`; `null` bis zur ersten Woche) und `abbruch`. `POST abruf/abbrechen` mit `nr` beendet
 genau diesen Abruf nach der aktuellen Woche, mit denselben Rechten wie der Start. Ohne `nr` bleibt die Leiste verborgen. Ändert sich `fortschritt`, lädt die Ansicht neu: Jede gelesene Woche ist dann schon gespeichert.
+In anderen Bereichen ruft die Oberfläche dafür `statusLaden()` auf; zeigt die App dort Essenstage, kann sie diese am neuen `fortschritt` im Status erneuern.
+
+**Fortschrittskreis** (`laufkreis.js`): Solange ein Abruf oder eine Bestellung läuft oder wartet, zeigt ein Kreis den Fortschritt, in jedem Bereich der App. Er steht links neben dem Abrufknopf der Ansicht
+(in der Bestellansicht `#abrufen`, sonst `abrufknopf()`), der stehen bleibt. Ist der Knopf nicht im Bild oder gibt es keinen, schwebt der Kreis unten rechts
+über den Leisten aus `leistenUnten`. Antippen klappt die ausführliche Leiste mit „Abbrechen“ auf. Endet der Vorgang, während der Fokus auf Karte, Leiste oder Kreis
+steht, geht er auf den Abrufknopf oder, ohne einen im Bild, auf den Eintrag des Bereichs in der Navigation (`nav [aria-current="page"]`). Der Kreis selbst nennt keine Namen. Nachgefragt wird deshalb in jedem Bereich, solange etwas läuft; damit
+er dort auch von selbst erscheint, übergibt die App ihren Status überall mit `statusUebernehmen()`.
 
 **Eingereihte Bestellungen:** Wartet ein Auftrag (`wartet`), zeigt die Leiste ihn ohne Balken. `kinder`, `von` und `bis` unterscheiden mehrere Bestellungen. Steht dort `angehalten`, erscheint der Text mit „Fortsetzen“
 (`POST bestellen/fortsetzen` mit `anfrage_id`, Antwort `{"fortgesetzt": …}`, dieselben Rechte wie Bestellen). Je Kind der Übersicht zieht die Oberfläche
