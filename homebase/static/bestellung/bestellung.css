@@ -595,7 +595,7 @@
   dialog .kopf { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); }
   dialog:not(.kalender, :has(.v-liste)) > .kopf ~ * + * { margin-top: var(--space-3); }
   dialog .schliessen { display: grid; place-items: center; flex: none; margin: calc(-1 * var(--space-3)); }
-  dialog:has([data-schliesst]:not([hidden], :disabled)) > .kopf > .schliessen { display: none; }
+  dialog:has([data-schliesst]:not([hidden], :disabled)):not(:has(> .mitlaufend, > form > .mitlaufend)) > .kopf > .schliessen { display: none; }
   .f-fuss { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
   .f-fuss > .knopf { white-space: normal; }
   .f-fuss > .knopf:is(:last-child, .haupt) { flex: 1 1 auto; }  /* die Hauptaktion füllt die Reihe, auch ein einzelnes „Schließen“ */
@@ -604,7 +604,7 @@
     position: sticky; bottom: calc(-1 * var(--space-4)); z-index: 1; background: var(--sheet);
     margin: calc(var(--space-4) - var(--space-2)) 0 calc(-1 * var(--space-4)); padding: var(--space-2) 0 var(--space-4);
   }
-  dialog:not(.kalender, :has(.v-liste)) { scroll-padding-bottom: calc(var(--touch) + var(--space-5)); }  /* mit der Tastatur nie hinter den Knöpfen */
+  dialog:not(.kalender, :has(.v-liste)) .f-fuss.mitlaufend { position: static; }  /* zu wenig Höhe (fenster.js) */
   /* Titel mit Zeichen im Ergebnis: Der Haken zeichnet sich nur neben bestätigten Tagen. */
   .mit-zeichen { display: flex; align-items: center; gap: var(--space-2); }
   .mit-zeichen .symbol { width: 20px; height: 20px; stroke-width: 3; }
@@ -751,7 +751,7 @@
   @media (prefers-reduced-motion: reduce) { .kurzkarte { transition: opacity 0.14s; @starting-style { translate: none; } } }
 }
 
-/* Fortschrittskreis (laufkreis.js), solange MensaMax gelesen oder bestellt wird: neben dem Abrufknopf oder unten rechts schwebend, in jedem Bereich der App.
+/* Fortschrittskreis (laufkreis.js), solange MensaMax gelesen oder bestellt wird: schwebt unten rechts, in jedem Bereich der App.
    Er steht damit auch außerhalb der Ansicht, deshalb hier ohne .bestellung. */
 .laufkreis {
   position: relative; flex: none; display: grid; place-items: center; width: var(--touch); height: var(--touch); margin: 0; padding: 0; border: 0; border-radius: 50%;

@@ -1,6 +1,5 @@
-/* Fortschrittskreis, solange MensaMax gelesen oder bestellt wird, in jedem Bereich der App. Er steht links neben dem Abrufknopf der Ansicht (#laufkreis-oben); ist
-   der nicht im Bild oder gibt es keinen, schwebt er unten rechts (#laufkreis). Er nennt nur den Fortschritt, keine Namen. Antippen klappt die ausführliche
-   Leiste mit „Abbrechen“ auf (#laufkarte), auch wenn sie in der Bestellansicht schon im Bild ist. */
+/* Fortschrittskreis, solange MensaMax gelesen oder bestellt wird, in jedem Bereich der App. Er schwebt unten rechts, außer die ausführliche Leiste der
+   Bestellansicht ist im Bild. Er nennt nur den Fortschritt, keine Namen. Antippen klappt die ausführliche Leiste mit „Abbrechen“ auf (#laufkarte). */
 import {abrufLeiste, fokusAufAbruf} from "./abruf.js";
 import {$, dargestellt, el} from "./grund.js";
 import {laufendLeiste} from "./laufend.js";
@@ -28,8 +27,8 @@ function vorgaenge() {
   return [...bestellungen, ...lesen].sort((a, b) => a.rang - b.rang);
 }
 
-function kreisAnlegen(id) {
-  return el("button", {id, klasse: "laufkreis", type: "button", title: "Einzelheiten und Abbrechen", "aria-expanded": "false", onclick: (e) => antippen(e.currentTarget)}, el("span", {}));
+function kreisAnlegen() {
+  return el("button", {id: "laufkreis", klasse: "laufkreis", type: "button", title: "Einzelheiten und Abbrechen", "aria-expanded": "false", onclick: antippen}, el("span", {}));
 }
 /* An Ort und Stelle: Fokus und Berührung überstehen den nächsten Stand. */
 function fuellen(kreis, v, weitere) {
@@ -44,18 +43,17 @@ function fuellen(kreis, v, weitere) {
 /* Nach jeder Änderung des Standes und sobald sich ändert, was im Bild ist. */
 export function laufkreisZeigen() {
   const alle = vorgaenge(), v = alle[0];
-  const oben = obenZeigen(v, alle.length - 1);
-  let schwebend = $("#laufkreis");
-  if (v && !schwebend) {
-    schwebend = kreisAnlegen("laufkreis");
-    document.body.append(schwebend);
+  let kreis = $("#laufkreis");
+  if (v && !kreis) {
+    kreis = kreisAnlegen();
+    document.body.append(kreis);
   }
-  if (!schwebend) return;
-  schwebend.hidden = !v || (oben && imBild(oben)) || LEISTEN.some((l) => leisteImBild($(l)));
-  if (v) fuellen(schwebend, v, alle.length - 1);
+  if (!kreis) return;
+  kreis.hidden = !v || LEISTEN.some((l) => leisteImBild($(l)));
+  if (v) fuellen(kreis, v, alle.length - 1);
   document.documentElement.classList.toggle("mit-laufkreis", !!v);
   platzieren();
-  if (karte) v ? karteAusrichten() : karteSchliessen();
+  if (karte) kreis.hidden ? karteSchliessen() : karteAusrichten();
   if (fokusHier && (document.activeElement === document.body || !dargestellt(document.activeElement))) fokusRetten(!!v);
 }
 
@@ -69,29 +67,13 @@ export function fokusRetten(laeuft) {
   if (laeuft) {
     const leiste = karte ? null : LEISTEN.map($).find(leisteImBild);
     if (leiste) leiste.tabIndex = -1;
-    return (karte ?? leiste ?? sichtbarerKreis())?.focus({preventScroll: true});
+    return (karte ?? leiste ?? $("#laufkreis"))?.focus({preventScroll: true});
   }
   const abruf = app.sichtbar() ? $("#abrufen") : app.abrufknopf();
   if (imBild(abruf) && (app.sichtbar() || !abruf.disabled)) return abruf.id === "abrufen" ? fokusAufAbruf() : abruf.focus();
   const bereich = [...document.querySelectorAll('nav [aria-current="page"]')].filter((k) => !k.closest("main"));
   const ziel = [...bereich, ...document.querySelectorAll("main a[href], main button:not(:disabled)")].find(imBild);
   (ziel ?? $("main"))?.focus({preventScroll: true});
-}
-
-/* Der Kreis links neben dem Abrufknopf, der dabei stehen bleibt. Wohin der Fokus danach geht, entscheidet fokusRetten. */
-function obenZeigen(v, weitere) {
-  const ort = v ? app.sichtbar() ? $("#abrufen") : app.abrufknopf() : null, knopf = ort?.hidden ? null : ort, da = $("#laufkreis-oben");
-  if (da && (!knopf || da.nextElementSibling !== knopf)) da.remove();
-  if (!knopf) return null;
-  let kreis = $("#laufkreis-oben");
-  if (!kreis) {
-    kreis = kreisAnlegen("laufkreis-oben");
-    knopf.before(kreis);
-    groesse.observe(kreis);
-    sicht.observe(kreis);
-  }
-  fuellen(kreis, v, weitere);
-  return kreis;
 }
 
 /* --- Was ist im Bild, und wo ist unten Platz? ------------------------------------------------------------------------ */
@@ -152,34 +134,31 @@ export function laufkreisEinrichten() {
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !karte || document.querySelector("dialog[open]")) return;
     karteSchliessen();
-    laufkreisZeigen();  // ohne die Karte darüber kann der schwebende Kreis fällig sein
-    const kreis = sichtbarerKreis();
-    imBild(kreis) ? kreis.focus({preventScroll: true}) : fokusRetten(true);  // weggescrollt: auf die ausführliche Leiste, ohne zum Kreis zurückzuspringen
+    $("#laufkreis").focus({preventScroll: true});
   });
 }
 
 /* --- Antippen: die ausführliche Leiste aufklappen --------------------------------------------------------------------- */
 let karte = null;
-const sichtbarerKreis = () => { const oben = $("#laufkreis-oben"), unten = $("#laufkreis"); return unten && !unten.hidden ? unten : oben; };
-function antippen(kreis) {
+function antippen() {
   if (karte) return karteSchliessen();
   karte = el("div", {id: "laufkarte", role: "group", "aria-label": "Laufende Vorgänge bei MensaMax", tabIndex: -1}, el("div", {klasse: "bestellung"}, laufendLeiste(true), abrufLeiste(true)));
   document.body.append(karte);
-  karteAusrichten(kreis);
+  karteAusrichten();
   karte.focus({preventScroll: true});
 }
 function karteSchliessen() {
   if (!karte) return;
   karte.remove();
   karte = null;
-  for (const k of document.querySelectorAll(".laufkreis")) k.setAttribute("aria-expanded", "false");
+  $("#laufkreis").setAttribute("aria-expanded", "false");
 }
-/* Unter dem Kreis neben dem Abrufknopf, sonst über dem schwebenden; dort, wo mehr Platz ist. */
-function karteAusrichten(kreis = sichtbarerKreis()) {
-  if (!dargestellt(kreis)) return karteSchliessen();
-  const r = kreis.getBoundingClientRect(), darunter = r.top < innerHeight / 2, unterkante = Math.max(r.bottom, 0);
-  karte.style.top = darunter ? `${unterkante + ABSTAND}px` : "auto";
-  karte.style.bottom = darunter ? "auto" : `${innerHeight - r.top + ABSTAND}px`;
-  karte.style.maxHeight = `${(darunter ? innerHeight - unterkante : r.top) - 2 * ABSTAND}px`;
-  for (const k of document.querySelectorAll(".laufkreis")) k.setAttribute("aria-expanded", String(k === kreis));
+/* Über dem Kreis, auf sehr niedrigem Bildschirm auf der Seite mit mehr Platz. Sie schließt, sobald er nicht mehr gebraucht wird. */
+function karteAusrichten() {
+  const kreis = $("#laufkreis"), {top, bottom} = kreis.getBoundingClientRect();
+  const oben = top - 2 * ABSTAND, unten = innerHeight - bottom - 2 * ABSTAND, drunter = karte.scrollHeight > oben && unten > oben;
+  karte.style.top = drunter ? `${bottom + ABSTAND}px` : "";
+  karte.style.bottom = drunter ? "" : `${innerHeight - top + ABSTAND}px`;
+  karte.style.maxHeight = `${drunter ? unten : oben}px`;
+  kreis.setAttribute("aria-expanded", "true");
 }

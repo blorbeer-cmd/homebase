@@ -49,8 +49,7 @@ export function starten(anbindung) {
     api, statusLaden, neuLaden: vonDerListe, sichtbar: homebase.sichtbar, abrufknopf: homebase.abrufknopf, leistenUnten: homebase.leistenUnten,
     meldungenGeaendert: homebase.meldungenGeaendert, meldungenOeffnen: homebase.meldungenOeffnen,
   });
-  new ResizeObserver(() => laufkreisZeigen()).observe($("#stand-wrap"));  // der Abrufknopf der Übersicht ist da oder weg: Der Kreis folgt sofort
-  new MutationObserver(() => laufkreisZeigen()).observe($("#inhalt"), { childList: true });  // und rückt über die Leiste, die ein Bereich unten mitbringt
+  new MutationObserver(() => laufkreisZeigen()).observe($("#inhalt"), { childList: true });  // der Fortschrittskreis rückt über die Leiste, die ein Bereich unten mitbringt
   $("#fenster").addEventListener("close", () => { if (!aufgebaut()) return; nachholen = null; abgleichen(); });
   // „Heute“ setzt auch das gemeinsame Datum zurück, selbst wenn die Liste dafür nur scrollt.
   document.addEventListener("click", (e) => {

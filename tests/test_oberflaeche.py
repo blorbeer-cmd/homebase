@@ -1176,13 +1176,16 @@ class OberflaecheA6(unittest.TestCase):
                 self.assertTrue(umplanen.evaluate(masse)["kreuz"])
 
     def test_umplanen_verdeckt_bei_niedriger_hoehe_weder_vorschauknopf_noch_folgen(self):
-        # Zweites Review von PR #105: Die feste Knopfreihe lag bei niedriger Höhe über dem fokussierten Knopf „Vorschau anzeigen“.
+        # Zweites Review von PR #105: Die feste Knopfreihe lag bei niedriger Höhe über dem fokussierten Knopf „Vorschau anzeigen“. Codex-Review: ebenso,
+        # wenn eine Fehlermeldung die Reihe bei großer Schrift höher macht. Beide Lagen stammen aus einer Messung, das Fenster darf sich noch bewegen.
+        frei = """() => { const k = document.activeElement, r = k.getBoundingClientRect(), f = document.querySelector('#termin-dialog'), fuss = f.querySelector('.fenster-fuss');
+          return k.textContent === 'Vorschau anzeigen' && r.bottom <= fuss.getBoundingClientRect().top + 1 && r.top >= f.getBoundingClientRect().top; }"""
         self.planen_einrichten()
-        for breite, hoehe in ((740, 360), (683, 325), (844, 390)):
+        for breite, hoehe, schrift in ((740, 360, "100%"), (683, 325, "100%"), (844, 390, "100%"), (390, 430, "200%")):
             with self.subTest(breite=breite, hoehe=hoehe):
                 seite = self.seite(ELTERN, breite, hoehe, "light")
                 _, _, umplanen = self.umplanen_oeffnen(seite)
-                fuss = umplanen.locator(".fenster-fuss")
+                seite.evaluate("(s) => document.documentElement.style.setProperty('font-size', s, 'important')", schrift)
                 umplanen.locator("#u-datum").focus()
                 umplanen.evaluate("(f) => f.scrollTo(0, 0)")
                 knopf = umplanen.get_by_role("button", name="Vorschau anzeigen")
@@ -1190,12 +1193,34 @@ class OberflaecheA6(unittest.TestCase):
                     if knopf.evaluate("(k) => k === document.activeElement"):
                         break
                     seite.keyboard.press("Tab")
-                self.assertTrue(knopf.evaluate("(k) => k === document.activeElement"))
-                k = knopf.bounding_box()
-                self.assertLessEqual(k["y"] + k["height"], fuss.bounding_box()["y"])
+                seite.wait_for_function(frei)
+                umplanen.get_by_label("Beginn").fill("16:00")
+                umplanen.get_by_label("Ende").fill("15:00")
+                knopf.focus()
+                seite.keyboard.press("Enter")
+                umplanen.locator(".fenster-fuss .form-meldung", has_text="Ende muss nach dem Beginn").wait_for()
+                seite.wait_for_function(frei)
+                umplanen.get_by_label("Ende").fill("17:00")
+                knopf.focus()
                 seite.keyboard.press("Enter")
                 seite.wait_for_function("""() => { const f = document.querySelector('#termin-dialog'), b = f.querySelector('.vorschau-box'), r = b.firstElementChild?.getBoundingClientRect();
                   return r && r.top < f.querySelector('.fenster-fuss').getBoundingClientRect().top - 20 && r.top >= f.getBoundingClientRect().top; }""")
+
+    def test_knopfreihe_laeuft_in_sehr_niedrigen_fenstern_mit_und_die_meldung_kommt_ins_bild(self):
+        # Codex-Review von LunchLoop PR #73: Mit wenig Höhe (starker Zoom) verdeckt eine haftende Knopfreihe den Inhalt an jeder Scrollposition.
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, 320, 200, "light")
+        _, _, umplanen = self.umplanen_oeffnen(seite)
+        haftet = "(f) => getComputedStyle(f.querySelector('.fenster-fuss')).position === 'sticky'"
+        self.assertTrue(umplanen.evaluate(haftet))  # ein einzelner Knopf lässt genug Platz
+        umplanen.get_by_label("Beginn").fill("16:00")
+        umplanen.get_by_label("Ende").fill("15:00")
+        umplanen.get_by_role("button", name="Vorschau anzeigen").focus()
+        seite.keyboard.press("Enter")
+        seite.wait_for_function("""() => { const f = document.querySelector('#termin-dialog'), m = f.querySelector('.form-meldung:not(:empty)'); if (!m) return false;
+          const r = m.getBoundingClientRect(), w = f.getBoundingClientRect(); return getComputedStyle(m.parentElement).position === 'static' && r.top >= w.top && r.bottom <= w.bottom; }""")
+        seite.set_viewport_size({"width": 390, "height": 800})
+        seite.wait_for_function("() => getComputedStyle(document.querySelector('#termin-dialog .fenster-fuss')).position === 'sticky'")
 
     def test_knoepfe_sind_40_px_hoch_mit_44_px_beruehrflaeche(self):
         self.planen_einrichten()
