@@ -20,6 +20,12 @@ fun interface Netz {
 /** Endgültige Ablehnung: Der gespeicherte Zugang gilt nicht mehr. art ist die feste Fehlerart, soweit genannt. */
 class Abgelehnt(meldung: String, val art: String = "") : Exception(meldung)
 
+/**
+ * Kein Zugang, aber auch kein Beleg für eine Sperre oder das Ende der Anmeldung bei Cloudflare: Ein Schritt des Versuchs, der so endet,
+ * ist weder bestanden noch gescheitert.
+ */
+class Unklar(meldung: String) : Exception(meldung)
+
 /** Keine Verbindung, Serverfehler oder unklare Antwort: Der gespeicherte Zugang bleibt erhalten. */
 class Stoerung(meldung: String) : Exception(meldung)
 
@@ -49,6 +55,9 @@ class Anmeldung(private val netz: Netz, private val melden: (String) -> Unit) {
         const val PROBE_FALSCH = "Probe mit falschem PKCE-Wert"
         private const val TEAM_ENDUNG = ".cloudflareaccess.com"
         private val ABSAGEN = setOf("invalid_grant", "invalid_client", "access_denied", "invalid_request")
+
+        /** Nur diese Absagen belegen, dass Cloudflare die Anmeldung nicht mehr gelten lässt. Andere betreffen die Anfrage oder die App. */
+        private val ANMELDUNG_BEENDET = setOf("invalid_grant", "access_denied")
 
         /** Fehlerarten, die belegen, dass genau die Probe abgelehnt wurde. Alles andere sagt nichts über sie aus. */
         private val PROBE_BESTANDEN = mapOf(
@@ -165,6 +174,10 @@ class Anmeldung(private val netz: Netz, private val melden: (String) -> Unit) {
             val erhalten = jetzt()
             val antwort = pruefen(offen.getString("host"), zugang)
             speichern(Stand.anmeldungAbschliessen(stand, offen, zugang, erhalten))
+            if (zugang.erneuern == null) {
+                melden("UNVOLLSTÄNDIG: Cloudflare hat keinen Schlüssel zum Erneuern geliefert. Der Zugang endet nach kurzer Zeit von selbst, " +
+                    "spätere Schritte zu Erneuern, Ablauf und Sperre sagen dann nichts aus.")
+            }
             return antwort
         } catch (fehler: Exception) {
             melden("Neue Anmeldung nicht übernommen. Ein bisheriger Zugang bleibt gespeichert.")
@@ -172,11 +185,15 @@ class Anmeldung(private val netz: Netz, private val melden: (String) -> Unit) {
         }
     }
 
-    fun erneuern(ziel: Ziel, kennung: String, erneuern: String): Zugang = zugangHolen(
-        ziel,
-        linkedMapOf("grant_type" to "refresh_token", "refresh_token" to erneuern, "client_id" to kennung, "resource" to ziel.ressource),
-        erneuern,
-    )
+    fun erneuern(ziel: Ziel, kennung: String, erneuern: String): Zugang = try {
+        zugangHolen(
+            ziel,
+            linkedMapOf("grant_type" to "refresh_token", "refresh_token" to erneuern, "client_id" to kennung, "resource" to ziel.ressource),
+            erneuern,
+        )
+    } catch (fehler: Abgelehnt) {
+        throw if (fehler.art in ANMELDUNG_BEENDET) fehler else Unklar("Erneuern fehlgeschlagen, aber nicht wegen der Anmeldung. ${fehler.message}")
+    }
 
     private fun zugangHolen(ziel: Ziel, felder: Map<String, String>, bisher: String?): Zugang {
         val antwort = anfragen("POST", ziel.token, mapOf("Content-Type" to "application/x-www-form-urlencoded"), kodiert(felder))
@@ -203,7 +220,7 @@ class Anmeldung(private val netz: Netz, private val melden: (String) -> Unit) {
         var aktuell = zugang
         var erneuert = false
         fun neu() {
-            val schluessel = aktuell.erneuern ?: throw Abgelehnt("Kein Schlüssel zum Erneuern vorhanden")
+            val schluessel = aktuell.erneuern ?: throw Unklar("Der Zugang gilt nicht mehr, und es gibt keinen Schlüssel zum Erneuern. Cloudflare wurde nicht gefragt")
             aktuell = erneuern(ziel, kennung, schluessel)
             erneuert = true
             speichern(aktuell)
@@ -232,8 +249,11 @@ class Anmeldung(private val netz: Netz, private val melden: (String) -> Unit) {
     fun pruefen(host: String, zugang: Zugang): JSONObject = standLesen(mitZugang("https://$host$PFAD_APP", zugang))
 
     private fun standLesen(antwort: Antwort): JSONObject {
-        if (antwort.status == 401) throw Abgelehnt("Auch mit frischem Zugang abgelehnt (${herkunft(antwort)})")
-        if (antwort.status == 403 && fehlerart(antwort) in ABSAGEN) throw Abgelehnt("Abruf abgelehnt: ${kurz(antwort)}", fehlerart(antwort))
+        if (antwort.status in setOf(401, 403) && vonHomebaseAbgelehnt(antwort)) {
+            throw Unklar("Cloudflare lässt den Zugang durch, aber homebase lehnt ihn ab. Bitte die Einrichtung prüfen")
+        }
+        if (antwort.status == 401) throw Abgelehnt("Auch mit frischem Zugang von Cloudflare abgelehnt")
+        if (antwort.status == 403 && fehlerart(antwort) in ANMELDUNG_BEENDET) throw Abgelehnt("Abruf abgelehnt: ${kurz(antwort)}", fehlerart(antwort))
         if (antwort.status != 200) throw Stoerung("Abruf nicht möglich: HTTP ${antwort.status}")
         return json(antwort)?.takeIf(::vonHomebase) ?: throw Stoerung("Antwort stammt nicht von der Testinstanz oder ist unvollständig")
     }
@@ -263,7 +283,7 @@ class Anmeldung(private val netz: Netz, private val melden: (String) -> Unit) {
 
     private fun mitZugang(url: String, zugang: Zugang) = anfragen("GET", url, mapOf("Authorization" to "Bearer ${zugang.schluessel}"))
 
-    private fun herkunft(antwort: Antwort) = if (json(antwort)?.optString("access") == "abgelehnt") "von homebase" else "von Cloudflare"
+    private fun vonHomebaseAbgelehnt(antwort: Antwort) = json(antwort)?.optString("access") == "abgelehnt"
 
     private fun jsonLesen(url: String, host: String, name: String): JSONObject? {
         val antwort = anfragen("GET", sicher(url, host))

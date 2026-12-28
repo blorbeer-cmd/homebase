@@ -167,6 +167,39 @@ class AnmeldungTest {
     }
 
     @Test
+    fun ohneSchluesselZumErneuernIstDerAblaufKeineAblehnung() {
+        val offen = JSONObject().put("host", HOST).put("kennung", "app-1").put("geheimnis", "geheim").put("ziel", JSONObject())
+        gegenstelle.gueltig = "zugang-neu"
+        gegenstelle.erneuern = { Antwort(200, emptyMap(), """{"access_token":"zugang-neu","expires_in":900}""") }
+        var ablage = JSONObject()
+        assertEquals("mama", anmeldung.abschliessen(JSONObject(), offen, ziel, "code", { 0 }) { ablage = it }.getString("person"))
+        assertFalse(ablage.has("erneuern"))
+        assertTrue(meldungen.any { it.startsWith("UNVOLLSTÄNDIG") })
+
+        gegenstelle.anfragen.clear()
+        assertThrows(Unklar::class.java) { abrufen(Zugang("zugang-neu", null, 0), abgelaufen = true) }
+        assertTrue(gegenstelle.anfragen.isEmpty())
+        gegenstelle.gueltig = "anderer" // auch ein vorzeitiges 401 belegt ohne diesen Schlüssel keine Sperre
+        assertThrows(Unklar::class.java) { abrufen(Zugang("zugang-neu", null, 0)) }
+    }
+
+    @Test
+    fun nurDasEndeDerAnmeldungBeiCloudflareGiltAlsAblehnung() {
+        for (art in listOf("invalid_grant", "access_denied")) {
+            gegenstelle.erneuern = { Antwort(400, emptyMap(), """{"error":"$art"}""") }
+            assertThrows(art, Abgelehnt::class.java) { abrufen(Zugang("alt", "erneuern-1", 0)) }
+        }
+        for (art in listOf("invalid_client", "invalid_request")) {
+            gegenstelle.erneuern = { Antwort(400, emptyMap(), """{"error":"$art"}""") }
+            assertThrows(art, Unklar::class.java) { abrufen(Zugang("alt", "erneuern-1", 0)) }
+        }
+        for (status in listOf(401, 403)) { // homebase selbst lehnt ab: Einrichtung prüfen, keine Sperre bei Cloudflare
+            gegenstelle.stand = { Antwort(status, emptyMap(), """{"fehler":"erfunden","access":"abgelehnt"}""") }
+            assertThrows(Unklar::class.java) { anmeldung.pruefen(HOST, Zugang("zugang-1", null, 0)) }
+        }
+    }
+
+    @Test
     fun nurEineKlareAbsageBeendetDieAnmeldung() {
         gegenstelle.erneuern = { Antwort(400, emptyMap(), """{"error":"invalid_grant"}""") }
         assertThrows(Abgelehnt::class.java) { abrufen(Zugang("alt", "erneuern-1", 0)) }

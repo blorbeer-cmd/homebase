@@ -161,7 +161,8 @@ class MainActivity : Activity() {
 
     private fun erneuern() {
         val stand = ablage.stand
-        val schluessel = zugangLesen(stand)?.erneuern ?: return melden("Kein Schlüssel zum Erneuern vorhanden.")
+        val zugang = zugangLesen(stand) ?: return melden("Nicht angemeldet.")
+        val schluessel = zugang.erneuern ?: throw Unklar("Es gibt keinen Schlüssel zum Erneuern. Cloudflare wurde nicht gefragt")
         anmeldung.erneuernUndPruefen(stand.getString("host"), zielLesen(stand.getJSONObject("ziel")), stand.getString("kennung"),
             schluessel) { zugangSchreiben(stand, it) }
         melden("Erneuern klappt, homebase antwortet mit dem neuen Zugang. ${seit(stand)}")
@@ -208,6 +209,8 @@ class MainActivity : Activity() {
             } catch (fehler: Abgelehnt) {
                 // Der Versuch behält die Schlüssel absichtlich: Nur so lässt sich prüfen, ob sie nach einer Sperre wieder gelten.
                 melden("ABGELEHNT: ${fehler.message}. Die richtige App würde den Stand jetzt löschen.")
+            } catch (fehler: Unklar) {
+                melden("UNKLAR: ${fehler.message}. Dieser Schritt sagt nichts über Sperre oder Ablauf aus.")
             } catch (fehler: Stoerung) {
                 melden("STÖRUNG: ${fehler.message}. Ein gespeicherter Zugang bleibt erhalten.")
             } catch (fehler: Exception) {
