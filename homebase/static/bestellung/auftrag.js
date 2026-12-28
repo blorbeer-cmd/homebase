@@ -145,14 +145,17 @@ export async function lesenDannBestellen(erst, knopf, status) {
         return {name: namen[t.kind] || t.kind, datum: t.datum,
                 grund: uebersprungenText(grund[schluessel] || (lesenSchluessel.has(schluessel) ? lesenGrund(t) : "Nicht gesendet"))};
       });
+      // Die Meldung zählt wie der Dienst (laufend.js): Übersprungenes, etwa „schon bestellt“, ist nicht „nicht bestellt“ (Review PR #75). Nur Tage ganz ohne Ausgang kommen dazu.
+      const ohneGrund = ohneAusgang.filter((t) => !grund[t.kind + "|" + t.datum]).length;
+      const meldung = ergebnisMeldung([{...e, nicht_gebucht: (e.nicht_gebucht || []).length + ohneGrund}], e);
       const liste = () => ergebnisListe("Nicht bestellt", nicht, "");
       const ohneGelesene = {...e, uebersprungen: (e.uebersprungen || []).filter((z) => !nichtSchluessel.has(z.kind + "|" + z.datum))};  // stehen unter „Nicht bestellt“
       auswahlAbziehen([...erst.gewaehlt, ...erst.lesen]);
       if (!bearbeitet.size) {
         ergebnisAnzeigen(ctx, () => fensterOeffnen("Nichts bestellt", el("p", {klasse: "meldung", id: "lesen-nichts"}, "Es wurde nichts gesendet. Den Grund je Tag nennt die Liste."), liste(),
-          fensterFuss(schliessenKnopf())), {text: "Es wurde nichts bestellt.", problem: true});
+          fensterFuss(schliessenKnopf())), meldung);
       } else {
-        ergebnisAnzeigen(ctx, () => ergebnisZeigen(ohneGelesene, null, e.abgebrochen ? abbruchHinweis(e) : null, [liste()]), ergebnisMeldung([{...ohneGelesene, uebersprungen: 0, nicht_gebucht: (e.nicht_gebucht || []).length + nicht.length}], e));
+        ergebnisAnzeigen(ctx, () => ergebnisZeigen(ohneGelesene, null, e.abgebrochen ? abbruchHinweis(e) : null, [liste()]), meldung);
       }
       await app.statusLaden();
       app.neuLaden();

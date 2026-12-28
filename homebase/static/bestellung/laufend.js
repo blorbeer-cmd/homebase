@@ -176,7 +176,10 @@ function fertigZeigen(f) {
 }
 
 async function fertigOeffnen(f) {
+  const marke = zustand.dialogNr;
   const s = f.beides ? await beidesLesen(f.id) : await auftragLesen(f.id);
+  // Inzwischen ein anderes Fenster geöffnet: nie ersetzen (Review PR #75). Nicht gezeigt heißt nicht angesehen, die kurze Meldung kommt nach dem Schließen wieder.
+  if (zustand.dialogNr !== marke || document.querySelector("dialog[open]")) return false;
   if (s.status !== "fertig") {
     fensterOeffnen("Ergebnis nicht geladen", el("p", {klasse: "meldung schlecht"}, "Das Ergebnis der Bestellung ließ sich gerade nicht laden. Die Meldung erscheint gleich wieder. Bitte nicht erneut bestellen."),
       fensterFuss(schliessenKnopf()));

@@ -416,5 +416,9 @@ Meldungen überlagern nichts mehr, bis man sie wegklickt (Rückmeldung des Nutze
 - Verschwinden heißt nicht gelesen: Jede Meldung bleibt in `meldungenOffen()`, bis ihr Ergebnis angesehen wurde, hier oder auf einem anderen Gerät. Nach dem Neuladen erscheint sie nicht noch einmal als kurze Meldung.
 - Python-Teil: `bestellungen` nennt je fertigem Auftrag unter `teile` die Zahl der Essen je Aktion und Ausgang, ohne Namen. Klärt ein späterer Abruf einen
   unklaren Tag, ändern sich diese Zahlen und die Meldung dazu.
+- Schon bestellte Tage zählen in der Meldung von Anfang an als „übersprungen“, nicht als „nicht bestellt“. Bei großer Schrift in niedrigen Fenstern bleibt die kurze Meldung ganz im Bild oder scrollt
+  (Codex-Review von PR #75).
+- Ändert sich das Ergebnis, während seine kurze Meldung zu sehen ist, wechselt nur ihr Text; der Fokus auf „Ansehen“ bleibt. Lädt „Ansehen“ das Ergebnis langsam und ist inzwischen ein anderes Fenster offen,
+  ersetzt es dieses nicht, die Meldung kommt danach wieder (zweites Codex-Review von PR #75).
 - Vertrag: neue Pflichtangaben `meldungenGeaendert()` und `meldungenOeffnen()` in `einrichten()`; neu exportiert sind `meldungenOffen`, `meldungenLeeren` und `ergebnisMeldung`. `#ergebnis-hinweis` und seine Gestaltung in der App
   entfallen, `#banner` braucht die Bestelloberfläche nicht mehr.
