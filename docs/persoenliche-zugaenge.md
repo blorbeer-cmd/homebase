@@ -18,7 +18,7 @@ Der Server leitet die Person aus dem verwendeten Code ab. Der Gerätezugang darf
 Alltag alles wie die Eltern (Ausnahmen, Essen bestellen und abbestellen, Termine umplanen, Abrufen)
 und sieht dafür Guthaben, Preise und Notizen zu Kinderausnahmen. Er erhält keine vertraulichen
 Termintitel, keine privaten Gründe der Erwachsenen und nicht den Grund einer Krankheit (Notiz zu
-„Krank“, auch nicht in Tag, Woche oder Planung); Familie, Quellen, Einstellungen,
+„Bleibt zuhause“, auch nicht in Tag, Woche oder Planung); Familie, Quellen, Einstellungen,
 Wochenrhythmus und Codes bleiben bei den Eltern. Änderungen vom Gerätezugang tragen keine Person.
 Den Titel vertraulicher Erwachsenentermine im persönlichen Kalender sieht die zugeordnete
 Person. Bei vertraulichen Terminen im gemeinsamen Kalender zählt die Zuordnung zum Termin.
@@ -88,7 +88,7 @@ Der bisherige Lesepilot mit echten Daten bleibt an das lokale Gerät gebunden.
    (andere Woche) und einen Tag öffnen. Beide Eltern und das Küchentablet können eine Ausnahme
    für ein Kind planen. Den Wochenrhythmus und die Einstellungen ändern nur die Eltern: Die
    Tablet-Sitzung erhält dafür auch bei einem direkten Serveraufruf eine Ablehnung (403). Eine
-   Notiz zu „Krank“ erscheint am Tablet nicht.
+   Notiz zu „Bleibt zuhause“ erscheint am Tablet nicht.
 5. Zugangscode eines Kontos ändern und neu starten. Der aktuelle Code bleibt gültig. Der
    gemeinsame Eltern-Code funktioniert nicht mehr. Der andere persönliche Code und der
    Gerätecode gelten weiterhin.

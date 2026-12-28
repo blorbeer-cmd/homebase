@@ -140,7 +140,7 @@ class Lauf(AutomatikBasis):
         ergebnis = self.api("GET", "/api/essen/automatik")[1]["ergebnisse"][0]
         uebersprungen = {(u["kind"], u["datum"]): u["grund"] for u in ergebnis["uebersprungen"]}
         self.assertEqual(uebersprungen[("ben", "2026-12-28")], "schon bestellt")
-        self.assertEqual(uebersprungen[("anna", "2026-12-29")], "krank")
+        self.assertEqual(uebersprungen[("anna", "2026-12-29")], "bleibt zuhause")
         self.assertIn(("anna", "2027-01-02"), uebersprungen)  # Samstag ohne Kita
 
     def test_nie_abbestellen(self):
@@ -597,7 +597,7 @@ class Lauf(AutomatikBasis):
         self.assertEqual(len(gesendet), 1)
         ergebnis = neu.automatik_als_json()["ergebnisse"][0]
         uebersprungen = {(u["kind"], u["datum"]): u["grund"] for u in ergebnis["uebersprungen"]}
-        self.assertEqual(uebersprungen[("ben", "2026-12-30")], "krank")
+        self.assertEqual(uebersprungen[("ben", "2026-12-30")], "bleibt zuhause")
         self.assertIn((gesendet[0]["kind"], gesendet[0]["datum"]), {(u["kind"], u["datum"]) for u in ergebnis["unklar"]})
         # Die gesendete Bestellung wird geklärt (wie buchen.klaeren nach einem Abruf): übersprungene Tage bleiben mit Grund stehen.
         self.assertTrue(sp.buchung_setzen(kennung, gesendet[0]["kind"], gesendet[0]["datum"], "bestaetigt", None, JETZT,
@@ -623,7 +623,7 @@ class Lauf(AutomatikBasis):
         laufend = gesehen[0]
         self.assertEqual(laufend["nicht_gebucht"], [])
         self.assertEqual(len(laufend["unklar"]), 9)
-        self.assertIn(("ben", "2026-12-30", "krank"), {(u["kind"], u["datum"], u["grund"]) for u in laufend["uebersprungen"]})
+        self.assertIn(("ben", "2026-12-30", "bleibt zuhause"), {(u["kind"], u["datum"], u["grund"]) for u in laufend["uebersprungen"]})
         fertig = self.zustand.automatik_als_json()["ergebnisse"][0]
         self.assertEqual((len(fertig["gebucht"]), fertig["unklar"]), (9, []))
 
@@ -772,7 +772,7 @@ class Lauf(AutomatikBasis):
         unklar = {(u["kind"], u["datum"]): u["grund"] for u in ergebnis["unklar"]}
         grund = unklar[("ben", "2026-12-30")]
         self.assertTrue(grund.startswith("Stand unbekannt"), grund)
-        self.assertIn("krank", grund)
+        self.assertIn("bleibt zuhause", grund)
         uebersprungen = {(u["kind"], u["datum"]) for u in ergebnis["uebersprungen"]}
         self.assertNotIn(("ben", "2026-12-30"), uebersprungen)
         self.assertIn(("ben", "2027-01-02"), uebersprungen)  # Wochenende bleibt „keine Kita“

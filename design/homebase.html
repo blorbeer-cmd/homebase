@@ -2361,7 +2361,7 @@ html&gt;body{padding:0}&lt;/style&gt;
     const sick = e.type === &#x27;sick&#x27;;
     const adult = adultType(e.type);
     const range = sick || e.type === &#x27;trip&#x27;;
-    const type = choices(&#x27;type&#x27;,&#x27;Ausnahme&#x27;,[[&#x27;late&#x27;,&#x27;Später zur Kita&#x27;],[&#x27;sick&#x27;,&#x27;Krank / bleibt zu Hause&#x27;],
+    const type = choices(&#x27;type&#x27;,&#x27;Ausnahme&#x27;,[[&#x27;late&#x27;,&#x27;Später zur Kita&#x27;],[&#x27;sick&#x27;,&#x27;Bleibt zuhause&#x27;],
       ...Object.entries(parentTypes)],e.type);
     const subject = adult ? choices(&#x27;parent&#x27;,&#x27;Wer ist betroffen?&#x27;,peopleChoices.slice(0,2),e.parent) :
       choices(&#x27;kid&#x27;,&#x27;Kind&#x27;,kids.map((name,k) =&gt; [String(k),name]),e.kid);

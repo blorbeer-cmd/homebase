@@ -48,7 +48,7 @@ Datenbank `homebase.sqlite3`. Danach ist die Datenbank maßgeblich.
   in der Reihenfolge, in der sie angelegt wurden.
   Erst „Speichern“ übernimmt die Ausnahme. Ein zweites Tippen auf „Speichern“ legt keine zweite
   Ausnahme an.
-- **Arten:** krank, später bringen, früher abholen, wer bringt oder holt ändert sich, isst nicht
+- **Arten:** bleibt zuhause (z. B. krank, der Grund passt in die Notiz), später bringen, früher abholen, wer bringt oder holt ändert sich, isst nicht
   mit. Termine der Erwachsenen (privater Termin, länger arbeiten, Dienstreise) tragt ihr einfach
   in den Kalender ein, siehe „Termine aus dem Kalender“.
 - **„Wer übernimmt?“:** Am Hinweis „Abholung offen“ bzw. „Bringen offen“ öffnet der Knopf die

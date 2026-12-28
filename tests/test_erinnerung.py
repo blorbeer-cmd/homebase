@@ -4,20 +4,35 @@ Nur Simulator und erfundene Daten für zwei Kinder; kein Test spricht einen Push
 """
 
 import json
+import sqlite3
+import threading
+import time as uhr
 import unittest
+from contextlib import closing
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from unittest.mock import patch
 
-from homebase import erinnerung, regeln, server
+from homebase import abruf, erinnerung, regeln, server
+from homebase.bestellkern import mensamax
 from homebase.regeln import Einstellungen
 
 from . import test_api, test_buchen, test_push
-from .hilfen import ansicht_oeffnen, ausnahme_formular, ausnahme_kinder_waehlen, ausnahme_tage_waehlen
+from .hilfen import ansicht_oeffnen, ausnahme_formular, ausnahme_kinder_waehlen, ausnahme_loeschen, ausnahme_tage_waehlen
 from .test_buchen import DIENSTAG, HANDY, MO, MONTAG, PC, PFLICHT, sync_playwright
 
 SONNTAG = MONTAG - timedelta(days=1)
 MITTWOCH = MONTAG + timedelta(days=2)
+
+
+def warten(bedingung, sekunden=10):
+    ende = uhr.monotonic() + sekunden
+    while not bedingung():
+        if uhr.monotonic() > ende:
+            raise AssertionError("Bedingung nicht eingetreten")
+        uhr.sleep(0.01)
+
+
 ALLE = {(kind, MO + timedelta(days=i)) for kind in ("anna", "ben") for i in range(19)}
 
 
@@ -198,7 +213,7 @@ class AbbestellVorschlag(test_buchen.BuchenBasis):
     def vorschlag(self, keks="eltern", **ausnahme):
         status, antwort = self.api("POST", "/api/ausnahmen/vorschau", {"ausnahme": ausnahme}, keks=keks)
         self.assertEqual(status, 200, antwort)
-        return antwort.get("abbestellen")
+        return antwort.get("essen", {}).get("paare")
 
     def test_nennt_bestellte_tage_der_gewaehlten_kinder(self):
         self.anbieter.bestellt = {("anna", MONTAG), ("ben", MONTAG), ("ben", DIENSTAG)}
@@ -210,19 +225,137 @@ class AbbestellVorschlag(test_buchen.BuchenBasis):
         self.assertEqual(self.vorschlag(keks=self.anmelden(test_api.FAMILIE), art="krank", kind="anna", **tage),
                          [{"kind": "anna", "datum": str(MONTAG)}])  # das Küchentablet darf auch bestellen
         self.assertIsNone(self.vorschlag(art="spaeter_bringen", kind="anna", datum=str(MONTAG), bringen="09:30"))
-        self.assertIsNone(self.vorschlag(art="krank", kind="anna", von=str(DIENSTAG), bis=str(MITTWOCH)))
+        self.assertEqual(self.vorschlag(art="krank", kind="anna", von=str(DIENSTAG), bis=str(MITTWOCH)), [])
         self.assertEqual(self.anbieter.gesendet, [])
 
-    def test_unbekannter_stand_bleibt_zu_pruefen_und_laufende_tage_fehlen(self):
+    def essen(self, **ausnahme):
+        return self.api("POST", "/api/ausnahmen/vorschau", {"ausnahme": ausnahme})[1]["essen"]
+
+    def test_unbekannte_tage_werden_zum_lesen_angeboten(self):
         self.anbieter.bestellt = {("anna", MONTAG), ("anna", DIENSTAG)}
         self.stand_lesen(self.zustand.jetzt())
         self.spaeter(4 * 24 * 60)  # Montagmorgen: der Abruf ist zu alt
-        paare = self.vorschlag(art="krank", kind="anna", von=str(MONTAG), bis=str(DIENSTAG))
-        self.assertEqual(len(paare), 2)
-        v = self.api("POST", "/api/essen/vorschau", {"aktion": "abbestellen", "tage": paare})[1]
-        self.assertEqual((v["anzahl"], {t["art"] for t in v["kinder"][0]["tage"]}), (0, {"pruefen"}))
+        tage = {"von": str(MONTAG), "bis": str(DIENSTAG)}
+        e = self.essen(art="krank", kinder=["anna", "ben"], **tage)
+        self.assertEqual((e["paare"], e["nichts_zu_tun"]), ([], False))
+        self.assertEqual([(t["kind"], t["datum"], "grund" in t) for t in e["lesen"]],
+                         [(k, str(d), False) for d in (MONTAG, DIENSTAG) for k in ("anna", "ben")])
         with self.zustand.auftrag_laufend("auftrag-laeuft", [("anna", MONTAG)], "abbestellen"):
-            self.assertEqual(self.vorschlag(art="krank", kind="anna", von=str(MONTAG), bis=str(DIENSTAG)), [{"kind": "anna", "datum": str(DIENSTAG)}])
+            self.assertEqual([t["datum"] for t in self.essen(art="krank", kind="anna", **tage)["lesen"]], [str(DIENSTAG)])
+        # Nach der Abbestellfrist kann homebase nichts mehr tun und sagt warum.
+        self.zustand.einstellungen = replace(self.zustand.einstellungen, abbestellen_tage_vorher=1, abbestellen_bis=time(8, 0))
+        self.assertEqual([t.get("grund") for t in self.essen(art="krank", kind="anna", **tage)["lesen"]],
+                         ["Stand unbekannt, Abbestellfrist abgelaufen", None])
+
+    def test_aktueller_stand_ohne_bestellung_meldet_nichts_zu_tun(self):
+        self.stand_lesen(self.zustand.jetzt())
+        e = self.essen(art="krank", kind="anna", von=str(MONTAG), bis=str(DIENSTAG))
+        self.assertEqual((e["paare"], e["lesen"], e["nichts_zu_tun"]), ([], [], True))
+        weit = MONTAG + timedelta(weeks=20)  # so weit zeigt MensaMax nichts: dazu gibt es nichts zu sagen
+        e = self.essen(art="krank", kind="anna", datum=str(weit))
+        self.assertEqual((e["paare"], e["lesen"], e["nichts_zu_tun"]), ([], [], False))
+
+
+class LesenUndAbbestellen(test_push.PushBasis):
+    """POST /api/essen/abbestellen: Der Stand ist unbekannt, homebase liest zuerst und bestellt nur Bestelltes ab."""
+
+    def setUp(self):
+        super().setUp()
+        self.einschalten_push(self.mama)
+        self.anbieter.bestellt = {("anna", MONTAG), ("ben", DIENSTAG)}
+        self.zustand.speicher.ausnahme_anlegen({"art": "krank", "kind": "anna", "von": str(MONTAG), "bis": str(DIENSTAG)}, "ausnahme-anna", self.zustand.jetzt())
+        self.zustand.speicher.ausnahme_anlegen({"art": "krank", "kind": "ben", "von": str(MONTAG), "bis": str(DIENSTAG)}, "ausnahme-ben", self.zustand.jetzt())
+        self.zustand.daten_neu_laden()
+        self.spaeter(3 * 24 * 60)  # Sonntag: alle Stände sind zu alt
+        self.anbieter.lesen_aufrufe.clear()
+
+    def ab(self, *paare, kennung="ausnahme-0001", **zusatz):
+        paare = paare or [(k, t) for k in ("anna", "ben") for t in (MONTAG, DIENSTAG)]
+        return self.api("POST", "/api/essen/abbestellen", {"anfrage_id": kennung, "tage": [{"kind": k, "datum": str(t)} for k, t in paare], **zusatz})
+
+    def test_liest_und_bestellt_nur_bestelltes_ab(self):
+        status, e = self.ab()
+        self.assertEqual(status, 201, e)
+        self.assertEqual({(z["kind"], z["datum"]) for z in e["gebucht"]}, {("anna", str(MONTAG)), ("ben", str(DIENSTAG))})
+        self.assertEqual({(z["kind"], z["datum"], z["grund"]) for z in e["uebersprungen"]},
+                         {("anna", str(DIENSTAG), "nichts bestellt"), ("ben", str(MONTAG), "nichts bestellt")})
+        self.assertEqual((e["nicht_gebucht"], e["unklar"], self.anbieter.bestellt), ([], [], set()))
+        self.assertEqual(self.anbieter.lesen_aufrufe, [[MONTAG], [MONTAG]])  # je Kind nur die betroffene Woche
+        self.assertEqual(self.ab()[1]["wiederholt"], True)
+        self.assertEqual(len(self.anbieter.gesendet), 2)  # dieselbe Kennung sendet nie zweimal
+        # Was gar nicht bestellt war, ist keine Störung.
+        self.assertFalse([n for n in self.nachrichten(self.mama) if n["titel"] != "Abbestellung erledigt"])
+
+    def test_stand_von_vor_dem_letzten_senden_wird_neu_gelesen(self):
+        self.anbieter.bestellt.clear()
+        self.stand_lesen(self.zustand.jetzt())  # „nicht bestellt“, aber älter als die letzte gesendete Bestellung
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        with patch.object(self.zustand, "_ohne_nachweis", lambda daten: {("anna", str(MONTAG))}):
+            e = self.ab(("anna", MONTAG))[1]
+        self.assertEqual((len(self.anbieter.lesen_aufrufe), [z["kind"] for z in e["gebucht"]]), (1, ["anna"]))
+
+    def test_nichts_bestellt_ist_ein_ergebnis_ohne_klick(self):
+        self.anbieter.bestellt.clear()
+        status, e = self.ab()
+        self.assertEqual((status, e["gebucht"], e["nicht_gebucht"], len(e["uebersprungen"])), (201, [], [], 4))
+        self.assertEqual((self.anbieter.gesendet, self.nachrichten(self.mama)), ([], []))
+
+    def test_nicht_lesbar_bleibt_unbekannt_und_sendet_nichts(self):
+        self.anbieter.lesen_fehler = "MensaMax nicht erreichbar."
+        status, e = self.ab()
+        self.assertEqual((status, e["gebucht"], e["uebersprungen"], self.anbieter.gesendet), (201, [], [], []))
+        self.assertEqual({z["grund"].split(" – ")[0] for z in [*e["unklar"], *e.get("stand_unbekannt", [])]}, {"Stand unbekannt"})
+        self.assertEqual(len(self.nachrichten(self.mama)), 1)
+
+    def test_geloeschte_ausnahme_sendet_nichts(self):
+        a = next(a for a in self.zustand.speicher.daten()["ausnahmen"] if a["kind"] == "ben")
+        self.assertEqual(self.api("DELETE", f"/api/ausnahmen/{a['id']}")[0], 200)
+        status, e = self.ab()
+        self.assertEqual((status, self.anbieter.gesendet), (409, []), e)
+        self.assertIn("Es wurde nichts abbestellt", e["fehler"])
+        self.zustand.speicher.ausnahme_anlegen({"art": "krank", "kind": "ben", "von": str(MONTAG), "bis": str(DIENSTAG)}, "ausnahme-neu1", self.zustand.jetzt())
+        self.zustand.daten_neu_laden()
+        self.assertEqual((self.ab()[0], self.anbieter.gesendet), (409, []))  # die abgelehnte Kennung bleibt ungültig
+
+    def test_wartet_auf_einen_laufenden_abruf_und_laesst_sich_abbrechen(self):
+        antworten = []
+        with abruf.allein(self.zustand.datenordner):
+            faden = threading.Thread(target=lambda: antworten.append(self.ab()))
+            faden.start()
+            warten(lambda: "ausnahme-0001" in self.zustand._laufend)
+            self.assertEqual(self.api("POST", "/api/essen/abbrechen", {"anfrage_id": "ausnahme-0001"})[0], 200)
+            faden.join(10)
+        self.assertEqual((antworten[0][0], antworten[0][1].get("abgebrochen"), self.anbieter.gesendet), (409, True, []))
+        antworten.clear()
+        with abruf.allein(self.zustand.datenordner):
+            faden = threading.Thread(target=lambda: antworten.append(self.ab(kennung="ausnahme-0002")))
+            faden.start()
+            warten(lambda: "ausnahme-0002" in self.zustand._laufend)
+        faden.join(15)
+        self.assertEqual((antworten[0][0], len(self.anbieter.gesendet)), (201, 2))
+
+    def test_bestellfrist_vorbei_nur_mit_bestaetigung(self):
+        self.anbieter.frist_meldung = {("anna", MONTAG), ("ben", DIENSTAG)}
+        e = self.ab(trotz_frist=[str(MONTAG)])[1]
+        self.assertEqual([z["kind"] for z in e["gebucht"]], ["anna"])
+        self.assertEqual([(z["kind"], z["grund"]) for z in e["nicht_gebucht"]], [("ben", mensamax.FRIST_NEIN)])
+
+    def test_ungueltige_angaben_und_rechte(self):
+        for falsch in ({"trotz_frist": [str(MONTAG + timedelta(days=9))]}, {"aktion": "bestellen"}, {"tage": []},
+                       {"tage": [{"kind": "anna", "datum": str(MONTAG + timedelta(weeks=30))}]}, {"tage": [{"kind": "fremd", "datum": str(MONTAG)}]}):
+            with self.subTest(falsch=falsch):
+                self.assertEqual(self.ab(**falsch)[0], 400)
+        koerper = {"anfrage_id": "ausnahme-0009", "tage": [{"kind": "anna", "datum": str(MONTAG)}]}
+        self.assertEqual(self.api("POST", "/api/essen/abbestellen", koerper, keks=None)[0], 401)
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_loeschen_nennt_offene_und_unbekannte_tage_zum_bestellen(self):
+        ids = {a["kind"]: a["id"] for a in self.zustand.speicher.daten()["ausnahmen"]}
+        e = self.api("DELETE", f"/api/ausnahmen/{ids['anna']}")[1]["essen"]
+        self.assertEqual((e["paare"], [(t["kind"], t["datum"]) for t in e["lesen"]]), ([], [("anna", str(MONTAG)), ("anna", str(DIENSTAG))]))
+        self.stand_lesen(self.zustand.jetzt())
+        e = self.api("DELETE", f"/api/ausnahmen/{ids['ben']}")[1]["essen"]
+        self.assertEqual((e["paare"], e["lesen"]), ([{"kind": "ben", "datum": str(MONTAG)}], []))  # Dienstag ist noch bestellt
 
 
 class AbbestellVorschlagOhneBuchen(test_buchen.BuchenBasis):
@@ -232,7 +365,7 @@ class AbbestellVorschlagOhneBuchen(test_buchen.BuchenBasis):
         self.anbieter.bestellt = {("anna", MONTAG)}
         self.stand_lesen(self.zustand.jetzt())
         antwort = self.api("POST", "/api/ausnahmen/vorschau", {"ausnahme": {"art": "krank", "kind": "anna", "datum": str(MONTAG)}})[1]
-        self.assertNotIn("abbestellen", antwort)
+        self.assertNotIn("essen", antwort)
 
 
 @unittest.skipIf(sync_playwright is None and not PFLICHT, "Playwright nicht installiert")
@@ -246,6 +379,12 @@ class KrankUndAbbestellen(test_buchen.BuchenBasis):
         super().setUp()
         self.anbieter.bestellt = {("anna", MONTAG), ("anna", DIENSTAG), ("ben", MONTAG)}
         self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
+
+    def stand_veralten(self):
+        """Als wäre der letzte Abruf zu lange her: Alle Tage gelten als „Stand unbekannt“."""
+        with closing(sqlite3.connect(self.zustand.speicher.pfad)) as db, db:
+            db.execute("DELETE FROM abruf_essen")
+        self.stand_lesen(self.zustand.jetzt() - timedelta(days=5))
 
     def vorschau_oeffnen(self, groesse=HANDY, kinder=("anna",), art="krank", bis=DIENSTAG):
         seite = self.seite(groesse)
@@ -388,13 +527,76 @@ class KrankUndAbbestellen(test_buchen.BuchenBasis):
         seite.locator("#essen-dialog").get_by_text("✓ Anna · ", exact=False).nth(1).wait_for()
         self.assertEqual({t for tage in self.anbieter.trotz for t in tage}, {MONTAG, DIENSTAG})
 
-    def test_unbekannter_stand_bietet_keinen_haken(self):
-        self.spaeter(4 * 24 * 60 - 60 * 6)  # Montag 01:00: der Abruf ist zu alt
+    def test_unbekannter_stand_wird_gelesen_und_gleich_abbestellt(self):
+        for groesse in (HANDY, PC):
+            with self.subTest(groesse=groesse):
+                self.anbieter.bestellt = {("anna", MONTAG)}
+                self.anbieter.gesendet.clear()
+                for a in self.zustand.speicher.daten()["ausnahmen"]:
+                    self.api("DELETE", f"/api/ausnahmen/{a['id']}")
+                self.stand_veralten()
+                seite = self.vorschau_oeffnen(groesse, bis=MONTAG if groesse == PC else DIENSTAG)
+                box = seite.locator(".essen-gleich")
+                self.assertTrue(box.get_by_label("Essen gleich abbestellen").is_checked())
+                self.assertIn("Stand unbekannt: homebase liest zuerst und bestellt nur ab, was bestellt ist.", box.inner_text())
+                self.assertNotIn("Erstattung", box.inner_text())
+                self.assertNotIn("Neu zu klären", seite.locator("#ausnahme-dialog").inner_text())
+                self.ohne_ueberlauf(seite, "Vorschau")
+                seite.get_by_role("button", name="Speichern und abbestellen").click()
+                ergebnis = seite.locator("#essen-dialog")
+                ergebnis.get_by_text("✓ Anna · ", exact=False).wait_for()
+                if groesse == HANDY:
+                    self.assertIn("War nicht bestellt", ergebnis.inner_text())
+                self.assertEqual(ergebnis.get_by_role("button", name="Abbestellung prüfen").count(), 0)
+                self.ohne_ueberlauf(seite, "Ergebnis")
+                self.assertEqual([(k, t) for k, t, _ in self.anbieter.gesendet], [("anna", MONTAG)])
+
+    def test_nichts_bestellt_steht_kurz_da(self):
+        self.anbieter.bestellt.clear()
+        self.stand_lesen(self.zustand.jetzt())
         seite = self.vorschau_oeffnen()
-        self.assertIn("Stand unbekannt", seite.locator(".essen-gleich").inner_text())
-        self.assertEqual(seite.locator("#a-essen-gleich").count(), 0)
+        self.assertEqual(seite.locator(".essen-gleich").inner_text().strip(), "Kein Essen bestellt, nichts abzubestellen.")
         seite.get_by_role("button", name="Speichern", exact=True).click()
-        seite.get_by_role("button", name="Abbestellung prüfen: Anna").wait_for()
+        seite.get_by_text("✓ Gespeichert.", exact=False).wait_for()
+        self.assertEqual(seite.get_by_role("button", name="Abbestellung prüfen").count(), 0)
+
+    def loeschen(self, groesse=HANDY):
+        seite = self.seite(groesse)
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        ausnahme_loeschen(seite, seite.locator("ul.ausnahmen > li", has_text="Bleibt zuhause").first)
+        return seite
+
+    def test_nach_dem_loeschen_gleich_wieder_bestellen(self):
+        for bekannt in (True, False):
+            with self.subTest(bekannt=bekannt):
+                self.anbieter.bestellt = {("anna", DIENSTAG)}
+                self.anbieter.gesendet.clear()
+                self.zustand.speicher.ausnahme_anlegen({"art": "krank", "kind": "anna", "von": str(MONTAG), "bis": str(DIENSTAG)}, f"ausnahme-{bekannt}", self.zustand.jetzt())
+                self.stand_lesen(self.zustand.jetzt())
+                if not bekannt:
+                    self.stand_veralten()
+                seite = self.loeschen()
+                fenster = seite.locator("#essen-dialog")
+                fenster.get_by_role("heading", name="Essen wieder bestellen?").wait_for()
+                self.assertIn("Montag, 7. Dezember · Anna", fenster.inner_text())
+                self.assertIn("3,80\xa0€" if bekannt else "Stand unbekannt: Preis laut MensaMax.", fenster.inner_text())
+                self.assertEqual("Dienstag" in fenster.inner_text(), not bekannt)
+                self.assertEqual(self.anbieter.gesendet, [])
+                self.ohne_ueberlauf(seite, "Bestellen")
+                fenster.get_by_role("button", name="Bestellen", exact=True).click()
+                fenster.get_by_text("✓ Anna · ", exact=False).wait_for()
+                if not bekannt:
+                    self.assertIn("3,80\xa0€", fenster.inner_text())
+                    self.assertIn("Ist schon bestellt", fenster.inner_text())
+                self.assertEqual([(k, t, a) for k, t, a in self.anbieter.gesendet], [("anna", MONTAG, "bestellen")])
+
+    def test_nach_dem_loeschen_nicht_jetzt_bestellt_nichts(self):
+        self.zustand.speicher.ausnahme_anlegen({"art": "krank", "kind": "anna", "datum": str(MITTWOCH)}, "ausnahme-mi", self.zustand.jetzt())
+        self.zustand.daten_neu_laden()
+        seite = self.loeschen(PC)
+        seite.locator("#essen-dialog").get_by_role("button", name="Nicht jetzt").click()
+        seite.get_by_role("button", name="Essen wieder bestellen: Anna").wait_for()
+        self.assertEqual(self.anbieter.gesendet, [])
 
 
 if __name__ == "__main__":

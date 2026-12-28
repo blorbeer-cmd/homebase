@@ -101,7 +101,7 @@ class Vorschau(unittest.TestCase):
         nachher = mit_arbeit(essen=essen, ausnahmen=[{"id": "k", "art": "krank", "kind": "anna", "von": "2026-12-07", "bis": "2026-12-08"}])
         v = ansicht.vorschau(vorher, nachher, [MO, date(2026, 12, 8)], JETZT, Einstellungen())
         montag, dienstag = (t["aenderungen"] for t in v["tage"])
-        self.assertIn("Anna: Krank · bleibt zu Hause", montag)
+        self.assertIn("Anna: Bleibt zuhause", montag)
         self.assertTrue(any("Mittagessen ist bestellt." in z for z in montag))
         self.assertTrue("Neu zu klären: Anna · Essen noch bestellt" in montag)
         self.assertIn("Erledigt: Anna · Essen fehlt", dienstag)
@@ -239,8 +239,8 @@ class PlanenApi(ServerTest):
         ausnahme = {"art": "krank", "kinder": ["mila", "jonas"], "von": "2026-12-02", "bis": "2026-12-03", "notiz": "Magen-Darm (erfunden)"}
         vorschau = self.json("POST", "/api/ausnahmen/vorschau", {"ausnahme": ausnahme})["vorschau"]
         zeilen = vorschau["tage"][0]["aenderungen"]
-        self.assertTrue(any(z.startswith("Mila: Krank") for z in zeilen), zeilen)
-        self.assertTrue(any(z.startswith("Jonas: Krank") for z in zeilen), zeilen)
+        self.assertTrue(any(z.startswith("Mila: Bleibt zuhause") for z in zeilen), zeilen)
+        self.assertTrue(any(z.startswith("Jonas: Bleibt zuhause") for z in zeilen), zeilen)
         self.assertEqual([t["datum"] for t in vorschau["tage"]], ["2026-12-02", "2026-12-03"])
         vorher = len(self.json("GET", "/api/planung")["ausnahmen"])
 
@@ -315,7 +315,7 @@ class PlanenApi(ServerTest):
         self.assertEqual(jonas["abwesend_notiz"], "Fieber (erfunden)")
         _, inhalt = self.anfrage("GET", "/api/tag?datum=2026-12-03", keks=familie)
         jonas = next(k for k in json.loads(inhalt)["tag"]["kinder"] if k["id"] == "jonas")
-        self.assertEqual((jonas["abwesend"], jonas.get("abwesend_notiz")), ("Krank · bleibt zu Hause", None))
+        self.assertEqual((jonas["abwesend"], jonas.get("abwesend_notiz")), ("Bleibt zuhause", None))
 
         self.json("DELETE", f"/api/ausnahmen/{antwort['id']}")
         self.json("DELETE", f"/api/ausnahmen/{antwort['id']}", status=404)
@@ -1186,7 +1186,7 @@ class ZeitraumBestellen(unittest.TestCase):
         self.assertEqual(texte["2026-12-11"], "Teamtag")
         self.assertNotIn("2026-12-12", texte)  # Samstag nicht gewählt
         self.assertEqual((anna["bestellen"], anna["summe_cent"], anna["ohne_preis"]), (2, 380, 1))
-        self.assertEqual({t["datum"]: t["text"] for t in ben["tage"]}["2026-12-09"], "krank")
+        self.assertEqual({t["datum"]: t["text"] for t in ben["tage"]}["2026-12-09"], "bleibt zuhause")
         # Tage ohne Stand werden nicht blind bestellt, sondern zum Prüfen gemeldet.
         self.assertEqual((ben["bestellen"], ben["summe_cent"], ben["pruefen"]), (1, 400, 2))
         self.assertEqual(v["anzahl"], anna["bestellen"] + ben["bestellen"])

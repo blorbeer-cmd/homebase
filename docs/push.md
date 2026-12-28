@@ -46,10 +46,10 @@ später am Abend offen wird, meldet homebase nicht mehr.
 
 ### Bestellungen
 
-Die Automatik ordnet die Tage dabei genauso ein wie unter Profil → Einstellungen. Tage, die sie absichtlich auslässt (z. B. krank oder schon bestellt), stehen nur
+Die Automatik ordnet die Tage dabei genauso ein wie unter Profil → Einstellungen. Tage, die sie absichtlich auslässt (z. B. „bleibt zuhause“ oder schon bestellt), stehen nur
 dort. Ein Tag über der Preisgrenze fehlt dagegen und wird gemeldet.
 
-Keine Nachricht kommt zu selbst abgebrochenen Tagen, zu Tagen, die schon die Vorschau ausgeschlossen hat, und zu einer wiederholten Anfrage desselben Auftrags.
+Keine Nachricht kommt zu selbst abgebrochenen Tagen, zu Tagen, die nach „Essen gleich abbestellen“ gar nicht bestellt waren, zu Tagen, die schon die Vorschau ausgeschlossen hat, und zu einer wiederholten Anfrage desselben Auftrags.
 Hält wegen einer Störung die Reihe wartender Bestellungen an, steht das mit in der Nachricht: Sie starten erst nach „Fortsetzen“ in Essen.
 
 Alle Geräte der Eltern bekommen dieselbe Nachricht, egal wer bestellt hat. Antippen öffnet bei der Erinnerung den Tag, sonst die Woche in Essen, bei der Automatik Profil → Einstellungen. Ein offenes

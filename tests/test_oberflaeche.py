@@ -624,7 +624,7 @@ class OberflaecheA6(unittest.TestCase):
         alt = bild.inner_text()
         cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
         self.warte_bis(seite, lambda: seite.evaluate("location.hash") == "#/tag/2026-12-02" and bild.count() == 0, "neuer Tag steht")
-        self.assertIn("rank", alt)
+        self.assertIn("Bleibt zuhause", alt)
         self.assertEqual(seite.locator(".handy-wischflaeche").inner_text(), alt)
 
     def test_nachbar_fuellt_sich_auch_wenn_das_vorladen_den_abruf_ersetzt(self):
@@ -862,7 +862,7 @@ class OberflaecheA6(unittest.TestCase):
         zeilen = liste.locator(":scope > li")
         zeile = lambda i: " | ".join(zeilen.nth(i).locator(".handy-wochen-ausnahmen > li").all_inner_texts()).replace("\n", " ")
         # Montag: Krankheit mit Notiz (Elternansicht) statt nur „Abholen entfällt“; Termine als leise Zeile.
-        self.assertEqual(zeile(0), "Krank · bleibt zu Hause Mila · Erkältung (erfunden)")
+        self.assertEqual(zeile(0), "Bleibt zuhause Mila · Erkältung (erfunden)")
         # Ein Termin aus veraltetem Kalender sagt das am Eintrag (Review PR #27).
         self.assertEqual(zeilen.nth(0).locator(".handy-wochen-termine").inner_text(), "16:30 Bibliothek · 19:00 Chorprobe (Stand veraltet)")
         # Dienstag: offene Punkte einzeln; gleiche Punkte beider Kinder in einer Zeile.
@@ -1990,7 +1990,7 @@ class OberflaecheA6(unittest.TestCase):
                 liste = seite.locator("section[aria-labelledby='ausnahmen-titel'] ul.ausnahmen > li")
                 self.assertEqual(liste.count(), vorher + 1)
                 neu = liste.filter(has_text="Mi 9.12. bis Fr 11.12.")
-                self.assertIn("Krank", neu.inner_text())
+                self.assertIn("Bleibt zuhause", neu.inner_text())
                 self.assertIn("Mila", neu.get_by_role("button").get_attribute("aria-label"))
                 self.assertFalse(seite.locator("#ausnahme-dialog").evaluate("d => d.open"))
 
@@ -2010,10 +2010,10 @@ class OberflaecheA6(unittest.TestCase):
         gesamt = liste.count()
         self.assertGreaterEqual(gesamt, 2)
         self.assertFalse(zurueck.is_visible())
-        grund.get_by_label("Krank").check()
+        grund.get_by_label("Bleibt zuhause").check()
         self.assertLess(liste.count(), gesamt)
         self.assertEqual(seite.get_by_text(f"{liste.count()} von {gesamt} Ausnahmen").count(), 1)
-        self.assertTrue(all("Krank" in t for t in liste.all_inner_texts()))
+        self.assertTrue(all("Bleibt zuhause" in t for t in liste.all_inner_texts()))
         zurueck.click()
         self.assertEqual(liste.count(), gesamt)
         # Personen: abgewählte Kinder fehlen in der Liste.
@@ -2034,7 +2034,7 @@ class OberflaecheA6(unittest.TestCase):
         self.assertIn("Jonas", namen()[0])
         self.assertEqual(tage.get_by_role("button", name="Mi 2.12.", exact=True).get_attribute("aria-pressed"), "true")
         # Kein Treffer: Text statt leerer Fläche.
-        grund.get_by_label("Krank").check()
+        grund.get_by_label("Bleibt zuhause").check()
         seite.get_by_text("Keine Ausnahme passt zu diesem Filter.").wait_for()
         self.pruefe_ohne_ueberlauf(seite, "Ausnahmen-Filter")
         zurueck.click()
@@ -2257,9 +2257,9 @@ class OberflaecheA6(unittest.TestCase):
                 ausnahme_tage_waehlen(seite, "2026-12-09", "2026-12-10")
                 seite.get_by_role("button", name="Weiter zur Vorschau").click()
                 vorschau = seite.locator(".vorschau-box")
-                vorschau.get_by_text("Mila & Jonas · Krank").wait_for()
+                vorschau.get_by_text("Mila & Jonas · Bleibt zuhause").wait_for()
                 tag = vorschau.locator(".vorschau-tage > li").first.locator("li").all_inner_texts()
-                self.assertTrue(all(any(name in z and "Krank" in z for z in tag) for name in ("Mila", "Jonas")), tag)
+                self.assertTrue(all(any(name in z and "Bleibt zuhause" in z for z in tag) for name in ("Mila", "Jonas")), tag)
                 speichern = seite.get_by_role("button", name="Speichern", exact=True)
                 self.warte_bis(seite, lambda: not speichern.is_disabled(), "Vorschau da")
                 speichern.click()
@@ -2268,7 +2268,7 @@ class OberflaecheA6(unittest.TestCase):
                 gesendet = [json.loads(r.post_data)["ausnahme"] for r in abrufe if r.url.endswith("/api/ausnahmen")]
                 self.assertEqual([a.get("kinder") for a in gesendet], [["mila", "jonas"]])
                 liste = seite.locator("section[aria-labelledby='ausnahmen-titel']").locator("li", has_text="Mi 9.12. bis Do 10.12.")
-                self.assertEqual(liste.filter(has_text="Krank").count(), 2)
+                self.assertEqual(liste.filter(has_text="Bleibt zuhause").count(), 2)
                 self.assertEqual(seite.get_by_role("link", name="Dieselbe Ausnahme für", exact=False).count(), 0)
 
     def test_ausnahme_ohne_angekreuztes_kind_wird_nicht_vorgeschaut(self):
@@ -2321,7 +2321,7 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_text("Wie die eben gespeicherte Ausnahme", exact=False).wait_for()
         im_zeitraum = seite.locator(".ausnahmen-im-zeitraum")
         im_zeitraum.get_by_role("heading", name="Schon eingetragen: Mi 9.12. bis Do 10.12.").wait_for()
-        self.assertIn("Jonas · Krank · Do 10.12.", im_zeitraum.inner_text().replace("\n", " "))
+        self.assertIn("Jonas · Bleibt zuhause · Do 10.12.", im_zeitraum.inner_text().replace("\n", " "))
         self.assertEqual((seite.locator("#a-art").input_value(), ausnahme_kinder(seite)), ("krank", "jonas"))
         self.assertEqual((seite.locator("#a-datum").input_value(), seite.locator("#a-bis").input_value()), ("2026-12-09", "2026-12-10"))
         self.assertIn("Wie die eben gespeicherte Ausnahme", seite.locator("form[aria-labelledby='ausnahme-titel'] .ok-text").inner_text())
@@ -2354,7 +2354,7 @@ class OberflaecheA6(unittest.TestCase):
                 liste = seite.locator("section[aria-labelledby='ausnahmen-titel'] ul.ausnahmen > li")
                 liste.first.wait_for()
                 seite.evaluate("() => { zustand.buchen = true; }")  # den Vorschlag gibt es nur, wenn homebase bestellen darf
-                liste.filter(has_text="Krank").get_by_role("button", name="Löschen", exact=False).focus()
+                liste.filter(has_text="Bleibt zuhause").get_by_role("button", name="Löschen", exact=False).focus()
                 seite.keyboard.press("Enter")
                 fenster = seite.get_by_role("dialog", name="Ausnahme löschen?")
                 fenster.wait_for()
@@ -3135,15 +3135,15 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(speichern.count(), 0, "Speichern erst nach der Vorschau")
         seite.get_by_role("button", name="Weiter zur Vorschau").click()
         vorschau = seite.locator(".vorschau-box")
-        vorschau.get_by_text("Jonas: Krank · bleibt zu Hause").wait_for()
+        vorschau.get_by_text("Jonas: Bleibt zuhause").wait_for()
         self.assertIn("Erledigt: Jonas · 14:30 · Abholung offen", vorschau.inner_text())
         self.foto(seite, "planen-vorschau-handy.png")
         speichern.click()
         seite.get_by_text("Gespeichert.", exact=False).first.wait_for()
-        self.assertEqual(seite.locator("ul.ausnahmen > li", has_text="Do 3.12.").filter(has_text="Krank").count(), 1)
+        self.assertEqual(seite.locator("ul.ausnahmen > li", has_text="Do 3.12.").filter(has_text="Bleibt zuhause").count(), 1)
         ansicht_oeffnen(seite, "#/woche/2026-11-30")
         donnerstag = seite.locator(".woche > li").nth(3)
-        donnerstag.get_by_text("Krank · bleibt zu Hause").wait_for()
+        donnerstag.get_by_text("Bleibt zuhause").wait_for()
         self.assertNotIn("Abholung offen", donnerstag.inner_text())
 
     def test_wochenrhythmus_mit_arbeitszeit_im_browser_speichern(self):
@@ -3521,7 +3521,7 @@ class OberflaecheA6(unittest.TestCase):
         dialog = seite.get_by_role("dialog", name="Tag bearbeiten · Donnerstag, 3. Dezember")
         dialog.wait_for()
         self.assertIn("Wer übernimmt?", dialog.inner_text())
-        self.assertEqual(dialog.get_by_role("link", name="Krank").count(), 1)  # das Kind wählt man im Formular
+        self.assertEqual(dialog.get_by_role("link", name="Bleibt zuhause").count(), 1)  # das Kind wählt man im Formular
         self.pruefe_ohne_ueberlauf(seite, "Tag bearbeiten Handy")
         self.foto(seite, "tag-bearbeiten-handy.png")
         dialog.get_by_role("button", name="Aktionen für Zahnarzt Praxis Beispiel").click()
@@ -4858,10 +4858,10 @@ class OberflaecheA6(unittest.TestCase):
         ausnahme_kinder_waehlen(seite, "jonas")
         ausnahme_tage_waehlen(seite, "2026-12-03")
         seite.get_by_role("button", name="Weiter zur Vorschau").click()
-        seite.locator(".vorschau-box").get_by_text("Jonas: Krank · bleibt zu Hause").wait_for()
+        seite.locator(".vorschau-box").get_by_text("Jonas: Bleibt zuhause").wait_for()
         seite.get_by_role("button", name="Speichern", exact=True).click()
         seite.get_by_text("Gespeichert.", exact=False).first.wait_for()
-        self.assertEqual(seite.locator("ul.ausnahmen > li", has_text="Do 3.12.").filter(has_text="Krank").count(), 1)
+        self.assertEqual(seite.locator("ul.ausnahmen > li", has_text="Do 3.12.").filter(has_text="Bleibt zuhause").count(), 1)
         ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
         seite.get_by_text("Den Wochenrhythmus ändern die Eltern", exact=False).wait_for()
         self.assertEqual(seite.get_by_role("button", name="Woche speichern").count(), 0)

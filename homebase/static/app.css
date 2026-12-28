@@ -1249,7 +1249,9 @@ input[type="file"]:hover::file-selector-button { background: var(--lilac); borde
 /* Essen eines Tages für alle Kinder (Dialog aus der Handy-Woche) */
 /* Schnell bestellen/abbestellen (14.12.2026): eine Bestätigung im Essensfenster */
 .essen-schnell { display: grid; gap: var(--space-3); }
-.essen-schnell > p { margin: 0; display: grid; gap: var(--space-1); }
+.essen-schnell > :is(p, [role="status"]) { margin: 0; display: grid; gap: var(--space-1); }
+.essen-schnell > div > :is(p, ul) { margin: 0; }
+.essen-schnell > div > ul:not(.schnell-liste) { padding-left: var(--space-4); }
 .schnell-liste { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-1); }
 .essen-schnell .problem { color: var(--berry); font-weight: 600; }
 .essen-alle { margin: 0 0 var(--space-3); }
@@ -1363,6 +1365,7 @@ input.zeitfeld { font-variant-numeric: tabular-nums; }
   .persoenlicher-zugang .ausnahmen-filter { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding: var(--space-3); }
   .persoenlicher-zugang .ausnahmen-filter-fuss { margin: 0; }
   .persoenlicher-zugang #f-zeitraum > .chip { flex: 1 1 8rem; }
+  .ausnahmen-filter .chips.filter .chip { flex-basis: auto; padding-inline: var(--space-2); }  /* „Bleibt zuhause“ bleibt eine Zeile, die Gründe brechen dafür um */
   .ausnahmen-filterknopf { position: relative; margin-inline-start: auto; }
   .ausnahmen-filterknopf[aria-expanded="true"] { background: var(--lilac); }
   .ausnahmen-filterknopf[data-aktiv]::after { content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--plum); }
