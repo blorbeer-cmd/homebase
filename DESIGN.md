@@ -126,7 +126,7 @@ vom 23.12.2026). Gestaltet wird sie in LunchLoop. Für homebase gilt zusätzlich
 - Die Vorschau vor dem Bestellen zeigt dieselbe Wochenliste, nur mit den gewählten Tagen, dazu Zahl und Kosten je Woche und das geschätzte Guthaben
   danach. Ein Tipp auf ein Quadrat wählt den Tag ab. Was vom üblichen Preis abweicht oder nicht gesendet wird, steht immer unter der Woche
   (Entscheidung des Nutzers vom 24.12.2026).
-- Die Aktionsleiste schwebt am unteren Rand, am Handy über der Navigation, dort nur mit den Zahlen je Kind und den Knöpfen. Der Hinweis auf einen fertigen Auftrag bleibt beim Scrollen oben sichtbar.
+- Die Aktionsleiste schwebt am unteren Rand, am Handy über der Navigation, dort nur mit den Zahlen je Kind und den Knöpfen. Ein fertiger Auftrag erscheint als kurze Meldung darüber (Abschnitt „Mitteilungen“).
 - Solange eine Bestellung läuft, steht unter der Überschrift „Bestellung läuft“ mit „12 von 40 bearbeitet“, Balken und „Abbrechen“, auch nach dem erneuten
   Öffnen der App und auf anderen Geräten. Die Tage heißen dort und in Heute, Tag und Woche „Wird bestellt“ bzw. „Wird abbestellt“ statt „Stand unbekannt“;
   „Bestellt“ steht erst da, wenn MensaMax es bestätigt (Entscheidung des Nutzers vom 25.12.2026), und zwar Woche für Woche schon während des Auftrags.
@@ -152,7 +152,7 @@ vom 23.12.2026). Gestaltet wird sie in LunchLoop. Für homebase gilt zusätzlich
 - Gehört das gemeinsame Datum zu einer Woche des Zeitraums, ist diese beim Öffnen in Sicht. Liegt es außerhalb, beginnt die Liste mit seiner Woche. Ein
   vergangenes Datum zeigt die Liste nicht; Übersicht und Ausnahmen machen trotzdem dort weiter.
 - Nach „Abbestellung prüfen“ haftet der Hinweis zur Prüfung oben, solange Tage der Ausnahme angehakt sind, und die erste angehakte Woche steht
-  darunter in Sicht. Gibt es zugleich einen Hinweis auf einen fertigen Auftrag, stehen beide untereinander. In niedrigen Fenstern (unter 600 px) haftet er nicht. Dort wird nur so weit gescrollt, wie der Hinweis ganz zu sehen bleibt.
+  darunter in Sicht. In niedrigen Fenstern (unter 600 px) haftet er nicht. Dort wird nur so weit gescrollt, wie der Hinweis ganz zu sehen bleibt.
 - Vor jedem Kind steht ein Kreis in seiner Farbe, auf Wunsch mit Foto. Eltern stellen beides unter Profil → Familie beim Kind ein; ohne eigene Wahl
   gilt eine Farbe nach der Reihenfolge der Kinder. Das Foto wird im Browser zugeschnitten. Auch das Küchentablet zeigt es, ändern kann es dort niemand
   (Entscheidung des Nutzers vom 23.12.2026). Der Name steht immer daneben oder am Knopf.
@@ -263,6 +263,12 @@ der Tabelle. Unter iOS bleibt die Schrift in Eingabefeldern 16 px, weil Safari s
   Fenster, Esc und am Handy das Wegziehen schließen es ebenso. Ein Fenster, das gerade etwas speichert (Umplanen), schließt
   nicht. „Tag bearbeiten“ darf während eines Essensauftrags schließen: Der Auftrag läuft weiter, und das Fenster zeigt beim Öffnen
   „Wird gesendet …“ bzw. die Rückmeldung. Ein Tipp, der im Fenster beginnt (Text markieren), schließt es nicht.
+- **Mitteilungen** (Entscheidung des Nutzers vom 28.12.2026): Nichts überlagert den Inhalt, bis man es wegklickt. Ein fertiger Auftrag erscheint unten über den Leisten als **kurze Meldung** und
+  verschwindet nach 6 Sekunden, bei Problemen nach 12. Alles steht danach 30 Tage hinter der **Glocke**: am Handy rechts in der Kopfzeile jedes Bereichs, am PC und Küchentablet neben „Profil“. Sie zeigt die Zahl der
+  neuen Mitteilungen, bei etwas zu Prüfendem „!“ (`berry`). Die Liste (am Handy von unten, sonst unter der Glocke) hat die Abschnitte „Bitte prüfen“, „Heute“ und „Früher“; Neues ist fett mit Punkt.
+  Ein Tipp öffnet das Ergebnis, „Alle gelesen“ räumt die Zahl weg. Gelesen gilt je Zugang, das Küchentablet hat seinen eigenen Stand.
+  Mitteilungen sagen, was **geschehen** ist: Bestellungen (auch automatische), Änderungen in MensaMax und Quellen, die nicht lesbar waren. Was noch zu **tun** ist, steht weiter unter „Hinweise“.
+  Darin stehen nie Termine, Gründe von Ausnahmen oder technische Meldungen.
 - **Wortwahl „Betreuung“** (Wunsch des Nutzers vom 09.12.2026): Wo ein Kind betreut wird, heißt es in der Oberfläche einheitlich „Betreuung“
   („Betreuung wie geplant“, „Keine Betreuung“, „Betreuung ab 9:00“, Haken „Betreuung“ im Wochenrhythmus), nicht Kita, Schule oder Hort.
   Es gibt keine Auswahl der Betreuungsart; die Regeln sind für alle gleich. Namen aus Kalendern (z. B. „Kita geschlossen“) bleiben, wie sie sind.

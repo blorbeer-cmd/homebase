@@ -58,6 +58,7 @@ nachts und auf Knopfdruck (`DEVELOPMENT_GUIDELINES.md`, Abschnitt 4).
   im Service Worker, letzter Stand im Browserspeicher)
 - `homebase/push.py`, `homebase/static/push.js`, `docs/push.md`: Pushnachrichten an die Geräte der Eltern (Web Push, je Gerät einzuschalten; auf dem
   Sperrbildschirm nie Namen, Beträge oder Gründe); `homebase/erinnerung.py`: Erinnerung am Vorabend
+- `homebase/mitteilungen.py`, `homebase/static/mitteilungen.js`: Mitteilungen der letzten 30 Tage hinter der Glocke, gelesen je Zugang (`DESIGN.md`, „Mitteilungen“)
 - `docs/windows-prototyp.md`: Bedienung des Prototyps (nur für Betriebsaufträge)
 - `docs/manual-pr-review.md`: Ablauf für Review und Merge
 - `seite/`, `docs/google-produktion.md`: öffentliche Startseite und Datenschutzerklärung für die Google-App

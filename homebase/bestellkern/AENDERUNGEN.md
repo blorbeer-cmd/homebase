@@ -406,3 +406,22 @@ Kalender und Vorschau bei großer Schrift in niedrigen Fenstern (Codex-Review vo
 - Nimmt der Fuß von „Eigener Zeitraum“ (Stand und Knöpfe) mehr als die Hälfte des Fensters ein, läuft er mit. Bisher haftete er weiter und verdeckte bei 200 % Schrift und 300 px Höhe alle Tage.
 - Ebenso in der Bestellvorschau: Bei zu wenig Höhe scrollt das ganze Fenster statt nur der Liste. In beiden erscheint dann das Kreuz.
 - Python-Teil unverändert.
+
+## 1.23.0
+
+Meldungen überlagern nichts mehr, bis man sie wegklickt (Rückmeldung des Nutzers vom 27.12.2026).
+
+- Neu `meldung.js`: Statt des Hinweises `#ergebnis-hinweis`, der bis „Ansehen“ stehen blieb, erscheint unten über den Leisten eine kurze Meldung mit dem Ergebnis („4 Essen bestellt, 1 nicht bestellt“). Sie
+  verschwindet nach 6 Sekunden, bei Problemen nach 12, und wartet, solange jemand sie liest (Zeiger, Fokus), ein Fenster offen oder die App im Hintergrund ist. Escape schließt sie. Mehr als zwei fasst sie zusammen.
+- Verschwinden heißt nicht gelesen: Jede Meldung bleibt in `meldungenOffen()`, bis ihr Ergebnis angesehen wurde, hier oder auf einem anderen Gerät. Nach dem Neuladen erscheint sie nicht noch einmal als kurze Meldung.
+- Python-Teil: `bestellungen` nennt je fertigem Auftrag unter `teile` die Zahl der Essen je Aktion und Ausgang, ohne Namen. Klärt ein späterer Abruf einen
+  unklaren Tag, ändern sich diese Zahlen und die Meldung dazu.
+- Schon bestellte Tage zählen in der Meldung von Anfang an als „übersprungen“, nicht als „nicht bestellt“. Bei großer Schrift in niedrigen Fenstern bleibt die kurze Meldung ganz im Bild oder scrollt
+  (Codex-Review von PR #75).
+- Ändert sich das Ergebnis, während seine kurze Meldung zu sehen ist, wechselt nur ihr Text; der Fokus auf „Ansehen“ bleibt. Lädt „Ansehen“ das Ergebnis langsam und ist inzwischen ein anderes Fenster offen,
+  ersetzt es dieses nicht, die Meldung kommt danach wieder (zweites Codex-Review von PR #75).
+- Kommen mehrere Ergebnisse mit derselben Antwort, etwa beim Öffnen der App, zählt schon die erste kurze Meldung sie zusammen. „Ansehen“ bei einem anderen Auftrag hält die gezeigte Meldung nur an; nach
+  dem Schließen des Fensters läuft ihre Zeit weiter (drittes Codex-Review von PR #75).
+- Wer kurz nacheinander zwei Ergebnisse öffnet, sieht das zuletzt gewählte. Das andere bleibt ungelesen und wird danach wieder angekündigt (sechstes Codex-Review von PR #75).
+- Vertrag: neue Pflichtangaben `meldungenGeaendert()` und `meldungenOeffnen()` in `einrichten()`; neu exportiert sind `meldungenOffen`, `meldungenLeeren` und `ergebnisMeldung`. `#ergebnis-hinweis` und seine Gestaltung in der App
+  entfallen, `#banner` braucht die Bestelloberfläche nicht mehr.

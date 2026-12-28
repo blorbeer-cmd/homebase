@@ -97,13 +97,16 @@ function leisteImBild(leiste) {
 function platzieren() {
   const kreis = $("#laufkreis");
   if (!kreis || kreis.hidden) return;
-  const spalte = innerWidth - 72;
+  kreis.style.setProperty("--unten", `${freiUnten(innerWidth - 72, innerWidth)}px`);
+}
+/* Abstand vom unteren Rand, ab dem zwischen links und rechts nichts mehr schwebt. mitKreis: auch der schwebende Kreis zählt. */
+export function freiUnten(links, rechts, mitKreis = false) {
   let frei = innerHeight;
-  for (const e of document.querySelectorAll([UNTEN, app.leistenUnten].filter(Boolean).join())) {
+  for (const e of document.querySelectorAll([UNTEN, app.leistenUnten, mitKreis && "#laufkreis"].filter(Boolean).join())) {
     const r = e.getBoundingClientRect(), schwebt = e.matches(".heute-sprung") || ["fixed", "sticky"].includes(getComputedStyle(e).position);
-    if (schwebt && r.height && r.right > spalte && r.bottom > innerHeight / 2 && r.top < innerHeight) frei = Math.min(frei, r.top);
+    if (schwebt && r.height && r.right > links && r.left < rechts && r.bottom > innerHeight / 2 && r.top < innerHeight) frei = Math.min(frei, r.top);
   }
-  kreis.style.setProperty("--unten", `${Math.max(0, innerHeight - frei) + ABSTAND}px`);
+  return Math.max(0, innerHeight - frei) + ABSTAND;
 }
 const sicht = new IntersectionObserver(() => laufkreisZeigen(), {threshold: [0, 0.5, 1]});
 const groesse = new ResizeObserver(() => laufkreisZeigen());  // meldet auch das Entfernen und den Wechsel des Bereichs

@@ -52,6 +52,10 @@
         <button type="button" class="ghost icon-knopf" id="stand-neu" aria-label="Kalender und MensaMax abrufen" title="Kalender und MensaMax abrufen" hidden></button>
       </div>
       <button type="button" class="dashboard-knopf ghost" id="dashboard-knopf" aria-pressed="false">Dashboard</button>
+      <button type="button" class="glocke" id="glocke" disabled aria-haspopup="dialog" aria-label="Mitteilungen">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4Z"/><path d="M10 21h4"/></svg>
+        <span class="glocke-zahl" aria-hidden="true" hidden></span>
+      </button>
       <a href="#/profil" class="profil-link" data-nav="profil">
         <span class="profil-symbol" aria-hidden="true"></span>
         <span>Profil</span>
@@ -76,7 +80,16 @@
     </div>
     <div id="essen-inhalt"></div>
   </dialog>
-  <!-- Fenster der Essen-Ansicht (essen-neu.js); mit Beispieldaten bleiben sie leer. -->
+  <dialog id="mitteilungen" aria-labelledby="mitteilungen-titel">
+    <div class="dialog-head">
+      <h2 id="mitteilungen-titel" tabindex="-1">Mitteilungen</h2>
+      <button type="button" class="mitteilungen-alle" id="mitteilungen-alle" hidden>Alle gelesen</button>
+      <button type="button" class="ghost dialog-kreuz" data-schliessen aria-label="Schließen" title="Schließen"></button>
+    </div>
+    <p class="form-meldung" id="mitteilungen-fehler" role="alert"></p>
+    <div id="mitteilungen-liste"></div>
+  </dialog>
+  <!-- Fenster der Bestelloberfläche: Essen-Ansicht (essen-neu.js) und Ergebnisse aus den Mitteilungen (mitteilungen.js) -->
   <div class="bestellung">
     <dialog closedby="any" id="fenster" aria-labelledby="fenster-titel"></dialog>
     <dialog closedby="any" id="kalender" class="kalender" aria-labelledby="kalender-titel"></dialog>
