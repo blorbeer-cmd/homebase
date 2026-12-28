@@ -737,6 +737,18 @@
       .aktionsmenue:not([hidden]) { scale: none; }
     }
   }
+
+  /* Karte der kurzen Meldung; ihr Platz steht unten bei #kurzmeldung. */
+  .kurzkarte {
+    pointer-events: auto; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); background: var(--sheet); color: var(--ink);
+    border: 1px solid var(--edge); border-radius: var(--radius-m); box-shadow: 0 6px 20px rgb(0 0 0 / 0.18); transition: opacity 0.2s, translate 0.24s ease-out;
+    @starting-style { opacity: 0; translate: 0 12px; }
+  }
+  .kurzkarte > .symbol { flex: none; box-sizing: border-box; width: 26px; height: 26px; padding: 5px; border-radius: 50%; stroke-width: 2.6; background: var(--mint); color: var(--pine); }
+  .kurzkarte.problem > .symbol { background: var(--apricot); color: var(--alert); }
+  .kurztext { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+  .kurzkarte > .knopf { flex: none; }
+  @media (prefers-reduced-motion: reduce) { .kurzkarte { transition: opacity 0.14s; @starting-style { translate: none; } } }
 }
 
 /* Fortschrittskreis (laufkreis.js), solange MensaMax gelesen oder bestellt wird: neben dem Abrufknopf oder unten rechts schwebend, in jedem Bereich der App.
@@ -756,4 +768,6 @@
 #laufkreis { position: fixed; z-index: 4; right: 12px; bottom: var(--unten, 8px); width: 52px; height: 52px; box-shadow: 0 2px 12px rgb(0 0 0 / 0.18); }
 #laufkarte { position: fixed; z-index: 8; right: var(--space-2); width: min(26rem, 100vw - 2 * var(--space-2)); overflow: auto; border-radius: var(--radius-m); outline: none; box-shadow: 0 2px 12px rgb(0 0 0 / 0.18); }
 #laufkarte .laufend + .laufend:not([hidden]) { margin-top: var(--space-1); }
+/* Kurze Meldung (meldung.js): über allem, was unten schwebt; leer nimmt sie keinen Platz und keine Berührung an. */
+#kurzmeldung { position: fixed; z-index: 7; inset-inline: var(--space-3); bottom: var(--unten, 8px); margin-inline: auto; max-width: 26rem; pointer-events: none; }
 .mit-laufkreis body { padding-bottom: 64px; }  /* auch das Ende der Seite lässt sich unter dem Kreis hervorscrollen */

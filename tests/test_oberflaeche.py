@@ -241,6 +241,24 @@ class OberflaecheA6(unittest.TestCase):
                     seite.get_by_role("link", name="Zur Übersicht").click()
                     seite.locator("main[data-route='#/tag/2026-12-02']").wait_for()
 
+    def test_glocke_in_der_uebersicht_am_handy_mit_beispieldaten(self):
+        # Entscheidung des Nutzers vom 28.12.2026: Die Glocke steht in jedem Bereich rechts in der Kopfzeile, auch nach dem Neuzeichnen und Drehen.
+        for breite, schema in ((320, "light"), (390, "dark")):
+            with self.subTest(breite=breite, schema=schema):
+                seite = self.persoenliche_handyseite(breite=breite, hoehe=700, schema=schema)
+                kopf = seite.locator("#inhalt > .handy-kopf").get_by_role("button", name="Mitteilungen")
+                for ziel in ("#/tag/2026-12-02", "#/woche/2026-12-02", "#/tag/2026-12-03", "#/organisieren/essen/2026-12-02", "#/organisieren/ausnahmen", "#/profil"):
+                    ansicht_oeffnen(seite, ziel)
+                    kopf.wait_for()
+                    r = kopf.bounding_box()
+                    self.assertGreaterEqual(r["x"] + r["width"], breite - 20, ziel)
+                    self.pruefe_ohne_ueberlauf(seite, f"Glocke {ziel} {breite} px")
+                kopf.tap()
+                seite.get_by_role("dialog", name="Mitteilungen").get_by_text("Noch keine Mitteilungen.").wait_for()
+                seite.keyboard.press("Escape")
+                seite.set_viewport_size({"width": 1000, "height": 700})
+                seite.locator(".appbar-rechts").get_by_role("button", name="Mitteilungen").wait_for()
+
     def test_essen_mit_beispieldaten_wechselt_mit_der_breite_die_navigation(self):
         seite = self.persoenliche_handyseite(breite=390, hoehe=800)
         ansicht_oeffnen(seite, "#/organisieren/essen/2026-12-02")

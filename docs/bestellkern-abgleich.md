@@ -319,7 +319,6 @@ zu viel Platz. Die Änderung liegt im gemeinsamen Ordner und gilt deshalb auch i
 | Thema | Umsetzung | Grund |
 |---|---|---|
 | Schwebende Aktionsleiste | CSS-Variable `--leiste-unten` der App | Beide Apps haben am Handy eine eigene Navigation am unteren Rand, das Küchentablet keine. |
-| Hinweis auf fertigen Auftrag (1.6.0) | `#ergebnis-hinweis` bleibt in beiden Apps beim Scrollen oben sichtbar (`app.css` bzw. `essen-neu.css`) | Er liegt außerhalb des gemeinsamen Ordners; die Kopfzeilen der Apps unterscheiden sich. |
 | Detailtafel (1.6.0) | Angabe `detailtafel`: LunchLoop `true`, homebase `false` (nur die Zwölf-Wochen-Liste, Einzelheiten je Woche zum Aufklappen) | Entscheidung des Nutzers vom 23.12.2026: Ohne Menüwahl bietet die Tafel gegenüber der Übersicht zu wenig. LunchLoop braucht sie für das Menü je Tag. |
 | Heute und Auswahl in der Übersicht (1.6.0) | Auswahl mit Rahmen und Marke in der Ecke, „heute“ hervorgehoben im Datum über den Quadraten | Beide Rahmen lagen fast übereinander (Rückmeldung des Nutzers). |
 | Breite | bis 560 px kompakt, darüber wie bisher | Am Tablet und PC ist genug Platz für alle Angaben. |
@@ -374,6 +373,7 @@ Entscheidung des Nutzers vom 24.12.2026: Die Aktionsleiste nahm am Handy zu viel
 | Tage schon während des Vorgangs (Kern 1.20.0) | Jede Woche erscheint, sobald sie gelesen ist; beim Bestellen und Abbestellen wechseln die Tage, sobald MensaMax ihre Woche bestätigt; in beiden Apps | Entscheidung des Nutzers vom 27.12.2026: Bisher änderten sich die Tage erst am Ende des Abrufs oder Auftrags. |
 | Fortschrittskreis (Kern 1.21.0, 1.21.1) | Kreis mit dem Fortschritt von Abruf und Bestellung neben dem Abrufknopf, sonst unten rechts schwebend, in allen Bereichen; Antippen klappt die Leiste mit „Abbrechen“ auf. Abrufknopf anderer Bereiche und haftende Leisten nennt die App (`abrufknopf()`, `leistenUnten`) | Wunsch des Nutzers vom 27.12.2026: Bisher stand der Fortschritt nur oben in Essen. |
 | Fenster (Kern 1.22.0) | Genau ein sichtbarer Knopf zum Schließen („Abbrechen“ oder „Schließen“ unten, sonst das Kreuz), gleiche Abstände, Knopfreihe mit der Hauptaktion rechts. Eigene Fenster der Apps nutzen dieselbe Kennzeichnung `data-schliesst` | Rückmeldung des Nutzers vom 27.12.2026: Dialoge waren uneinheitlich ausgerichtet, das Kreuz neben „Abbrechen“ überflüssig. |
+| Meldungen (Kern 1.23.0) | Kurze Meldung unten, die von selbst verschwindet; bis zum Ansehen bleibt sie in LunchLoop unter „Meldungen“, in homebase hinter der Glocke | Rückmeldung des Nutzers vom 27.12.2026: Der Hinweis lag bis zum Wegklicken über dem Inhalt. |
 | Größen | homebase setzt am Handy kleinere Werte für `--touch`, `--knopf`, Schrift und Abstände; LunchLoop behält seine | Der Wunsch betrifft homebase; die gemeinsame Oberfläche folgt den Werten der App. |
 
 ### 5.16 Stand nach Paket 6 (Freigeben, Doppeltes entfernen)

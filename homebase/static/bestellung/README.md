@@ -16,8 +16,7 @@ Regeln für diesen Ordner:
 Die App lädt `index.js` (als Modul oder mit `import()`) und `bestellung.css` und braucht auf der Seite:
 
 - ein Element mit der Klasse `bestellung`, darin die Bestellansicht und die beiden Fenster `<dialog id="fenster" aria-labelledby="fenster-titel">`
-  und `<dialog id="kalender" class="kalender" aria-labelledby="kalender-titel">`,
-- ein Element `#banner`: Hinweise auf fertige Aufträge erscheinen direkt dahinter.
+  und `<dialog id="kalender" class="kalender" aria-labelledby="kalender-titel">`.
 
 Beim Start ruft sie einmal `einrichten({...})` auf. Fehlt eine Angabe oder ist eine unbekannt, bricht der Aufruf mit einer Meldung ab.
 
@@ -35,6 +34,8 @@ Beim Start ruft sie einmal `einrichten({...})` auf. Fehlt eine Angabe oder ist e
 | `neuLaden()` | baut die sichtbare Ansicht neu auf | Router |
 | `sichtbar()` | zeigt die App gerade die Bestellansicht? | Adresse `#/woche` |
 | `abrufknopf()` | Abrufknopf des gerade gezeigten anderen Bereichs oder `null`; solange etwas läuft, steht daneben der Fortschrittskreis | `null` |
+| `meldungenGeaendert()` | die Liste der Meldungen (`meldungenOffen()`) hat sich geändert | Zahl an „Meldungen“, Liste dort |
+| `meldungenOeffnen()` | zeigt, wo die App diese Liste anbietet | Adresse `#/meldungen` |
 | `leistenUnten` | CSS-Auswahl der Leisten, die in der App unten haften (sonst `""`) | `.navigation` |
 
 Reihenfolge beim Start: `einrichten()`, dann den Status laden und mit `statusUebernehmen(daten)` übergeben, dann `ansicht(ziel)`. Die Ansicht braucht
@@ -91,6 +92,10 @@ In anderen Bereichen ruft die Oberfläche dafür `statusLaden()` auf; zeigt die 
 steht, geht er auf den Abrufknopf oder, ohne einen im Bild, auf den Eintrag des Bereichs in der Navigation (`nav [aria-current="page"]`). Der Kreis selbst nennt keine Namen. Nachgefragt wird deshalb in jedem Bereich, solange etwas läuft; damit
 er dort auch von selbst erscheint, übergibt die App ihren Status überall mit `statusUebernehmen()`.
 
+**Meldungen** (`meldung.js`): Das Ergebnis eines Auftrags, dessen Fenster zu ist, kündigt eine kurze Meldung unten über den Leisten aus `leistenUnten` an (`#kurzmeldung`). Sie verschwindet von selbst und bestätigt
+dabei nichts: Die Meldung bleibt in `meldungenOffen()` (neueste zuerst, je `id`, `zeit`, `text`, `problem`, `fertig`, `oeffnen()`), bis ihr Ergebnis angesehen wurde. Die App muss diese Liste anbieten, denn was nichts gesendet hat, steht in
+keinem Protokoll. Meldet sich eine andere Person an, ruft sie `meldungenLeeren()` auf. `ergebnisMeldung(teile, {abgebrochen, stopp})` liefert denselben Text aus den Zahlen je Aktion. Meldungen nennen keine Namen.
+
 **Eingereihte Bestellungen:** Wartet ein Auftrag (`wartet`), zeigt die Leiste ihn ohne Balken. `kinder`, `von` und `bis` unterscheiden mehrere Bestellungen. Steht dort `angehalten`, erscheint der Text mit „Fortsetzen“
 (`POST bestellen/fortsetzen` mit `anfrage_id`, Antwort `{"fortgesetzt": …}`, dieselben Rechte wie Bestellen). Je Kind der Übersicht zieht die Oberfläche
 `vorgemerkt_cent` vom Guthaben ab (`eingereihte()` vor und `vorgemerkte_kosten()` in der Transaktion lesen, in der auch das Guthaben gelesen wird). Jede wartende Bestellung hält ihre Anfrage offen; Zeitlimits des Servers und davor (Proxy) dürfen sie abbrechen, dann liest die Oberfläche nach.
@@ -131,6 +136,5 @@ Farben für hell und dunkel, Schriftgrößen, Abstände und Maße kommen aus der
 - Handy: `--leiste-unten`, die Höhe einer festen Leiste der App am unteren Rand (sonst `0px`); darüber schwebt in der Wochenliste
   die Zeile mit dem Zeitraum und über ihr als eigener Kasten die Aktionsleiste; `--leiste-oben` ebenso am oberen Rand (sonst `0px`): Darunter beginnt die Liste nach dem Blättern.
   Die Höhen der beiden schwebenden Teile (`--leiste-hoehe`, `--zeile-hoehe`) misst die Oberfläche selbst, die App liefert sie nicht
-- `#ergebnis-hinweis` (Hinweis auf einen fertigen Auftrag, direkt nach `#banner`): Die App gestaltet ihn und hält ihn beim Scrollen sichtbar (`position: sticky`).
 
 Die Schriftart erbt die Oberfläche von der App.

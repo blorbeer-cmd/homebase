@@ -551,6 +551,7 @@ function sitzungAusblenden() {
   essenVorhaben = null;
   ruecksprungStelle = null;
   essenNeuModul?.zuruecksetzen();
+  mitteilungenModul?.leeren();
   try { sessionStorage.removeItem("homebase-essen-wahl"); } catch { /* ohne Browserspeicher ist nichts gemerkt */ }
   document.getElementById("appbar").hidden = true;
   document.body.classList.remove("persoenlicher-zugang", "geraetezugang");
@@ -627,11 +628,38 @@ function angemeldet({ rolle, lesebetrieb, buchen, person }) {
   zustand.lesebetrieb = Boolean(lesebetrieb);
   zustand.buchen = Boolean(lesebetrieb && buchen);
   document.getElementById("appbar").hidden = false;
+  mitteilungenLaden();
   ansichtsartSetzen();
   if (pushMoeglich()) pushLaden().then((push) => push.abgleichen()).catch(() => {});  // den Ausgang zeigt Profil → Zugang
   if (!location.hash || location.hash === "#") location.hash = "#/heute";
   else route();
 }
+
+// ---------- Mitteilungen hinter der Glocke (mitteilungen.js) ----------
+let mitteilungenModul = null;
+async function mitteilungenLaden() {
+  if (!mitteilungenModul) {
+    let modul;
+    try { modul = await import("/mitteilungen.js"); } catch { return; }  // ohne Verbindung: Die nächste Anmeldung oder das Neuladen holt es nach
+    if (!mitteilungenModul) {
+      modul.starten({ api, el, icon, heute: heuteBerlin, eltern: () => zustand.rolle === "eltern", wer: () => zustand.rolle && `${zustand.rolle}|${zustand.person?.id ?? ""}`,
+        nichtAngemeldet: (fehler) => fehler instanceof NichtAngemeldet, anmelden: () => zeigeAnmeldung("Bitte erneut anmelden.") });
+      mitteilungenModul = modul;
+    }
+  }
+  mitteilungenModul.laden();
+}
+// Am Handy steht die Glocke rechts in der Kopfzeile des Bereichs, sonst in der App-Leiste. Jedes Neuzeichnen ersetzt die Kopfzeile, deshalb folgt sie sofort danach.
+const glocke = document.getElementById("glocke");
+function glockePlatzieren() {
+  const ziel = persoenlichesHandy() && (inhalt.querySelector(":scope > .handy-kopf") || inhalt.querySelector("#essen-neu .seitenkopf")) || standPlatz;
+  if (glocke.parentElement === ziel) return;
+  const fokus = document.activeElement === glocke;
+  if (ziel === standPlatz) ziel.querySelector(".profil-link").before(glocke); else ziel.append(glocke);
+  if (fokus) glocke.focus({ preventScroll: true });
+}
+new MutationObserver(glockePlatzieren).observe(inhalt, { childList: true, subtree: true });
+handyBreite.addEventListener("change", glockePlatzieren);
 
 // ---------- Pushnachrichten (push.js) ----------
 const pushMoeglich = () => zustand.rolle === "eltern" && zustand.lesebetrieb;
@@ -656,6 +684,7 @@ function ansichtsartSetzen() {
   document.body.classList.toggle("persoenlicher-zugang", persoenlicheAnsicht());
   document.body.classList.toggle("geraetezugang", zustand.rolle === "familie");  // Küchentablet: Fenster bleiben auch schmal in der Mitte
   handyNav.hidden = !persoenlicheAnsicht();
+  glockePlatzieren();
   dashboardKnopf.setAttribute("aria-pressed", String(dashboard));
   dashboardKnopf.title = dashboard ? "Dashboard ausschalten (normale Ansicht)" : "Dashboard einschalten (große Übersicht für die Küche)";
 }
@@ -5507,7 +5536,8 @@ function auftragGeklaert(anfrageId) {
 // geschlossen, bleibt er beim Server vorgemerkt, und „Essen“ zeigt ihn (Review PR #90, Runde 2).
 function ausgangGezeigt(anfrageId) {
   essenNeuModul?.ausgangGezeigt(anfrageId);
-  if (essenNeuAktiv()) api("/api/essen/abschluesse/quittieren", { method: "POST", body: JSON.stringify({ anfrage_id: anfrageId }) }).catch(() => {});
+  if (!essenNeuAktiv()) { mitteilungenModul?.gelesen([{ id: anfrageId }]); return; }
+  api("/api/essen/abschluesse/quittieren", { method: "POST", body: JSON.stringify({ anfrage_id: anfrageId }) }).then(() => mitteilungenModul?.laden()).catch(() => {});
 }
 
 // Nach einem erfolgreichen Abruf: Tage geklärter Aufträge, die dieser Abruf enthält und der nach der Klärung begann,
@@ -5768,6 +5798,9 @@ for (const knopf of document.querySelectorAll("[data-schliessen]")) {
 for (const kreuz of document.querySelectorAll(".dialog-kreuz")) kreuz.append(icon("schliessen"));
 const essenDialog = document.getElementById("essen-dialog");
 if (essenDialog) { dialogAussenSchliesst(essenDialog); dialogWegziehen(essenDialog); }
+const mitteilungenDialog = document.getElementById("mitteilungen");
+dialogAussenSchliesst(mitteilungenDialog);
+dialogWegziehen(mitteilungenDialog);
 // Fenster der Essen-Ansicht: Der Bestellkern zieht sie bis 40rem selbst weg, darüber (z. B. Handy quer) übernimmt homebase bis zur Handybreite.
 const kernZieht = matchMedia("(max-width: 40rem)");
 for (const id of ["fenster", "kalender"]) dialogWegziehen(document.getElementById(id), () => !kernZieht.matches);
@@ -5901,6 +5934,7 @@ async function essenNeuLaden() {
         : herkunft === "heute" ? "#/heute" : `#/${herkunft}/${datum}`,
       vorrat: (pfad) => vorratHolen(pfad)?.daten ?? null,
       standGilt: essenNeuStandGilt, datumMerken: essenNeuDatumMerken,
+      meldungenGeaendert: () => mitteilungenModul?.geaendert(), meldungenOeffnen: () => mitteilungenModul?.oeffnen(),
     });
     essenNeuModul = modul;
   }

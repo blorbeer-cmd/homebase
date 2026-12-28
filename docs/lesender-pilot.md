@@ -399,6 +399,17 @@ gleichzeitig verhindert homebase. Ein Abruf mit Fehler endet mit einem Rückgabe
 | Löschfrist | abgeschlossene Aktionen 1 Jahr, danach automatisch gelöscht; offene (geplant, gesendet, unklar) bleiben, bis sie geklärt sind |
 | Widerruf | `python -m homebase.einrichten loeschen` löscht das Aktionsprotokoll mit den Abrufen |
 
+## Datensteckbrief: Mitteilungen (seit 28.12.2026)
+
+| Punkt | Inhalt |
+|---|---|
+| Zweck | Hinter der Glocke nachlesen, was bestellt, abgelehnt oder in MensaMax geändert wurde |
+| Felder | Die Liste entsteht aus Aktionsprotokoll, Abrufprotokoll und Bestandsvergleich. Zusätzlich gespeichert: der Grund eines Auftrags, der nichts gesendet hat, ob ein Auftrag abgebrochen wurde, und je Zugang, welche Mitteilungen gelesen sind |
+| Empfänger | Eltern und Küchentablet; nie Termine, Gründe von Ausnahmen oder technische Meldungen |
+| Ablage | `homebase.sqlite3` im Datenordner (Tabellen `mitteilungen`, `mitteilungen_gelesen`) |
+| Löschfrist | sichtbar 30 Tage, danach automatisch gelöscht |
+| Widerruf | `python -m homebase.einrichten loeschen` löscht sie mit den Abrufen |
+
 ## Prüfschritte für den ersten echten Lauf (Nutzer)
 
 1. `python -m homebase.einrichten status`: Google und beide MensaMax-Konten „eingerichtet“.

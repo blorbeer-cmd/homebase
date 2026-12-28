@@ -388,3 +388,15 @@ Einheitliche Abstände und Knöpfe in allen Fenstern (Rückmeldung des Nutzers v
 - In langen Fenstern bleibt die Knopfreihe unten stehen, damit „Schließen“ oder „Abbrechen“ immer zu sehen ist (Review von PR #73).
 - Neu für die App: `schliessenKnopf()` und `fensterFuss()` in `fenster.js`. Eigene Fenster kennzeichnen ihren Knopf zum Schließen mit `data-schliesst`.
 - Python-Teil unverändert.
+
+## 1.23.0
+
+Meldungen überlagern nichts mehr, bis man sie wegklickt (Rückmeldung des Nutzers vom 27.12.2026).
+
+- Neu `meldung.js`: Statt des Hinweises `#ergebnis-hinweis`, der bis „Ansehen“ stehen blieb, erscheint unten über den Leisten eine kurze Meldung mit dem Ergebnis („4 Essen bestellt, 1 nicht bestellt“). Sie
+  verschwindet nach 6 Sekunden, bei Problemen nach 12, und wartet, solange jemand sie liest (Zeiger, Fokus), ein Fenster offen oder die App im Hintergrund ist. Escape schließt sie. Mehr als zwei fasst sie zusammen.
+- Verschwinden heißt nicht gelesen: Jede Meldung bleibt in `meldungenOffen()`, bis ihr Ergebnis angesehen wurde, hier oder auf einem anderen Gerät. Nach dem Neuladen erscheint sie nicht noch einmal als kurze Meldung.
+- Python-Teil: `bestellungen` nennt je fertigem Auftrag unter `teile` die Zahl der Essen je Aktion und Ausgang, ohne Namen. Klärt ein späterer Abruf einen
+  unklaren Tag, ändern sich diese Zahlen und die Meldung dazu.
+- Vertrag: neue Pflichtangaben `meldungenGeaendert()` und `meldungenOeffnen()` in `einrichten()`; neu exportiert sind `meldungenOffen`, `meldungenLeeren` und `ergebnisMeldung`. `#ergebnis-hinweis` und seine Gestaltung in der App
+  entfallen, `#banner` braucht die Bestelloberfläche nicht mehr.

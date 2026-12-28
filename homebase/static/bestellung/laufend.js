@@ -3,10 +3,11 @@
 import {abrufSperreAnwenden} from "./abruf.js";
 import {ansichtAbgleichen} from "./ansicht.js";
 import {abbruchHinweis, beidesLesen, stoppHinweis} from "./auftrag.js";
-import {ergebnisAnzeigen, ergebnisZeigen, hinweisEntfernen} from "./ergebnis.js";
+import {ergebnisAnzeigen, ergebnisZeigen} from "./ergebnis.js";
 import {fensterFuss, fensterOeffnen, schliessenKnopf} from "./fenster.js";
 import {$, datumKnapp, datumKurz, einzeln, el} from "./grund.js";
 import {laufkreisZeigen, leisteBeobachten} from "./laufkreis.js";
+import {ergebnisMeldung, istGemeldet, mitDienstAbgleichen} from "./meldung.js";
 import {app, zustand} from "./zustand.js";
 
 const ABSTAND_MS = 2000;
@@ -133,9 +134,8 @@ export function bestellungenUebernehmen(daten) {
   zustand.bestellungen = {laufend: daten.laufend.map((b) => ({...b, abbruchLaeuft: alt[b.id]?.abbruchLaeuft, fehler: alt[b.id]?.fehler})), ohneAntwort: false};
   zeigen();
   abrufSperreAnwenden();  // eine Bestellung, die selbst liest, wartet jetzt oder ist an der Reihe
+  mitDienstAbgleichen("fertig", daten.fertig);
   for (const f of daten.fertig) fertigZeigen(f);
-  for (const h of document.querySelectorAll("#ergebnis-hinweis [data-vom-dienst]"))  // inzwischen auf einem anderen Gerät angesehen
-    if (!daten.fertig.some((f) => f.id === h.dataset.auftrag)) hinweisEntfernen(h.dataset.auftrag);
   planen();
 }
 
@@ -166,19 +166,19 @@ async function tageAbgleichen() {
 /* Immer nur einmal zugleich: Sonst überholte bei langsamen Antworten jede bestätigte Woche den Abgleich der vorigen. */
 const zwischenstand = einzeln(async () => { if (zustand.bestellungen.laufend.length) await tageAbgleichen(); });
 
-/* Ein fertiger Auftrag, dessen Ergebnis noch keine Seite gezeigt hat: als Hinweis mit „Ansehen“. Wartet diese Seite selbst auf die Antwort, zeigt sie das
+/* Ein fertiger Auftrag, dessen Ergebnis noch keine Seite gezeigt hat: als Meldung mit „Ansehen“. Wartet diese Seite selbst auf die Antwort, zeigt sie das
    Ergebnis dort. */
 function fertigZeigen(f) {
   if (zustand.wartet.has(f.id) || zustand.gezeigt.has(f.id)) return;
-  if (document.querySelector(`#ergebnis-hinweis [data-auftrag="${CSS.escape(f.id)}"][data-fertig]`)) return;
-  ergebnisAnzeigen({marke: -1, id: f.id}, () => fertigOeffnen(f), f.abgebrochen ? "Eine Bestellung wurde abgebrochen. " : undefined);
-  document.querySelector(`#ergebnis-hinweis [data-auftrag="${CSS.escape(f.id)}"]`)?.setAttribute("data-vom-dienst", "");
+  const meldung = ergebnisMeldung(f.teile, f);
+  if (istGemeldet(f.id, meldung.text)) return;  // sonst hat sich seit der Meldung ein unklarer Tag geklärt: Die neue ersetzt sie, ohne noch einmal zu erscheinen
+  ergebnisAnzeigen({marke: -1, id: f.id}, () => fertigOeffnen(f), {...meldung, zeit: f.zeit, vomDienst: "fertig"});
 }
 
 async function fertigOeffnen(f) {
   const s = f.beides ? await beidesLesen(f.id) : await auftragLesen(f.id);
   if (s.status !== "fertig") {
-    fensterOeffnen("Ergebnis nicht geladen", el("p", {klasse: "meldung schlecht"}, "Das Ergebnis der Bestellung ließ sich gerade nicht laden. Der Hinweis erscheint gleich wieder. Bitte nicht erneut bestellen."),
+    fensterOeffnen("Ergebnis nicht geladen", el("p", {klasse: "meldung schlecht"}, "Das Ergebnis der Bestellung ließ sich gerade nicht laden. Die Meldung erscheint gleich wieder. Bitte nicht erneut bestellen."),
       fensterFuss(schliessenKnopf()));
     return false;  // nicht gezeigt: Der Dienst hält es weiter vor
   }
