@@ -528,7 +528,9 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.evaluate("location.hash"), "#/tag/2026-12-03")
 
     def nachbarn_vorgeladen(self, seite):
-        self.warte_bis(seite, lambda: seite.evaluate("[...nachbarDaten.values()].filter((e) => e.daten).length") >= 2, "Nachbarn vorgeladen")
+        # Nur die Nachbarn der offenen Ansicht: Die der vorigen kommen womöglich erst nach dem Wechsel an und zählten sonst mit.
+        self.warte_bis(seite, lambda: seite.evaluate("""() => { const { ansicht, datum } = aktuelleRoute(), woche = ansicht === "woche";
+            return [1, -1].every((r) => nachbarDaten.get(nachbarPfad(woche ? wochenZiel(datum, r) : plusTage(datum, r), woche))?.daten); }"""), "Nachbarn vorgeladen")
 
     def test_zwei_flaechen_kurz_nacheinander_lassen_den_tag_nicht_haengen(self):
         # Review PR #86: Wer während des Einrastens auf einer zweiten Fläche (damals die Tagesleiste, heute der Monatskalender) wischte, sah danach dauerhaft nur das Bild des Nachbartages.
