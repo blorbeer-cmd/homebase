@@ -3460,15 +3460,16 @@ function dialogHolen(id) {
 
 // Knopfreihe am Ende eines Fensters: links zurück, rechts die Hauptaktion, davor eine Meldung. Sie haftet unten und wächst mit Meldung und Schrift: Das Fenster
 // hält ihre gemessene Höhe beim Scrollen frei, und das Element mit dem Fokus bleibt darüber sichtbar (Codex-Review PR #105). Nimmt sie in einem niedrigen
-// Fenster mehr als die Hälfte ein, läuft sie mit, sonst wäre der Inhalt nicht zu lesen; eine neue Meldung kommt dann ins Bild (wie fenster.js im Kern).
+// Fenster mehr als die Hälfte ein (mit einer Meldung zwei Drittel), läuft sie mit, sonst wäre der Inhalt nicht zu lesen; eine neue Meldung kommt dann ins Bild (wie fenster.js im Kern).
 const fussHoehe = new ResizeObserver((eintraege) => {
   for (const dialog of new Set(eintraege.map((e) => e.target.closest("dialog")))) {
     const fuss = dialog && [...dialog.querySelectorAll(".fenster-fuss")].find((x) => x.offsetHeight);  // ein verborgener Schritt zählt nicht
     if (!fuss) continue;
-    const mitlaufend = dialog.scrollHeight > dialog.clientHeight && fuss.offsetHeight > dialog.clientHeight / 2;
+    const meldung = fuss.querySelector(".form-meldung:not(:empty)"), hoehe = dialog.clientHeight;
+    const mitlaufend = dialog.scrollHeight > hoehe && (fuss.offsetHeight - (meldung?.offsetHeight || 0) > hoehe / 2 || fuss.offsetHeight > hoehe * 2 / 3);
     fuss.classList.toggle("mitlaufend", mitlaufend);
     dialog.style.scrollPaddingBottom = mitlaufend ? "" : `${fuss.offsetHeight}px`;
-    const fokus = document.activeElement, meldung = fuss.querySelector(".form-meldung:not(:empty)");
+    const fokus = document.activeElement;
     if (mitlaufend && meldung && eintraege.some((e) => e.target === fuss)) meldung.scrollIntoView({ block: "nearest" });
     else if (fokus !== dialog && dialog.contains(fokus) && !fuss.contains(fokus)) fokus.scrollIntoView({ block: "nearest" });
   }
