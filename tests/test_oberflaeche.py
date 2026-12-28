@@ -1163,11 +1163,11 @@ class OberflaecheA6(unittest.TestCase):
         frei = """() => { const k = document.activeElement, r = k.getBoundingClientRect(), f = document.querySelector('#termin-dialog'), fuss = f.querySelector('.fenster-fuss');
           return k.textContent === 'Vorschau anzeigen' && r.bottom <= fuss.getBoundingClientRect().top + 1 && r.top >= f.getBoundingClientRect().top; }"""
         self.planen_einrichten()
-        for breite, hoehe, schrift in ((740, 360, "100%"), (683, 325, "100%"), (844, 390, "100%"), (390, 430, "200%")):
-            with self.subTest(breite=breite, hoehe=hoehe):
+        for breite, hoehe, schrift, abstand in ((740, 360, "100%", "0"), (683, 325, "100%", "0"), (844, 390, "100%", "0"), (390, 430, "200%", "0"), (390, 430, "200%", "0.1em")):
+            with self.subTest(breite=breite, hoehe=hoehe, abstand=abstand):  # breitere Schrift wie auf anderen Rechnern
                 seite = self.seite(ELTERN, breite, hoehe, "light")
                 _, _, umplanen = self.umplanen_oeffnen(seite)
-                seite.evaluate("(s) => document.documentElement.style.setProperty('font-size', s, 'important')", schrift)
+                seite.evaluate("([s, a]) => { const stil = document.documentElement.style; stil.setProperty('font-size', s, 'important'); stil.letterSpacing = a; }", [schrift, abstand])
                 umplanen.locator("#u-datum").focus()
                 umplanen.evaluate("(f) => f.scrollTo(0, 0)")
                 knopf = umplanen.get_by_role("button", name="Vorschau anzeigen")
@@ -1191,7 +1191,7 @@ class OberflaecheA6(unittest.TestCase):
     def test_knopfreihe_laeuft_in_sehr_niedrigen_fenstern_mit_und_die_meldung_kommt_ins_bild(self):
         # Codex-Review von LunchLoop PR #73: Mit wenig Höhe (starker Zoom) verdeckt eine haftende Knopfreihe den Inhalt an jeder Scrollposition.
         self.planen_einrichten()
-        seite = self.seite(ELTERN, 320, 200, "light")
+        seite = self.seite(ELTERN, 320, 170, "light")
         _, _, umplanen = self.umplanen_oeffnen(seite)
         haftet = "(f) => getComputedStyle(f.querySelector('.fenster-fuss')).position === 'sticky'"
         self.assertTrue(umplanen.evaluate(haftet))  # ein einzelner Knopf lässt genug Platz
