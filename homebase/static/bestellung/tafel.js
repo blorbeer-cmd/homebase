@@ -2,7 +2,7 @@
 import {zeilenUnbekannt} from "./ansicht.js";
 import {auswahlMerken, kindAbwaehlen, menueHinweisLoeschen} from "./auswahl.js";
 import {ruhig} from "./bewegung.js";
-import {fensterOeffnen} from "./fenster.js";
+import {fensterFuss, fensterOeffnen, schliessenKnopf} from "./fenster.js";
 import {$, dargestellt, datumKnapp, datumKurz, el, euro, isoPlus, kalenderwoche, KUERZEL_TAG, kurzname, montagVon, statusMarke, symbol, WOCHENTAGE, WOCHENTAGE_ALLE} from "./grund.js";
 import {kinderzeichen} from "./kinderzeichen.js";
 import {guthabenStand, guthabenText} from "./guthaben.js";
@@ -273,7 +273,7 @@ export function menueWahlFeld(kind, t0) {
           el("input", {type: "radio", name: "menue-wahl", value: a.menue, checked: a.menue === vorhanden, onchange: () => { uebernehmen.disabled = false; }}),
           el("span", {}, el("strong", {}, a.menue), el("span", {klasse: "muted small menue-gericht"}, [a.gericht || "", a.preis_cent != null ? euro(a.preis_cent) : ""].filter(Boolean).join(" · ")))))),
       el("p", {klasse: "muted small"}, "Gilt nur für diesen Tag. Das Standardmenü ändert sich nicht."),
-      el("div", {klasse: "zeile"}, uebernehmen, el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen")));
+      fensterFuss(schliessenKnopf("Abbrechen"), uebernehmen));
   };
   const schalter = el("button", {klasse: "menue-chip", type: "button", "aria-haspopup": "dialog", "data-menue-wahl": s,
     "aria-label": beschriftung(), title: "Menü nur für diesen Tag wählen", onclick: oeffnen},

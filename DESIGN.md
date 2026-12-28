@@ -43,7 +43,7 @@ ausgeschriebenem Essensstatus für heute und morgen vor dem ausführlichen Tages
   Zeile oder das Datum öffnet den Tag. Heute steht das Datum als dunkle Marke. Das Essen je Kind steht als kleines Zeichen (Farbe oder Foto mit Plakette)
   unter dem Datum; zusammen sind sie ein Knopf (Berührungsfläche `touch`), der das Essen des Tages mit
   ausgeschriebenem Status je Kind öffnet und von dort die Details eines Kindes. Das Essensfenster
-  schließt ein kleines Kreuz oben rechts oder ein Tipp neben das Fenster. Waagerechtes Wischen über die Liste wechselt die
+  schließt der Knopf unten, sonst ein kleines Kreuz oben rechts, oder ein Tipp neben das Fenster. Waagerechtes Wischen über die Liste wechselt die
   Woche. Ein unklarer Stand steht einmal als Text über der Liste
   und als „?“ am Datum des Tages; eine Zeile ohne bekannte Änderung nennt dann „Stand unklar“
   statt „Kita wie geplant“.
@@ -133,9 +133,9 @@ vom 23.12.2026). Gestaltet wird sie in LunchLoop. Für homebase gilt zusätzlich
 - Während eines Abrufs aus der App (nicht beim geplanten Abruf und nicht, wenn die Automatik liest) steht an derselben Stelle „Abruf läuft“ mit „Kind 1 von 2, Woche 3 von 12“, Balken und „Abbrechen“, auch nach dem erneuten Öffnen
   der App und auf anderen Geräten. Ein Abbruch liest die aktuelle Woche zu Ende, die übrigen behalten ihren Stand (Entscheidung des Nutzers vom 27.12.2026).
   Jede Woche erscheint, sobald sie gelesen ist; Guthaben und Meldungen folgen am Ende.
-- **Fortschrittskreis (in allen Bereichen, auch am Küchentablet):** Solange gelesen, bestellt oder abbestellt wird, steht links neben dem Abrufknopf (in Essen und im Kopf der Übersicht) ein Kreis mit dem
-  Fortschritt („3/10“, ab 100 in Prozent), auch wenn ein anderes Gerät es gestartet hat. Ist der Knopf nicht im Bild oder gibt es im Bereich keinen, schwebt der Kreis unten rechts über den haftenden
-  Leisten. Antippen klappt die große Leiste mit „Abbrechen“ auf; nochmal antippen, ein Tipp daneben oder Escape schließt sie. Laufen mehrere Vorgänge, zeigt er den wichtigsten. Eine angehaltene
+- **Fortschrittskreis (in allen Bereichen, auch am Küchentablet):** Solange gelesen, bestellt oder abbestellt wird, schwebt unten rechts über den haftenden Leisten ein Kreis mit dem
+  Fortschritt („3/10“, ab 100 in Prozent), auch wenn ein anderes Gerät es gestartet hat. Nur solange die große Leiste in Essen im Bild ist, fehlt er: Sie zeigt dasselbe (Entscheidung des Nutzers vom
+  28.12.2026). Antippen klappt die große Leiste mit „Abbrechen“ auf; nochmal antippen, ein Tipp daneben oder Escape schließt sie. Laufen mehrere Vorgänge, zeigt er den wichtigsten. Eine angehaltene
   Bestellung geht vor: Der Kreis wird orange mit „!“. „?“ heißt keine Verbindung, „…“ startet, wartet oder endet gerade. Der Kreis nennt keine Namen, den ganzen Text hat
   der Vorleser. Danach zeigen Übersicht, Tag und Woche den neuen Stand von selbst.
 - Weitere Bestellungen werden eingereiht (höchstens drei warten) und starten von selbst nacheinander. Die Vorschau sagt das vor dem Bestätigen. Darunter steht je
@@ -256,8 +256,11 @@ der Tabelle. Unter iOS bleibt die Schrift in Eingabefeldern 16 px, weil Safari s
 - **Abstände nur aus der Skala** `space-1` … `space-5`: zwischen Knöpfen einer Reihe `space-2` (klein: `space-2`), zwischen Feld und
   Knopfreihe `space-3` bis `space-4`, zwischen Karten `space-4`, zwischen Abschnitten in einem Fenster `space-4`. Ein Knopf klebt nie am Text darüber.
 - **Aufklappbare Aktionen** („Neu verbinden …“) sehen aus wie ein Knopf mit kleinem Pfeil, nicht wie eine Überschrift.
-- **Fenster (Dialoge) sind alle gleich:** Titel links, Kreuz rechts oben (zugänglicher Name „Schließen“ bzw. „Abbrechen“), kein Textknopf
-  „Schließen“. Ein Tipp neben das Fenster oder Esc schließt es, genau wie das Kreuz. Ein Fenster, das gerade etwas speichert (Umplanen), schließt
+- **Fenster (Dialoge) sind alle gleich** (Rückmeldung des Nutzers vom 27.12.2026): Titel links und genau ein sichtbarer Knopf zum Schließen. Steht unten
+  „Abbrechen“, „Behalten“, „Schließen“ oder „Fertig“ (`data-schliesst`), entfällt das Kreuz; sonst steht es rechts oben (zugänglicher Name „Schließen“ bzw.
+  „Abbrechen“), auch solange der Knopf unten gesperrt ist. Das Kreuz macht den Kopf nicht höher und steht bündig mit dem Inhalt. Knopfreihe unten
+  (`.fenster-fuss`): links zurück, rechts die Hauptaktion, die die Reihe füllt; darüber `space-4`, zwischen Titel und Inhalt `space-3`. Die Reihe haftet unten, nie über einem fokussierten Feld oder einer neuen Meldung. Nimmt sie in einem niedrigen Fenster mehr als die Hälfte ein, läuft sie mit, und ein vorhandenes Kreuz erscheint. Ein Tipp neben das
+  Fenster, Esc und am Handy das Wegziehen schließen es ebenso. Ein Fenster, das gerade etwas speichert (Umplanen), schließt
   nicht. „Tag bearbeiten“ darf während eines Essensauftrags schließen: Der Auftrag läuft weiter, und das Fenster zeigt beim Öffnen
   „Wird gesendet …“ bzw. die Rückmeldung. Ein Tipp, der im Fenster beginnt (Text markieren), schließt es nicht.
 - **Wortwahl „Betreuung“** (Wunsch des Nutzers vom 09.12.2026): Wo ein Kind betreut wird, heißt es in der Oberfläche einheitlich „Betreuung“

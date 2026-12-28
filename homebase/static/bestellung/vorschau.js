@@ -3,7 +3,7 @@ import {abrufLaeuft} from "./abruf.js";
 import {lesenDannBestellen, senden, sendenBeides} from "./auftrag.js";
 import {auswahlPruefen, auswahlTage, auswahlVerwerfen} from "./auswahl.js";
 import {wegziehen, zahlenRollen} from "./bewegung.js";
-import {fensterAbbrechen, fensterOeffnen} from "./fenster.js";
+import {fensterAbbrechen, fensterFuss, fensterMessen, fensterOeffnen, schliessenKnopf} from "./fenster.js";
 import {$, datumKurz, el, euro} from "./grund.js";
 import {guthabenHinweise, guthabenVorschau, saldo, saldoText} from "./guthaben.js";
 import {nichtImFenster} from "./laufend.js";
@@ -16,7 +16,7 @@ import {app, austauschbar, zustand} from "./zustand.js";
 /* Die Häkchen gelten nur in diesem Fenster. Erst die Bestätigung entfernt Tage aus der Auswahl der Wochenansicht. */
 export function abwahlFragen(f, anzahl, uebernehmen) {
   const frage = el("dialog", {closedBy: "any", "aria-labelledby": "abwahl-titel", id: "abwahl-frage"});
-  const zurueck = el("button", {klasse: "knopf", type: "button", onclick: () => frage.close()}, "Zurück zur Vorschau");
+  const zurueck = schliessenKnopf("Zurück zur Vorschau", {onclick: () => frage.close()});
   const schliessen = (speichern) => {
     frage.close();
     if (speichern) uebernehmen();
@@ -24,14 +24,14 @@ export function abwahlFragen(f, anzahl, uebernehmen) {
   };
   frage.append(el("div", {klasse: "kopf"}, el("h2", {id: "abwahl-titel"}, `${anzahl} ${anzahl === 1 ? "Tag" : "Tage"} wirklich abwählen?`)),
     el("p", {}, "Das ändert nur deine Auswahl. Es wird nichts bestellt oder abbestellt."),
-    el("div", {klasse: "zeile"},
-      el("button", {klasse: "knopf haupt", type: "button", onclick: () => schliessen(true)}, "Abwahl übernehmen"),
-      el("button", {klasse: "knopf", type: "button", onclick: () => schliessen(false)}, "Bisherige Auswahl behalten"), zurueck));
+    fensterFuss(zurueck, el("button", {klasse: "knopf", type: "button", onclick: () => schliessen(false)}, "Bisherige Auswahl behalten"),
+      el("button", {klasse: "knopf haupt", type: "button", onclick: () => schliessen(true)}, "Abwahl übernehmen")));
   f.append(frage);
   frage.addEventListener("close", () => frage.remove(), {once: true});
   wegziehen(frage);  // am Handy ein Blatt wie die Vorschau: wegziehen führt wie Escape zu ihr zurück
   frage.showModal();
-  zurueck.focus();
+  fensterMessen(frage);
+  zurueck.focus({preventScroll: true});  // erst die Erklärung lesen, auch in einem niedrigen Fenster
 }
 
 /* Gewählte Tage, die nicht zur Aktion passen: je Stand ein Satz, egal in welcher Woche sie liegen. */
@@ -50,10 +50,11 @@ export function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitrau
   const liste = el("div", {klasse: "v-liste"}, kuerzen ? null : reihe, status, hinweis, hinweise);
   const okText = el("span");  // eigener Knoten: Der Knopf ordnet seine Kinder nebeneinander an, rollende Zahlen brauchen fortlaufenden Text
   const ok = el("button", {klasse: "knopf haupt", type: "button", id: "bestaetigen"}, okText);
-  const abbrechen = el("button", {klasse: "knopf", type: "button",
-    onclick: () => fensterAbbrechen(f)}, kuerzen ? "Schließen" : "Abbrechen");
+  const abbrechen = schliessenKnopf(kuerzen ? "Schließen" : "Abbrechen", {onclick: () => fensterAbbrechen(f)});
   const titel = ab && be ? "abbestellen und bestellen" : ab ? "abbestellen" : "bestellen";
-  const f = fensterOeffnen(kuerzen ? "Auswahl verkleinern" : "Vorschau: " + titel, liste, el("div", {klasse: "zeile v-aktionen"}, kuerzen ? null : ok, abbrechen));
+  const fuss = fensterFuss(abbrechen, kuerzen ? null : ok);
+  fuss.classList.add("v-aktionen");
+  const f = fensterOeffnen(kuerzen ? "Auswahl verkleinern" : "Vorschau: " + titel, liste, fuss);
   nichtImFenster();
   const konten = zeitraum?.konten || {...zustand.auswahlKonto};
   let version = 0, warten = null, zahlen = new Map();  // zahlen: zuletzt gezeigte Texte mit Zahlen, von dort rollen sie zum neuen Wert
@@ -173,7 +174,7 @@ export function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitrau
       clearTimeout(warten);
       okText.textContent = "Vorschau nicht möglich";
       hinweise.replaceChildren(el("p", {klasse: "meldung schlecht"}, fehler.message));
-      liste.scrollTop = 0;
+      f.scrollTop = liste.scrollTop = 0;
     }
   }
 
@@ -217,7 +218,7 @@ export function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitrau
       if (nl && abrufLaeuft() && !zustand.leseAuftraege.size) {
         status.hidden = false;
         status.textContent = "Es läuft gerade ein MensaMax-Abruf. Bitte kurz warten und erneut bestätigen. Es wurde nichts gesendet.";
-        liste.scrollTop = 0;
+        f.scrollTop = liste.scrollTop = 0;
         return;
       }
       uebernehmen();
@@ -325,7 +326,7 @@ export async function vorschauBeides(zeitraum) {
   if (!be) return;
   if (stand() !== vorher) {  // während des Ladens wurde angehakt oder abgewählt: die Teile passen nicht mehr zusammen, nichts davon zeigen
     fensterOeffnen("Auswahl geändert", el("p", {klasse: "meldung", id: "auswahl-geaendert"}, "Die Auswahl hat sich beim Laden der Vorschau geändert. Es wurde nichts gesendet. Bitte die Aktion noch einmal starten."),
-      el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen"));
+      fensterFuss(schliessenKnopf()));
     return;
   }
   if (ab.leer && be.leer) { fensterOeffnen("Nichts gewählt", el("p", {}, "Unter den gewählten Tagen ist keiner bestellt oder noch nicht bestellt.")); return; }

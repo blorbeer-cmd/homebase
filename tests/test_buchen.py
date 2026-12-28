@@ -1518,7 +1518,7 @@ class OberflaecheBuchen(BuchenBasis):
         ja.wait_for()
         seite.context.set_offline(True)
         seite.evaluate("() => window.dispatchEvent(new Event('offline'))")
-        seite.wait_for_function("() => document.querySelector('.essen-schnell .actions .primary')?.disabled === true")
+        seite.wait_for_function("() => document.querySelector('.essen-schnell .fenster-fuss .primary')?.disabled === true")
         self.assertIn("Stand unbekannt", fenster.inner_text())
         seite.context.set_offline(False)
         self.assertEqual(self.anbieter.gesendet, [])

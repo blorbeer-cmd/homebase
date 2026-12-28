@@ -3,7 +3,7 @@ import {abrufSperreAnwenden} from "./abruf.js";
 import {auswahlAbziehen, auswahlVerwerfen} from "./auswahl.js";
 import {fortschrittZeigen} from "./bewegung.js";
 import {ergebnisAnzeigen, ergebnisListe, ergebnisZeigen, hinweisEntfernen, quittieren} from "./ergebnis.js";
-import {fensterOeffnen} from "./fenster.js";
+import {fensterFuss, fensterOeffnen, schliessenKnopf} from "./fenster.js";
 import {$, el, kennung, montagVon} from "./grund.js";
 import {auftragLesen, imFenster, nichtImFenster, planen} from "./laufend.js";
 import {preiseMerken, tagZu, uebersichtNormalisieren} from "./tage.js";
@@ -11,6 +11,7 @@ import {vorschauFenster} from "./vorschau.js";
 import {app, zustand} from "./zustand.js";
 
 const UNKLARE_TAGE = " Tage unter „Unklar“ wurden schon gesendet: bitte in MensaMax prüfen und nicht erneut bestellen.";
+const ABBRUCH_NACH_MS = 700;  // ein Doppelklick auf „bestellen“ trifft „Bestellung abbrechen“ nie, auch wenn es unter dem Finger erscheint
 const ERSTE_NACHFRAGE_MS = 500;  // dann kennt der Dienst den Auftrag, und der Fortschritt steht auch über der Ansicht (laufend.js)
 
 /* Die bestätigte Vorschau, wie der Dienst sie beim Senden prüft (Tage, Menü, Einzelpreise, Summe, Konto). */
@@ -27,7 +28,7 @@ export function abbruchAnbieten(knopf, id, status = null) {
   if (!zeile) return () => {};
   const andere = [...zeile.querySelectorAll("button")].filter((b) => b !== knopf && !b.hidden);
   for (const b of andere) b.hidden = true;
-  const stopp = el("button", {klasse: "knopf gefahr", type: "button", id: "bestellung-abbrechen", onclick: async () => {
+  const stopp = el("button", {klasse: "knopf gefahr", type: "button", id: "bestellung-abbrechen", disabled: true, onclick: async () => {
     stopp.disabled = true;
     stopp.textContent = "Wird abgebrochen …";
     const r = await app.api("POST", "bestellen/abbrechen", {anfrage_id: id});
@@ -35,7 +36,8 @@ export function abbruchAnbieten(knopf, id, status = null) {
     if (!r.ok) { stopp.disabled = false; stopp.textContent = "Bestellung abbrechen"; }
     else if (!r.daten.abgebrochen) stopp.textContent = "Schon fertig";  // das Ergebnis erscheint gleich
   }}, "Bestellung abbrechen");
-  zeile.append(stopp);
+  zeile.prepend(stopp);  // an die Stelle von „Abbrechen“, der Knopf mit dem Fortschritt bleibt rechts
+  setTimeout(() => { stopp.disabled = false; }, ABBRUCH_NACH_MS);
   imFenster(id, knopf, status);
   return () => { nichtImFenster(id); stopp.remove(); for (const b of andere) b.hidden = false; };
 }
@@ -147,7 +149,7 @@ export async function lesenDannBestellen(erst, knopf, status) {
       auswahlAbziehen([...erst.gewaehlt, ...erst.lesen]);
       if (!bearbeitet.size) {
         ergebnisAnzeigen(ctx, () => fensterOeffnen("Nichts bestellt", el("p", {klasse: "meldung", id: "lesen-nichts"}, "Es wurde nichts gesendet. Den Grund je Tag nennt die Liste."), liste(),
-          el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")), "Es wurde nichts bestellt. ");
+          fensterFuss(schliessenKnopf())), "Es wurde nichts bestellt. ");
       } else {
         ergebnisAnzeigen(ctx, () => ergebnisZeigen(ohneGelesene, null, e.abgebrochen ? abbruchHinweis(e) : null, [liste()]));
       }
@@ -157,12 +159,12 @@ export async function lesenDannBestellen(erst, knopf, status) {
     }
     if (r.status === 409 && r.daten.abgebrochen) {  // vor dem ersten Klick abgebrochen: nichts gesendet, die Auswahl bleibt
       ergebnisAnzeigen(ctx, () => fensterOeffnen("Bestellung abgebrochen", el("p", {klasse: "meldung", id: "abbruch-nichts"}, r.daten.fehler),
-        el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")), "Eine Bestellung wurde abgebrochen. ");
+        fensterFuss(schliessenKnopf())), "Eine Bestellung wurde abgebrochen. ");
       return;
     }
     // Ist das Fenster inzwischen zu (Schließen bricht nichts ab), erscheint jede Antwort als Hinweis: nie ohne Abschlussmeldung (Review PR #38, Codex Runde 4).
     const nichtsGesendet = (text) => fensterOeffnen("Nichts gesendet", el("p", {klasse: "meldung schlecht"}, text),
-      el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen"));
+      fensterFuss(schliessenKnopf()));
     if (r.status === 409 && r.daten.verworfen) {
       for (const kind of r.daten.verworfen) auswahlVerwerfen(kind);
       if (!verfallen()) { fensterOeffnen("Auswahl verworfen", el("p", {}, r.daten.fehler)); quittieren(id); }
@@ -179,7 +181,7 @@ export async function lesenDannBestellen(erst, knopf, status) {
     // Keine eindeutige Antwort: nachlesen, nie neu senden.
     const stand = await auftragNachlesen(id, ctx);
     if (stand === "verworfen") ergebnisAnzeigen(ctx, () => fensterOeffnen("Nichts gesendet", el("p", {klasse: "meldung schlecht"}, `Die Bestellung ist bei ${app.name} nicht angekommen. Es wurde nichts gesendet. Bitte die Vorschau neu anzeigen und erneut bestätigen.`),
-      el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")), "Eine Bestellung wurde nicht gesendet. ");
+      fensterFuss(schliessenKnopf())), "Eine Bestellung wurde nicht gesendet. ");
     else {
       if (stand === "offen") offenZeigen(ctx);
       auswahlAbziehen([...erst.gewaehlt, ...erst.lesen]);
@@ -190,11 +192,10 @@ export async function lesenDannBestellen(erst, knopf, status) {
 }
 
 const UNKLAR = "Der Ausgang einer Bestellung ist unklar. ";
-const schliessenKnopf = () => el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen");
 
 function offenZeigen(ctx, stopp = null) {
   ergebnisAnzeigen({...ctx, offen: true}, () => fensterOeffnen("Ausgang unklar", el("p", {klasse: "meldung"}, `Der Ausgang ist noch nicht geklärt. Bitte in MensaMax prüfen oder ${app.spaeter}. Nicht erneut bestellen.` + (stopp ? " " + stopp : "")),
-    schliessenKnopf()), UNKLAR);
+    fensterFuss(schliessenKnopf())), UNKLAR);
 }
 
 /* Die Antwort auf einen Auftrag fehlt (Verbindung weg, App im Hintergrund): beim Dienst nachfragen, nie neu senden. Arbeitet er noch daran, ist nichts unklar:
@@ -216,7 +217,7 @@ async function ausgangAbwarten(ctx, lesen) {
         if (s.status === "ohne") {
           ergebnisAnzeigen(vorlaeufig, () => fensterOeffnen("Ausgang unklar", el("p", {klasse: "meldung"}, `${app.name} hat keine Antwort bekommen, die Bestellung kann trotzdem bei MensaMax angekommen sein. Es wird nachgelesen. Bitte nicht erneut bestellen.`)), UNKLAR);
         } else if ($("#fenster").open && zustand.dialogNr === ctx.marke) {
-          ergebnisAnzeigen(vorlaeufig, () => fensterOeffnen("Bestellung noch nicht fertig", el("p", {klasse: "meldung", id: "laeuft-weiter"}, `Die Verbindung war kurz unterbrochen. Die Bestellung ist bei ${app.name} angekommen und läuft oder wartet noch. Den Stand zeigt die Essen-Ansicht.`), schliessenKnopf()));
+          ergebnisAnzeigen(vorlaeufig, () => fensterOeffnen("Bestellung noch nicht fertig", el("p", {klasse: "meldung", id: "laeuft-weiter"}, `Die Verbindung war kurz unterbrochen. Die Bestellung ist bei ${app.name} angekommen und läuft oder wartet noch. Den Stand zeigt die Essen-Ansicht.`), fensterFuss(schliessenKnopf())));
         } else hinweisEntfernen(ctx.id);  // den Fortschritt nennt schon die Leiste
         ctx.marke = vorlaeufig.marke;
       }
@@ -271,7 +272,7 @@ export async function sendenKern(v, aktion, tage, gewaehlt, knopf, trotz = [], m
     const stand = await auftragNachlesen(id, ctx, stopp);
     if (stand === "verworfen") {  // der Dienst hat den Auftrag nie erhalten: nichts gesendet, die Auswahl bleibt, erneut bestellen ist erlaubt
       ergebnisAnzeigen(ctx, () => fensterOeffnen("Nichts gesendet", el("p", {klasse: "meldung schlecht"}, `Die Bestellung ist bei ${app.name} nicht angekommen. Es wurde nichts gesendet. Bitte die Vorschau neu anzeigen und erneut bestätigen.`),
-        el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")), "Eine Bestellung wurde nicht gesendet. ");
+        fensterFuss(schliessenKnopf())), "Eine Bestellung wurde nicht gesendet. ");
       await app.statusLaden();
       app.neuLaden();
       return {ok: false};
@@ -284,7 +285,7 @@ export async function sendenKern(v, aktion, tage, gewaehlt, knopf, trotz = [], m
   }
   if (sicherNichtGesendet && r.daten.abgebrochen) {
     ergebnisAnzeigen(ctx, () => fensterOeffnen("Bestellung abgebrochen", el("p", {klasse: "meldung", id: "abbruch-nichts"}, r.daten.fehler),
-      el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")), "Eine Bestellung wurde abgebrochen. ");
+      fensterFuss(schliessenKnopf())), "Eine Bestellung wurde abgebrochen. ");
     return {ok: false, nichtGesendet: true};
   }
   if (sicherNichtGesendet) {
@@ -329,7 +330,7 @@ export async function sendenBeides(ab, be, knopf) {
   }
   if (r.status >= 400 && r.status < 500) {  // sicher nichts gesendet: die Auswahl bleibt
     if (r.daten.abgebrochen) ergebnisAnzeigen(ctx, () => fensterOeffnen("Bestellung abgebrochen", el("p", {klasse: "meldung", id: "abbruch-nichts"}, r.daten.fehler),
-      el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")), "Eine Bestellung wurde abgebrochen. ");
+      fensterFuss(schliessenKnopf())), "Eine Bestellung wurde abgebrochen. ");
     else ergebnisAnzeigen(ctx, () => fensterOeffnen("Nichts gesendet", el("p", {klasse: "meldung schlecht"}, r.daten.fehler)), "Eine Bestellung wurde nicht gesendet. ");
     return;
   }
@@ -340,7 +341,7 @@ export async function sendenBeides(ab, be, knopf) {
     ergebnisAnzeigen(ctx, () => ergebnisZeigen(fertig.abbestellen, fertig.bestellen, fertig.bestellen ? null : "Das Bestellen wurde nicht gesendet. Bitte zuerst in MensaMax prüfen und die Bestellung danach neu starten."));
   } else if (status === "unbekannt") {
     ergebnisAnzeigen(ctx, () => fensterOeffnen("Nichts gesendet", el("p", {klasse: "meldung schlecht"}, `Der Auftrag ist bei ${app.name} nicht angekommen. Es wurde nichts gesendet. Bitte die Vorschau neu anzeigen und erneut bestätigen.`),
-      el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")), "Eine Bestellung wurde nicht gesendet. ");
+      fensterFuss(schliessenKnopf())), "Eine Bestellung wurde nicht gesendet. ");
   } else {
     auswahlAbziehen([...ab.gewaehlt, ...be.gewaehlt]);
     offenZeigen(ctx);

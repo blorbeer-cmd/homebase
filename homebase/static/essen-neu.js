@@ -1,7 +1,7 @@
 /* Essen für mehrere Tage und Wochen: verbindet die gemeinsame Bestelloberfläche in bestellung/ mit homebase. Hier stehen nur die
    Übersetzung der API-Pfade, der Stand für die Kopfzeile, Rücksprünge und die Vorauswahl nach einer Ausnahme. Wochenliste, Auswahl, Vorschau und Ergebnis
    gehören der gemeinsamen Oberfläche und werden in LunchLoop geändert (docs/bestellkern-abgleich.md). Entschieden wird immer auf dem Server. */
-import { $, ansicht, ansichtAbgleichen, ansichtAufgebaut, auswahlLeeren, datumKurz, einrichten, el, fensterOeffnen, statusUebernehmen, zustand } from "./bestellung/index.js";
+import { $, ansicht, ansichtAbgleichen, ansichtAufgebaut, auswahlLeeren, datumKurz, einrichten, el, fensterFuss, fensterOeffnen, schliessenKnopf, statusUebernehmen, zustand } from "./bestellung/index.js";
 import { abrufText } from "./bestellung/abruf.js";
 import { hinweisEntfernen } from "./bestellung/ergebnis.js";
 import { einzeln, KUERZEL_TAG } from "./bestellung/grund.js";
@@ -48,8 +48,7 @@ export function starten(anbindung) {
     spaeter: "homebase später erneut öffnen: Der Tag bleibt „Stand unbekannt“, bis MensaMax ihn bestätigt",
     api, statusLaden, neuLaden: vonDerListe, sichtbar: homebase.sichtbar, abrufknopf: homebase.abrufknopf, leistenUnten: homebase.leistenUnten,
   });
-  new ResizeObserver(() => laufkreisZeigen()).observe($("#stand-wrap"));  // der Abrufknopf der Übersicht ist da oder weg: Der Kreis folgt sofort
-  new MutationObserver(() => laufkreisZeigen()).observe($("#inhalt"), { childList: true });  // und rückt über die Leiste, die ein Bereich unten mitbringt
+  new MutationObserver(() => laufkreisZeigen()).observe($("#inhalt"), { childList: true });  // der Fortschrittskreis rückt über die Leiste, die ein Bereich unten mitbringt
   $("#fenster").addEventListener("close", () => { if (!aufgebaut()) return; nachholen = null; abgleichen(); });
   // „Heute“ setzt auch das gemeinsame Datum zurück, selbst wenn die Liste dafür nur scrollt.
   document.addEventListener("click", (e) => {
@@ -489,17 +488,16 @@ async function vorhabenPruefen(v, aktuell) {
   const n = zustand.auswahl.size;
   if (!n) { auswahlLeeren(); return vorhabenAnwenden(v, aktuell); }  // Häkchen auf Tagen in Arbeit kehren sonst später zwischen die neuen zurück
   const wort = v.aktion === "abbestellen" ? "Abbestellung" : "Bestellung";
-  const behalten = el("button", { klasse: "knopf", type: "button", id: "vorhaben-behalten", onclick: () => $("#fenster").close() }, "Auswahl behalten");
   fensterOeffnen("Es sind schon Tage ausgewählt",
     el("p", {}, `${n} ${n === 1 ? "Tag ist" : "Tage sind"} schon angehakt. Für die ${wort} nach der Ausnahme braucht es eine eigene Auswahl. Gesendet wird dabei nichts.`),
-    el("div", { klasse: "zeile" }, el("button", { klasse: "knopf haupt", type: "button", id: "vorhaben-neu", onclick: async () => {
+    fensterFuss(schliessenKnopf("Auswahl behalten", { id: "vorhaben-behalten" }), el("button", { klasse: "knopf haupt", type: "button", id: "vorhaben-neu", onclick: async () => {
       $("#fenster").addEventListener("close", () => { nachholen = v; }, { once: true });  // bestätigt, also bis zum Ergebnis offen
       $("#fenster").close();
       auswahlLeeren();
       zustand.aktionModus = null;
       await vorhabenAnwenden(v, aktuell);
-    } }, `${wort} prüfen, alte Auswahl aufheben`), behalten));
-  behalten.focus();
+    } }, `${wort} prüfen, alte Auswahl aufheben`)));
+  $("#vorhaben-behalten").focus();
 }
 
 /* Ohne geladenen Stand gibt es keine Aussage darüber, ob etwas bestellt ist. */
