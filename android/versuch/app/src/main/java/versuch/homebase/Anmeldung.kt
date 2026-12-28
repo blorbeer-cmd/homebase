@@ -198,6 +198,23 @@ class Anmeldung(private val netz: Netz, private val melden: (String) -> Unit) {
             neu()
             antwort = mitZugang("https://$host$PFAD_APP", aktuell)
         }
+        return standLesen(antwort)
+    }
+
+    /**
+     * Erneuert den Zugang und fragt den Stand genau einmal mit dem neuen Schlüssel ab, ohne weitere Erneuerung. Erst diese Antwort belegt,
+     * dass der neue Schlüssel gilt. speichern bekommt ihn schon vorher, weil der alte zum Erneuern verbraucht sein kann.
+     */
+    fun erneuernUndPruefen(host: String, ziel: Ziel, kennung: String, schluessel: String, speichern: (Zugang) -> Unit): JSONObject {
+        val neu = erneuern(ziel, kennung, schluessel)
+        speichern(neu)
+        return pruefen(host, neu)
+    }
+
+    /** Fragt den Stand mit genau diesem Zugang ab. Erneuert nie, damit eine Ablehnung direkt nach Anmelden oder Erneuern sichtbar bleibt. */
+    fun pruefen(host: String, zugang: Zugang): JSONObject = standLesen(mitZugang("https://$host$PFAD_APP", zugang))
+
+    private fun standLesen(antwort: Antwort): JSONObject {
         if (antwort.status == 401) throw Abgelehnt("Auch mit frischem Zugang abgelehnt (${herkunft(antwort)})")
         if (antwort.status == 403 && fehlerart(antwort) in ABSAGEN) throw Abgelehnt("Abruf abgelehnt: ${kurz(antwort)}", fehlerart(antwort))
         if (antwort.status != 200) throw Stoerung("Abruf nicht möglich: HTTP ${antwort.status}")

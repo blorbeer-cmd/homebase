@@ -146,7 +146,7 @@ class MainActivity : Activity() {
             }
             val zugang = anmeldung.einloesen(ziel, offen.getString("kennung"), code, geheimnis)
             ablage.stand = Stand.anmeldungAbschliessen(stand, offen, zugang, System.currentTimeMillis())
-            abrufen()
+            angemeldetMelden(anmeldung.pruefen(offen.getString("host"), zugang), stand)
         }
     }
 
@@ -157,6 +157,10 @@ class MainActivity : Activity() {
         if (abgelaufen) melden("Zugang ist abgelaufen, erneuere ihn zuerst")
         val antwort = anmeldung.abrufen(stand.getString("host"), zielLesen(stand.getJSONObject("ziel")), stand.getString("kennung"),
             zugang, abgelaufen) { zugangSchreiben(stand, it) }
+        angemeldetMelden(antwort, stand)
+    }
+
+    private fun angemeldetMelden(antwort: JSONObject, stand: JSONObject) {
         val dauer = antwort.optLong("gueltig_bis") - antwort.optLong("ausgestellt")
         melden("homebase antwortet: angemeldet als ${antwort.optString("person")}, Nachweis gilt $dauer Sekunden. ${seit(stand)}")
     }
@@ -164,8 +168,9 @@ class MainActivity : Activity() {
     private fun erneuern() {
         val stand = ablage.stand
         val schluessel = zugangLesen(stand)?.erneuern ?: return melden("Kein Schlüssel zum Erneuern vorhanden.")
-        zugangSchreiben(stand, anmeldung.erneuern(zielLesen(stand.getJSONObject("ziel")), stand.getString("kennung"), schluessel))
-        melden("Erneuern klappt. ${seit(stand)}")
+        anmeldung.erneuernUndPruefen(stand.getString("host"), zielLesen(stand.getJSONObject("ziel")), stand.getString("kennung"),
+            schluessel) { zugangSchreiben(stand, it) }
+        melden("Erneuern klappt, homebase antwortet mit dem neuen Zugang. ${seit(stand)}")
     }
 
     private fun ausserhalb() {

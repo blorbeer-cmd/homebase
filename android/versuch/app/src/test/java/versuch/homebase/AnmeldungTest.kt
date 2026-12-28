@@ -112,6 +112,34 @@ class AnmeldungTest {
     }
 
     @Test
+    fun erneuernGiltErstNachEinemAbrufMitGenauDiesemSchluessel() {
+        fun erneuern() = anmeldung.erneuernUndPruefen(HOST, ziel, "app-1", "erneuern-1", gespeichert::add)
+        assertEquals("mama", erneuern().getString("person"))
+        assertEquals(listOf("POST", "GET"), gegenstelle.anfragen.map { it.first })
+        assertEquals(Zugang("zugang-2", "erneuern-2", 900), gespeichert.single())
+
+        // Erst die zweite Erneuerung ergäbe einen gültigen Schlüssel: Sie darf den abgelehnten ersten nicht verdecken.
+        gegenstelle.anfragen.clear()
+        gespeichert.clear()
+        var anzahl = 0
+        gegenstelle.gueltig = "schluessel-2"
+        gegenstelle.erneuern = { anzahl++; Antwort(200, emptyMap(), """{"access_token":"schluessel-$anzahl","refresh_token":"erneuern-neu","expires_in":900}""") }
+        assertThrows(Abgelehnt::class.java) { erneuern() }
+        assertEquals(listOf("POST", "GET"), gegenstelle.anfragen.map { it.first })
+        assertEquals("erneuern-neu", gespeichert.single().erneuern) // der alte Schlüssel kann verbraucht sein
+
+        gegenstelle.stand = { Antwort(502, emptyMap(), "") } // der nächste Schlüssel gilt, aber homebase antwortet nicht
+        assertThrows(Stoerung::class.java) { erneuern() }
+    }
+
+    @Test
+    fun nachDemAnmeldenVerdecktKeineErneuerungEinenAbgelehntenSchluessel() {
+        assertEquals("mama", anmeldung.pruefen(HOST, Zugang("zugang-1", "erneuern-1", 900)).getString("person"))
+        assertThrows(Abgelehnt::class.java) { anmeldung.pruefen(HOST, Zugang("abgelehnt", "erneuern-1", 900)) }
+        assertEquals(listOf("GET", "GET"), gegenstelle.anfragen.map { it.first })
+    }
+
+    @Test
     fun nurEineKlareAbsageBeendetDieAnmeldung() {
         gegenstelle.erneuern = { Antwort(400, emptyMap(), """{"error":"invalid_grant"}""") }
         assertThrows(Abgelehnt::class.java) { abrufen(Zugang("alt", "erneuern-1", 0)) }
