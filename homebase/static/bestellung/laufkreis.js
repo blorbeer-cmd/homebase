@@ -150,10 +150,12 @@ function karteSchliessen() {
   karte = null;
   $("#laufkreis").setAttribute("aria-expanded", "false");
 }
-/* Über dem Kreis. Sie schließt, sobald er nicht mehr gebraucht wird. */
+/* Über dem Kreis, auf sehr niedrigem Bildschirm auf der Seite mit mehr Platz. Sie schließt, sobald er nicht mehr gebraucht wird. */
 function karteAusrichten() {
-  const kreis = $("#laufkreis"), {top} = kreis.getBoundingClientRect();
-  karte.style.bottom = `${innerHeight - top + ABSTAND}px`;
-  karte.style.maxHeight = `${top - 2 * ABSTAND}px`;
+  const kreis = $("#laufkreis"), {top, bottom} = kreis.getBoundingClientRect();
+  const oben = top - 2 * ABSTAND, unten = innerHeight - bottom - 2 * ABSTAND, drunter = karte.scrollHeight > oben && unten > oben;
+  karte.style.top = drunter ? `${bottom + ABSTAND}px` : "";
+  karte.style.bottom = drunter ? "" : `${innerHeight - top + ABSTAND}px`;
+  karte.style.maxHeight = `${drunter ? unten : oben}px`;
   kreis.setAttribute("aria-expanded", "true");
 }

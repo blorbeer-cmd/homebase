@@ -86,7 +86,7 @@ genau diesen Abruf nach der aktuellen Woche, mit denselben Rechten wie der Start
 In anderen Bereichen ruft die Oberfläche dafür `statusLaden()` auf; zeigt die App dort Essenstage, kann sie diese am neuen `fortschritt` im Status erneuern.
 
 **Fortschrittskreis** (`laufkreis.js`): Solange ein Abruf oder eine Bestellung läuft oder wartet, zeigt ein Kreis den Fortschritt, in jedem Bereich der App. Er schwebt unten rechts
-über den Leisten aus `leistenUnten`, außer die ausführliche Leiste der Bestellansicht ist im Bild. Antippen klappt sie mit „Abbrechen“ über dem Kreis auf. Endet der Vorgang, während der Fokus auf Karte, Leiste oder Kreis
+über den Leisten aus `leistenUnten`, außer die ausführliche Leiste der Bestellansicht ist im Bild. Antippen klappt sie mit „Abbrechen“ über dem Kreis auf, auf sehr niedrigem Bildschirm darunter. Endet der Vorgang, während der Fokus auf Karte, Leiste oder Kreis
 steht, geht er auf den Abrufknopf (in der Bestellansicht `#abrufen`, sonst `abrufknopf()`) oder, ohne einen im Bild, auf den Eintrag des Bereichs in der Navigation (`nav [aria-current="page"]`). Der Kreis selbst nennt keine Namen. Nachgefragt wird deshalb in jedem Bereich, solange etwas läuft; damit
 er dort auch von selbst erscheint, übergibt die App ihren Status überall mit `statusUebernehmen()`.
 
