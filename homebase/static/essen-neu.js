@@ -1,11 +1,11 @@
 /* Essen für mehrere Tage und Wochen: verbindet die gemeinsame Bestelloberfläche in bestellung/ mit homebase. Hier stehen nur die
    Übersetzung der API-Pfade, der Stand für die Kopfzeile, Rücksprünge und die Vorauswahl nach einer Ausnahme. Wochenliste, Auswahl, Vorschau und Ergebnis
    gehören der gemeinsamen Oberfläche und werden in LunchLoop geändert (docs/bestellkern-abgleich.md). Entschieden wird immer auf dem Server. */
-import { $, ansicht, ansichtAbgleichen, ansichtAufgebaut, auswahlLeeren, datumKurz, einrichten, el, fensterFuss, fensterOeffnen, schliessenKnopf, statusUebernehmen, zustand } from "./bestellung/index.js";
+import { $, ansicht, ansichtAbgleichen, ansichtAufgebaut, auswahlLeeren, datumKurz, einrichten, el, fensterFuss, fensterOeffnen, meldungenLeeren, schliessenKnopf, statusUebernehmen, zustand } from "./bestellung/index.js";
 import { abrufText } from "./bestellung/abruf.js";
-import { hinweisEntfernen } from "./bestellung/ergebnis.js";
 import { einzeln, KUERZEL_TAG } from "./bestellung/grund.js";
 import { laufkreisZeigen } from "./bestellung/laufkreis.js";
+import { meldungEntfernen } from "./bestellung/meldung.js";
 import { waehlbar } from "./bestellung/tage.js";
 import { uebersichtPfad } from "./bestellung/zeitraum.js";
 
@@ -47,6 +47,7 @@ export function starten(anbindung) {
     leer: "Noch kein Kind mit Essen über MensaMax. Einrichten geht unter Profil → Familie.",
     spaeter: "homebase später erneut öffnen: Der Tag bleibt „Stand unbekannt“, bis MensaMax ihn bestätigt",
     api, statusLaden, neuLaden: vonDerListe, sichtbar: homebase.sichtbar, abrufknopf: homebase.abrufknopf, leistenUnten: homebase.leistenUnten,
+    meldungenGeaendert: homebase.meldungenGeaendert, meldungenOeffnen: homebase.meldungenOeffnen,
   });
   new MutationObserver(() => laufkreisZeigen()).observe($("#inhalt"), { childList: true });  // der Fortschrittskreis rückt über die Leiste, die ein Bereich unten mitbringt
   $("#fenster").addEventListener("close", () => { if (!aufgebaut()) return; nachholen = null; abgleichen(); });
@@ -57,19 +58,7 @@ export function starten(anbindung) {
   }, true);
   setInterval(() => { if (document.hidden) return; if (aufgebaut()) abgleichen(); else mitlesen(); }, ABGLEICH_MS);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) mitlesen(); });
-  ergebnisHoeheFolgen();
 }
-
-/* Der Hinweis auf einen fertigen Auftrag haftet ganz oben, der zur Prüfung direkt darunter (essen-neu.css). Dafür braucht der zweite die Höhe des ersten;
-   die Bestelloberfläche legt ihn neben dem Banner an und entfernt ihn wieder. */
-function ergebnisHoeheFolgen() {
-  const merken = () => document.documentElement.style.setProperty("--ergebnis-hoehe", `${ergebnisHoehe()}px`);
-  const groesse = new ResizeObserver(merken);
-  const neu = () => { groesse.disconnect(); if ($("#ergebnis-hinweis")) groesse.observe($("#ergebnis-hinweis")); merken(); };
-  new MutationObserver(neu).observe($("#banner").parentElement, { childList: true });
-  neu();
-}
-const ergebnisHoehe = () => $("#ergebnis-hinweis")?.offsetHeight || 0;
 
 /* Zeitraum und Filter überstehen das Neuladen der Seite (Rückmeldung des Nutzers vom 25.12.2026), nur in diesem Tab und nur für dieselbe Anmeldung.
    Während einer Prüfung nach einer Ausnahme zählen die Werte davor (wahlMerken). Angehakte Tage gehören nicht dazu. */
@@ -131,7 +120,7 @@ function ohneEigene(daten) {
   return { ...daten, fertig: fremd(daten.fertig) };
 }
 /* app.js hat diesen Ausgang schon gezeigt. */
-export function ausgangGezeigt(id) { zustand.gezeigt.add(id); hinweisEntfernen(id); }
+export function ausgangGezeigt(id) { zustand.gezeigt.add(id); meldungEntfernen(id); }
 
 const aufgebaut = () => homebase.sichtbar() && Boolean($("#essen-neu")) && ansichtAufgebaut();
 
@@ -183,13 +172,14 @@ async function api(methode, pfad, inhalt) {
   if (!antwort.daten || typeof antwort.daten !== "object") {
     return { ok: false, status: 0, daten: { fehler: "Die Antwort von homebase kam unvollständig an." } };
   }
+  if (ziel === PFADE["POST abschluesse/quittieren"]) homebase.meldungenGeaendert();  // angesehen heißt hinter der Glocke: gelesen
   return { ok: true, status: antwort.status, daten: ["GET status", "GET bestellungen"].includes(`${methode} ${pfad}`) ? ohneEigene(antwort.daten) : antwort.daten };
 }
 
 /* Der Stand aus dem Vorrat zählt nur, wenn gerade nichts läuft und nichts zu melden ist: Sonst käme ein erledigter Auftrag für einen Moment zurück. */
 function ruhigerStand(status) {
   return status.abruf?.zustand !== "laeuft" && !status.bestellungen.laufend.length && !status.bestellungen.fertig.length && !status.abschluesse.length
-    && !zustand.bestellungen.laufend.length && !zustand.wartet.size && !$("#ergebnis-hinweis");
+    && !zustand.bestellungen.laufend.length && !zustand.wartet.size;
 }
 
 /* Welche Übersicht die Ansicht beim nächsten Öffnen liest (app.js lädt sie vor). Am Zustand ändert sich nichts. */
@@ -617,19 +607,19 @@ function auswahlZeigen(block) {
   // Verdeckt wird ab der Oberkante der Aktionsleiste. Am Handy schwebt sie über der Zeile mit dem Zeitraum.
   const leiste = document.querySelector("#essen-neu .auswahlleiste")?.getBoundingClientRect();
   const fehlt = woche.bottom + 8 - (leiste?.height ? Math.min(leiste.top, window.innerHeight) : window.innerHeight);
-  const platz = getComputedStyle(kopf).position === "sticky" ? woche.top - hinweis.height - ergebnisHoehe() - 8 : hinweis.top - ergebnisHoehe() - 8;
+  const platz = getComputedStyle(kopf).position === "sticky" ? woche.top - hinweis.height - 8 : hinweis.top - 8;
   if (fehlt > 0 || platz < 0) window.scrollBy(0, Math.min(Math.max(fehlt, 0), platz));
 }
 
 /* Wer eine andere Adresse öffnet, setzt nichts Unterbrochenes fort (zeigen). */
 export function adresseGewechselt() { offen = null; wahlAdresse = null; }
 
-/* Ob die App die Seite nach einem Update neu laden darf: Auswahl, Prüfung nach einer Ausnahme, offene Fenster, ein noch nicht gelesenes Ergebnis und
+/* Ob die App die Seite nach einem Update neu laden darf: Auswahl, Prüfung nach einer Ausnahme, offene Fenster und
    Unterbrochenes stehen nur im Speicher dieser Seite. Prüfung und Unterbrochenes zählen nur, solange die Ansicht noch offen ist (auch ausgeblendet durch
    eine Störung): Wer eine andere Adresse öffnet, bekommt sie ohnehin nicht zurück. `wartet`: Antwort auf eine gesendete Bestellung steht noch aus. */
 export function neuLadenMoeglich() {
   return !zustand.auswahl.size && !zustand.wartet.size && !(offen && (pruefung || unfertig || nachholen || umbauen))
-    && !$("#fenster").open && !$("#kalender").open && !$("#ergebnis-hinweis");
+    && !$("#fenster").open && !$("#kalender").open;
 }
 
 /* --- Wechsel der Anmeldung ------------------------------------------------------------------------------------------ */
@@ -657,7 +647,7 @@ export function zuruecksetzen() {
   standImBereich = null;
   laufkreisZeigen();
   document.body.classList.remove("ohneverbindung");
-  $("#ergebnis-hinweis")?.remove();
+  meldungenLeeren();
   // Erst schließen (innere Rückfragen zuerst), dann leeren: Ein leerer, noch offener Dialog würde die ganze Seite sperren.
   for (const id of ["#fenster", "#kalender"]) {
     for (const dialog of [...$(id).querySelectorAll("dialog[open]"), $(id)]) dialog.close();

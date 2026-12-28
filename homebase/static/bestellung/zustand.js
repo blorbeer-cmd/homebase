@@ -15,6 +15,8 @@ export const app = {
   neuLaden: null,       // async () => baut die gerade sichtbare Ansicht der App neu auf
   sichtbar: null,       // () => ob die App gerade die Bestellansicht zeigt
   abrufknopf: null,     // () => Abrufknopf des gerade gezeigten anderen Bereichs oder null: Dorthin geht der Fokus, wenn ein Vorgang endet (laufkreis.js)
+  meldungenGeaendert: null,  // () => die Liste der Meldungen über fertige Aufträge (meldungenOffen in meldung.js) hat sich geändert
+  meldungenOeffnen: null,    // () => zeigt, wo die App diese Liste anbietet
   leistenUnten: null,   // Auswahl (CSS) der Leisten, die in der App unten haften: Darüber schwebt der Kreis
 };
 export function verbinden(angaben) {

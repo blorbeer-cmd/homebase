@@ -1032,7 +1032,8 @@ class MensaMaxImBrowser(MensaMaxBasis):
                 self.assertEqual(knopf.get_attribute("aria-disabled"), "true")
                 self.assertIn("wird gelesen", seite.locator("#stand-mensa-abruf-status").inner_text())  # Ladezustand als Text
                 self.assertEqual(seite.evaluate("document.activeElement.id"), "stand-mensa-abrufen")  # Fokus bleibt
-                knopf.click(force=True)  # zweiter Klick während des Abrufs wirkt nicht (Playwright würde sonst auf "aktiv" warten)
+                # Ein zweites Drücken während des Abrufs wirkt nicht. Mit der Tastatur: Ein Mausklick träfe den Inhalt daneben, wenn die Ansicht dabei neu zeichnet.
+                seite.keyboard.press("Enter")
                 self.ohne_seitliches_scrollen(seite, GROESSEN[groesse][0])
                 weiter.set()
                 status = seite.locator("#stand-mensa-abruf-status")

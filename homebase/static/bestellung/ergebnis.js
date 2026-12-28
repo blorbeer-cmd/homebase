@@ -1,63 +1,52 @@
-/* Ergebnis eines Auftrags: im Fenster oder als Hinweis „Ansehen“. */
+/* Ergebnis eines Auftrags: im Fenster oder als Meldung mit „Ansehen“ (meldung.js). */
 import {fensterFuss, fensterOeffnen, schliessenKnopf} from "./fenster.js";
 import {$, datumKurz, el, euro, symbol} from "./grund.js";
 import {saldo, saldoText} from "./guthaben.js";
+import {istGemeldet, melden, meldungEntfernen, mitDienstAbgleichen} from "./meldung.js";
 import {app, zustand} from "./zustand.js";
 
-/* Ergebnisfenster nur zeigen, wenn das Fenster der Bestellung noch offen ist; sonst bleibt ein Hinweis (offene Formulare nie überschreiben). */
-export function ergebnisAnzeigen(ctx, bauenRoh, hinweis = "Eine Bestellung ist fertig. ") {
-  // Gezeigt: Der Dienst muss den Ausgang nicht mehr vorhalten. Baut bauenRoh asynchron (etwa die neue Vorschau), erst quittieren, wenn es
+export const NICHT_GESENDET = {text: "Eine Bestellung wurde nicht gesendet.", problem: true};
+
+/* Ergebnisfenster nur zeigen, wenn das Fenster der Bestellung noch offen ist; sonst kommt eine Meldung (offene Formulare nie überschreiben).
+   meldung: ihr Text oder {text, problem, zeit, vomDienst}. */
+export function ergebnisAnzeigen(ctx, bauenRoh, meldung = "Eine Bestellung ist fertig.") {
+  // Gezeigt: Der Dienst muss den Ausgang nicht mehr vorhalten. Baut bauenRoh asynchron (etwa aus dem Aktionsprotokoll), erst quittieren, wenn es
   // wirklich angezeigt wurde (Rückgabe true); bricht das Laden ab, bleibt der Ausgang für das nächste Öffnen erhalten (Review PR #38).
   const offen = !!ctx.offen;
-  const bauen = () => {
-    const r = bauenRoh();
+  const bauen = async (gilt) => {  // gilt(): ob seitdem kein anderes Ergebnis gewählt wurde
+    const r = bauenRoh(gilt);
     if (offen) return r;  // nur ein Zwischenstand: Das Ergebnis steht noch aus
-    if (r && typeof r.then === "function") r.then((gezeigt) => { if (gezeigt && ctx.id) quittieren(ctx.id); }, () => {});
-    else if (ctx.id) quittieren(ctx.id);
-    return r;
+    const gezeigt = r && typeof r.then === "function" ? !!await r : true;
+    if (gezeigt && ctx.id) quittieren(ctx.id);
+    return gezeigt;
   };
   const f = $("#fenster");
-  if (f.open && zustand.dialogNr === ctx.marke) { bauen(); ctx.marke = zustand.dialogNr; return; }
-  let sammlung = $("#ergebnis-hinweis");
-  if (!sammlung) {
-    sammlung = el("div", {id: "ergebnis-hinweis", role: "status"});
-    $("#banner").after(sammlung);
+  if (f.open && zustand.dialogNr === ctx.marke) {
+    if (offen) meldungEntfernen(ctx.id);
+    bauen().catch(() => {});
+    ctx.marke = zustand.dialogNr;
+    return;
   }
-  // Ein Hinweis je Auftrag: ein später eintreffendes Ergebnis ersetzt nie den Hinweis eines anderen Auftrags.
-  const schluessel = ctx.id || "";
-  let h = [...sammlung.children].find((k) => k.dataset.auftrag === schluessel);
-  if (!h) { h = el("div", {klasse: "banner"}); h.dataset.auftrag = schluessel; sammlung.append(h); }
-  h.toggleAttribute("data-fertig", !offen);
-  h.replaceChildren(el("span", {}, hinweis),
-    el("button", {klasse: "knopf", type: "button", onclick: () => {
-      h.remove(); if (!sammlung.children.length) sammlung.remove();
-      if ($("#fenster").open) $("#fenster").close(); bauen();
-    }}, "Ansehen"));
-  h.hidden = false;
-}
-
-export function hinweisEntfernen(id) {
-  document.querySelector(`#ergebnis-hinweis [data-auftrag="${CSS.escape(id)}"]`)?.remove();
-  const sammlung = $("#ergebnis-hinweis");
-  if (sammlung && !sammlung.children.length) sammlung.remove();
+  melden({id: ctx.id, fertig: !offen, oeffnen: bauen, ...(typeof meldung === "string" ? {text: meldung} : meldung)});
 }
 
 export function quittieren(id) {
   zustand.gezeigt.add(id);  // eine Statusantwort, die noch davor entstand, zeigt es nicht ein zweites Mal
-  hinweisEntfernen(id);
+  meldungEntfernen(id);
   return app.api("POST", "abschluesse/quittieren", {anfrage_id: id}).catch(() => {});
 }
 
-/* Ausgänge von Aufträgen ohne Eintrag unter „Meldungen“ (nichts gesendet), deren Antwort keine Seite mehr empfangen hat, etwa weil das App-Fenster während
-   des Lesens geschlossen wurde. Der Dienst hält sie vor, bis eine Seite sie gezeigt hat (Review PR #38). */
+/* Ausgänge von Aufträgen, die nichts gesendet haben und deshalb in keinem Protokoll stehen, deren Antwort keine Seite mehr empfangen hat, etwa weil das
+   App-Fenster während des Lesens geschlossen wurde. Der Dienst hält sie vor, bis eine Seite sie gezeigt hat (Review PR #38). */
 export function abschluesseZeigen(liste) {
-  for (const a of liste || []) {
+  if (!Array.isArray(liste)) return;
+  mitDienstAbgleichen("abschluss", liste);
+  for (const a of liste) {
     if (zustand.wartet.has(a.id) || zustand.gezeigt.has(a.id)) continue;  // die Antwort kommt hier gleich selbst an
-    // Schon als Hinweis da (etwa mit „Ansehen“ zur neuen Vorschau): nie durch den allgemeinen Text ersetzen (Review PR #38, Runde 7)
-    if (document.querySelector(`#ergebnis-hinweis [data-auftrag="${CSS.escape(a.id)}"][data-fertig]`)) continue;
+    if (istGemeldet(a.id)) continue;  // nie durch den allgemeinen Text ersetzen (Review PR #38, Runde 7)
     ergebnisAnzeigen({marke: -1, id: a.id}, () => fensterOeffnen("Nichts gesendet", el("p", {klasse: "meldung schlecht", id: "abschluss-text"}, a.text),
       el("p", {klasse: "muted small"}, "Die Tage bitte bei Bedarf neu auswählen und bestätigen."),
-      fensterFuss(schliessenKnopf())), "Eine Bestellung wurde nicht gesendet. ");
+      fensterFuss(schliessenKnopf())), {...NICHT_GESENDET, zeit: a.zeit, vomDienst: "abschluss"});
   }
 }
 

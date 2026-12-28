@@ -4,6 +4,7 @@ import {wegziehen} from "./bewegung.js";
 import {$} from "./grund.js";
 import {heutePruefen} from "./heute.js";
 import {laufkreisEinrichten} from "./laufkreis.js";
+import {meldungenEinrichten} from "./meldung.js";
 import {auswahlAnpassen, aktionsMenueSchliessen} from "./leiste.js";
 import "./vorschau.js";  // setzt die Vorschaufunktionen in austauschbar; ohne sie hätte der Bestellknopf kein Ziel
 import {filterVerlassen} from "./tafel.js";
@@ -16,6 +17,7 @@ export {ergebnisListe, ergebnisZeigen} from "./ergebnis.js";
 export {fensterFuss, fensterMeldung, fensterOeffnen, schliessenKnopf} from "./fenster.js";
 export {$, datumKurz, el, euro, WOCHENTAGE_ALLE, zeit} from "./grund.js";
 export {kinderzeichen, kinderzeichenFelder} from "./kinderzeichen.js";
+export {ergebnisMeldung, meldungenLeeren, meldungenOffen} from "./meldung.js";
 export {zustand} from "./zustand.js";
 
 /* Einmal beim Start der App aufrufen, vor jeder anderen Funktion. angaben: siehe app in zustand.js. */
@@ -29,5 +31,6 @@ export function einrichten(angaben) {
   for (const fenster of [$("#fenster"), $("#kalender")]) wegziehen(fenster);
   wischenEinrichten();
   laufkreisEinrichten();
+  meldungenEinrichten();
   $("#kalender").addEventListener("close", neuaufbauNachholen);
 }

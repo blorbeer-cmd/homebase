@@ -30,7 +30,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from . import ansicht, daten as daten_modul, regeln, speicher as speicher_modul, zugang
-from . import abruf as abruf_modul, einrichten, erinnerung as erinnerung_modul, familie as familie_modul, geheim as geheim_modul, push as push_modul
+from . import abruf as abruf_modul, einrichten, erinnerung as erinnerung_modul, familie as familie_modul, geheim as geheim_modul
+from . import mitteilungen as mitteilungen_modul, push as push_modul
 from .bestellkern import ablauf as kern_ablauf, automatik as automatik_modul, buchungen as buchen_modul, kinderzeichen, mensamax, sim as mensamax_sim, steuerung
 from .quellen import google_kalender, konfiguration
 from .ansicht import ELTERN, FAMILIE
@@ -74,6 +75,11 @@ FRIST_NEIN_ANFANG = "Bestellfrist in MensaMax abgelaufen"
 def _foto_kennung(foto: str) -> str:
     """Kurzer Fingerabdruck eines Kinderfotos: Mit dem Foto ändern sich Adresse und ETag."""
     return hashlib.sha256(foto.encode("ascii")).hexdigest()[:16]
+
+
+def mitteilungen_antwort(zustand, liste: list[dict]) -> dict:
+    """heute: danach ordnet die Oberfläche „Heute“ und „Früher“, auch wenn die Uhr des Geräts falsch geht."""
+    return {"mitteilungen": liste, "heute": regeln.lokal(zustand.jetzt()).date().isoformat()}
 
 
 class Zustand(steuerung.Bestellsteuerung):
@@ -130,6 +136,7 @@ class Zustand(steuerung.Bestellsteuerung):
         self.speicher = None
         if self.datenordner is not None and basis_roh is not None:
             self.speicher = speicher_modul.Speicher(self.datenordner, basis_roh, echt=echt)
+            self.speicher.mitteilungen_beginn(self.jetzt())
             self._abruf_version = self.speicher.abruf_version()
             self.daten = self.speicher.daten()
         self._aufgeraeumt: datetime | None = None  # letzte Löschung nach der Jahresfrist (E7) im Lesebetrieb
@@ -405,6 +412,101 @@ class Zustand(steuerung.Bestellsteuerung):
             self._push_stoerung(push_modul.bestell_nachricht(eingabe, status, ergebnis, dauer), str(eingabe.get("anfrage_id")))
         except Exception as fehler:  # noqa: BLE001
             print(f"Pushnachricht nicht verschickt: {type(fehler).__name__}", file=sys.stderr, flush=True)
+
+    # ---- Mitteilungen hinter der Glocke (mitteilungen.py) ----
+    def abschluss_merken(self, anfrage_id, status: HTTPStatus, daten: dict) -> None:
+        """Der Bestellkern hält den Ausgang nur bis zum Neustart vor und nur, bis ihn jemand gesehen hat. Was davon in keinem Ergebnis steht, merkt sich
+        homebase für die Glocke: Es wurde nichts gesendet, jemand hat abgebrochen oder das Bestellen blieb nach dem Abbestellen aus."""
+        super().abschluss_merken(anfrage_id, status, daten)
+        if not isinstance(anfrage_id, str) or not isinstance(daten, dict) or daten.get("wiederholt"):
+            return
+        with self._laufend_sperre:
+            ungesendet, fertig = self._abschluesse.get(anfrage_id), self._fertige.get(anfrage_id)
+        inhalt = {"text": ungesendet["text"]} if ungesendet else {"stopp": fertig["stopp"]} if fertig else None
+        if inhalt is None or (fertig and not (daten.get("abgebrochen") or fertig["stopp"])):
+            return
+        try:
+            self.speicher.mitteilung_merken(anfrage_id, {**inhalt, "abgebrochen": bool(daten.get("abgebrochen"))}, self.jetzt())
+        except sqlite3.Error as fehler:  # das Ergebnis geht trotzdem an die Oberfläche
+            print(f"Mitteilung nicht gespeichert: {type(fehler).__name__}", file=sys.stderr, flush=True)
+
+    def mitteilungen(self, konto: str) -> list[dict]:
+        """Die Mitteilungen der letzten 30 Tage für diesen Zugang, neueste zuerst. Laufende Aufträge stehen erst nach ihrem Ende darin."""
+        return self._mitteilungen_mit_lesestand(konto)[0]
+
+    def _mitteilungen_mit_lesestand(self, konto: str) -> tuple[list[dict], dict[str, str]]:
+        if self.speicher is None:
+            return [], {}
+        jetzt = self.jetzt()
+        laufend = self.laufende_auftraege()  # vor dem Lesen: Was hier noch läuft, erscheint mit der nächsten Abfrage
+        kalender = {k.id for k in konfiguration.lesen(self.speicher.familie()).kalender} if self.echt else set()
+        roh = self.speicher.mitteilungen_grundlage(konto, jetzt - timedelta(days=mitteilungen_modul.TAGE), kalender)
+        namen = {k["id"]: k.get("name", k["id"]) for k in self.daten.get("kinder", [])}
+        gesamt_laufend = {mitteilungen_modul.gesamt_kennung(k)[0] for k in laufend}
+        anfragen = []
+        for kennung, ergebnis, erstellt in roh["anfragen"]:
+            if mitteilungen_modul.gesamt_kennung(kennung)[0] in gesamt_laufend or bool(ergebnis.get("simulation")) == self.echt:
+                continue
+            if kennung.startswith(automatik_modul.PRAEFIX):
+                if ergebnis.get("wiederholen") or not (ergebnis.get("lauf_fertig") or ergebnis.get("fehler")):
+                    continue  # ein neuer Versuch folgt
+                ergebnis = {"aktion": "bestellen", **self._automatik_einordnen(kennung, ergebnis)}
+            elif self.echt:
+                ergebnis = self._auftrag_einordnen(kennung, ergebnis)
+            anfragen.append((kennung, ergebnis, erstellt))
+        liste = mitteilungen_modul.auftraege(anfragen, roh["eigene"], namen)
+        liste += mitteilungen_modul.nichts_gesendet(roh["eigene"], {e["id"] for e in liste} | gesamt_laufend)
+        if self.echt:
+            ziele = {"mensamax": set(self.speicher.mensamax_kennzeichen()), "google": kalender}
+            liste += mitteilungen_modul.hinweise(roh["hinweise"], namen) + mitteilungen_modul.stoerungen(roh["protokoll"], ziele)
+        return mitteilungen_modul.zusammenstellen(liste, roh["gelesen"], roh["beginn"], jetzt), roh["gelesen"]
+
+    def mitteilungen_lesen(self, konto: str, staende: dict[str, str | None]) -> list[dict]:
+        """Markiert Mitteilungen für diesen Zugang als gelesen, jede nur in dem Stand, den die Seite gezeigt hat (None: im jetzigen). Hat sie sich
+        inzwischen geändert, bleibt sie neu. Unbekannte Kennungen speichert homebase nicht."""
+        if self.speicher is None:
+            return []
+        liste, vorher = self._mitteilungen_mit_lesestand(konto)
+        gelesen = {e["id"]: e["stand"] for e in liste if e["neu"] and e["id"] in staende and staende[e["id"]] in (None, e["stand"])}
+        if gelesen:
+            self.speicher.mitteilungen_gelesen(konto, gelesen, vorher, self.jetzt())
+        return self.mitteilungen(konto)
+
+    def mitteilung_ergebnis(self, konto: str, kennung: str) -> dict | None:
+        """Das Ergebnis eines Auftrags aus der Liste, je Teil mit Kindern, Tagen und Gründen, oder der Text, warum nichts gesendet wurde."""
+        eintrag = next((e for e in self.mitteilungen(konto) if e["id"] == kennung and e["art"] in ("auftrag", "automatik", "nichts_gesendet")), None)
+        if eintrag is None:
+            return None
+        eigenes = self.speicher.mitteilungen_grundlage(konto, self.jetzt() - timedelta(days=mitteilungen_modul.TAGE))["eigene"].get(kennung, {})
+        antwort = {"art": eintrag["art"], "stand": eintrag["stand"], "abgebrochen": eintrag["abgebrochen"], "stopp": eigenes.get("stopp"),
+                   "text": eigenes.get("text"), "teile": []}
+        if eintrag["art"] == "automatik":
+            ergebnis = self._automatik_einordnen(kennung, self.speicher.bestellanfrage_laden(kennung) or {})
+            return {**antwort, "text": ergebnis["fehler"], "teile": [{"aktion": "bestellen", **ergebnis}]}
+        if eintrag["art"] == "auftrag":
+            for teil in (kennung, kennung + kern_ablauf.BEIDES_ENDUNG_AB, kennung + kern_ablauf.BEIDES_ENDUNG_BE):
+                if ergebnis := self.speicher.bestellanfrage_laden(teil):
+                    antwort["teile"].append(self._auftrag_einordnen(teil, ergebnis) if self.echt else ergebnis)
+        return antwort
+
+    def _auftrag_einordnen(self, kennung: str, ergebnis: dict) -> dict:
+        """Ergebnis eines Auftrags von Hand für Liste und Ergebnisfenster der Glocke. Wie `_einordnen` des Kerns: Gesendet ohne Beleg oder kein lesbarer
+        Tagesstand heißt nie „nicht bestellt“. Anders als dort zählt das Alter des Standes nicht: Sonst würde jeder belegte Ausgang nach Stunden unklar."""
+        if not ergebnis.get("nicht_gebucht"):
+            return self._eindeutig(ergebnis)
+        gesendet = {(b["kind"], b["datum"]): b["manuell"] for b in self.speicher.buchungen(kennung) if b["gesendet"]}
+        offen, schon, unbelegt = [], [], []
+        for z in ergebnis["nicht_gebucht"]:
+            eintrag = regeln.essen_eintrag(self.daten, z["kind"], date.fromisoformat(z["datum"]))
+            nie_gesendet = (z["kind"], z["datum"]) not in gesendet
+            if gesendet.get((z["kind"], z["datum"])) or (nie_gesendet and (eintrag is None or eintrag.get("abruf_fehler") or "status" not in eintrag)):
+                unbelegt.append({**z, "grund": f"{automatik_modul.UNLESBAR} – {z['grund']}", "nie_gesendet": nie_gesendet})
+            elif z.get("grund") == mensamax.SCHON_BESTELLT:
+                schon.append({**z, "grund": "schon bestellt"})
+            else:
+                offen.append(z)
+        return self._eindeutig({**ergebnis, "nicht_gebucht": offen, "uebersprungen": ergebnis.get("uebersprungen", []) + schon,
+                                "unklar": ergebnis.get("unklar", []) + unbelegt})
 
     def erinnerung_pruefen(self) -> None:
         """Einmal je Abend ab der eingestellten Uhrzeit: Was für morgen offen ist oder wessen Essensfrist bald abläuft, geht als eine Nachricht an
@@ -1716,9 +1818,11 @@ class Anfrage(BaseHTTPRequestHandler):
                 return None
             return self._json(*self.zustand.buchungen_nachlesen())
         if pfad == "/api/essen/abschluesse/quittieren":
-            if self._alltag_pruefen() is None:
-                return None
-            return self._abschluss_quittieren()
+            konto = self._alltag_pruefen()
+            return None if konto is None else self._abschluss_quittieren(konto)
+        if pfad == "/api/mitteilungen/gelesen":
+            konto = self._alltag_pruefen()
+            return None if konto is None else self._mitteilungen_gelesen(konto)
         if pfad == "/api/essen/vorschau":
             if self._alltag_pruefen() is None:
                 return None
@@ -2090,7 +2194,22 @@ class Anfrage(BaseHTTPRequestHandler):
         z.push_bestellung(eingabe, status, ergebnis, zeit.monotonic() - beginn)
         return self._json(status, ergebnis)
 
-    def _abschluss_quittieren(self):
+    def _mitteilungen_gelesen(self, konto: str):
+        """Gelesen gilt nur für den eigenen Zugang; andere Zugänge sehen dieselben Mitteilungen weiter als neu."""
+        try:
+            eingabe = self._koerper()
+            liste = eingabe.get("gelesen") if isinstance(eingabe, dict) and set(eingabe) == {"gelesen"} else None
+            if not isinstance(liste, list) or not 1 <= len(liste) <= mitteilungen_modul.MAX_EINTRAEGE:
+                raise ValueError("Bitte die gelesenen Mitteilungen angeben.")
+            for e in liste:
+                if not (isinstance(e, dict) and {"id"} <= set(e) <= {"id", "stand"} and all(isinstance(w, str) and len(w) <= 100 for w in e.values())):
+                    raise ValueError("Ungültige Mitteilung.")
+        except ValueError as fehler:
+            return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+        liste = self.zustand.mitteilungen_lesen(konto, {e["id"]: e.get("stand") for e in liste})
+        return self._json(HTTPStatus.OK, mitteilungen_antwort(self.zustand, liste))
+
+    def _abschluss_quittieren(self, konto: str):
         """Die Essen-Ansicht hat einen Ausgang gezeigt, der nichts gesendet hat; er erscheint danach nicht noch einmal."""
         z = self.zustand
         if not z.echt or z.speicher is None:
@@ -2099,7 +2218,10 @@ class Anfrage(BaseHTTPRequestHandler):
             eingabe = self._koerper()
         except ValueError as fehler:
             return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
-        return self._json(*z.abschluss_quittieren(eingabe.get("anfrage_id") if isinstance(eingabe, dict) else None))
+        status, antwort = z.abschluss_quittieren(eingabe.get("anfrage_id") if isinstance(eingabe, dict) else None)
+        if status == HTTPStatus.OK:  # gezeigt heißt hinter der Glocke: gelesen
+            z.mitteilungen_lesen(konto, {eingabe["anfrage_id"]: None})
+        return self._json(status, antwort)
 
     def _essen_uebersicht(self, abfrage: dict):
         z = self.zustand
@@ -2911,6 +3033,11 @@ class Anfrage(BaseHTTPRequestHandler):
         try:
             if pfad == "/api/sitzung":
                 return self._json(HTTPStatus.OK, {**z.sitzungsinfo(konto), "zugang": "access" if self.extern else "code"})
+            if pfad == "/api/mitteilungen":
+                return self._json(HTTPStatus.OK, mitteilungen_antwort(z, z.mitteilungen(konto)))
+            if pfad == "/api/mitteilungen/ergebnis":
+                ergebnis = z.mitteilung_ergebnis(konto, (abfrage.get("id") or [""])[0])
+                return self._json(HTTPStatus.OK, ergebnis) if ergebnis else self._fehler(HTTPStatus.NOT_FOUND, "Diese Mitteilung gibt es nicht mehr.")
             if pfad == "/api/einstellungen":
                 if rolle != ELTERN:
                     return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen Einstellungen sehen.")

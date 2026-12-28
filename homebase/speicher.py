@@ -18,7 +18,7 @@ from contextlib import closing, contextmanager, nullcontext
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from . import daten as daten_modul, familie as familie_modul, regeln
+from . import daten as daten_modul, familie as familie_modul, mitteilungen, regeln
 from .bestellkern import anbieter as kern_anbieter, bestandsvergleich
 from .quellen import konfiguration
 
@@ -135,6 +135,12 @@ CREATE TABLE IF NOT EXISTS abruf_protokoll (
 CREATE TABLE IF NOT EXISTS push_geraete (
     endpunkt TEXT PRIMARY KEY, konto TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, schluessel TEXT NOT NULL,
     auch_fertig INTEGER NOT NULL, gesehen TEXT NOT NULL, zuletzt TEXT, fehler TEXT
+);
+CREATE TABLE IF NOT EXISTS mitteilungen (
+    id TEXT PRIMARY KEY, zeit TEXT NOT NULL, inhalt TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mitteilungen_gelesen (
+    konto TEXT NOT NULL, id TEXT NOT NULL, stand TEXT NOT NULL, zeit TEXT NOT NULL, PRIMARY KEY (konto, id)
 );
 CREATE TABLE IF NOT EXISTS verworfene_anfragen (
     anfrage_id TEXT PRIMARY KEY,
@@ -708,6 +714,61 @@ class Speicher:
                     eintraege.setdefault((kind, woche), bool(ok))
             return pruefen(zeit, eintraege) if zeit is not None else None
 
+    # ---- Mitteilungen hinter der Glocke (mitteilungen.py) ----
+    def mitteilungen_beginn(self, jetzt: datetime) -> None:
+        """Merkt sich einmalig, seit wann es die Glocke gibt: Ältere Ereignisse gelten als gelesen."""
+        with self._verbindung() as db:
+            db.execute("INSERT OR IGNORE INTO meta VALUES ('mitteilungen_beginn', ?)", (jetzt.isoformat(timespec="seconds"),))
+
+    def mitteilung_merken(self, kennung: str, inhalt: dict, jetzt: datetime) -> None:
+        with self._verbindung() as db:
+            db.execute("INSERT OR REPLACE INTO mitteilungen VALUES (?, ?, ?)",
+                       (kennung, jetzt.isoformat(timespec="seconds"), json.dumps(inhalt, ensure_ascii=False)))
+
+    @staticmethod
+    def _stoerung_vorgeschichte(db: sqlite3.Connection, ab: str, kalender: set[str]) -> str:
+        """Ab wann das Google-Protokoll nötig ist, damit eine zur Zeit `ab` laufende Störung ihren wirklichen Beginn behält (von ihm hängt ihre Kennung
+        ab): bis vor den ersten Fehlabruf jedes Kalenders seit seinem letzten Erfolg. War dort ein anderer Kalender gestört, gehört auch dessen Beginn dazu."""
+        platz = ", ".join("?" * len(kalender))
+        while True:
+            frueher = db.execute(
+                "WITH vorher AS (SELECT ziel, zeit, ok, julianday(zeit) AS tag FROM abruf_protokoll "
+                f"WHERE quelle = 'google' AND ziel IN ({platz}) AND julianday(zeit) < julianday(?)), "
+                "gelesen AS (SELECT ziel, MAX(tag) AS tag FROM vorher WHERE ok GROUP BY ziel) "
+                "SELECT zeit FROM vorher v WHERE NOT ok AND tag >= COALESCE((SELECT tag FROM gelesen g WHERE g.ziel = v.ziel), 0) ORDER BY tag LIMIT 1",
+                (*kalender, ab)).fetchone()
+            if frueher is None:
+                return ab
+            ab = frueher[0]
+
+    def mitteilungen_grundlage(self, konto: str, ab: datetime, kalender: set[str] = frozenset()) -> dict:
+        """Alles, woraus die Liste entsteht, aus demselben Datenbankstand. Das Abrufprotokoll reicht weiter zurück als `ab`, damit eine lange Störung ihren
+        Beginn behält: bei MensaMax (wenige Abrufe am Tag) ganz, bei Google (alle zehn Minuten) so weit wie für diese Kalender nötig."""
+        grenze = (ab.isoformat(timespec="seconds"),)
+        with self.eine_transaktion(), self._verbindung() as db:
+            beginn = db.execute("SELECT wert FROM meta WHERE schluessel = 'mitteilungen_beginn'").fetchone()
+            return {
+                "beginn": beginn[0] if beginn else None,
+                "gelesen": dict(db.execute("SELECT id, stand FROM mitteilungen_gelesen WHERE konto = ?", (konto,)).fetchall()),
+                "eigene": {k: {**json.loads(i), "zeit": z} for k, z, i in
+                           db.execute("SELECT id, zeit, inhalt FROM mitteilungen WHERE julianday(zeit) >= julianday(?)", grenze)},
+                "anfragen": [(k, json.loads(e), z) for k, e, z in db.execute(
+                    "SELECT anfrage_id, ergebnis, erstellt FROM bestellanfragen WHERE julianday(erstellt) >= julianday(?) "
+                    "AND anfrage_id NOT IN (SELECT anfrage_id FROM buchungen WHERE zustand = 'geplant')", grenze)],
+                "protokoll": [(z, q, ziel, bool(ok), m) for z, q, ziel, ok, m in db.execute(
+                    "SELECT zeit, quelle, ziel, ok, meldung FROM abruf_protokoll WHERE quelle = 'mensamax' "
+                    "OR (quelle = 'google' AND julianday(zeit) >= julianday(?)) ORDER BY julianday(zeit), rowid",
+                    (self._stoerung_vorgeschichte(db, *grenze, kalender),))],
+                "hinweise": self.hinweise(offen=False)}
+
+    def mitteilungen_gelesen(self, konto: str, staende: dict[str, str], vorher: dict[str, str], jetzt: datetime) -> None:
+        """vorher: der Lesestand, mit dem geprüft wurde. Hat ein anderer Tab dieses Zugangs seitdem einen anderen gespeichert, bleibt dessen Eintrag:
+        Eine verspätete Anfrage setzt ihn nicht auf einen älteren Stand zurück (Review PR #106)."""
+        with self._verbindung() as db:
+            db.executemany("INSERT INTO mitteilungen_gelesen (konto, id, stand, zeit) VALUES (?, ?, ?, ?) "
+                           "ON CONFLICT (konto, id) DO UPDATE SET stand = excluded.stand, zeit = excluded.zeit WHERE stand IS ?",
+                           [(konto, k, stand, jetzt.isoformat(timespec="seconds"), vorher.get(k)) for k, stand in staende.items()])
+
     def aufraeumen(self, jetzt: datetime) -> int:
         """Löscht abgerufene Stände und Protokoll, die älter als ein Jahr sind (E7)."""
         grenze = (jetzt - timedelta(days=AUFBEWAHRUNG_TAGE)).isoformat(timespec="seconds")
@@ -715,6 +776,10 @@ class Speicher:
             geloescht = sum(db.execute(f"DELETE FROM {tabelle} WHERE julianday({feld}) < julianday(?)", (grenze,)).rowcount
                             for tabelle, feld in (("abruf_essen", "abgerufen"), ("abruf_guthaben", "abgerufen"),
                                                   ("abruf_protokoll", "zeit"), ("hinweise", "zeit")))
+            # Mitteilungen zeigt homebase 30 Tage lang (mitteilungen.py). Der Vermerk „gelesen“ entsteht nie vor seiner Mitteilung.
+            grenze_mitteilungen = (jetzt - timedelta(days=mitteilungen.TAGE + 1)).isoformat(timespec="seconds")
+            for tabelle in ("mitteilungen", "mitteilungen_gelesen"):
+                db.execute(f"DELETE FROM {tabelle} WHERE julianday(zeit) < julianday(?)", (grenze_mitteilungen,))
             # Aktionsprotokoll der Buchungen (und ihre gespeicherten Ergebnisse) ebenfalls nach einem Jahr; offene nie.
             # Ein Auftrag (Buchungszeilen und gespeichertes Ergebnis) wird nur als Ganzes gelöscht: erst wenn keine seiner Zeilen mehr
             # offen ist (sonst baut klaeren sein Ergebnis aus den übrigen Zeilen neu auf und verlöre die bestätigten Tage) und seine
@@ -741,7 +806,7 @@ class Speicher:
             db.execute("INSERT OR REPLACE INTO meta VALUES ('widerruf', ?)", (secrets.token_hex(8),))
             db.execute("DELETE FROM meta WHERE schluessel LIKE 'google_verbindung/%'")
             for tabelle in ("abruf_essen", "abruf_guthaben", "abruf_kalender", "abruf_protokoll", "buchungen", "hinweise",
-                            "push_geraete"):
+                            "push_geraete", "mitteilungen", "mitteilungen_gelesen"):
                 db.execute(f"DELETE FROM {tabelle}")
             db.execute("DELETE FROM meta WHERE schluessel = 'seitencheck'")
             db.execute("DELETE FROM bestellanfragen WHERE ergebnis LIKE '%\"simulation\": false%'")

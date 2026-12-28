@@ -513,18 +513,18 @@ class OberflaecheEssenNeu(EssenNeu):
         leiste.get_by_text("von 2 bearbeitet").wait_for()
         for kind in ("anna", "ben"):
             self.auf_stand_warten(neu, kind, DONNERSTAG, "Wird bestellt")
-        self.assertEqual(neu.locator("#ergebnis-hinweis").count(), 0)
+        self.assertEqual(neu.locator(".kurzkarte").count(), 0)
         self.assertTrue(neu.locator("#banner").is_hidden())  # Review PR #89, Runde 4: kein „noch nicht von MensaMax bestätigt“ daneben
         self.assertLessEqual(neu.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
         leiste.get_by_role("button", name="Abbrechen").click()
         leiste.get_by_role("button", name="Wird abgebrochen …").wait_for()
         neu.wait_for_function("async () => (await (await fetch('/api/essen/bestellungen')).json()).laufend[0]?.abbruch")
         weiter.set()
-        neu.locator("#ergebnis-hinweis").get_by_text("Eine Bestellung wurde abgebrochen.").wait_for()
+        neu.locator("#kurzmeldung").get_by_text("Abgebrochen: 1 Essen bestellt, 1 nicht bestellt").wait_for()
         leiste.wait_for(state="hidden")
         self.auf_stand_warten(neu, "anna", DONNERSTAG, "Bestellt")
         self.auf_stand_warten(neu, "ben", DONNERSTAG, "Nicht bestellt")
-        neu.locator("#ergebnis-hinweis").get_by_role("button", name="Ansehen").click()
+        neu.locator("#kurzmeldung").get_by_role("button", name="Ansehen").click()
         neu.locator("#fenster").get_by_text("Danach wurde nichts mehr gesendet.").first.wait_for()
         self.assertEqual(len(self.anbieter.gesendet), 1)
 
@@ -738,15 +738,15 @@ class OberflaecheEssenNeu(EssenNeu):
                 if offen:  # das Fenster zeigt den Ausgang, ein Hinweis daneben wäre doppelt
                     seite.wait_for_function("async () => (await api('/api/essen/status')).bestellungen.fertig.length === 1")
                     seite.evaluate("async () => { await (await essenNeuLaden()).mitlesen(); }")
-                    self.assertEqual(seite.locator("#ergebnis-hinweis").count(), 0)
+                    self.assertEqual(seite.locator(".kurzkarte").count(), 0)
                     route, antwort = unterwegs.pop()
                     route.fulfill(response=antwort)
                     fenster.get_by_text("✓ Anna: Bestellt").wait_for()
                     seite.evaluate("async () => { await (await essenNeuLaden()).mitlesen(); }")
-                    self.assertEqual(seite.locator("#ergebnis-hinweis").count(), 0)
+                    self.assertEqual(seite.locator(".kurzkarte").count(), 0)
                 else:
                     seite.evaluate("async () => { while (zustand.essenAuftragLaeuft) await new Promise((f) => setTimeout(f, 20)); await (await essenNeuLaden()).mitlesen(); }")
-                    seite.locator("#ergebnis-hinweis").get_by_text("Eine Bestellung ist fertig.").wait_for()
+                    seite.locator("#kurzmeldung").get_by_text("1 Essen bestellt").wait_for()
         self.assertEqual(len(self.anbieter.gesendet), 2)
 
     def test_kreis_bei_abruf_stoerung_und_abmelden(self):
@@ -1148,19 +1148,19 @@ class OberflaecheEssenNeu(EssenNeu):
                 while not gehalten:
                     seite.wait_for_timeout(20)
                 mitlesen = "async () => { await (await essenNeuLaden()).mitlesen(); }"
-                hinweis = seite.locator("#ergebnis-hinweis [data-fertig]")
+                offene = """async () => (await import("/bestellung/meldung.js")).meldungenOffen().map((m) => m.id)"""
                 seite.evaluate(mitlesen)
-                self.assertEqual(hinweis.count(), 0)  # das offene Fenster zeigt den Ausgang selbst
+                self.assertEqual(seite.evaluate(offene), [])  # das offene Fenster zeigt den Ausgang selbst
                 seite.evaluate("() => document.querySelector('dialog[open]').close()")
                 seite.evaluate(mitlesen)
-                hinweis.wait_for()
+                seite.locator("#kurzmeldung").get_by_text("1 Essen bestellt").wait_for()
                 seite.wait_for_function("(kind) => zustand.gezeichneteDaten.tag.kinder.find((k) => k.id === kind).essen.status === 'bestellt'", arg=kind)
                 route, antwort = gehalten[0]
                 with seite.expect_response("**/api/essen/bestellen"):
                     route.fulfill(response=antwort)
                 seite.evaluate(mitlesen)
-                self.assertEqual(hinweis.count(), 1)  # die späte Antwort meldet nichts doppelt und nimmt nichts weg
-                self.api("POST", "/api/essen/abschluesse/quittieren", {"anfrage_id": hinweis.get_attribute("data-auftrag")})
+                kennung, = seite.evaluate(offene)  # die späte Antwort meldet nichts doppelt und nimmt nichts weg
+                self.api("POST", "/api/essen/abschluesse/quittieren", {"anfrage_id": kennung})
         self.assertEqual(len(self.anbieter.gesendet), 2)
 
     def test_spaeter_abgelehnte_bestellung_nennt_den_grund_und_bleibt_sonst_in_essen_stehen(self):
@@ -2380,39 +2380,6 @@ class OberflaecheEssenNeu(EssenNeu):
                     seite.locator("#aufheben-bestaetigen").click()
                     seite.wait_for_function("() => getComputedStyle(document.querySelector('.essen-neu-kopf')).position === 'static'")
 
-    def test_hinweise_zur_pruefung_und_auf_fertigen_auftrag_verdecken_sich_nicht(self):
-        # Review PR #74 (Runde 2): Beide hafteten an derselben Stelle, der fertige Auftrag verdeckte Zeitraum und „Stand unbekannt“.
-        ziel = MONTAG + timedelta(weeks=1)
-        self.anbieter.bestellt = {("anna", ziel + timedelta(days=i)) for i in range(5)}
-        self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
-        lage = """(wahl) => { const e = document.querySelector(wahl).getBoundingClientRect(); return [Math.round(e.top), Math.round(e.bottom)]; }"""
-        for groesse, vorher in ((HANDY, True), (HANDY, False), ((HANDY[0], 480), True), ((1366, 600), True)):
-            with self.subTest(groesse=groesse, vorher=vorher):
-                seite = self.seite(groesse, person="mama")
-                fertig = "async () => { const m = await import('/bestellung/ergebnis.js'); m.ergebnisAnzeigen({ marke: -1, id: 'x' }, () => {}); }"
-                ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
-                self.zelle(seite, "anna", MONTAG).wait_for()
-                if vorher:
-                    seite.evaluate(fertig)
-                ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
-                seite.evaluate(f"() => essenZeitraumOeffnen('abbestellen', ['anna'], '{ziel}', '2027-01-22')")
-                seite.wait_for_function("() => document.activeElement.id === 'aktion'")
-                if not vorher:
-                    seite.evaluate(fertig)
-                seite.wait_for_function("""() => { const [a, b] = ['#ergebnis-hinweis', '#essen-neu-hinweis'].map((w) => document.querySelector(w).getBoundingClientRect());
-                    return a.top >= 0 && b.top >= a.bottom - 1; }""")
-                if groesse[1] >= 600:
-                    seite.evaluate("() => window.scrollBy(0, 400)")
-                    seite.wait_for_function("""() => { const [a, b] = ['#ergebnis-hinweis', '#essen-neu-hinweis'].map((w) => document.querySelector(w).getBoundingClientRect());
-                        return Math.round(a.top) === 0 && Math.abs(b.top - a.bottom) <= 1; }""")
-                    if groesse == HANDY:  # die Zeile mit dem Zeitraum liegt ganz unten, die Aktionsleiste knapp darüber
-                        seite.wait_for_function("""() => { const [b, c, d] = ['#essen-neu-hinweis', '#wochenkarte', '#essen-neu .auswahlleiste'].map((w) => document.querySelector(w).getBoundingClientRect());
-                            return d.top > b.bottom && Math.abs(c.top - d.bottom - 4) <= 1; }""")
-                    seite.locator("#ergebnis-hinweis").get_by_role("button", name="Ansehen").click()
-                    seite.wait_for_function("() => Math.round(document.querySelector('#essen-neu-hinweis').getBoundingClientRect().top) === 0")
-                elif vorher:
-                    self.assertLessEqual(seite.evaluate(lage, "#essen-neu-hinweis")[1], groesse[1])
-
     def test_kopfzeile_am_handy_ist_flach_und_nennt_den_abrufstand_kurz(self):
         # Entscheidung des Nutzers vom 24.12.2026: am Handy überall dieselbe Kopfzeile; Essen und Ausnahmen stehen in der Fußleiste.
         self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
@@ -2526,18 +2493,26 @@ class OberflaecheEssenNeu(EssenNeu):
         seite.locator(f'#essen-neu [data-montag="{MO}"]').wait_for()
         self.assertEqual(erste.get_attribute("data-montag"), MO.isoformat())
 
-    def test_hinweis_auf_fertigen_auftrag_bleibt_beim_scrollen_sichtbar(self):
-        # Review PR #73: Die Leiste bestellt von jeder Stelle der Liste, der Hinweis stand aber nur ganz oben.
+    def test_kurze_meldung_verdeckt_nichts_und_bleibt_hinter_der_glocke(self):
+        # Rückmeldung des Nutzers vom 27.12.2026: Meldungen überlagern nichts mehr, bis man sie wegklickt.
+        fertig = """async () => { const m = await import('/bestellung/ergebnis.js'); window.scrollTo(0, 500);
+            m.ergebnisAnzeigen({ marke: -1, id: 'auftrag-x' }, () => {}, { text: '1 Essen bestellt' }); }"""
         for groesse, person in ((HANDY, "mama"), ((1366, 500), None)):
             with self.subTest(groesse=groesse):
                 seite = self.seite(groesse, test_api.ELTERN, person)
                 ansicht_oeffnen(seite, f"#/organisieren/essen/{MONTAG}")
                 self.zelle(seite, "anna", MONTAG).wait_for()
-                seite.evaluate("async () => { const m = await import('/bestellung/ergebnis.js'); window.scrollTo(0, 500); m.ergebnisAnzeigen({ marke: -1, id: 'x' }, () => {}); }")
-                knopf = seite.locator("#ergebnis-hinweis").get_by_role("button", name="Ansehen")
+                seite.evaluate(fertig)
+                knopf = seite.locator("#kurzmeldung").get_by_role("button", name="Ansehen")
                 knopf.wait_for()
                 self.assertGreater(seite.evaluate("scrollY"), 100)
                 self.assertTrue(knopf.evaluate("(e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }"))
+                if groesse == HANDY:  # über der Zeile mit dem Zeitraum
+                    seite.wait_for_function("() => document.querySelector('.kurzkarte').getBoundingClientRect().bottom <= document.querySelector('#wochenkarte').getBoundingClientRect().top")
+                seite.mouse.move(1, 1)  # unter dem Zeiger bliebe sie stehen
+                seite.locator(".kurzkarte").wait_for(state="detached", timeout=15000)
+                seite.get_by_role("button", name="Mitteilungen, 1 neu").click()
+                seite.get_by_role("dialog", name="Mitteilungen").get_by_role("button", name="1 Essen bestellt").wait_for()
 
 
 if __name__ == "__main__":
