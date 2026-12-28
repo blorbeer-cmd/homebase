@@ -42,14 +42,11 @@ export function melden({id = "", text, problem = false, fertig = true, zeit = nu
     anzeige.rest = dauer();
   }
   app.meldungenGeaendert();
-  weiter();
+  queueMicrotask(weiter);  // erst wenn die ganze Antwort des Dienstes übernommen ist: Nennt sie mehrere Aufträge, zählt die erste Karte sie zusammen (Review PR #75)
 }
 export function meldungEntfernen(id, bekannt = true) {
   if (!offen.delete(id)) return;
-  if (istInKarte(id)) {
-    anzeige.eintraege = anzeige.eintraege.filter((m) => m.id !== id);
-    if (anzeige.eintraege.length) karteFuellen(); else schliessen();
-  }
+  ausKarteNehmen(id);
   if (!bekannt) return;
   app.meldungenGeaendert();
   weiter();
@@ -70,7 +67,7 @@ export function meldungenLeeren() {
 async function oeffnen(id) {
   const m = offen.get(id);
   if (!m) return;
-  schliessen();
+  ausKarteNehmen(id);  // die Karte eines anderen Auftrags bleibt, unter dem Fenster steht ihre Zeit still (Review PR #75)
   if ($("#fenster").open) $("#fenster").close();
   let gezeigt = false;
   try { gezeigt = await m.oeffnen(); } catch (_) { gezeigt = false; }
@@ -104,6 +101,11 @@ function weiter() {
   platzieren();
 }
 const istInKarte = (id) => !!anzeige?.eintraege.some((m) => m.id === id);
+function ausKarteNehmen(id) {
+  if (!istInKarte(id)) return;
+  anzeige.eintraege = anzeige.eintraege.filter((m) => m.id !== id);
+  if (anzeige.eintraege.length) karteFuellen(); else schliessen();
+}
 const problemInKarte = () => anzeige.eintraege.some((m) => m.problem);
 const dauer = () => (problemInKarte() ? DAUER_PROBLEM_MS : DAUER_MS);
 function ankuendigen(liste) {

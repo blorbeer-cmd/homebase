@@ -420,5 +420,7 @@ Meldungen überlagern nichts mehr, bis man sie wegklickt (Rückmeldung des Nutze
   (Codex-Review von PR #75).
 - Ändert sich das Ergebnis, während seine kurze Meldung zu sehen ist, wechselt nur ihr Text; der Fokus auf „Ansehen“ bleibt. Lädt „Ansehen“ das Ergebnis langsam und ist inzwischen ein anderes Fenster offen,
   ersetzt es dieses nicht, die Meldung kommt danach wieder (zweites Codex-Review von PR #75).
+- Kommen mehrere Ergebnisse mit derselben Antwort, etwa beim Öffnen der App, zählt schon die erste kurze Meldung sie zusammen. „Ansehen“ bei einem anderen Auftrag hält die gezeigte Meldung nur an; nach
+  dem Schließen des Fensters läuft ihre Zeit weiter (drittes Codex-Review von PR #75).
 - Vertrag: neue Pflichtangaben `meldungenGeaendert()` und `meldungenOeffnen()` in `einrichten()`; neu exportiert sind `meldungenOffen`, `meldungenLeeren` und `ergebnisMeldung`. `#ergebnis-hinweis` und seine Gestaltung in der App
   entfallen, `#banner` braucht die Bestelloberfläche nicht mehr.
