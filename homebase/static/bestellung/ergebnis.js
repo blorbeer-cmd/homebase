@@ -13,8 +13,8 @@ export function ergebnisAnzeigen(ctx, bauenRoh, meldung = "Eine Bestellung ist f
   // Gezeigt: Der Dienst muss den Ausgang nicht mehr vorhalten. Baut bauenRoh asynchron (etwa aus dem Aktionsprotokoll), erst quittieren, wenn es
   // wirklich angezeigt wurde (Rückgabe true); bricht das Laden ab, bleibt der Ausgang für das nächste Öffnen erhalten (Review PR #38).
   const offen = !!ctx.offen;
-  const bauen = async () => {
-    const r = bauenRoh();
+  const bauen = async (gilt) => {  // gilt(): ob seitdem kein anderes Ergebnis gewählt wurde
+    const r = bauenRoh(gilt);
     if (offen) return r;  // nur ein Zwischenstand: Das Ergebnis steht noch aus
     const gezeigt = r && typeof r.then === "function" ? !!await r : true;
     if (gezeigt && ctx.id) quittieren(ctx.id);

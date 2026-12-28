@@ -10,6 +10,7 @@ const EINZELN = 2;  // warten mehr, nennt eine Meldung nur ihre Zahl
 const SPEICHER = "bestellung-angekuendigt", GEMERKT = 60;
 
 const offen = new Map();  // Kennung -> {id, zeit, text, problem, fertig, oeffnen, vomDienst, angekuendigt}
+let zuletztGeoeffnet = 0;  // zählt „Ansehen“: Nur das jüngste zeigt sein Ergebnis
 let anzeige = null;       // {karte, eintraege, rest, vorher}
 
 /* --- Schon angekündigt? Übersteht das Neuladen; ein Zwischenstand zählt getrennt vom Ergebnis. ------------------------ */
@@ -67,16 +68,17 @@ export function meldungenLeeren() {
 async function oeffnen(id) {
   const m = offen.get(id);
   if (!m) return;
+  const nr = ++zuletztGeoeffnet, gilt = () => nr === zuletztGeoeffnet;
   ausKarteNehmen(id);  // die Karte eines anderen Auftrags bleibt, unter dem Fenster steht ihre Zeit still (Review PR #75)
   if ($("#fenster").open) $("#fenster").close();
   let gezeigt = false;
-  try { gezeigt = await m.oeffnen(); } catch (_) { gezeigt = false; }
+  try { gezeigt = await m.oeffnen(gilt); } catch (_) { gezeigt = false; }
   if (offen.get(id) !== m) return;
   if (!m.fertig || !m.id) return meldungEntfernen(id);
   if (gezeigt !== false) return;
   m.angekuendigt = false;
   merken(gemerkt().filter((s) => s !== schluessel(m)));
-  weiter();
+  if (gilt()) weiter();  // sonst erst nach dem Fenster des später gewählten Ergebnisses
 }
 
 /* --- Kurze Meldung ---------------------------------------------------------------------------------------------------- */

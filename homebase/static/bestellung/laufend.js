@@ -172,14 +172,15 @@ function fertigZeigen(f) {
   if (zustand.wartet.has(f.id) || zustand.gezeigt.has(f.id)) return;
   const meldung = ergebnisMeldung(f.teile, f);
   if (istGemeldet(f.id, meldung.text)) return;  // sonst hat sich seit der Meldung ein unklarer Tag geklärt: Die neue ersetzt sie, ohne noch einmal zu erscheinen
-  ergebnisAnzeigen({marke: -1, id: f.id}, () => fertigOeffnen(f), {...meldung, zeit: f.zeit, vomDienst: "fertig"});
+  ergebnisAnzeigen({marke: -1, id: f.id}, (gilt) => fertigOeffnen(f, gilt), {...meldung, zeit: f.zeit, vomDienst: "fertig"});
 }
 
-async function fertigOeffnen(f) {
+async function fertigOeffnen(f, gilt = () => true) {
   const marke = zustand.dialogNr;
   const s = f.beides ? await beidesLesen(f.id) : await auftragLesen(f.id);
   // Inzwischen ein anderes Fenster geöffnet: nie ersetzen (Review PR #75). Nicht gezeigt heißt nicht angesehen, die kurze Meldung kommt nach dem Schließen wieder.
-  if (zustand.dialogNr !== marke || document.querySelector("dialog[open]")) return false;
+  // Dasselbe, wenn inzwischen ein anderes Ergebnis gewählt wurde, auch wenn dessen Antwort noch aussteht: Das zuletzt gewählte zählt.
+  if (!gilt() || zustand.dialogNr !== marke || document.querySelector("dialog[open]")) return false;
   if (s.status !== "fertig") {
     fensterOeffnen("Ergebnis nicht geladen", el("p", {klasse: "meldung schlecht"}, "Das Ergebnis der Bestellung ließ sich gerade nicht laden. Die Meldung erscheint gleich wieder. Bitte nicht erneut bestellen."),
       fensterFuss(schliessenKnopf()));
