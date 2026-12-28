@@ -130,12 +130,8 @@ class MainActivity : Activity() {
             }
             melden("Zurück in der App: ja")
             val ziel = zielLesen(offen.getJSONObject("ziel"))
-            val geheimnis = when (probe) {
-                PROBE_OHNE -> null
-                PROBE_FALSCH -> Pkce.zufallswert()
-                else -> offen.getString("geheimnis")
-            }
             if (probe != PROBE_KEINE) {
+                val geheimnis = if (probe == PROBE_OHNE) null else Pkce.zufallswert()
                 try {
                     anmeldung.einloesen(ziel, offen.getString("kennung"), code, geheimnis)
                     melden("AUFFÄLLIG: Cloudflare gibt trotzdem einen Zugang heraus ($probe). Er wird verworfen.")
@@ -144,9 +140,7 @@ class MainActivity : Activity() {
                 }
                 return@starten
             }
-            val zugang = anmeldung.einloesen(ziel, offen.getString("kennung"), code, geheimnis)
-            ablage.stand = Stand.anmeldungAbschliessen(stand, offen, zugang, System.currentTimeMillis())
-            angemeldetMelden(anmeldung.pruefen(offen.getString("host"), zugang), stand)
+            angemeldetMelden(anmeldung.abschliessen(stand, offen, ziel, code, System::currentTimeMillis) { ablage.stand = it }, stand)
         }
     }
 
@@ -215,7 +209,7 @@ class MainActivity : Activity() {
                 // Der Versuch behält die Schlüssel absichtlich: Nur so lässt sich prüfen, ob sie nach einer Sperre wieder gelten.
                 melden("ABGELEHNT: ${fehler.message}. Die richtige App würde den Stand jetzt löschen.")
             } catch (fehler: Stoerung) {
-                melden("STÖRUNG: ${fehler.message}. Anmeldung bleibt erhalten.")
+                melden("STÖRUNG: ${fehler.message}. Ein gespeicherter Zugang bleibt erhalten.")
             } catch (fehler: Exception) {
                 melden("Unerwarteter Fehler in der App: ${fehler.javaClass.simpleName}")
             } finally {

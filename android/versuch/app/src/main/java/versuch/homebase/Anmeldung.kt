@@ -155,6 +155,23 @@ class Anmeldung(private val netz: Netz, private val melden: (String) -> Unit) {
         return zugangHolen(ziel, felder, null)
     }
 
+    /**
+     * Schließt eine Anmeldung ab: Code einlösen, mit genau diesem Zugang bei homebase nachfragen und erst dann speichern. Scheitert etwas
+     * davon, bleibt ein bisheriger Zugang mit seiner Adresse unverändert gespeichert.
+     */
+    fun abschliessen(stand: JSONObject, offen: JSONObject, ziel: Ziel, code: String, jetzt: () -> Long, speichern: (JSONObject) -> Unit): JSONObject {
+        try {
+            val zugang = einloesen(ziel, offen.getString("kennung"), code, offen.getString("geheimnis"))
+            val erhalten = jetzt()
+            val antwort = pruefen(offen.getString("host"), zugang)
+            speichern(Stand.anmeldungAbschliessen(stand, offen, zugang, erhalten))
+            return antwort
+        } catch (fehler: Exception) {
+            melden("Neue Anmeldung nicht übernommen. Ein bisheriger Zugang bleibt gespeichert.")
+            throw fehler
+        }
+    }
+
     fun erneuern(ziel: Ziel, kennung: String, erneuern: String): Zugang = zugangHolen(
         ziel,
         linkedMapOf("grant_type" to "refresh_token", "refresh_token" to erneuern, "client_id" to kennung, "resource" to ziel.ressource),

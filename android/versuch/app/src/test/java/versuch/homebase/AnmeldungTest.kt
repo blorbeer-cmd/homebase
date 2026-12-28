@@ -140,6 +140,33 @@ class AnmeldungTest {
     }
 
     @Test
+    fun neuerZugangErsetztDenAltenErstNachBestaetigung() {
+        fun offen(host: String) = JSONObject().put("host", host).put("kennung", "app-$host").put("geheimnis", "geheim")
+            .put("ziel", JSONObject().put("token", "$TEAM/token"))
+        val alt = Stand.anmeldungAbschliessen(JSONObject(), offen("bisher.example.org"), Zugang("zugang-alt", "erneuern-alt", 900), 1_000).toString()
+        var ablage = alt
+        fun abschliessen() = anmeldung.abschliessen(JSONObject(ablage), offen(HOST), ziel, "code", { 5_000 }) { ablage = it.toString() }
+
+        val gut = gegenstelle.stand
+        for ((status, art) in listOf(401 to Abgelehnt::class.java, 503 to Stoerung::class.java)) {
+            gegenstelle.stand = { Antwort(status, emptyMap(), "") }
+            assertThrows(art) { abschliessen() }
+            assertEquals(alt, ablage)
+        }
+        val einloesen = gegenstelle.erneuern
+        gegenstelle.erneuern = { Antwort(400, emptyMap(), """{"error":"invalid_grant"}""") }
+        assertThrows(Abgelehnt::class.java) { abschliessen() }
+        assertEquals(alt, ablage)
+
+        gegenstelle.erneuern = einloesen
+        gegenstelle.stand = gut
+        assertEquals("mama", abschliessen().getString("person"))
+        val neu = JSONObject(ablage)
+        assertEquals(listOf(HOST, "app-$HOST", "zugang-2", "erneuern-2"), listOf("host", "kennung", "schluessel", "erneuern").map(neu::getString))
+        assertEquals(5_000, neu.getLong("angemeldet"))
+    }
+
+    @Test
     fun nurEineKlareAbsageBeendetDieAnmeldung() {
         gegenstelle.erneuern = { Antwort(400, emptyMap(), """{"error":"invalid_grant"}""") }
         assertThrows(Abgelehnt::class.java) { abrufen(Zugang("alt", "erneuern-1", 0)) }
