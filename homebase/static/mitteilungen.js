@@ -12,6 +12,7 @@ let eintraege = [];         // zuletzt vom Server gelesen
 let serverHeute = null;     // Datum des Servers in Berlin
 let zustand = "laedt";      // laedt, da oder fehler: Dann steht der letzte Stand da
 let stand = 0;              // zählt Abfragen und Anmeldungen: Nur die jüngste Antwort gilt
+let ergebnisFehler = "";    // bleibt stehen, bis jemand etwas anderes antippt: Ein Abgleich im Hintergrund zeichnet die Liste neu
 const nurHierGelesen = new Set();  // Zwischenstände der Bestelloberfläche, die der Server nicht kennt
 
 const glocke = document.getElementById("glocke");
@@ -24,6 +25,7 @@ const fehlerZeile = document.getElementById("mitteilungen-fehler");
 export function starten(anbindung) {
   homebase = anbindung;
   glocke.addEventListener("click", oeffnen);
+  glocke.disabled = false;  // vorher ginge ein Tippen ins Leere
   alleKnopf.addEventListener("click", () => gelesen(alle().filter((m) => m.neu)));
   setInterval(() => { if (!document.hidden) laden(); }, TAKT_MS);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) laden(); });
@@ -128,7 +130,7 @@ function listeZeichnen() {
   const abschnitte = [["Bitte prüfen", pruefen], ["Heute", rest.filter(istHeute)], ["Früher", rest.filter((x) => !istHeute(x))]].filter(([, x]) => x.length);
   liste.replaceChildren(...abschnitte.map(([titel, x], i) => el("section", { "aria-labelledby": `mitteilungen-${i}` }, el("h3", { id: `mitteilungen-${i}` }, titel), el("ul", {}, x.map(zeile)))),
     ...(m.length ? [] : [el("p", { class: "muted", role: "status" }, zustand === "laedt" ? "Lädt …" : zustand === "fehler" ? "" : "Noch keine Mitteilungen.")]));
-  fehlerZeile.textContent = zustand !== "fehler" ? "" : m.length ? "Keine Verbindung zu homebase. Neuere Mitteilungen fehlen hier vielleicht." : "Die Mitteilungen ließen sich nicht laden.";
+  fehlerZeile.textContent = ergebnisFehler ? ergebnisFehler : zustand !== "fehler" ? "" : m.length ? "Keine Verbindung zu homebase. Neuere Mitteilungen fehlen hier vielleicht." : "Die Mitteilungen ließen sich nicht laden.";
   const hatNeue = m.some((x) => x.neu);
   if (!hatNeue && document.activeElement === alleKnopf) document.getElementById("mitteilungen-titel").focus();
   alleKnopf.hidden = !hatNeue;
@@ -140,6 +142,7 @@ export function geaendert() { zeichnen(); laden(); }
 
 export function oeffnen() {
   if (dialog.open || !homebase.wer()) return;
+  ergebnisFehler = "";
   dialog.showModal();
   listeZeichnen();
   dialog.scrollTop = 0;
@@ -161,6 +164,7 @@ export async function gelesen(meldungen) {
 }
 
 async function zeigen(m) {
+  ergebnisFehler = "";
   if (m.pfad) {
     dialog.close();
     if (m.neu) gelesen([m]);
@@ -176,8 +180,9 @@ async function zeigen(m) {
   let e;
   try { e = await homebase.api(`/api/mitteilungen/ergebnis?id=${encodeURIComponent(m.id)}`, { nebenbei: true }); } catch (fehler) {
     if (homebase.nichtAngemeldet(fehler)) return homebase.anmelden();
-    fehlerZeile.textContent = fehler.status === 404 ? fehler.message : "Das Ergebnis ließ sich nicht laden. Bitte noch einmal versuchen.";
-    return;
+    if (!dialog.open || homebase.wer() !== anmeldung) return;
+    ergebnisFehler = fehler.status === 404 ? fehler.message : "Das Ergebnis ließ sich nicht laden. Bitte noch einmal versuchen.";
+    return listeZeichnen();
   }
   if (!dialog.open || homebase.wer() !== anmeldung) return;  // inzwischen geschlossen
   dialog.close();

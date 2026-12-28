@@ -68,8 +68,8 @@
   .persoenlicher-zugang #essen-neu .seitenkopf #abrufen { border-color: transparent; background: none; }
   .persoenlicher-zugang #essen-neu .seitenkopf .glocke { order: 1; }  /* vor dem ganzen Abrufstand, der darunter steht */
   .persoenlicher-zugang #essen-neu .seitenkopf #abrufstand { padding: 0 0 var(--space-2); }
-  .persoenlicher-zugang #essen-neu .seitenkopf #abrufstand.in-kopfzeile { flex: 0 1 auto; order: 0; padding: 0; }  /* wie „Stand 06:56“ */
-  .persoenlicher-zugang #essen-neu .seitenkopf .stand-kurz { max-width: min(11rem, 40vw); line-height: 1.2; text-align: end; text-wrap: balance; }  /* mit Datum oder auf schmalen Handys zweizeilig */
+  .persoenlicher-zugang #essen-neu .seitenkopf #abrufstand.in-kopfzeile { flex: 1000 1 0; min-width: 0; max-width: max-content; order: 0; padding: 0; }  /* wie „Stand 06:56“ */
+  .persoenlicher-zugang #essen-neu .seitenkopf .stand-kurz { flex: 1000 1 0; max-width: max-content; padding-inline: var(--space-1); line-height: 1.2; text-align: end; text-wrap: balance; }  /* nimmt nur den Platz, der neben Titel und Knöpfen bleibt: Sonst rutscht bei breiterer Schrift die Glocke in die nächste Zeile */
   /* Rücksprung: Pfeil links neben dem Titel wie in den anderen Unterseiten. Ohne Kopfzeile (lädt, nicht geladen) steht er als Zeile mit Text da. */
   .persoenlicher-zugang main:has(> #essen-neu > .seitenkopf) > .essen-neu-kopf:not(:has(> #essen-neu-hinweis:not([hidden]))) { display: contents; }
   .persoenlicher-zugang main:has(> #essen-neu > .seitenkopf) #essen-zurueck {

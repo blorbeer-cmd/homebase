@@ -317,9 +317,12 @@ class Glocke(Abfragen, test_essen_neu.EssenNeu):
         self.glocke(seite, "Mitteilungen").click()
         fenster = seite.get_by_role("dialog", name="Mitteilungen")
         fenster.get_by_text("Noch keine Mitteilungen.").wait_for()
-        seite.keyboard.press("Escape")
         self.senden(("anna", FREITAG))
-        self.glocke(seite, "Mitteilungen").click()
+        with self.zustand._laufend_sperre:
+            self.zustand._fertige.clear()  # wie nach einem Neustart des Servers: Sonst zeigt je nach Takt die Bestelloberfläche das Ergebnis selbst
+        seite = self.seite(PC)
+        fenster = seite.get_by_role("dialog", name="Mitteilungen")
+        self.glocke(seite, "Mitteilungen, 1 neu").click()
         fenster.locator("[data-mitteilung=auftrag-0001]").wait_for()
         seite.keyboard.press("Escape")
         seite.route("**/api/mitteilungen**", lambda r: r.abort())
@@ -328,6 +331,8 @@ class Glocke(Abfragen, test_essen_neu.EssenNeu):
         self.assertEqual(fenster.locator("[data-mitteilung]").count(), 1)  # der letzte Stand bleibt lesbar
         fenster.locator("[data-mitteilung]").click()
         fenster.get_by_text("Das Ergebnis ließ sich nicht laden.", exact=False).wait_for()
+        seite.evaluate("async () => (await import('/mitteilungen.js')).laden()")  # ein Abgleich im Hintergrund nimmt die Meldung nicht weg
+        self.assertIn("Das Ergebnis ließ sich nicht laden.", fenster.inner_text())
         seite.evaluate("() => zeigeAnmeldung()")
         fenster.wait_for(state="hidden")
         self.assertEqual(seite.locator("#mitteilungen-liste [data-mitteilung]").count(), 0)
