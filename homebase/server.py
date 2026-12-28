@@ -127,6 +127,7 @@ class Zustand(steuerung.Bestellsteuerung):
         # Vertrauenswürdige Proxys (Traefik) am internen Eingang: nur deren X-Forwarded-For/-Proto zählen.
         self.proxys = tuple(proxys)
         self.buchen_fn = buchen_fn  # Ersatz für mensamax.buchen (Tests)
+        self._wegen_ausnahme: set[str] = set()  # Aufträge aus abbestellen_lesend: Die Ausnahme muss vor jedem Klick noch gelten
         # Zugänge (Kennwörter, Google) richtet die Einstellungsseite am PC selbst ein, auf dem Home-Lab-Server auch mit
         # persönlichem Elternzugang über HTTPS (siehe _einrichten_sperre).
         self.geheim_fabrik = geheim_fabrik
@@ -1178,6 +1179,13 @@ class Zustand(steuerung.Bestellsteuerung):
             return "Wochenrhythmus oder Ausnahme wurde inzwischen geändert – nichts gesendet."
         return None
 
+    def _vor_klick_manuell(self, aktion, kind, tag, anbieter=None, anfrage_id=None) -> str | None:
+        """Wie im Kern. Beim Abbestellen wegen einer Ausnahme (abbestellen_lesend) muss sie außerdem vor jedem Klick noch gelten."""
+        grund = super()._vor_klick_manuell(aktion, kind, tag, anbieter, anfrage_id)
+        if grund is None and anfrage_id in self._wegen_ausnahme and regeln.gueltiger_plan(self.speicher.daten(), kind, tag).essen_geplant:
+            return "Die Ausnahme wurde inzwischen geändert oder gelöscht – nichts gesendet."
+        return grund
+
     @contextmanager
     def browser_belegen(self):
         """Dieselbe Sperre wie jeder Abruf (abruf.allein): nie zwei Browserläufe gleichzeitig, auch nicht mit dem Zeitplan-Dienst.
@@ -1337,6 +1345,7 @@ class Zustand(steuerung.Bestellsteuerung):
                     beantwortet = self._frueherer_auftrag(anfrage_id, versuch)
                 if beantwortet:
                     return beantwortet
+                self._wegen_ausnahme.add(anfrage_id)
                 try:
                     status, antwort = self._lesen_und_abbestellen(anfrage_id, versuch, paare, trotz)
                 except AuftragVerworfen:

@@ -294,7 +294,7 @@ geändert:
 - **Erst lesen, dann abbestellen** (`POST /api/essen/abbestellen` mit `anfrage_id`, `tage` und bei Bedarf `trotz_frist`, Auftrag des Nutzers vom 28.12.2026,
   `Zustand.abbestellen_lesend`): nur für „Bleibt zuhause“ und „Isst nicht mit“ bei unbekanntem Stand. Bestätigt sind Kinder und Tage, nicht Preis und Menü. homebase wartet
   höchstens zehn Minuten auf einen laufenden Abruf, liest je Kind nur die Wochen ohne belastbaren Stand und sendet über den Bestellkern nur bestellte Tage. Ist für einen
-  der Tage inzwischen wieder Essen geplant (Ausnahme gelöscht oder geändert), wird nichts gesendet. Nicht lesbare Tage bleiben „Stand unbekannt“.
+  der Tage inzwischen wieder Essen geplant (Ausnahme gelöscht oder geändert), wird nichts gesendet; das prüft homebase auch noch vor jedem Klick. Nicht lesbare Tage bleiben „Stand unbekannt“.
 - **Bestellen und Abbestellen in einem Zug** (`POST /api/essen/beides` mit `anfrage_id`, `abbestellen` und `bestellen`): Erst der
   Auftrag `<Kennung>-ab`, nur wenn MensaMax jede Abbestellung bestätigt, der Auftrag `<Kennung>-be`. Zusammen höchstens 200
   Kind-Tage.

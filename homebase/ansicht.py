@@ -664,10 +664,10 @@ def ausnahme_essen(daten: dict, plan_daten: dict, aktion: str, kinder: list[str]
 
     paare: laut belastbarem Stand zu ändern; Preis und Einzelheiten nennt danach bestell_vorschau. lesen: An diesen Tagen ist Essen geplant, aber der Stand
     unbekannt (Auftrag des Nutzers vom 28.12.2026: nicht erst klären lassen, sondern lesen und gleich erledigen). grund: warum ein unbekannter Tag nicht
-    dabei sein kann. nichts_zu_tun: Der Stand aller geplanten Tage ist bekannt, und keiner ist zu ändern. offen: Tage in einem laufenden oder ungeklärten
+    dabei sein kann. nichts_zu_tun: Der Stand aller Tage, an denen das Kind üblicherweise isst, ist bekannt, und keiner ist zu ändern. offen: Tage in einem laufenden oder ungeklärten
     Auftrag; unbelegt: Tage, deren Stand vor dem letzten Senden gelesen wurde; letzter: letzter Tag, den MensaMax zeigt (spätere lassen sich noch nicht bestellen)."""
     namen = {k["id"]: k["name"] for k in daten["kinder"]}
-    paare, lesen, geplant, in_arbeit = [], [], False, False
+    paare, lesen, geplant, ungeklaert = [], [], False, False
     for tag_ in tage:
         if regeln.tag_vergangen(tag_, jetzt) or tag_ > letzter:
             continue
@@ -678,7 +678,7 @@ def ausnahme_essen(daten: dict, plan_daten: dict, aktion: str, kinder: list[str]
             isst = plan.essen_geplant and not (aktion == "bestellen" and plan.essen_unklar)
             geplant = geplant or isst
             if schluessel in offen:
-                in_arbeit = True
+                ungeklaert = True
             elif stand == (regeln.BESTELLT if aktion == "abbestellen" else regeln.NICHT_BESTELLT) and (isst or aktion == "abbestellen"):
                 paare.append({"kind": kind, "datum": schluessel[1]})
             elif stand == regeln.UNBEKANNT and isst:
@@ -689,7 +689,9 @@ def ausnahme_essen(daten: dict, plan_daten: dict, aktion: str, kinder: list[str]
                 elif _essen_frist_vorbei(tag_, aktion, jetzt, einst):
                     zeile["grund"] = f"Stand unbekannt, {'Abbestellfrist' if aktion == 'abbestellen' else 'Bestellfrist'} abgelaufen"
                 lesen.append(zeile)
-    return {"paare": paare, "lesen": lesen, "nichts_zu_tun": geplant and not (paare or lesen or in_arbeit),
+            elif stand == regeln.UNBEKANNT and aktion == "abbestellen" and regeln.regelplan(plan_daten, kind, tag_).essen_geplant:
+                ungeklaert = True  # schon durch eine andere Ausnahme ohne Essen, bestellt sein kann es trotzdem noch
+    return {"paare": paare, "lesen": lesen, "nichts_zu_tun": geplant and not (paare or lesen or ungeklaert),
             "frist_bekannt": getattr(einst, f"{aktion}_tage_vorher") is not None}
 
 

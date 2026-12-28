@@ -251,8 +251,18 @@ class AbbestellVorschlag(test_buchen.BuchenBasis):
         self.stand_lesen(self.zustand.jetzt())
         e = self.essen(art="krank", kind="anna", von=str(MONTAG), bis=str(DIENSTAG))
         self.assertEqual((e["paare"], e["lesen"], e["nichts_zu_tun"]), ([], [], True))
+        samstag = MONTAG + timedelta(days=5)  # ohne Betreuung: Der fehlende Stand verhindert die Aussage nicht
+        self.assertTrue(self.essen(art="krank", kind="anna", von=str(MONTAG), bis=str(samstag))["nichts_zu_tun"])
         weit = MONTAG + timedelta(weeks=20)  # so weit zeigt MensaMax nichts: dazu gibt es nichts zu sagen
         e = self.essen(art="krank", kind="anna", datum=str(weit))
+        self.assertEqual((e["paare"], e["lesen"], e["nichts_zu_tun"]), ([], [], False))
+
+    def test_unbekannter_tag_mit_anderer_ausnahme_ist_keine_entwarnung(self):
+        self.stand_lesen(self.zustand.jetzt())
+        self.zustand.speicher.ausnahme_anlegen({"art": "essen_verzicht", "kind": "anna", "datum": str(MONTAG)}, "ausnahme-anna", self.zustand.jetzt())
+        self.zustand.daten_neu_laden()
+        with patch.object(self.zustand, "_ohne_nachweis", lambda daten: {("anna", str(MONTAG))}):
+            e = self.essen(art="krank", kind="anna", von=str(MONTAG), bis=str(DIENSTAG))
         self.assertEqual((e["paare"], e["lesen"], e["nichts_zu_tun"]), ([], [], False))
 
 
@@ -316,6 +326,18 @@ class LesenUndAbbestellen(test_push.PushBasis):
         self.zustand.speicher.ausnahme_anlegen({"art": "krank", "kind": "ben", "von": str(MONTAG), "bis": str(DIENSTAG)}, "ausnahme-neu1", self.zustand.jetzt())
         self.zustand.daten_neu_laden()
         self.assertEqual((self.ab()[0], self.anbieter.gesendet), (409, []))  # die abgelehnte Kennung bleibt ungültig
+
+    def test_waehrend_des_sendens_geloeschte_ausnahme_bestellt_den_tag_nicht_ab(self):
+        a = next(a for a in self.zustand.speicher.daten()["ausnahmen"] if a["kind"] == "ben")
+
+        def loeschen(kind, tag):  # zweites Gerät, kurz vor dem Klick
+            if kind == "ben":
+                self.assertEqual(self.api("DELETE", f"/api/ausnahmen/{a['id']}")[0], 200)
+        self.anbieter.vor_hook = loeschen
+        status, e = self.ab()
+        self.assertEqual((status, [z["kind"] for z in e["gebucht"]], self.anbieter.bestellt), (201, ["anna"], {("ben", DIENSTAG)}), e)
+        self.assertEqual([(z["kind"], z["grund"]) for z in e["nicht_gebucht"]],
+                         [("ben", "Die Ausnahme wurde inzwischen geändert oder gelöscht – nichts gesendet.")])
 
     def test_wartet_auf_einen_laufenden_abruf_und_laesst_sich_abbrechen(self):
         antworten = []
