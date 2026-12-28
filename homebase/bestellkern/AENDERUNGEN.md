@@ -383,6 +383,8 @@ Einheitliche Abstände und Knöpfe in allen Fenstern (Rückmeldung des Nutzers v
 - Jedes Fenster hat genau einen sichtbaren Knopf zum Schließen: „Abbrechen“ oder „Schließen“ unten, sonst das Kreuz oben rechts. Während des Sendens, wenn unten nur „Bestellung abbrechen“ steht, erscheint das
   Kreuz wieder. Escape, Tipp daneben und Wegziehen bleiben.
 - Der Kopf ist so hoch wie der Titel (bisher machte ihn die Berührungsfläche des Kreuzes höher), über der Knopfreihe steht mehr Abstand als zwischen den Blöcken.
-- Knopfreihe überall gleich: links „Abbrechen“, rechts die Hauptaktion.
+- Knopfreihe überall gleich: links „Abbrechen“ oder zurück, rechts die Hauptaktion. „Bestellung abbrechen“ steht beim Senden links und lässt sich erst nach einem Moment drücken: Ein Doppelklick auf „bestellen“
+  bricht die Bestellung nicht ab (Review von homebase PR #105).
+- In langen Fenstern bleibt die Knopfreihe unten stehen, damit „Schließen“ oder „Abbrechen“ immer zu sehen ist (Review von PR #73).
 - Neu für die App: `schliessenKnopf()` und `fensterFuss()` in `fenster.js`. Eigene Fenster kennzeichnen ihren Knopf zum Schließen mit `data-schliesst`.
 - Python-Teil unverändert.

@@ -11,6 +11,7 @@ import {vorschauFenster} from "./vorschau.js";
 import {app, zustand} from "./zustand.js";
 
 const UNKLARE_TAGE = " Tage unter „Unklar“ wurden schon gesendet: bitte in MensaMax prüfen und nicht erneut bestellen.";
+const ABBRUCH_NACH_MS = 700;  // ein Doppelklick auf „bestellen“ trifft „Bestellung abbrechen“ nie, auch wenn es unter dem Finger erscheint
 const ERSTE_NACHFRAGE_MS = 500;  // dann kennt der Dienst den Auftrag, und der Fortschritt steht auch über der Ansicht (laufend.js)
 
 /* Die bestätigte Vorschau, wie der Dienst sie beim Senden prüft (Tage, Menü, Einzelpreise, Summe, Konto). */
@@ -27,7 +28,7 @@ export function abbruchAnbieten(knopf, id, status = null) {
   if (!zeile) return () => {};
   const andere = [...zeile.querySelectorAll("button")].filter((b) => b !== knopf && !b.hidden);
   for (const b of andere) b.hidden = true;
-  const stopp = el("button", {klasse: "knopf gefahr", type: "button", id: "bestellung-abbrechen", onclick: async () => {
+  const stopp = el("button", {klasse: "knopf gefahr", type: "button", id: "bestellung-abbrechen", disabled: true, onclick: async () => {
     stopp.disabled = true;
     stopp.textContent = "Wird abgebrochen …";
     const r = await app.api("POST", "bestellen/abbrechen", {anfrage_id: id});
@@ -35,7 +36,8 @@ export function abbruchAnbieten(knopf, id, status = null) {
     if (!r.ok) { stopp.disabled = false; stopp.textContent = "Bestellung abbrechen"; }
     else if (!r.daten.abgebrochen) stopp.textContent = "Schon fertig";  // das Ergebnis erscheint gleich
   }}, "Bestellung abbrechen");
-  zeile.append(stopp);
+  zeile.prepend(stopp);  // an die Stelle von „Abbrechen“, der Knopf mit dem Fortschritt bleibt rechts
+  setTimeout(() => { stopp.disabled = false; }, ABBRUCH_NACH_MS);
   imFenster(id, knopf, status);
   return () => { nichtImFenster(id); stopp.remove(); for (const b of andere) b.hidden = false; };
 }

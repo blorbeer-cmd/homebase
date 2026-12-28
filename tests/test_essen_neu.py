@@ -1277,6 +1277,8 @@ class OberflaecheEssenNeu(EssenNeu):
         self.zelle(seite, "ben", DIENSTAG).click()
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
         seite.evaluate(oeffnen)
+        seite.locator("#vorhaben-behalten").wait_for()
+        self.assertEqual(seite.locator("#fenster button:visible").all_inner_texts(), ["Auswahl behalten", "Abbestellung prüfen, alte Auswahl aufheben"])  # kein Kreuz daneben, Hauptaktion rechts
         seite.get_by_role("button", name="Auswahl behalten").click()
         self.assertEqual(self.gewaehlt(seite), {f"ben|{DIENSTAG}"})
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen")

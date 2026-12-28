@@ -599,7 +599,12 @@
   .f-fuss { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
   .f-fuss > .knopf { white-space: normal; }
   .f-fuss > .knopf:is(:last-child, .haupt) { flex: 1 1 auto; }  /* die Hauptaktion füllt die Reihe, auch ein einzelnes „Schließen“ */
-  dialog:not(.kalender, :has(.v-liste)) > .kopf ~ .f-fuss { margin-top: var(--space-4); }
+  /* In langen Fenstern (Ergebnis, Kind ändern) bleibt die Knopfreihe unten stehen: Der Knopf zum Schließen ist immer zu sehen (Review PR #73). */
+  dialog:not(.kalender, :has(.v-liste)) .f-fuss {
+    position: sticky; bottom: calc(-1 * var(--space-4)); z-index: 1; background: var(--sheet);
+    margin: calc(var(--space-4) - var(--space-2)) 0 calc(-1 * var(--space-4)); padding: var(--space-2) 0 var(--space-4);
+  }
+  dialog:not(.kalender, :has(.v-liste)) { scroll-padding-bottom: calc(var(--touch) + var(--space-5)); }  /* mit der Tastatur nie hinter den Knöpfen */
   /* Titel mit Zeichen im Ergebnis: Der Haken zeichnet sich nur neben bestätigten Tagen. */
   .mit-zeichen { display: flex; align-items: center; gap: var(--space-2); }
   .mit-zeichen .symbol { width: 20px; height: 20px; stroke-width: 3; }
@@ -693,7 +698,7 @@
     box-shadow: 0 -4px 16px var(--schatten);
   }
   .v-aktionen .knopf { min-width: 0; padding-block: var(--space-2); }
-  .v-aktionen .haupt { flex: 1 1 9rem; }
+  .f-fuss.v-aktionen > .haupt { flex: 1 1 9rem; text-wrap: balance; }  /* am Handy neben „Abbrechen“, der Text darf umbrechen */
   .v-liste { padding-bottom: var(--space-4); scroll-padding-bottom: var(--space-4); overflow: auto; overflow-wrap: anywhere; }
   @media (max-width: 36rem) { #abwahl-frage .knopf { width: 100%; } }
   @media (max-height: 22rem) {
@@ -705,6 +710,7 @@
   /* Handy: Fenster kommen als Blatt von unten und lassen sich am Kopf (Griff) nach unten wegziehen (bewegung.js). */
   @media (max-width: 40rem) {
     dialog, dialog.kalender { width: 100%; max-width: 100%; margin: auto 0 0; border-width: 1px 0 0; border-radius: 22px 22px 0 0; max-height: calc(100dvh - var(--space-5)); padding-bottom: max(var(--space-4), env(safe-area-inset-bottom)); }
+    dialog:not(.kalender, :has(.v-liste)) .f-fuss { bottom: calc(-1 * max(var(--space-4), env(safe-area-inset-bottom))); margin-bottom: calc(-1 * max(var(--space-4), env(safe-area-inset-bottom))); padding-bottom: max(var(--space-4), env(safe-area-inset-bottom)); }
     dialog:has(.v-liste) { max-height: calc(100dvh - var(--space-2)); }
     dialog > .kopf { position: relative; touch-action: none; user-select: none; padding-top: var(--space-2); }
     dialog > .kopf::before { content: ""; position: absolute; top: -6px; left: calc(50% - 22px); width: 44px; height: 5px; border-radius: 999px; background: var(--field-edge); }

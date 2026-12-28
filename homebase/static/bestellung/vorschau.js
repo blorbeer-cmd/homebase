@@ -16,7 +16,7 @@ import {app, austauschbar, zustand} from "./zustand.js";
 /* Die Häkchen gelten nur in diesem Fenster. Erst die Bestätigung entfernt Tage aus der Auswahl der Wochenansicht. */
 export function abwahlFragen(f, anzahl, uebernehmen) {
   const frage = el("dialog", {closedBy: "any", "aria-labelledby": "abwahl-titel", id: "abwahl-frage"});
-  const zurueck = el("button", {klasse: "knopf", type: "button", onclick: () => frage.close()}, "Zurück zur Vorschau");
+  const zurueck = schliessenKnopf("Zurück zur Vorschau", {onclick: () => frage.close()});
   const schliessen = (speichern) => {
     frage.close();
     if (speichern) uebernehmen();
@@ -24,9 +24,8 @@ export function abwahlFragen(f, anzahl, uebernehmen) {
   };
   frage.append(el("div", {klasse: "kopf"}, el("h2", {id: "abwahl-titel"}, `${anzahl} ${anzahl === 1 ? "Tag" : "Tage"} wirklich abwählen?`)),
     el("p", {}, "Das ändert nur deine Auswahl. Es wird nichts bestellt oder abbestellt."),
-    el("div", {klasse: "f-fuss"},
-      el("button", {klasse: "knopf haupt", type: "button", onclick: () => schliessen(true)}, "Abwahl übernehmen"),
-      el("button", {klasse: "knopf", type: "button", onclick: () => schliessen(false)}, "Bisherige Auswahl behalten"), zurueck));
+    fensterFuss(zurueck, el("button", {klasse: "knopf", type: "button", onclick: () => schliessen(false)}, "Bisherige Auswahl behalten"),
+      el("button", {klasse: "knopf haupt", type: "button", onclick: () => schliessen(true)}, "Abwahl übernehmen")));
   f.append(frage);
   frage.addEventListener("close", () => frage.remove(), {once: true});
   wegziehen(frage);  // am Handy ein Blatt wie die Vorschau: wegziehen führt wie Escape zu ihr zurück
