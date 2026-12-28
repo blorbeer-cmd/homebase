@@ -54,7 +54,9 @@ def auftraege(anfragen: list[tuple[str, dict, str]], eigene: dict[str, dict], na
                    "fehler": fehler, "abgebrochen": bool(zusatz.get("abgebrochen")), "stopp": bool(zusatz.get("stopp")),
                    "kinder": sorted({namen[k] for k, _ in tage if k in namen}),
                    "von": min((d for _, d in tage), default=None), "bis": max((d for _, d in tage), default=None)}
-        eintrag["stand"] = _stand(zahlen, fehler)
+        # Ein nie gesendeter Tag wechselt mit jedem gestörten Abruf zwischen „unklar“ und „nicht bestellt“: Das macht die Mitteilung nicht wieder neu.
+        ungesendet = [sum(1 for z in e.get("unklar") or [] if z.get("nie_gesendet")) for e in ergebnisse]
+        eintrag["stand"] = _stand([{**z, "unklar": z["unklar"] - n, "nicht_gebucht": z["nicht_gebucht"] + n} for z, n in zip(zahlen, ungesendet)], fehler)
         liste.append(eintrag)
     return liste
 
@@ -72,27 +74,46 @@ def hinweise(zeilen: list[dict], namen: dict[str, str]) -> list[dict]:
 
 
 def stoerungen(protokoll: list[tuple[str, str, str, bool, str | None]], ziele: dict[str, set[str]]) -> list[dict]:
-    """Zeiträume, in denen eine Quelle nicht lesbar war, je Quelle höchstens einer zugleich. protokoll: (Zeit, Quelle, Ziel, ok, Meldung), älteste zuerst;
-    ziele: Kinder und Kalender, die es noch gibt. Einzelne Tage ohne Stand in einer gelesenen Woche sind keine Störung."""
+    """Zeiträume, in denen eine Quelle nicht lesbar war. protokoll: (Zeit, Quelle, Ziel, ok, Meldung), älteste zuerst; ziele: Kinder und Kalender, die es
+    noch gibt. Einzelne Tage ohne Stand in einer gelesenen Woche sind keine Störung.
+
+    Bei MensaMax zählt jede Woche eines Kindes für sich: Eine Störung endet erst, wenn jede ihrer Wochen wieder gelesen ist (Review PR #106). Eine vergangene
+    Woche ruft niemand mehr ab; sie fällt weg, sobald eine andere Woche des Kindes gelesen wurde. Fehlt nach einem fehlerfreien Abruf etwas anderes, ist das
+    eine neue Störung, auch wenn eine frühere noch auf eine einzelne Woche wartet."""
     liste = []
     for quelle in ANBIETER:
-        laeufe: dict[str, dict[str, bool]] = {}
+        laeufe: dict[str, dict[tuple[str, str], bool]] = {}
         for zeit, q, ziel, ok, meldung in protokoll:
             if q != quelle:
                 continue
+            woche = ""
             if quelle == "mensamax":
-                ziel, ok = ziel.rpartition(" ")[0], ok or (meldung or "").startswith(GELESEN)
+                ziel, _, woche = ziel.rpartition(" ")
+                ok = ok or (meldung or "").startswith(GELESEN)
             if ziel in ziele.get(quelle, ()):
                 lauf = laeufe.setdefault(zeit, {})
-                lauf[ziel] = lauf.get(ziel, True) and ok  # eine nicht lesbare Woche genügt
-        gestoert, offen = set(), None
+                lauf[ziel, woche] = lauf.get((ziel, woche), True) and ok
+        offen: list[tuple[dict, set[tuple[str, str]]]] = []
+        vorher_gestoert = False
         for zeit, ausgang in laeufe.items():
-            gestoert = (gestoert | {z for z, ok in ausgang.items() if not ok}) - {z for z, ok in ausgang.items() if ok}
-            if gestoert and offen is None:
-                offen = {"id": f"stoerung-{quelle}-{zeit}", "art": "stoerung", "quelle": quelle, "zeit": zeit, "ende": None}
-                liste.append(offen)
-            elif not gestoert and offen is not None:
-                offen["ende"], offen = zeit, None
+            gelesen = {z for z, ok in ausgang.items() if ok}
+            gestoert = set(ausgang) - gelesen
+            lesbar = {ziel for ziel, _ in gelesen}
+            montag = datetime.fromisoformat(zeit).date()
+            montag = (montag - timedelta(days=montag.weekday())).isoformat()
+            for eintrag, fehlt in offen:
+                fehlt -= gelesen | {(ziel, woche) for ziel, woche in fehlt if woche and woche < montag and ziel in lesbar}
+                if not fehlt and not (gestoert and vorher_gestoert):  # sonst geht dieselbe Störung mit einer anderen Woche oder einem anderen Kind weiter
+                    eintrag["ende"] = zeit
+            offen = [(e, fehlt) for e, fehlt in offen if e["ende"] is None]
+            neu = gestoert - {z for _, fehlt in offen for z in fehlt}
+            if neu and offen and vorher_gestoert:
+                offen[-1][1].update(neu)
+            elif neu:
+                eintrag = {"id": f"stoerung-{quelle}-{zeit}", "art": "stoerung", "quelle": quelle, "zeit": zeit, "ende": None}
+                liste.append(eintrag)
+                offen.append((eintrag, set(neu)))
+            vorher_gestoert = bool(gestoert)
     return [{**s, "erledigt": s["ende"] is not None, "stand": _stand(s["id"])} for s in liste]
 
 

@@ -447,6 +447,8 @@ class Zustand(steuerung.Bestellsteuerung):
                 if ergebnis.get("wiederholen") or not (ergebnis.get("lauf_fertig") or ergebnis.get("fehler")):
                     continue  # ein neuer Versuch folgt
                 ergebnis = {"aktion": "bestellen", **self._automatik_einordnen(kennung, ergebnis)}
+            elif self.echt:
+                ergebnis = self._auftrag_einordnen(kennung, ergebnis)
             anfragen.append((kennung, ergebnis, erstellt))
         liste = mitteilungen_modul.auftraege(anfragen, roh["eigene"], namen)
         liste += mitteilungen_modul.nichts_gesendet(roh["eigene"], {e["id"] for e in liste} | gesamt_laufend)
@@ -479,8 +481,27 @@ class Zustand(steuerung.Bestellsteuerung):
         if eintrag["art"] == "auftrag":
             for teil in (kennung, kennung + kern_ablauf.BEIDES_ENDUNG_AB, kennung + kern_ablauf.BEIDES_ENDUNG_BE):
                 if ergebnis := self.speicher.bestellanfrage_laden(teil):
-                    antwort["teile"].append(self._einordnen(teil, ergebnis) if self.echt else ergebnis)
+                    antwort["teile"].append(self._auftrag_einordnen(teil, ergebnis) if self.echt else ergebnis)
         return antwort
+
+    def _auftrag_einordnen(self, kennung: str, ergebnis: dict) -> dict:
+        """Ergebnis eines Auftrags von Hand für Liste und Ergebnisfenster der Glocke. Wie `_einordnen` des Kerns: Gesendet ohne Beleg oder kein lesbarer
+        Tagesstand heißt nie „nicht bestellt“. Anders als dort zählt das Alter des Standes nicht: Sonst würde jeder belegte Ausgang nach Stunden unklar."""
+        if not ergebnis.get("nicht_gebucht"):
+            return self._eindeutig(ergebnis)
+        gesendet = {(b["kind"], b["datum"]): b["manuell"] for b in self.speicher.buchungen(kennung) if b["gesendet"]}
+        offen, schon, unbelegt = [], [], []
+        for z in ergebnis["nicht_gebucht"]:
+            eintrag = regeln.essen_eintrag(self.daten, z["kind"], date.fromisoformat(z["datum"]))
+            nie_gesendet = (z["kind"], z["datum"]) not in gesendet
+            if gesendet.get((z["kind"], z["datum"])) or (nie_gesendet and (eintrag is None or eintrag.get("abruf_fehler") or "status" not in eintrag)):
+                unbelegt.append({**z, "grund": f"{automatik_modul.UNLESBAR} – {z['grund']}", "nie_gesendet": nie_gesendet})
+            elif z.get("grund") == mensamax.SCHON_BESTELLT:
+                schon.append({**z, "grund": "schon bestellt"})
+            else:
+                offen.append(z)
+        return self._eindeutig({**ergebnis, "nicht_gebucht": offen, "uebersprungen": ergebnis.get("uebersprungen", []) + schon,
+                                "unklar": ergebnis.get("unklar", []) + unbelegt})
 
     def erinnerung_pruefen(self) -> None:
         """Einmal je Abend ab der eingestellten Uhrzeit: Was für morgen offen ist oder wessen Essensfrist bald abläuft, geht als eine Nachricht an

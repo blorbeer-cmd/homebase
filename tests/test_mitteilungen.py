@@ -5,12 +5,15 @@ Geprüft werden Liste und Lesestand je Zugang auf dem Server und Glocke und List
 
 from __future__ import annotations
 
+import json
 import re
 import threading
 import time
 import unittest
 from datetime import timedelta
 from urllib.parse import quote
+
+from homebase import mitteilungen
 
 from . import test_api, test_automatik, test_essen_neu
 from .hilfen import ansicht_oeffnen
@@ -66,6 +69,36 @@ class Auftraege(Abfragen, test_essen_neu.EssenNeu):
         nachher, = [e for e in self.liste() if e["art"] == "auftrag"]
         self.assertEqual((nachher["teile"][0]["gebucht"], nachher["teile"][0]["unklar"], nachher["neu"]), (2, 0, True))
         self.assertTrue(self.lesen({"id": vorher["id"], "stand": vorher["stand"]})[1]["mitteilungen"][0]["neu"])  # gelesen war nur der alte Stand
+
+    def test_gesendet_ohne_beleg_heisst_nie_nicht_bestellt(self):
+        """Fund aus dem Review von PR #106: Die Liste sagte „nicht bestellt“, das Ergebnisfenster „Stand unbekannt“."""
+        self.senden(("anna", FREITAG), ("ben", FREITAG))
+        speicher = self.zustand.speicher
+        zeile = {**speicher.bestellanfrage_laden("auftrag-0001")["gebucht"][1], "grund": "Woche nicht mehr lesbar"}
+        def setzen(manuell, gesendet=True):
+            with speicher._verbindung() as db:
+                roh = json.loads(db.execute("SELECT ergebnis FROM bestellanfragen WHERE anfrage_id = 'auftrag-0001'").fetchone()[0])
+                roh["gebucht"], roh["nicht_gebucht"] = [z for z in roh["gebucht"] if z["kind"] == "anna"], [zeile]
+                db.execute("UPDATE bestellanfragen SET ergebnis = ? WHERE anfrage_id = 'auftrag-0001'", (json.dumps(roh),))
+                db.execute("UPDATE buchungen SET zustand = 'nicht_gebucht', manuell = ?, gesendet = CASE WHEN ? THEN gesendet END WHERE kind = 'ben'", (manuell, gesendet))
+        def zahlen():
+            eintrag, = [e for e in self.liste() if e["art"] == "auftrag"]
+            teil, = self.ergebnis("auftrag-0001")[1]["teile"]
+            self.assertEqual((eintrag["teile"][0]["unklar"], eintrag["teile"][0]["nicht_gebucht"]), (len(teil["unklar"]), len(teil["nicht_gebucht"])))
+            return eintrag["teile"][0]["gebucht"], eintrag["teile"][0]["unklar"], eintrag["teile"][0]["nicht_gebucht"], eintrag["stand"]
+        setzen(1)
+        self.assertEqual(zahlen()[:3], (1, 1, 0))
+        setzen(0)
+        self.assertEqual(zahlen()[:3], (1, 0, 1))
+        # Belegter Ausgang: Er bleibt, auch wenn der Tagesstand später veraltet.
+        self.spaeter(60 * 24 * 3)
+        self.assertEqual(zahlen()[:3], (1, 0, 1))
+        # Nie gesendet und der Tag ist gerade nicht lesbar: unklar, aber nicht wieder neu.
+        setzen(0, gesendet=False)
+        *_, vorher = zahlen()
+        speicher.essen_speichern("ben", [{"datum": FREITAG, "status": None, "hinweis": "nicht lesbar"}], None, self.zustand.jetzt(), speicher.mensamax_kennzeichen()["ben"])
+        self.zustand.auffrischen()
+        self.assertEqual(zahlen(), (1, 1, 0, vorher))
 
     def test_nicht_gesendet_bleibt_auch_nach_neustart_und_quittieren_stehen(self):
         text = self.nicht_gesendet("anna", "ausgang-0001")
@@ -174,6 +207,26 @@ class Quellen(Abfragen, test_automatik.AutomatikBasis):
         self.assertEqual((geklaert["id"], geklaert["neu"]), (eintrag["id"], False))
         self.assertEqual(geklaert["ende"], (jetzt - timedelta(minutes=20)).isoformat(timespec="seconds"))
         self.assertEqual(self.ergebnis(eintrag["id"])[0], 404)  # hat kein Ergebnisfenster
+
+    def test_stoerung_endet_erst_wenn_jede_betroffene_woche_gelesen_ist(self):
+        """Fund aus dem Review von PR #106: Eine andere Woche desselben Kindes erklärte die Störung für behoben."""
+        naechste, uebernaechste = MO + timedelta(days=7), MO + timedelta(days=14)
+        beginn = self.zustand.jetzt() - timedelta(hours=9)
+        def stand(*laeufe):
+            protokoll = [((beginn + timedelta(hours=i)).isoformat(timespec="seconds"), "mensamax", f"{kind} {woche.isoformat()}", ok, None)
+                         for i, lauf in enumerate(laeufe) for kind, woche, ok in lauf]
+            return [(e["zeit"][11:13], e["ende"] and e["ende"][11:13]) for e in mitteilungen.stoerungen(protokoll, {"mensamax": {"anna", "ben"}})]
+        h = [(beginn + timedelta(hours=i)).isoformat()[11:13] for i in range(6)]
+        fehler = [("anna", naechste, False), ("ben", naechste, True)]
+        self.assertEqual(stand(fehler, [("anna", uebernaechste, True)]), [(h[0], None)])
+        self.assertEqual(stand(fehler, [("ben", naechste, True)], [("anna", naechste, True)]), [(h[0], h[2])])
+        # Alles fällt aus, während eine einzelne Woche noch offen ist: neue Störung, die für sich endet.
+        self.assertEqual(stand(fehler, [("anna", uebernaechste, True)], [("anna", uebernaechste, False), ("ben", uebernaechste, False)],
+                               [("anna", uebernaechste, True), ("ben", uebernaechste, True)]), [(h[0], None), (h[2], h[3])])
+        # Eine vergangene Woche liest niemand mehr: Sie hält die Störung nicht offen, sobald das Kind wieder lesbar ist.
+        alt = beginn.date() - timedelta(days=beginn.weekday() + 7)
+        self.assertEqual(stand([("anna", alt, False)], [("ben", naechste, True)]), [(h[0], None)])
+        self.assertEqual(stand([("anna", alt, False)], [("anna", naechste, True)]), [(h[0], h[1])])
 
     def test_verschwundene_bestellung_ist_zu_pruefen_bis_sie_im_profil_gesehen_wurde(self):
         self.anbieter.bestellt = {("anna", MO), ("ben", MO)}
