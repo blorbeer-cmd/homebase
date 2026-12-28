@@ -290,7 +290,7 @@ class LesenUndAbbestellen(test_push.PushBasis):
         self.anbieter.bestellt.clear()
         self.stand_lesen(self.zustand.jetzt())  # „nicht bestellt“, aber älter als die letzte gesendete Bestellung
         self.anbieter.bestellt = {("anna", MONTAG)}
-        with patch.object(self.zustand, "_ohne_nachweis", lambda daten: {("anna", str(MONTAG))}):
+        with patch.object(self.zustand, "_ohne_nachweis", lambda daten: set() if self.anbieter.lesen_aufrufe else {("anna", str(MONTAG))}):
             e = self.ab(("anna", MONTAG))[1]
         self.assertEqual((len(self.anbieter.lesen_aufrufe), [z["kind"] for z in e["gebucht"]]), (1, ["anna"]))
 

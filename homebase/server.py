@@ -1388,10 +1388,9 @@ class Zustand(steuerung.Bestellsteuerung):
         """Liest je Kind die Wochen, in denen ein bestätigter Tag keinen belastbaren Stand hat. Was dabei nicht lesbar ist, bleibt „Stand unbekannt“."""
         daten, jetzt = self._daten_belegt(), self.jetzt()
         je_kind: dict[str, set[date]] = {}
-        unbelegt = self._ohne_nachweis(daten)
         for kind, tag in paare:
             eintrag = regeln.essen_eintrag(daten, kind, tag)
-            if (kind, tag.isoformat()) in unbelegt or kern_regeln.essensstatus(eintrag, jetzt, self.einstellungen) == regeln.UNBEKANNT:
+            if kern_regeln.essensstatus(eintrag, jetzt, self.einstellungen) == regeln.UNBEKANNT:
                 je_kind.setdefault(kind, set()).add(ansicht.tag_montag(tag))
         quellen = konfiguration.lesen(self.speicher.familie())
         for kind in sorted(je_kind):
