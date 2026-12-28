@@ -213,7 +213,8 @@ class Anmeldung(private val netz: Netz, private val melden: (String) -> Unit) {
     }
 
     /**
-     * Ruft den Stand ab. Ist der Zugang abgelaufen oder kommt 401, wird er zuerst erneuert und dann genau einmal erneut gefragt.
+     * Ruft den Stand ab. Ist der Zugang abgelaufen oder weist Cloudflare ihn ab, wird er zuerst erneuert und dann genau einmal erneut
+     * gefragt. Erst eine Absage beim Erneuern belegt, dass die Anmeldung nicht mehr gilt.
      * speichern bekommt einen neuen Zugang sofort, bevor er benutzt wird.
      */
     fun abrufen(host: String, ziel: Ziel, kennung: String, zugang: Zugang, abgelaufen: Boolean, speichern: (Zugang) -> Unit): JSONObject {
@@ -227,8 +228,8 @@ class Anmeldung(private val netz: Netz, private val melden: (String) -> Unit) {
         }
         if (abgelaufen) neu()
         var antwort = mitZugang("https://$host$PFAD_APP", aktuell)
-        if (antwort.status == 401 && !erneuert) {
-            melden("Abruf: HTTP 401, erneuere den Zugang")
+        if (abgewiesen(antwort) && !erneuert) {
+            melden("Abruf: HTTP ${antwort.status}, erneuere den Zugang")
             neu()
             antwort = mitZugang("https://$host$PFAD_APP", aktuell)
         }
@@ -248,12 +249,14 @@ class Anmeldung(private val netz: Netz, private val melden: (String) -> Unit) {
     /** Fragt den Stand mit genau diesem Zugang ab. Erneuert nie, damit eine Ablehnung direkt nach Anmelden oder Erneuern sichtbar bleibt. */
     fun pruefen(host: String, zugang: Zugang): JSONObject = standLesen(mitZugang("https://$host$PFAD_APP", zugang))
 
+    /** Meldet nie [Abgelehnt]: Ein abgewiesener Abruf allein kann auch an der Einrichtung liegen, z. B. an einer falsch zugeordneten Route. */
     private fun standLesen(antwort: Antwort): JSONObject {
         if (antwort.status in setOf(401, 403) && vonHomebaseAbgelehnt(antwort)) {
             throw Unklar("Cloudflare lässt den Zugang durch, aber homebase lehnt ihn ab. Bitte die Einrichtung prüfen")
         }
-        if (antwort.status == 401) throw Abgelehnt("Auch mit frischem Zugang von Cloudflare abgelehnt")
-        if (antwort.status == 403 && fehlerart(antwort) in ANMELDUNG_BEENDET) throw Abgelehnt("Abruf abgelehnt: ${kurz(antwort)}", fehlerart(antwort))
+        if (abgewiesen(antwort)) {
+            throw Unklar("Cloudflare hat gerade einen neuen Zugang ausgestellt, weist den Abruf damit aber ab (${kurz(antwort)}). Bitte die Einrichtung prüfen")
+        }
         if (antwort.status != 200) throw Stoerung("Abruf nicht möglich: HTTP ${antwort.status}")
         return json(antwort)?.takeIf(::vonHomebase) ?: throw Stoerung("Antwort stammt nicht von der Testinstanz oder ist unvollständig")
     }
@@ -282,6 +285,9 @@ class Anmeldung(private val netz: Netz, private val melden: (String) -> Unit) {
     }
 
     private fun mitZugang(url: String, zugang: Zugang) = anfragen("GET", url, mapOf("Authorization" to "Bearer ${zugang.schluessel}"))
+
+    private fun abgewiesen(antwort: Antwort) =
+        antwort.status == 401 || antwort.status == 403 && fehlerart(antwort) in ANMELDUNG_BEENDET
 
     private fun vonHomebaseAbgelehnt(antwort: Antwort) = json(antwort)?.optString("access") == "abgelehnt"
 

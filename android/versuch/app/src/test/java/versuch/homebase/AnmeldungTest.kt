@@ -106,7 +106,7 @@ class AnmeldungTest {
     @Test
     fun nach401WirdGenauEinmalErneuertUndGefragt() {
         gegenstelle.erneuern = { Antwort(200, emptyMap(), """{"access_token":"auch-ungueltig","expires_in":900}""") }
-        assertThrows(Abgelehnt::class.java) { abrufen(Zugang("alt", "erneuern-1", 0)) }
+        assertThrows(Unklar::class.java) { abrufen(Zugang("alt", "erneuern-1", 0)) }
         assertEquals(listOf("GET", "POST", "GET"), gegenstelle.anfragen.map { it.first })
         assertEquals("erneuern-1", gespeichert.single().erneuern) // ohne neuen Schlüssel gilt der bisherige weiter
     }
@@ -124,7 +124,7 @@ class AnmeldungTest {
         var anzahl = 0
         gegenstelle.gueltig = "schluessel-2"
         gegenstelle.erneuern = { anzahl++; Antwort(200, emptyMap(), """{"access_token":"schluessel-$anzahl","refresh_token":"erneuern-neu","expires_in":900}""") }
-        assertThrows(Abgelehnt::class.java) { erneuern() }
+        assertThrows(Unklar::class.java) { erneuern() }
         assertEquals(listOf("POST", "GET"), gegenstelle.anfragen.map { it.first })
         assertEquals("erneuern-neu", gespeichert.single().erneuern) // der alte Schlüssel kann verbraucht sein
 
@@ -135,7 +135,7 @@ class AnmeldungTest {
     @Test
     fun nachDemAnmeldenVerdecktKeineErneuerungEinenAbgelehntenSchluessel() {
         assertEquals("mama", anmeldung.pruefen(HOST, Zugang("zugang-1", "erneuern-1", 900)).getString("person"))
-        assertThrows(Abgelehnt::class.java) { anmeldung.pruefen(HOST, Zugang("abgelehnt", "erneuern-1", 900)) }
+        assertThrows(Unklar::class.java) { anmeldung.pruefen(HOST, Zugang("abgelehnt", "erneuern-1", 900)) }
         assertEquals(listOf("GET", "GET"), gegenstelle.anfragen.map { it.first })
     }
 
@@ -148,7 +148,7 @@ class AnmeldungTest {
         fun abschliessen() = anmeldung.abschliessen(JSONObject(ablage), offen(HOST), ziel, "code", { 5_000 }) { ablage = it.toString() }
 
         val gut = gegenstelle.stand
-        for ((status, art) in listOf(401 to Abgelehnt::class.java, 503 to Stoerung::class.java)) {
+        for ((status, art) in listOf(401 to Unklar::class.java, 503 to Stoerung::class.java)) {
             gegenstelle.stand = { Antwort(status, emptyMap(), "") }
             assertThrows(art) { abschliessen() }
             assertEquals(alt, ablage)
@@ -253,6 +253,11 @@ class AnmeldungTest {
         gegenstelle.erneuern = { Antwort(403, emptyMap(), "<html>") }
         assertThrows(Stoerung::class.java) { abrufen(Zugang("alt", "erneuern-1", 0)) }
         gegenstelle.stand = { Antwort(403, emptyMap(), """{"error":"access_denied"}""") }
+        gegenstelle.erneuern = { Antwort(200, emptyMap(), """{"access_token":"zugang-1","expires_in":900}""") }
+        gegenstelle.anfragen.clear()
+        assertThrows(Unklar::class.java) { abrufen(Zugang("zugang-1", "erneuern-1", 0)) } // Erneuern klappt: keine Sperre belegt
+        assertEquals(listOf("GET", "POST", "GET"), gegenstelle.anfragen.map { it.first })
+        gegenstelle.erneuern = { Antwort(400, emptyMap(), """{"error":"invalid_grant"}""") }
         assertThrows(Abgelehnt::class.java) { abrufen(Zugang("zugang-1", "erneuern-1", 0)) }
         gegenstelle.stand = { Antwort(403, emptyMap(), "") }
         assertThrows(Stoerung::class.java) { abrufen(Zugang("zugang-1", "erneuern-1", 0)) }
