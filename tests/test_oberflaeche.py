@@ -1103,7 +1103,7 @@ class OberflaecheA6(unittest.TestCase):
         seite.context.set_offline(False)
 
     def test_fenster_haben_kreuz_und_schliessen_beim_tipp_daneben(self):
-        # Alle Fenster gleich (Wunsch des Nutzers vom 08.12.2026): Kreuz statt Textknopf „Schließen“, Tipp neben das Fenster schließt.
+        # Alle Fenster gleich (Wunsch des Nutzers vom 08.12.2026): Ohne Textknopf zum Schließen steht das Kreuz da, Tipp neben das Fenster schließt.
         self.planen_einrichten()
         seite = self.seite(ELTERN, 1366, 900, "light")
         ansicht_oeffnen(seite, "#/tag/2026-12-03")
@@ -1135,6 +1135,94 @@ class OberflaecheA6(unittest.TestCase):
         box = umplanen.bounding_box()
         seite.mouse.click(box["x"] + box["width"] + 40, box["y"] + box["height"] / 2)
         umplanen.wait_for(state="hidden")
+
+    def test_fenster_haben_gleiche_abstaende_und_nur_einen_knopf_zum_schliessen(self):
+        # Rückmeldung des Nutzers vom 27.12.2026: Abstand unter dem Titel zu groß, über den Knöpfen zu klein, Kreuz neben „Abbrechen“ überflüssig.
+        self.planen_einrichten()
+        masse = """(f) => { const r = (e) => e.getBoundingClientRect(), k = f.querySelector('.dialog-head'), kreuz = f.querySelector('.dialog-kreuz'), fuss = f.querySelector('.fenster-fuss');
+          const rand = r(f).right - f.clientLeft - parseFloat(getComputedStyle(f).paddingRight);
+          return {kopf: Math.round(r(k).height - parseFloat(getComputedStyle(k).paddingTop) - r(k.querySelector('h2')).height), kreuz: !!kreuz && r(kreuz).width > 0,
+            kreuzRechts: kreuz && r(kreuz).width ? Math.abs(rand - r(kreuz.querySelector('svg')).right) : 0,
+            knopfRechts: Math.abs(rand - r([...fuss.querySelectorAll('button')].filter((b) => r(b).width).at(-1)).right), quer: f.scrollWidth - f.clientWidth}; }"""
+        for breite in (390, 1366):
+            with self.subTest(breite=breite):
+                seite = self.seite(ELTERN, breite, 900, "light")
+                _, _, umplanen = self.umplanen_oeffnen(seite)
+                m = umplanen.evaluate(masse)  # kein Textknopf zum Schließen: das Kreuz, bündig und ohne den Kopf höher zu machen
+                self.assertEqual((m["kopf"], m["kreuz"], m["quer"]), (0, True, 0))
+                self.assertLessEqual(max(m["kreuzRechts"], m["knopfRechts"]), 2)
+                # Steht unten ein Knopf zum Schließen, fehlt das Kreuz; ist er gesperrt, steht es wieder da.
+                umplanen.evaluate("(f) => { const b = document.createElement('button'); b.id = 'zu'; b.dataset.schliesst = ''; b.textContent = 'Abbrechen'; f.querySelector('.fenster-fuss').prepend(b); }")
+                self.assertFalse(umplanen.evaluate(masse)["kreuz"])
+                umplanen.evaluate("(f) => { f.querySelector('#zu').disabled = true; }")
+                self.assertTrue(umplanen.evaluate(masse)["kreuz"])
+
+    def test_umplanen_verdeckt_bei_niedriger_hoehe_weder_vorschauknopf_noch_folgen(self):
+        # Zweites Review von PR #105: Die feste Knopfreihe lag bei niedriger Höhe über dem fokussierten Knopf „Vorschau anzeigen“. Codex-Review: ebenso,
+        # wenn eine Fehlermeldung die Reihe bei großer Schrift höher macht. Beide Lagen stammen aus einer Messung, das Fenster darf sich noch bewegen.
+        frei = """() => { const k = document.activeElement, r = k.getBoundingClientRect(), f = document.querySelector('#termin-dialog'), fuss = f.querySelector('.fenster-fuss');
+          return k.textContent === 'Vorschau anzeigen' && r.bottom <= fuss.getBoundingClientRect().top + 1 && r.top >= f.getBoundingClientRect().top; }"""
+        self.planen_einrichten()
+        for breite, hoehe, schrift, abstand in ((740, 360, "100%", "0"), (683, 325, "100%", "0"), (844, 390, "100%", "0"), (390, 430, "200%", "0"), (390, 430, "200%", "0.1em")):
+            with self.subTest(breite=breite, hoehe=hoehe, abstand=abstand):  # breitere Schrift wie auf anderen Rechnern
+                seite = self.seite(ELTERN, breite, hoehe, "light")
+                _, _, umplanen = self.umplanen_oeffnen(seite)
+                seite.evaluate("([s, a]) => { const stil = document.documentElement.style; stil.setProperty('font-size', s, 'important'); stil.letterSpacing = a; }", [schrift, abstand])
+                umplanen.locator("#u-datum").focus()
+                umplanen.evaluate("(f) => f.scrollTo(0, 0)")
+                knopf = umplanen.get_by_role("button", name="Vorschau anzeigen")
+                for _ in range(20):
+                    if knopf.evaluate("(k) => k === document.activeElement"):
+                        break
+                    seite.keyboard.press("Tab")
+                seite.wait_for_function(frei)
+                umplanen.get_by_label("Beginn").fill("16:00")
+                umplanen.get_by_label("Ende").fill("15:00")
+                knopf.focus()
+                seite.keyboard.press("Enter")
+                umplanen.locator(".fenster-fuss .form-meldung", has_text="Ende muss nach dem Beginn").wait_for()
+                seite.wait_for_function(frei)
+                umplanen.get_by_label("Ende").fill("17:00")
+                knopf.focus()
+                seite.keyboard.press("Enter")
+                seite.wait_for_function("""() => { const f = document.querySelector('#termin-dialog'), b = f.querySelector('.vorschau-box'), r = b.firstElementChild?.getBoundingClientRect();
+                  return r && r.top < f.querySelector('.fenster-fuss').getBoundingClientRect().top - 20 && r.top >= f.getBoundingClientRect().top; }""")
+
+    def test_knopfreihe_laeuft_in_sehr_niedrigen_fenstern_mit_und_die_meldung_kommt_ins_bild(self):
+        # Codex-Review von LunchLoop PR #73: Mit wenig Höhe (starker Zoom) verdeckt eine haftende Knopfreihe den Inhalt an jeder Scrollposition.
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, 320, 170, "light")
+        _, _, umplanen = self.umplanen_oeffnen(seite)
+        haftet = "(f) => getComputedStyle(f.querySelector('.fenster-fuss')).position === 'sticky'"
+        self.assertTrue(umplanen.evaluate(haftet))  # ein einzelner Knopf lässt genug Platz
+        umplanen.get_by_label("Beginn").fill("16:00")
+        umplanen.get_by_label("Ende").fill("15:00")
+        umplanen.get_by_role("button", name="Vorschau anzeigen").focus()
+        seite.keyboard.press("Enter")
+        seite.wait_for_function("""() => { const f = document.querySelector('#termin-dialog'), m = f.querySelector('.form-meldung:not(:empty)'); if (!m) return false;
+          const r = m.getBoundingClientRect(), w = f.getBoundingClientRect(); return getComputedStyle(m.parentElement).position === 'static' && r.top >= w.top && r.bottom <= w.bottom; }""")
+        seite.set_viewport_size({"width": 390, "height": 800})
+        seite.wait_for_function("() => getComputedStyle(document.querySelector('#termin-dialog .fenster-fuss')).position === 'sticky'")
+
+    def test_eigener_zeitraum_bleibt_bei_grosser_schrift_im_niedrigen_fenster_bedienbar(self):
+        # Codex-Review von PR #105 zum Kalender in Essen: Kein Fuß darf die Tage an jeder Scrollposition verdecken.
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, 390, 844, "light")
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        seite.get_by_role("button", name="Eigener Zeitraum …").click()
+        fenster = seite.get_by_role("dialog", name="Eigener Zeitraum")
+        fenster.get_by_role("button", name="Schließen", include_hidden=True).wait_for(state="hidden")
+        seite.evaluate("document.documentElement.style.setProperty('font-size', '200%', 'important')")
+        seite.set_viewport_size({"width": 390, "height": 240})
+        seite.wait_for_function("() => document.getAnimations().length === 0 && document.querySelector('#ausnahmen-zeitraum .mitlaufend')")
+        fenster.get_by_role("button", name="Schließen").wait_for()  # „Abbrechen“ ist nicht zu sehen
+        frei, alle = seite.evaluate("""() => { const f = document.querySelector('#ausnahmen-zeitraum'), alle = [...f.querySelectorAll('.handy-monatstage button:not(:disabled)')], frei = new Set();
+          for (let y = 0; y <= f.scrollHeight; y += 20) { f.scrollTop = y;
+            for (const e of alle) { const r = e.getBoundingClientRect(); if (e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))) frei.add(e); } }
+          f.scrollTop = 0; return [frei.size, alle.length]; }""")
+        self.assertEqual((frei, alle > 20), (alle, True))
+        fenster.get_by_role("button", name="Schließen").click()
+        seite.wait_for_function("() => !document.querySelector('#ausnahmen-zeitraum').open")
 
     def test_knoepfe_sind_40_px_hoch_mit_44_px_beruehrflaeche(self):
         self.planen_einrichten()

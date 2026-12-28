@@ -537,38 +537,37 @@ class OberflaecheEssenNeu(EssenNeu):
               && [...document.querySelectorAll(".laufkreis")].filter((x) => { const q = x.getBoundingClientRect(); return q.height && q.bottom > 8 && q.top < innerHeight - 8; }).length === 1; }""", arg=wahl)
 
     def test_kreis_zeigt_eine_bestellung_in_jedem_bereich_und_beim_scrollen(self):
-        # Wünsche des Nutzers vom 27.12.2026: Stand überall sichtbar, als Kreis am Abrufknopf; Antippen klappt die große Leiste auf. Bestellt hat ein anderes Gerät.
+        # Wünsche des Nutzers vom 27.12.2026: Stand überall sichtbar, als Kreis unten rechts; Antippen klappt die große Leiste auf. Bestellt hat ein anderes Gerät.
         for groesse, rolle, person in ((HANDY, test_api.ELTERN, "mama"), (HANDY, test_api.ELTERN, None), (PC, test_api.ELTERN, "mama"), (TABLET, test_api.FAMILIE, None)):
             with self.subTest(groesse=groesse, person=person):
                 self.anbieter.bestellt = set()
                 self.stand_lesen(self.zustand.jetzt())
                 with self.zustand.auftrag_laufend(f"kreis-{groesse[0]}-{person}", [("anna", FREITAG), ("ben", FREITAG)]):
                     seite = self.seite(groesse, rolle, person=person)
-                    oben, schwebend, karte = seite.locator("#laufkreis-oben"), seite.locator("#laufkreis"), seite.locator("#laufkarte")
-                    oben.get_by_text("0/2").wait_for()  # gleich nach dem Öffnen, ohne „Essen“ zu besuchen
-                    self.assertEqual(oben.get_attribute("aria-label"), "Bestellung läuft, 0 von 2")
+                    kreis, karte = seite.locator("#laufkreis"), seite.locator("#laufkarte")
+                    kreis.get_by_text("0/2").wait_for()  # gleich nach dem Öffnen, ohne „Essen“ zu besuchen
+                    self.assertEqual(kreis.get_attribute("aria-label"), "Bestellung läuft, 0 von 2")
                     for ziel in ("#/heute", f"#/woche/{FREITAG}", f"#/tag/{FREITAG}", f"#/organisieren/essen/{FREITAG}", "#/organisieren/ausnahmen", "#/profil"):
                         with self.subTest(ziel=ziel):
                             ansicht_oeffnen(seite, ziel)
                             seite.evaluate("() => scrollTo(0, 0)")
-                            mit_knopf = "ausnahmen" not in ziel and "profil" not in ziel
-                            self.kreis_frei(seite, "#laufkreis-oben" if mit_knopf else "#laufkreis")
-                            if mit_knopf:
-                                self.kreis_frei(seite, "#abrufen" if "essen" in ziel else "#stand-neu")  # der Abrufknopf steht daneben
                             if "essen" not in ziel:
-                                (oben if mit_knopf else schwebend).click()
+                                self.kreis_frei(seite)
+                                kreis.click()
                                 karte.get_by_role("button", name="Abbrechen").wait_for()
                                 self.assertTrue(karte.evaluate("(k) => { const r = k.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }"))
                                 seite.keyboard.press("Escape")
                                 karte.wait_for(state="detached")
-                            if "essen" in ziel:  # auf keiner Stelle fehlt beides: „Abbrechen“ der Leiste und der Kreis (Review PR #104)
+                            else:
+                                kreis.wait_for(state="hidden")  # die große Leiste zeigt dasselbe
+                                # Auf keiner Stelle fehlt beides: „Abbrechen“ der Leiste und der Kreis (Review PR #104).
                                 self.assertEqual(seite.evaluate("""async () => {
                                     const zuSehen = (k) => { if (!k?.getClientRects().length) return false; const r = k.getBoundingClientRect(), y = (r.top + r.bottom) / 2;
                                       return y > 0 && y < innerHeight && k.contains(document.elementFromPoint(r.left + r.width / 2, y)); };
                                     const bild = () => new Promise(requestAnimationFrame), fehlt = [], ende = document.querySelector("#bestellung-laeuft").getBoundingClientRect().bottom + 20;
                                     for (let y = 0; y <= ende; y += 5) {
                                       scrollTo(0, y); await bild(); await bild(); await bild();
-                                      if (!["#bestellung-laeuft .lauf > button", "#laufkreis-oben", "#laufkreis"].some((w) => zuSehen(document.querySelector(w)))) fehlt.push(y);
+                                      if (!["#bestellung-laeuft .lauf > button", "#laufkreis"].some((w) => zuSehen(document.querySelector(w)))) fehlt.push(y);
                                     }
                                     return fehlt; }"""), [])
                             seite.evaluate("() => scrollTo(0, document.documentElement.scrollHeight)")
@@ -607,16 +606,16 @@ class OberflaecheEssenNeu(EssenNeu):
                 return !!tag && JSON.stringify(tag.kinder.map((k) => k.essen.status === "bestellt")) === JSON.stringify(soll); }"""
             for seite, ziel in zip(seiten, ("#/heute", f"#/woche/{heute}", f"#/tag/{heute}")):
                 ansicht_oeffnen(seite, ziel)
-                seite.locator("#laufkreis-oben").get_by_text("0/4").wait_for()
+                seite.locator("#laufkreis").get_by_text("0/4").wait_for()
                 seite.wait_for_function(folgt, arg=[False, False])
             for ereignis, zahl, soll in ((halt[1, 1], "2/4", [True, False]), (halt[2, 1], "3/4", [True, True])):
                 ereignis.set()
                 for seite in seiten:
-                    seite.locator("#laufkreis-oben").get_by_text(zahl).wait_for()
+                    seite.locator("#laufkreis").get_by_text(zahl).wait_for()
                     seite.wait_for_function(folgt, arg=soll)  # der Abruf läuft noch
             halt[2, 2].set()
             for seite in seiten:
-                seite.wait_for_function("() => !document.querySelector('#laufkreis-oben')")
+                seite.locator("#laufkreis").wait_for(state="hidden")
 
     def test_offener_tag_folgt_einer_bestellung_zwischen_zwei_nachfragen(self):
         # Review PR #104: Lag eine Bestellung ganz zwischen zwei Nachfragen, blieb der offene Tag bei „Nicht bestellt“, auch wenn ihr Ergebnis schon gezeigt war.
@@ -756,18 +755,18 @@ class OberflaecheEssenNeu(EssenNeu):
         lauf = {"zustand": "laeuft", "nr": 7, "fortschritt": {"kind_nr": 2, "kinder": 2, "woche_nr": 1, "wochen": 2}, "abbruch": False}
         with patch.object(self.zustand, "essen_abrufstand", return_value=lauf), patch.object(self.zustand, "mensamax_abruf_status", return_value=(200, lauf)):
             seite.evaluate("async () => { await (await essenNeuLaden()).mitlesen(); }")
-            oben, schwebend = seite.locator("#laufkreis-oben"), seite.locator("#laufkreis")
-            oben.get_by_text("2/4").wait_for()
-            oben.click()
+            kreis = seite.locator("#laufkreis")
+            kreis.get_by_text("2/4").wait_for()
+            kreis.click()
             seite.locator("#laufkarte").get_by_text("Kind 2 von 2, Woche 1 von 2").wait_for()
             seite.route("**/api/quellen/mensamax/abruf", lambda r: r.abort())
-            oben.get_by_text("?").wait_for()  # nie ein alter Fortschritt als aktueller
+            kreis.get_by_text("?").wait_for()  # nie ein alter Fortschritt als aktueller
             seite.locator("#stand-neu").wait_for()  # der Kalender lässt sich weiter abrufen
             self.assertTrue(seite.locator("#banner").is_hidden())  # über den Stand der Übersicht sagt das nichts
             seite.unroute("**/api/quellen/mensamax/abruf")
-            oben.get_by_text("2/4").wait_for()
+            kreis.get_by_text("2/4").wait_for()
             seite.evaluate("() => zeigeAnmeldung()")
-            schwebend.wait_for(state="hidden")
+            kreis.wait_for(state="hidden")
             self.assertEqual((seite.locator(".laufkreis:visible").count(), seite.locator("#laufkarte").count()), (0, 0))
 
     def test_offene_app_laedt_sich_nach_einem_update_selbst_neu(self):
@@ -1277,6 +1276,8 @@ class OberflaecheEssenNeu(EssenNeu):
         self.zelle(seite, "ben", DIENSTAG).click()
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
         seite.evaluate(oeffnen)
+        seite.locator("#vorhaben-behalten").wait_for()
+        self.assertEqual(seite.locator("#fenster button:visible").all_inner_texts(), ["Auswahl behalten", "Abbestellung prüfen, alte Auswahl aufheben"])  # kein Kreuz daneben, Hauptaktion rechts
         seite.get_by_role("button", name="Auswahl behalten").click()
         self.assertEqual(self.gewaehlt(seite), {f"ben|{DIENSTAG}"})
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
@@ -1830,6 +1831,24 @@ class OberflaecheEssenNeu(EssenNeu):
         self.zelle(seite, "anna", von).wait_for()
         self.assertEqual(self.filterstand(seite), [MONTAG.isoformat(), 2, {"von": von.isoformat(), "bis": bis.isoformat()}, ["ben"], ["fr"]])
         self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_kalender_bleibt_bei_grosser_schrift_im_niedrigen_fenster_bedienbar(self):
+        # Codex-Review von PR #105: Der Fuß verdeckte an jeder Scrollposition alle Tage. Den Ablauf prüft LunchLoop, hier zählt die Gestaltung von homebase.
+        seite = self.seite(PC)
+        seite.clock.set_fixed_time(self.zustand.jetzt())
+        ansicht_oeffnen(seite, "#/organisieren/essen")
+        self.zelle(seite, "anna", MONTAG).wait_for()
+        seite.locator("#eigener-zeitraum").click()
+        seite.evaluate("document.documentElement.style.setProperty('font-size', '200%', 'important')")
+        seite.set_viewport_size({"width": 390, "height": 300})
+        seite.wait_for_function("() => document.getAnimations().length === 0 && document.querySelector('#kalender .mitlaufend')")
+        frei, alle = seite.evaluate("""() => { const f = document.querySelector('#kalender'), alle = [...f.querySelectorAll('[data-kal]:not(:disabled)')], frei = new Set();
+          for (let y = 0; y <= f.scrollHeight; y += 20) { f.scrollTop = y;
+            for (const e of alle) { const r = e.getBoundingClientRect(); if (e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))) frei.add(e); } }
+          f.scrollTop = 0; return [frei.size, alle.length]; }""")
+        self.assertEqual((frei, alle > 20), (alle, True))
+        seite.locator("#kalender").get_by_role("button", name="Fenster schließen").click()
+        seite.wait_for_function("() => !document.querySelector('#kalender').open")
 
     def test_neuladen_nach_dem_ruecksprunglink_behaelt_die_filter(self):
         # Review PR #88: Die Adresse nennt Kind und Tag; beim Neuladen schaltete sie beide wieder ein.

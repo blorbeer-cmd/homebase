@@ -2,7 +2,7 @@
 import {abrufSperreAnwenden} from "./abruf.js";
 import {anzahlAusserhalb, auswahlLeeren} from "./auswahl.js";
 import {welleVorbereiten, zahlenRollen} from "./bewegung.js";
-import {fensterOeffnen} from "./fenster.js";
+import {fensterFuss, fensterOeffnen, schliessenKnopf} from "./fenster.js";
 import {$, el, euro, isoPlus, kalenderwoche, kurzname, symbol} from "./grund.js";
 import {kontoAuswahl, saldoText} from "./guthaben.js";
 import {heuteKnopf} from "./heute.js";
@@ -79,12 +79,9 @@ export function aktionsMenueTaste(e) {
 export function auswahlAufhebenFragen() {
   const n = zustand.auswahl.size;
   if (!n) return;
-  const abbrechen = el("button", {klasse: "knopf", type: "button", id: "aufheben-abbrechen", onclick: () => $("#fenster").close()}, "Abbrechen");
-  const f = fensterOeffnen("Auswahl aufheben?",
+  return fensterOeffnen("Auswahl aufheben?",
     el("p", {}, `${n} gewählte ${n === 1 ? "Tag wird" : "Tage werden"} abgewählt. Es wird nichts bestellt oder abbestellt.`),
-    el("div", {klasse: "zeile"}, el("button", {klasse: "knopf gefahr", type: "button", id: "aufheben-bestaetigen", onclick: () => { $("#fenster").close(); auswahlLeeren(); zustand.aktionModus = null; app.neuLaden(); }}, "Aufheben"), abbrechen));
-  abbrechen.focus();  // die sichere Wahl liegt unter dem Finger, nicht die zerstörende
-  return f;
+    fensterFuss(schliessenKnopf("Abbrechen", {id: "aufheben-abbrechen"}), el("button", {klasse: "knopf gefahr", type: "button", id: "aufheben-bestaetigen", onclick: () => { $("#fenster").close(); auswahlLeeren(); zustand.aktionModus = null; app.neuLaden(); }}, "Aufheben")));
 }
 
 /* Ein Auftrag umfasst höchstens 200 Tage (Dienst). Zu viele Tage werden nie gekürzt, sondern mit einer klaren Meldung abgelehnt. */

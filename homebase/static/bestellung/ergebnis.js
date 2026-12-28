@@ -1,5 +1,5 @@
 /* Ergebnis eines Auftrags: im Fenster oder als Hinweis „Ansehen“. */
-import {fensterOeffnen} from "./fenster.js";
+import {fensterFuss, fensterOeffnen, schliessenKnopf} from "./fenster.js";
 import {$, datumKurz, el, euro, symbol} from "./grund.js";
 import {saldo, saldoText} from "./guthaben.js";
 import {app, zustand} from "./zustand.js";
@@ -57,7 +57,7 @@ export function abschluesseZeigen(liste) {
     if (document.querySelector(`#ergebnis-hinweis [data-auftrag="${CSS.escape(a.id)}"][data-fertig]`)) continue;
     ergebnisAnzeigen({marke: -1, id: a.id}, () => fensterOeffnen("Nichts gesendet", el("p", {klasse: "meldung schlecht", id: "abschluss-text"}, a.text),
       el("p", {klasse: "muted small"}, "Die Tage bitte bei Bedarf neu auswählen und bestätigen."),
-      el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")), "Eine Bestellung wurde nicht gesendet. ");
+      fensterFuss(schliessenKnopf())), "Eine Bestellung wurde nicht gesendet. ");
   }
 }
 
@@ -101,7 +101,7 @@ export function ergebnisZeigen(e, zweiter = null, hinweis = null, zusatz = [], o
     e = mitPreisen;
     oben = oben || preisHinweis;
   }
-  const schliessen = el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen");
+  const schliessen = fensterFuss(schliessenKnopf());
   if (!zweiter) { fensterOeffnen("Ergebnis", hinweis ? el("p", {klasse: "meldung schlecht", id: "ergebnis-stopp"}, hinweis) : null, oben, ...ergebnisInhalt(e), ...zusatz, schliessen); return; }
   const konten = new Map();
   for (const [teil, faktor] of [[e, 1], [zweiter, -1]]) {

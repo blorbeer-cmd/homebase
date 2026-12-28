@@ -375,3 +375,34 @@ Stand von Abruf und Bestellung überall sichtbar (Wunsch des Nutzers vom 27.12.2
 - Antippen des Kreises klappt die Karte auch dann auf und zu, wenn die ausführliche Leiste im Bild ist. Escape schließt sie, ohne die
   Seite zu verschieben: Ist der Kreis weggescrollt, geht der Fokus auf die ausführliche Leiste (Reviews von homebase PR #104).
 - Python-Teil unverändert.
+
+## 1.21.2
+
+- Der Fortschrittskreis schwebt immer unten rechts, der zweite Platz neben dem Abrufknopf (`#laufkreis-oben`) entfällt. Ist die ausführliche Leiste in Essen im Bild, fehlt der Kreis. Bisher blieb die oben
+  aufgeklappte Karte beim Scrollen hängen und sprang dann nach unten (Rückmeldung des Nutzers vom 28.12.2026).
+- Für die App: `abrufknopf()` sagt nur noch, wohin der Fokus nach einem Vorgang geht.
+- Python-Teil unverändert.
+
+## 1.22.0
+
+Einheitliche Abstände und Knöpfe in allen Fenstern (Rückmeldung des Nutzers vom 27.12.2026).
+
+- Jedes Fenster hat genau einen sichtbaren Knopf zum Schließen: „Abbrechen“ oder „Schließen“ unten, sonst das Kreuz oben rechts. Während des Sendens, wenn unten nur „Bestellung abbrechen“ steht, erscheint das
+  Kreuz wieder. Escape, Tipp daneben und Wegziehen bleiben.
+- Der Kopf ist so hoch wie der Titel (bisher machte ihn die Berührungsfläche des Kreuzes höher), über der Knopfreihe steht mehr Abstand als zwischen den Blöcken.
+- Knopfreihe überall gleich: links „Abbrechen“ oder zurück, rechts die Hauptaktion. „Bestellung abbrechen“ steht beim Senden links und lässt sich erst nach einem Moment drücken: Ein Doppelklick auf „bestellen“
+  bricht die Bestellung nicht ab (Review von homebase PR #105).
+- In langen Fenstern bleibt die Knopfreihe unten stehen, damit „Schließen“ oder „Abbrechen“ immer zu sehen ist (Review von PR #73).
+- Fehlermeldungen in Fenstern kommen über der festen Knopfreihe ins Bild, auch beim Foto (zweites Review von PR #73).
+- Felder mit dem Tastaturfokus bleiben auch bei großer Schrift über der Knopfreihe: Das Fenster hält ihre gemessene Höhe frei (Codex-Review von homebase PR #105).
+  Nimmt sie in einem niedrigen Fenster mehr als die Hälfte ein, läuft sie mit, und das Kreuz erscheint (Codex-Review von PR #73).
+- Neu für die App: `schliessenKnopf()`, `fensterFuss()` und `fensterMeldung()` in `fenster.js`. Eigene Fenster kennzeichnen ihren Knopf zum Schließen mit `data-schliesst`.
+- Python-Teil unverändert.
+
+## 1.22.1
+
+Kalender und Vorschau bei großer Schrift in niedrigen Fenstern (Codex-Review von homebase PR #105).
+
+- Nimmt der Fuß von „Eigener Zeitraum“ (Stand und Knöpfe) mehr als die Hälfte des Fensters ein, läuft er mit. Bisher haftete er weiter und verdeckte bei 200 % Schrift und 300 px Höhe alle Tage.
+- Ebenso in der Bestellvorschau: Bei zu wenig Höhe scrollt das ganze Fenster statt nur der Liste. In beiden erscheint dann das Kreuz.
+- Python-Teil unverändert.

@@ -1104,7 +1104,7 @@ function bannerSetzen(text) {
 // bei Ausnahmen oder beim Umplanen haben keinen Bestellstand und bleiben bedienbar (der Server prüft dort selbst).
 const ESSEN_VORSCHAUEN = ".einzel-bestaetigung, .essen-schnell[data-bestaetigung]";
 const BESTAETIGUNGEN = ".einzel-bestaetigung .actions .primary, "
-  + ".essen-schnell[data-bestaetigung] .actions .primary";
+  + ".essen-schnell[data-bestaetigung] .fenster-fuss .primary";
 function bestaetigungenSperren() {
   if (!zustand.standUngeprueft) return;
   // Jede Vorschau enthält Aussagen zum Bestellstand, auch eine ohne mögliche Aktion: alle kennzeichnen, nicht nur die mit Knopf.
@@ -3423,9 +3423,32 @@ function dialogHolen(id) {
     dialog = el("dialog", { id, "aria-labelledby": `${id}-titel` });
     dialogAussenSchliesst(dialog);
     dialogWegziehen(dialog);
+    fussHoehe.observe(dialog);  // auch beim Drehen des Handys neu messen
     document.body.append(dialog);
   }
   return dialog;
+}
+
+// Knopfreihe am Ende eines Fensters: links zurück, rechts die Hauptaktion, davor eine Meldung. Sie haftet unten und wächst mit Meldung und Schrift: Das Fenster
+// hält ihre gemessene Höhe beim Scrollen frei, und das Element mit dem Fokus bleibt darüber sichtbar (Codex-Review PR #105). Nimmt sie in einem niedrigen
+// Fenster mehr als die Hälfte ein (mit einer Meldung zwei Drittel), läuft sie mit, sonst wäre der Inhalt nicht zu lesen; eine neue Meldung kommt dann ins Bild (wie fenster.js im Kern).
+const fussHoehe = new ResizeObserver((eintraege) => {
+  for (const dialog of new Set(eintraege.map((e) => e.target.closest("dialog")))) {
+    const fuss = dialog && [...dialog.querySelectorAll(".fenster-fuss")].find((x) => x.offsetHeight);  // ein verborgener Schritt zählt nicht
+    if (!fuss) continue;
+    const meldung = fuss.querySelector(".form-meldung:not(:empty)"), hoehe = dialog.clientHeight;
+    const mitlaufend = dialog.scrollHeight > hoehe && (fuss.offsetHeight - (meldung?.offsetHeight || 0) > hoehe / 2 || fuss.offsetHeight > hoehe * 2 / 3);
+    fuss.classList.toggle("mitlaufend", mitlaufend);
+    dialog.style.scrollPaddingBottom = mitlaufend ? "" : `${fuss.offsetHeight}px`;
+    const fokus = document.activeElement;
+    if (mitlaufend && meldung && eintraege.some((e) => e.target === fuss)) meldung.scrollIntoView({ block: "nearest" });
+    else if (fokus !== dialog && dialog.contains(fokus) && !fuss.contains(fokus)) fokus.scrollIntoView({ block: "nearest" });
+  }
+});
+function fensterFuss(...inhalte) {
+  const fuss = el("div", { class: "fenster-fuss" }, ...inhalte);
+  fussHoehe.observe(fuss);
+  return fuss;
 }
 
 // Alle Fenster gleich: ein kleines Kreuz oben rechts (statt eines Textknopfs „Schließen“) und ein Tipp neben das Fenster schließt es.
@@ -3927,6 +3950,10 @@ function terminUmplanen(t, ausloeser = null) {
     const min = bh * 60 + bm - (vh * 60 + vm);
     dauer.textContent = min > 0 ? `Dauer: ${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} min` : "Das Ende muss nach dem Beginn liegen.";
   }
+  function folgenZeigen(vorschau) {
+    vorschauBox.replaceChildren(vorschauAnzeige(vorschau));
+    vorschauBox.scrollIntoView({ block: "nearest" });  // „Speichern“ haftet unten: Die Folgen stehen darüber im Bild
+  }
   async function senden(speichernModus) {
     meldung.textContent = "";
     if (speichernModus && (!geprueft || speichertGerade)) return;
@@ -3946,7 +3973,7 @@ function terminUmplanen(t, ausloeser = null) {
       if (nummer !== stand) return;  // Eingabe inzwischen geändert
       // Terminstand und Folgen der Vorschau: gespeichert wird nur genau das.
       geprueft = { ...eingabe, stand: antwort.vorschau.termin.stand, vorschau_stand: antwort.vorschau_stand };
-      vorschauBox.replaceChildren(vorschauAnzeige(antwort.vorschau));
+      folgenZeigen(antwort.vorschau);
       speichern.disabled = false;
     } catch (e) {
       if (!aktuell()) return;
@@ -3960,7 +3987,7 @@ function terminUmplanen(t, ausloeser = null) {
       if (speichernModus && e.status === 409 && e.daten?.vorschau && geprueft) {
         // Folgen geändert: neue Vorschau zeigen; "Speichern" bestätigt dann genau diese.
         geprueft = { ...geprueft, vorschau_stand: e.daten.vorschau_stand };
-        vorschauBox.replaceChildren(vorschauAnzeige(e.daten.vorschau));
+        folgenZeigen(e.daten.vorschau);
         speichern.disabled = false;
       } else if (speichernModus && (e.status === 409 || e instanceof Verbindungsfehler)) {
         geprueft = null; speichern.disabled = true; vorschauBox.replaceChildren();
@@ -3976,7 +4003,7 @@ function terminUmplanen(t, ausloeser = null) {
       el("div", { class: "dialog-head" }, el("h2", { id: "termin-dialog-titel" }, `Umgeplant: ${t.titel}`)),
       el("p", { class: "pill sim" }, "Simulation – im Kalender wird noch nichts geändert"),
       el("p", { role: "status" }, `✓ Gespeichert. Neuer Zeitpunkt: ${termin.neu} (bisher ${termin.bisher}).`),
-      el("div", { class: "actions links" }, fertig));
+      fensterFuss(fertig));
     fertig.focus();
     route();
   }
@@ -3992,10 +4019,10 @@ function terminUmplanen(t, ausloeser = null) {
       el("div", { class: "rhythmus-raster zeitraum-daten" }, feldZeile("Beginn", "u-von", von), feldZeile("Ende", "u-bis", bis)),
       dauer,
       el("div", { class: "actions links" }, vorschauKnopf),
-      vorschauBox, meldung,
+      vorschauBox,
+      el("p", { class: "small muted" }, "Andere Teilnehmer werden dabei nicht benachrichtigt. Wiederkehrende Termine bitte im Kalender ändern."),
       // Speichern steht unter den Folgen: erst lesen, dann bestätigen.
-      el("div", { class: "actions links" }, speichern),
-      el("p", { class: "small muted" }, "Andere Teilnehmer werden dabei nicht benachrichtigt. Wiederkehrende Termine bitte im Kalender ändern.")));
+      fensterFuss(meldung, speichern)));
   dauerZeigen();
   dialog.showModal();
 }
@@ -6041,8 +6068,8 @@ async function essenSchnell(tag, kindIds, aktion, ausloeser = null, { trotzTage 
   document.getElementById("essen-titel").textContent = `${ab ? "Abbestellen" : "Bestellen"} · ${tag.titel}`;
   const inhaltFenster = document.getElementById("essen-inhalt");
   const status = el("p", { class: "small", role: "status", tabindex: "-1" });
-  const abbrechen = el("button", { type: "button", class: "ghost", "data-fokus": "schnell-abbrechen", onclick: () => dialog.close() }, "Abbrechen");
-  const knoepfe = el("div", { class: "actions links" }, abbrechen);
+  const abbrechen = el("button", { type: "button", class: "ghost", "data-fokus": "schnell-abbrechen", "data-schliesst": "", onclick: () => dialog.close() }, "Abbrechen");
+  const knoepfe = fensterFuss(abbrechen);
   const bereich = el("div", { class: "essen-schnell" }, status, knoepfe);
   inhaltFenster.replaceChildren(bereich);
   if (!dialog.open) {
@@ -6126,7 +6153,7 @@ async function essenSchnell(tag, kindIds, aktion, ausloeser = null, { trotzTage 
     nicht.length ? el("ul", { class: "schnell-liste muted" }, nicht) : null].filter(Boolean));
   const ja = el("button", { type: "button", class: `primary essen-aktion`, "data-fokus": "schnell-ja",
     disabled: Boolean(zustand.essenAuftragLaeuft) }, trotz.length ? "Trotzdem abbestellen" : ab ? "Abbestellen" : "Bestellen");
-  knoepfe.replaceChildren(ja, abbrechen);
+  knoepfe.replaceChildren(abbrechen, ja);
   bereich.dataset.bestaetigung = "";  // Schutz bei Verbindungsstörung (bestaetigungenSperren), bis gesendet wird
   bestaetigungenSperren();
   ja.focus({ preventScroll: true });
@@ -6216,7 +6243,7 @@ async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, 
     ja.remove();
     status.closest(".essen-schnell")?.querySelector("[data-fokus='schnell-trotz']")?.remove();
     if (fristKinder.length) {
-      abbrechen.before(el("button", { type: "button", class: "primary essen-aktion", "data-fokus": "schnell-trotz",
+      abbrechen.after(el("button", { type: "button", class: "primary essen-aktion", "data-fokus": "schnell-trotz",
         onclick: async (ev) => {
           ev.currentTarget.disabled = true;
           await auffrischen.catch(() => {});
@@ -6570,11 +6597,11 @@ function ausnahmeFenster(planung, vorgabe) {
     el("div", { class: "dialog-head" }, el("h2", { id: "ausnahme-titel" }, "Ausnahme eintragen"), kreuz()), vorlaeufigHinweis, status,
     feldZeile("Was ist los?", "a-art", art), zeilen.wer, kalender, zeilen.datum, zeilen.bis, imZeitraum, zeilen.uhrzeit, zeilen.person,
     zeilen.bringt, zeilen.holt, zeilen.von, zeilen.zbis, zeilen.notiz,
-    el("div", { class: "fenster-fuss" }, meldung, zuruecksetzen, vorschauKnopf));
+    fensterFuss(meldung, zuruecksetzen, vorschauKnopf));
   const folgenTitel = el("h2", { id: "ausnahme-vorschau-titel", tabindex: "-1" }, "Das ändert sich");
   const folgenSchritt = el("div", { class: "einstellungen", hidden: true },
     el("div", { class: "dialog-head" }, folgenTitel, kreuz()), vorschauStatus, vorschauBox,
-    el("div", { class: "fenster-fuss" }, vorschauMeldung, zurueckKnopf, speichernKnopf));
+    fensterFuss(vorschauMeldung, zurueckKnopf, speichernKnopf));
   const fenster = el("dialog", { id: "ausnahme-dialog", "aria-labelledby": "ausnahme-titel" }, form, folgenSchritt);
   dialogAussenSchliesst(fenster);
   dialogWegziehen(fenster);
@@ -6785,7 +6812,7 @@ async function werUebernimmt(tag, gruppe, { feld, person: eigene }) {
       if (!aktuell()) return;
       if (fehler instanceof NichtAngemeldet) { zeigeAnmeldung("Bitte erneut anmelden."); return; }
       zeigen(kopf(frage), ...worum, el("p", { class: "form-meldung", role: "alert" }, fehlerText(fehler, "Keine Verbindung. Eintragen ist gerade nicht möglich.")),
-        el("div", { class: "fenster-fuss" }, el("button", { type: "button", class: "primary", onclick: laden }, "Erneut versuchen")));
+        fensterFuss(el("button", { type: "button", class: "primary", onclick: laden }, "Erneut versuchen")));
       return;
     }
     if (!aktuell()) return;
@@ -6801,7 +6828,7 @@ async function werUebernimmt(tag, gruppe, { feld, person: eigene }) {
     const weiter = el("button", { type: "submit", class: "primary" }, "Weiter zur Vorschau");
     const form = el("form", { class: "einstellungen", novalidate: true }, kopf(frage), ...worum, el("div", { class: "bestellung" }, auswahlFeld),
       feldZeile("Notiz (freiwillig)", "wer-notiz", notiz, "Sichtbar für die Eltern und auf dem Küchentablet."),
-      el("div", { class: "fenster-fuss" }, meldung, weiter));
+      fensterFuss(meldung, weiter));
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const person = form.querySelector("[name='wer-person']:checked")?.value;
@@ -6850,7 +6877,7 @@ async function werUebernimmt(tag, gruppe, { feld, person: eigene }) {
         speichern.textContent = "Speichern";
       }
     });
-    zeigen(kopf("Das ändert sich"), ausnahmeVorschau(antwort.vorschau, ausnahme, planung), el("div", { class: "fenster-fuss" }, meldung, zurueck, speichern));
+    zeigen(kopf("Das ändert sich"), ausnahmeVorschau(antwort.vorschau, ausnahme, planung), fensterFuss(meldung, zurueck, speichern));
     dialog.querySelector("#wer-dialog-titel").focus({ preventScroll: true });
   }
   await laden();
@@ -6945,8 +6972,8 @@ function essenNachAusnahme({ anfrage, v, trotz }, a) {
   document.getElementById("essen-titel").textContent = "Essen abbestellen";
   const status = el("p", { role: "status", tabindex: "-1" }, "Ausnahme gespeichert. Essen wird abbestellt …");
   const ja = el("button", { type: "button", class: "primary" }, "Wird gesendet …");
-  const schliessen = el("button", { type: "button", class: "ghost", "data-fokus": "schnell-abbrechen", onclick: () => dialog.close() }, "Schließen");
-  const bereich = el("div", { class: "essen-schnell" }, status, el("div", { class: "actions links" }, ja, schliessen));
+  const schliessen = el("button", { type: "button", class: "ghost", "data-fokus": "schnell-abbrechen", "data-schliesst": "", onclick: () => dialog.close() }, "Schließen");
+  const bereich = el("div", { class: "essen-schnell" }, status, fensterFuss(schliessen, ja));
   document.getElementById("essen-inhalt").replaceChildren(bereich);
   const aktuell = () => nr === essenSchnellNr && sitzung === zustand.sitzung && dialog.open && bereich.isConnected;
   dialog.addEventListener("close", () => { essenDetailsAnsicht = null; }, { once: true });
@@ -6955,7 +6982,7 @@ function essenNachAusnahme({ anfrage, v, trotz }, a) {
   // Was offen bleibt, lässt sich in „Essen“ mit denselben Tagen erneut prüfen.
   const pruefen = () => {
     bereich.querySelector("[data-fokus='schnell-pruefen']")?.remove();
-    schliessen.before(el("button", { type: "button", class: "primary", "data-fokus": "schnell-pruefen", onclick: () => {
+    schliessen.after(el("button", { type: "button", class: "primary", "data-fokus": "schnell-pruefen", onclick: () => {
       dialog.close();
       essenZeitraumOeffnen("abbestellen", [...new Set(anfrage.tage.map((t) => t.kind))], ...ausnahmeTage(a));
     } }, "Abbestellung prüfen"));
@@ -7103,7 +7130,7 @@ function ausnahmeLoeschen(a, planung, namen) {
   const weitere = planung.ausnahmen.filter((x) => x.id !== a.id && (x.kind || x.person) === (a.kind || a.person)
     && ausnahmeTage(x)[0] <= bis && ausnahmeTage(x)[1] >= von);
   const meldung = el("p", { class: "form-meldung", role: "alert" });
-  const behalten = el("button", { type: "button", class: "ghost", onclick: () => dialog.close() }, "Behalten");
+  const behalten = el("button", { type: "button", class: "ghost", "data-schliesst": "", onclick: () => dialog.close() }, "Behalten");
   const loeschen = el("button", { type: "button", class: "ghost abbestellen" }, "Löschen");
   let laeuft = false, offen = false;  // offen: Die Antwort ging verloren, vielleicht ist schon gelöscht
   dialog.oncancel = (e) => { if (laeuft) e.preventDefault(); };
@@ -7146,13 +7173,13 @@ function ausnahmeLoeschen(a, planung, namen) {
   });
   dialog.replaceChildren(
     el("div", { class: "dialog-head" }, el("h2", { id: "ausnahme-loeschen-titel" }, "Ausnahme löschen?"),
-      kreuzKnopf("Schließen", { onclick: () => dialogAbbrechen(dialog) })),
+      kreuzKnopf("Schließen", { onclick: () => dialogAbbrechen(dialog) })),  // nur solange „Behalten“ gesperrt ist
     el("div", { class: "ausnahme-worum" }, personZeichen(planung, a.kind || a.person),
       el("div", { class: "t-text" }, el("strong", {}, `${t.wer} · ${t.art}`), el("span", { class: "t-meta" }, t.wann))),
     weitere.length ? el("div", {}, el("p", {}, "An diesen Tagen gelten weiter:"),
       el("ul", {}, weitere.map((x) => el("li", {}, ausnahmeText(x, namen).titel))), el("p", {}, "Sonst gilt der Wochenrhythmus."))
       : el("p", {}, von === bis ? "Danach gilt an diesem Tag wieder der Wochenrhythmus." : "Danach gilt an diesen Tagen wieder der Wochenrhythmus."),
-    el("div", { class: "fenster-fuss" }, meldung, behalten, loeschen));
+    fensterFuss(meldung, behalten, loeschen));
   dialog.showModal();
   behalten.focus();
 }
@@ -7178,9 +7205,10 @@ function ausnahmenZeitraumWaehlen(filter, heute, fertig) {
     dialog.close();
     fertig(von.value, bis.value);
   } }, "Übernehmen");
+  const abbrechen = el("button", { type: "button", class: "ghost", "data-schliesst": "", onclick: () => dialogAbbrechen(dialog) }, "Abbrechen");
   dialog.replaceChildren(el("div", { class: "dialog-head" }, el("h2", { id: "ausnahmen-zeitraum-titel" }, "Eigener Zeitraum"),
-    kreuzKnopf("Schließen", { onclick: () => dialogAbbrechen(dialog) })),
-  monatsZeitraum(von, bis, heute, { schluessel: "filter" }), el("div", { class: "fenster-fuss" }, uebernehmen));
+    kreuzKnopf("Schließen", { onclick: () => dialogAbbrechen(dialog) })),  // nur solange die Knöpfe mitlaufen
+  monatsZeitraum(von, bis, heute, { schluessel: "filter" }), fensterFuss(abbrechen, uebernehmen));
   dialog.showModal();
 }
 
