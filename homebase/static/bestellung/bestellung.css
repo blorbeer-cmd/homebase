@@ -725,7 +725,7 @@
   }
 }
 
-/* Fortschrittskreis (laufkreis.js), solange MensaMax gelesen oder bestellt wird: neben dem Abrufknopf oder unten rechts schwebend, in jedem Bereich der App.
+/* Fortschrittskreis (laufkreis.js), solange MensaMax gelesen oder bestellt wird: schwebt unten rechts, in jedem Bereich der App.
    Er steht damit auch außerhalb der Ansicht, deshalb hier ohne .bestellung. */
 .laufkreis {
   position: relative; flex: none; display: grid; place-items: center; width: var(--touch); height: var(--touch); margin: 0; padding: 0; border: 0; border-radius: 50%;

@@ -129,7 +129,6 @@ a { color: var(--plum); }
 /* Datenstand im Kopf der Übersicht: „Stand 06:40“ und der Abrufknopf, wie in Essen. Amber mit Warnzeichen, wenn der Stand veraltet oder unklar ist. */
 .stand-wrap { position: relative; display: flex; align-items: center; }
 .stand-wrap[hidden] { display: none; }
-.stand-wrap > #laufkreis-oben { margin-inline-end: var(--space-1); }
 .stand-knopf {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1);
   min-width: var(--touch); min-height: var(--touch); padding: 0 var(--space-2);

@@ -375,3 +375,10 @@ Stand von Abruf und Bestellung überall sichtbar (Wunsch des Nutzers vom 27.12.2
 - Antippen des Kreises klappt die Karte auch dann auf und zu, wenn die ausführliche Leiste im Bild ist. Escape schließt sie, ohne die
   Seite zu verschieben: Ist der Kreis weggescrollt, geht der Fokus auf die ausführliche Leiste (Reviews von homebase PR #104).
 - Python-Teil unverändert.
+
+## 1.21.2
+
+- Der Fortschrittskreis schwebt immer unten rechts, der zweite Platz neben dem Abrufknopf (`#laufkreis-oben`) entfällt. Ist die ausführliche Leiste in Essen im Bild, fehlt der Kreis. Bisher blieb die oben
+  aufgeklappte Karte beim Scrollen hängen und sprang dann nach unten (Rückmeldung des Nutzers vom 28.12.2026).
+- Für die App: `abrufknopf()` sagt nur noch, wohin der Fokus nach einem Vorgang geht.
+- Python-Teil unverändert.
