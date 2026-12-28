@@ -129,7 +129,6 @@ a { color: var(--plum); }
 /* Datenstand im Kopf der Übersicht: „Stand 06:40“ und der Abrufknopf, wie in Essen. Amber mit Warnzeichen, wenn der Stand veraltet oder unklar ist. */
 .stand-wrap { position: relative; display: flex; align-items: center; }
 .stand-wrap[hidden] { display: none; }
-.stand-wrap > #laufkreis-oben { margin-inline-end: var(--space-1); }
 .stand-knopf {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1);
   min-width: var(--touch); min-height: var(--touch); padding: 0 var(--space-2);
@@ -947,7 +946,7 @@ input[type="text"] {
 /* Kleines Kreuz zum Schließen: volle Berührungsfläche ohne Rahmen. Sie ragt in den Innenabstand, damit der Kopf so hoch wie der Titel bleibt und das Zeichen
    bündig am rechten Rand des Inhalts steht. */
 .dialog-kreuz { display: inline-grid; place-items: center; width: var(--touch); height: var(--touch); margin: calc(-1 * var(--space-3)); padding: 0; border: 0; background: transparent; color: var(--muted-ink); }
-dialog:has([data-schliesst]:not([hidden], :disabled)) .dialog-kreuz { display: none; }  /* „Abbrechen“, „Behalten“ oder „Fertig“ unten genügt */
+dialog:has([data-schliesst]:not([hidden], :disabled)):not(:has(.fenster-fuss.mitlaufend)) .dialog-kreuz { display: none; }  /* „Abbrechen“, „Behalten“ oder „Fertig“ unten genügt */
 .dialog-kreuz::before { content: none; }  /* ist selbst schon --touch groß; sonst ragt sie bei großer Schrift aus dem Fenster */
 .dialog-kreuz:hover { background: var(--lilac); color: var(--plum); }
 .dialog-kreuz .icon { width: 20px; height: 20px; }
@@ -1291,6 +1290,7 @@ input.zeitfeld { font-variant-numeric: tabular-nums; }
   position: sticky; z-index: 2; bottom: calc(-1 * var(--space-4)); display: flex; flex-wrap: wrap; gap: var(--space-2);
   margin: var(--space-3) 0 calc(-1 * var(--space-4)); padding: var(--space-3) 0 var(--space-4); border-top: 1px solid var(--edge); background: var(--sheet);
 }
+.fenster-fuss.mitlaufend { position: static; }  /* zu wenig Höhe (fensterFuss) */
 .wer-grund { padding: var(--space-2) var(--space-3); border: 1px solid var(--alert); border-radius: var(--radius-s); background: var(--apricot); }
 #wer-dialog .einstellungen > :is(p, .bestellung) { margin: 0; }
 .fenster-fuss > .form-meldung { flex: 1 0 100%; margin: 0; min-height: 0; }

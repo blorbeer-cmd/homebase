@@ -3,7 +3,7 @@ import {abrufLaeuft} from "./abruf.js";
 import {lesenDannBestellen, senden, sendenBeides} from "./auftrag.js";
 import {auswahlPruefen, auswahlTage, auswahlVerwerfen} from "./auswahl.js";
 import {wegziehen, zahlenRollen} from "./bewegung.js";
-import {fensterAbbrechen, fensterFuss, fensterOeffnen, schliessenKnopf} from "./fenster.js";
+import {fensterAbbrechen, fensterFuss, fensterMessen, fensterOeffnen, schliessenKnopf} from "./fenster.js";
 import {$, datumKurz, el, euro} from "./grund.js";
 import {guthabenHinweise, guthabenVorschau, saldo, saldoText} from "./guthaben.js";
 import {nichtImFenster} from "./laufend.js";
@@ -30,7 +30,8 @@ export function abwahlFragen(f, anzahl, uebernehmen) {
   frage.addEventListener("close", () => frage.remove(), {once: true});
   wegziehen(frage);  // am Handy ein Blatt wie die Vorschau: wegziehen führt wie Escape zu ihr zurück
   frage.showModal();
-  zurueck.focus();
+  fensterMessen(frage);
+  zurueck.focus({preventScroll: true});  // erst die Erklärung lesen, auch in einem niedrigen Fenster
 }
 
 /* Gewählte Tage, die nicht zur Aktion passen: je Stand ein Satz, egal in welcher Woche sie liegen. */

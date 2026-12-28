@@ -376,6 +376,13 @@ Stand von Abruf und Bestellung überall sichtbar (Wunsch des Nutzers vom 27.12.2
   Seite zu verschieben: Ist der Kreis weggescrollt, geht der Fokus auf die ausführliche Leiste (Reviews von homebase PR #104).
 - Python-Teil unverändert.
 
+## 1.21.2
+
+- Der Fortschrittskreis schwebt immer unten rechts, der zweite Platz neben dem Abrufknopf (`#laufkreis-oben`) entfällt. Ist die ausführliche Leiste in Essen im Bild, fehlt der Kreis. Bisher blieb die oben
+  aufgeklappte Karte beim Scrollen hängen und sprang dann nach unten (Rückmeldung des Nutzers vom 28.12.2026).
+- Für die App: `abrufknopf()` sagt nur noch, wohin der Fokus nach einem Vorgang geht.
+- Python-Teil unverändert.
+
 ## 1.22.0
 
 Einheitliche Abstände und Knöpfe in allen Fenstern (Rückmeldung des Nutzers vom 27.12.2026).
@@ -387,5 +394,7 @@ Einheitliche Abstände und Knöpfe in allen Fenstern (Rückmeldung des Nutzers v
   bricht die Bestellung nicht ab (Review von homebase PR #105).
 - In langen Fenstern bleibt die Knopfreihe unten stehen, damit „Schließen“ oder „Abbrechen“ immer zu sehen ist (Review von PR #73).
 - Fehlermeldungen in Fenstern kommen über der festen Knopfreihe ins Bild, auch beim Foto (zweites Review von PR #73).
+- Felder mit dem Tastaturfokus bleiben auch bei großer Schrift über der Knopfreihe: Das Fenster hält ihre gemessene Höhe frei (Codex-Review von homebase PR #105).
+  Nimmt sie in einem niedrigen Fenster mehr als die Hälfte ein, läuft sie mit, und das Kreuz erscheint (Codex-Review von PR #73).
 - Neu für die App: `schliessenKnopf()`, `fensterFuss()` und `fensterMeldung()` in `fenster.js`. Eigene Fenster kennzeichnen ihren Knopf zum Schließen mit `data-schliesst`.
 - Python-Teil unverändert.

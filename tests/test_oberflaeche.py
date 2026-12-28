@@ -1188,6 +1188,22 @@ class OberflaecheA6(unittest.TestCase):
                 seite.wait_for_function("""() => { const f = document.querySelector('#termin-dialog'), b = f.querySelector('.vorschau-box'), r = b.firstElementChild?.getBoundingClientRect();
                   return r && r.top < f.querySelector('.fenster-fuss').getBoundingClientRect().top - 20 && r.top >= f.getBoundingClientRect().top; }""")
 
+    def test_knopfreihe_laeuft_in_sehr_niedrigen_fenstern_mit_und_die_meldung_kommt_ins_bild(self):
+        # Codex-Review von LunchLoop PR #73: Mit wenig Höhe (starker Zoom) verdeckt eine haftende Knopfreihe den Inhalt an jeder Scrollposition.
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, 320, 200, "light")
+        _, _, umplanen = self.umplanen_oeffnen(seite)
+        haftet = "(f) => getComputedStyle(f.querySelector('.fenster-fuss')).position === 'sticky'"
+        self.assertTrue(umplanen.evaluate(haftet))  # ein einzelner Knopf lässt genug Platz
+        umplanen.get_by_label("Beginn").fill("16:00")
+        umplanen.get_by_label("Ende").fill("15:00")
+        umplanen.get_by_role("button", name="Vorschau anzeigen").focus()
+        seite.keyboard.press("Enter")
+        seite.wait_for_function("""() => { const f = document.querySelector('#termin-dialog'), m = f.querySelector('.form-meldung:not(:empty)'); if (!m) return false;
+          const r = m.getBoundingClientRect(), w = f.getBoundingClientRect(); return getComputedStyle(m.parentElement).position === 'static' && r.top >= w.top && r.bottom <= w.bottom; }""")
+        seite.set_viewport_size({"width": 390, "height": 800})
+        seite.wait_for_function("() => getComputedStyle(document.querySelector('#termin-dialog .fenster-fuss')).position === 'sticky'")
+
     def test_knoepfe_sind_40_px_hoch_mit_44_px_beruehrflaeche(self):
         self.planen_einrichten()
         seite = self.seite(ELTERN, 1366, 900, "light")

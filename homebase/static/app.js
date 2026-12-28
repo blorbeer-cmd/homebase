@@ -3423,21 +3423,25 @@ function dialogHolen(id) {
     dialog = el("dialog", { id, "aria-labelledby": `${id}-titel` });
     dialogAussenSchliesst(dialog);
     dialogWegziehen(dialog);
+    fussHoehe.observe(dialog);  // auch beim Drehen des Handys neu messen
     document.body.append(dialog);
   }
   return dialog;
 }
 
 // Knopfreihe am Ende eines Fensters: links zurück, rechts die Hauptaktion, davor eine Meldung. Sie haftet unten und wächst mit Meldung und Schrift: Das Fenster
-// hält ihre gemessene Höhe beim Scrollen frei, und das Element mit dem Fokus bleibt darüber sichtbar (Codex-Review PR #105).
+// hält ihre gemessene Höhe beim Scrollen frei, und das Element mit dem Fokus bleibt darüber sichtbar (Codex-Review PR #105). Nimmt sie in einem niedrigen
+// Fenster mehr als die Hälfte ein, läuft sie mit, sonst wäre der Inhalt nicht zu lesen; eine neue Meldung kommt dann ins Bild (wie fenster.js im Kern).
 const fussHoehe = new ResizeObserver((eintraege) => {
-  for (const { target: fuss } of eintraege) {
-    const dialog = fuss.closest("dialog");
-    if (!dialog) { fussHoehe.unobserve(fuss); continue; }
-    if (!fuss.offsetHeight) continue;  // Fenster zu oder dieser Schritt verborgen
-    dialog.style.scrollPaddingBottom = `${fuss.offsetHeight}px`;
-    const fokus = document.activeElement;
-    if (fokus !== dialog && dialog.contains(fokus) && !fuss.contains(fokus)) fokus.scrollIntoView({ block: "nearest" });
+  for (const dialog of new Set(eintraege.map((e) => e.target.closest("dialog")))) {
+    const fuss = dialog && [...dialog.querySelectorAll(".fenster-fuss")].find((x) => x.offsetHeight);  // ein verborgener Schritt zählt nicht
+    if (!fuss) continue;
+    const mitlaufend = dialog.scrollHeight > dialog.clientHeight && fuss.offsetHeight > dialog.clientHeight / 2;
+    fuss.classList.toggle("mitlaufend", mitlaufend);
+    dialog.style.scrollPaddingBottom = mitlaufend ? "" : `${fuss.offsetHeight}px`;
+    const fokus = document.activeElement, meldung = fuss.querySelector(".form-meldung:not(:empty)");
+    if (mitlaufend && meldung && eintraege.some((e) => e.target === fuss)) meldung.scrollIntoView({ block: "nearest" });
+    else if (fokus !== dialog && dialog.contains(fokus) && !fuss.contains(fokus)) fokus.scrollIntoView({ block: "nearest" });
   }
 });
 function fensterFuss(...inhalte) {
