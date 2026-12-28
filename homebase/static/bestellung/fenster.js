@@ -10,6 +10,13 @@ export const schliessenKnopf = (text = "Schließen", merkmale = {}) =>
 /* Knopfreihe am Ende eines Fensters: links „Abbrechen“, rechts die Hauptaktion. */
 export const fensterFuss = (...knoepfe) => el("div", {klasse: "f-fuss"}, ...knoepfe);
 
+/* Meldung in einem Fenster zeigen und ins Bild holen: In langen Fenstern steht sie sonst hinter der festen Knopfreihe (Review PR #73, Runde 2). */
+export function fensterMeldung(meldung, text) {
+  meldung.hidden = false;
+  meldung.textContent = text;
+  meldung.scrollIntoView({block: "nearest"});
+}
+
 /* Eine neue Nummer je Fenster: Eine späte Antwort erkennt so, dass inzwischen ein anderes offen ist. */
 export function fensterOeffnen(titel, ...inhalt) {
   const f = $("#fenster");

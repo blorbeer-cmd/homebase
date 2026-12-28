@@ -259,7 +259,7 @@ der Tabelle. Unter iOS bleibt die Schrift in Eingabefeldern 16 px, weil Safari s
 - **Fenster (Dialoge) sind alle gleich** (Rückmeldung des Nutzers vom 27.12.2026): Titel links und genau ein sichtbarer Knopf zum Schließen. Steht unten
   „Abbrechen“, „Behalten“, „Schließen“ oder „Fertig“ (`data-schliesst`), entfällt das Kreuz; sonst steht es rechts oben (zugänglicher Name „Schließen“ bzw.
   „Abbrechen“), auch solange der Knopf unten gesperrt ist. Das Kreuz macht den Kopf nicht höher und steht bündig mit dem Inhalt. Knopfreihe unten
-  (`.fenster-fuss`): links zurück, rechts die Hauptaktion, die die Reihe füllt; darüber `space-4`, zwischen Titel und Inhalt `space-3`. Ein Tipp neben das
+  (`.fenster-fuss`): links zurück, rechts die Hauptaktion, die die Reihe füllt; darüber `space-4`, zwischen Titel und Inhalt `space-3`. Die Reihe haftet unten, nie über einem fokussierten Feld oder einer neuen Meldung. Ein Tipp neben das
   Fenster, Esc und am Handy das Wegziehen schließen es ebenso. Ein Fenster, das gerade etwas speichert (Umplanen), schließt
   nicht. „Tag bearbeiten“ darf während eines Essensauftrags schließen: Der Auftrag läuft weiter, und das Fenster zeigt beim Öffnen
   „Wird gesendet …“ bzw. die Rückmeldung. Ein Tipp, der im Fenster beginnt (Text markieren), schließt es nicht.
