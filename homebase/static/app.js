@@ -3956,6 +3956,10 @@ function terminUmplanen(t, ausloeser = null) {
     const min = bh * 60 + bm - (vh * 60 + vm);
     dauer.textContent = min > 0 ? `Dauer: ${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} min` : "Das Ende muss nach dem Beginn liegen.";
   }
+  function folgenZeigen(vorschau) {
+    vorschauBox.replaceChildren(vorschauAnzeige(vorschau));
+    vorschauBox.scrollIntoView({ block: "nearest" });  // „Speichern“ haftet unten: Die Folgen stehen darüber im Bild
+  }
   async function senden(speichernModus) {
     meldung.textContent = "";
     if (speichernModus && (!geprueft || speichertGerade)) return;
@@ -3975,7 +3979,7 @@ function terminUmplanen(t, ausloeser = null) {
       if (nummer !== stand) return;  // Eingabe inzwischen geändert
       // Terminstand und Folgen der Vorschau: gespeichert wird nur genau das.
       geprueft = { ...eingabe, stand: antwort.vorschau.termin.stand, vorschau_stand: antwort.vorschau_stand };
-      vorschauBox.replaceChildren(vorschauAnzeige(antwort.vorschau));
+      folgenZeigen(antwort.vorschau);
       speichern.disabled = false;
     } catch (e) {
       if (!aktuell()) return;
@@ -3989,7 +3993,7 @@ function terminUmplanen(t, ausloeser = null) {
       if (speichernModus && e.status === 409 && e.daten?.vorschau && geprueft) {
         // Folgen geändert: neue Vorschau zeigen; "Speichern" bestätigt dann genau diese.
         geprueft = { ...geprueft, vorschau_stand: e.daten.vorschau_stand };
-        vorschauBox.replaceChildren(vorschauAnzeige(e.daten.vorschau));
+        folgenZeigen(e.daten.vorschau);
         speichern.disabled = false;
       } else if (speichernModus && (e.status === 409 || e instanceof Verbindungsfehler)) {
         geprueft = null; speichern.disabled = true; vorschauBox.replaceChildren();

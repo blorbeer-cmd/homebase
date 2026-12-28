@@ -386,7 +386,8 @@ Einheitliche Abstände und Knöpfe in allen Fenstern (Rückmeldung des Nutzers v
 - Knopfreihe überall gleich: links „Abbrechen“ oder zurück, rechts die Hauptaktion. „Bestellung abbrechen“ steht beim Senden links und lässt sich erst nach einem Moment drücken: Ein Doppelklick auf „bestellen“
   bricht die Bestellung nicht ab (Review von homebase PR #105).
 - In langen Fenstern bleibt die Knopfreihe unten stehen, damit „Schließen“ oder „Abbrechen“ immer zu sehen ist (Review von PR #73).
-- Neu für die App: `schliessenKnopf()` und `fensterFuss()` in `fenster.js`. Eigene Fenster kennzeichnen ihren Knopf zum Schließen mit `data-schliesst`.
+- Fehlermeldungen in Fenstern kommen über der festen Knopfreihe ins Bild, auch beim Foto (zweites Review von PR #73).
+- Neu für die App: `schliessenKnopf()`, `fensterFuss()` und `fensterMeldung()` in `fenster.js`. Eigene Fenster kennzeichnen ihren Knopf zum Schließen mit `data-schliesst`.
 - Python-Teil unverändert.
 
 ## 1.23.0

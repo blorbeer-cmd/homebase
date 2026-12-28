@@ -1175,6 +1175,28 @@ class OberflaecheA6(unittest.TestCase):
                 umplanen.evaluate("(f) => { f.querySelector('#zu').disabled = true; }")
                 self.assertTrue(umplanen.evaluate(masse)["kreuz"])
 
+    def test_umplanen_verdeckt_bei_niedriger_hoehe_weder_vorschauknopf_noch_folgen(self):
+        # Zweites Review von PR #105: Die feste Knopfreihe lag bei niedriger Höhe über dem fokussierten Knopf „Vorschau anzeigen“.
+        self.planen_einrichten()
+        for breite, hoehe in ((740, 360), (683, 325), (844, 390)):
+            with self.subTest(breite=breite, hoehe=hoehe):
+                seite = self.seite(ELTERN, breite, hoehe, "light")
+                _, _, umplanen = self.umplanen_oeffnen(seite)
+                fuss = umplanen.locator(".fenster-fuss")
+                umplanen.locator("#u-datum").focus()
+                umplanen.evaluate("(f) => f.scrollTo(0, 0)")
+                knopf = umplanen.get_by_role("button", name="Vorschau anzeigen")
+                for _ in range(20):
+                    if knopf.evaluate("(k) => k === document.activeElement"):
+                        break
+                    seite.keyboard.press("Tab")
+                self.assertTrue(knopf.evaluate("(k) => k === document.activeElement"))
+                k = knopf.bounding_box()
+                self.assertLessEqual(k["y"] + k["height"], fuss.bounding_box()["y"])
+                seite.keyboard.press("Enter")
+                seite.wait_for_function("""() => { const f = document.querySelector('#termin-dialog'), b = f.querySelector('.vorschau-box'), r = b.firstElementChild?.getBoundingClientRect();
+                  return r && r.top < f.querySelector('.fenster-fuss').getBoundingClientRect().top - 20 && r.top >= f.getBoundingClientRect().top; }""")
+
     def test_knoepfe_sind_40_px_hoch_mit_44_px_beruehrflaeche(self):
         self.planen_einrichten()
         seite = self.seite(ELTERN, 1366, 900, "light")

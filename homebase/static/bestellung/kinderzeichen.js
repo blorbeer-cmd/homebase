@@ -85,6 +85,7 @@ export function kinderzeichenFelder(kinder, i) {
     meldung.textContent = text;
     meldung.classList.toggle("fehler", fehler);
     meldung.hidden = false;
+    if (fehler) meldung.scrollIntoView({block: "nearest"});  // im langen Fenster nie hinter der festen Knopfreihe
   }
   async function werte() {
     while (oeffnen) if (!await oeffnen) return null;

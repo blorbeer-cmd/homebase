@@ -1329,7 +1329,7 @@ input.zeitfeld { font-variant-numeric: tabular-nums; }
 #termin-dialog > .pill { margin: 0 0 var(--space-3); }
 #termin-dialog p.small { margin: 0; }
 #ausnahme-loeschen :is(p, ul) { margin: 0 0 var(--space-2); }
-:is(#ausnahme-dialog, #wer-dialog) :is(input, select, button) { scroll-margin-block: var(--space-3) calc(var(--touch) + 3 * var(--space-4)); }  /* mit der Tastatur nie hinter den Knöpfen */
+:is(#ausnahme-dialog, #wer-dialog, #termin-dialog, #ausnahmen-zeitraum) :is(input, select, button, .vorschau-box) { scroll-margin-block: var(--space-3) calc(var(--touch) + 3 * var(--space-4)); }  /* mit der Tastatur nie hinter den Knöpfen */
 :is(#ausnahme-dialog, #wer-dialog) .einstellungen { gap: var(--space-3); }
 :is(#ausnahme-dialog, #wer-dialog) .dialog-head { margin-bottom: 0; }
 #wer-dialog > .dialog-head { margin-bottom: var(--space-3); }
