@@ -13,6 +13,7 @@ let serverHeute = null;     // Datum des Servers in Berlin
 let zustand = "laedt";      // laedt, da oder fehler: Dann steht der letzte Stand da
 let stand = 0;              // zählt Abfragen und Anmeldungen: Nur die jüngste Antwort gilt
 let ergebnisFehler = "";    // bleibt stehen, bis jemand etwas anderes antippt: Ein Abgleich im Hintergrund zeichnet die Liste neu
+let gewaehlt = 0;           // zählt Antippen und Öffnen der Liste: Nur das zuletzt gewählte Ergebnis erscheint
 const nurHierGelesen = new Set();  // Zwischenstände der Bestelloberfläche, die der Server nicht kennt
 
 const glocke = document.getElementById("glocke");
@@ -142,6 +143,7 @@ export function geaendert() { zeichnen(); laden(); }
 
 export function oeffnen() {
   if (dialog.open || !homebase.wer()) return;
+  gewaehlt++;
   ergebnisFehler = "";
   dialog.showModal();
   listeZeichnen();
@@ -164,6 +166,7 @@ export async function gelesen(meldungen) {
 }
 
 async function zeigen(m) {
+  const nr = ++gewaehlt;
   ergebnisFehler = "";
   if (m.pfad) {
     dialog.close();
@@ -180,11 +183,11 @@ async function zeigen(m) {
   let e;
   try { e = await homebase.api(`/api/mitteilungen/ergebnis?id=${encodeURIComponent(m.id)}`, { nebenbei: true }); } catch (fehler) {
     if (homebase.nichtAngemeldet(fehler)) return homebase.anmelden();
-    if (!dialog.open || homebase.wer() !== anmeldung) return;
+    if (nr !== gewaehlt || !dialog.open || homebase.wer() !== anmeldung) return;
     ergebnisFehler = fehler.status === 404 ? fehler.message : "Das Ergebnis ließ sich nicht laden. Bitte noch einmal versuchen.";
     return listeZeichnen();
   }
-  if (!dialog.open || homebase.wer() !== anmeldung) return;  // inzwischen geschlossen
+  if (nr !== gewaehlt || !dialog.open || homebase.wer() !== anmeldung) return;  // inzwischen geschlossen oder etwas anderes angetippt
   dialog.close();
   const absatz = (text) => elNeu("p", { klasse: "meldung schlecht" }, text);
   if (!e.teile.length || (e.art === "automatik" && e.text)) fensterOeffnen(m.text, absatz(e.text), fensterFuss(schliessenKnopf()));

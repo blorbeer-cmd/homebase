@@ -312,6 +312,27 @@ class Glocke(Abfragen, test_essen_neu.EssenNeu):
         self.glocke(tablet, "Mitteilungen").wait_for(state="attached")
         self.assertEqual(tablet.evaluate("document.activeElement.id"), "mitteilungen-titel")
 
+    def test_von_zwei_angetippten_ergebnissen_erscheint_das_zuletzt_gewaehlte(self):
+        # Wie im sechsten Review von LunchLoop PR #75: Die frühere Antwort öffnete ihr Ergebnis und verdrängte das zuletzt gewählte.
+        self.senden(("anna", FREITAG))
+        text = self.nicht_gesendet("ben", "ausgang-0001", MONTAG)
+        self.zustand._abschluesse.clear()
+        self.zustand._fertige.clear()  # wie nach einem Neustart: Nur der Speicher kennt die Ergebnisse noch
+        seite = self.seite(PC)
+        wartend = {}
+        seite.route("**/api/mitteilungen/ergebnis?*", lambda route: wartend.update({route.request.url.rsplit("=", 1)[1]: route}))
+        self.glocke(seite, "Mitteilungen, 2 neu, bitte prüfen").click()
+        for kennung in ("auftrag-0001", "ausgang-0001"):
+            with seite.expect_request(lambda a, k=kennung: a.url.endswith(f"ergebnis?id={k}")):
+                seite.locator(f"[data-mitteilung={kennung}]").click()
+        for kennung in ("auftrag-0001", "ausgang-0001"):
+            with seite.expect_response(lambda r, k=kennung: r.url.endswith(f"ergebnis?id={k}")):
+                wartend[kennung].continue_()
+        seite.locator("#fenster").get_by_text(text).wait_for()
+        seite.keyboard.press("Escape")
+        self.glocke(seite, "Mitteilungen, 1 neu").wait_for()
+        self.assertEqual({e["id"]: e["neu"] for e in self.liste(keks="eltern")}["auftrag-0001"], True)
+
     def test_leer_ohne_verbindung_und_nach_dem_abmelden(self):
         seite = self.seite(PC)
         self.glocke(seite, "Mitteilungen").click()
