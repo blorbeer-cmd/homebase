@@ -1,7 +1,7 @@
 {
   "quelle": "blorbeer-cmd/lunchloop",
-  "stand": "5f625256602e9725de1e592a98b1414397419922",
-  "commit": "5f625256602e9725de1e592a98b1414397419922",
+  "stand": "8fe0938fb0d3c35c88ad6e94387d5f5b9133b888",
+  "commit": "8fe0938fb0d3c35c88ad6e94387d5f5b9133b888",
   "version": "1.21.2",
   "dateien": {
     "homebase/bestellkern/AENDERUNGEN.md": "825bf6c9527fd947f0de0906c998be2a27e8c55bf2aac9553cf790e987a0a790",
@@ -25,7 +25,7 @@
     "homebase/bestellkern/steuerung.py": "8922dcf4768cf56ba62645190f3a5b477e265f4540f89588fc736f6ced29bfab",
     "homebase/bestellkern/vorschau.py": "4ea52a405970e26e42f392c4f4059808d0cd4450167902565ab52f3035f43d12",
     "homebase/bestellkern/warteschlange.py": "b8b76f8ffc47d963d1f616ad5ac3d5367c6e1f7846452ce374c370e1b3a14828",
-    "homebase/static/bestellung/README.md": "9217a92ac2ab2bc978fc64135e43828043f6b7a0accdab06eea1fe33c009737d",
+    "homebase/static/bestellung/README.md": "34eee1f56407496b73a8283a1d688e0ac60efe4146102b7a874c6a889ccdae1b",
     "homebase/static/bestellung/abruf.js": "1478c0db60d6bff3091327ca50c037b03b6ebd93467f400f83b240ef0d33c96d",
     "homebase/static/bestellung/ansicht.js": "7960e1a8c230acee63ad1b0aa496f9de117952406b4b0a795c5afc3922b3ab2f",
     "homebase/static/bestellung/auftrag.js": "77ec76e6d7df88fea462f84996d6ad73eb3d3f6b81d30583f1c1342f96d50094",

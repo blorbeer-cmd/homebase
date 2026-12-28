@@ -34,7 +34,7 @@ Beim Start ruft sie einmal `einrichten({...})` auf. Fehlt eine Angabe oder ist e
 | `statusLaden()` | holt den Stand der App, gibt ihn an `statusUebernehmen()` und liefert, ob das gelang | `GET status` |
 | `neuLaden()` | baut die sichtbare Ansicht neu auf | Router |
 | `sichtbar()` | zeigt die App gerade die Bestellansicht? | Adresse `#/woche` |
-| `abrufknopf()` | Abrufknopf des gerade gezeigten anderen Bereichs oder `null`; solange etwas läuft, steht daneben der Fortschrittskreis | `null` |
+| `abrufknopf()` | Abrufknopf des gerade gezeigten anderen Bereichs oder `null`. Dorthin geht der Tastaturfokus, wenn ein Vorgang endet | `null` |
 | `leistenUnten` | CSS-Auswahl der Leisten, die in der App unten haften (sonst `""`) | `.navigation` |
 
 Reihenfolge beim Start: `einrichten()`, dann den Status laden und mit `statusUebernehmen(daten)` übergeben, dann `ansicht(ziel)`. Die Ansicht braucht
