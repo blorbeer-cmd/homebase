@@ -642,6 +642,7 @@
   .kal-tag:focus-visible { outline: 3px solid var(--plum); outline-offset: 1px; position: relative; z-index: 1; }
   .kal-status { margin: 0; padding: var(--space-2) var(--space-3); background: var(--paper); border-radius: var(--radius-s); min-height: 2.5rem; }
   .kal-unten { position: sticky; bottom: calc(-1 * var(--space-4)); display: grid; gap: var(--space-2); background: var(--sheet); padding: var(--space-2) 0 var(--space-4); margin-bottom: calc(-1 * var(--space-4)); }  /* am Handy bleiben Zeitraum und Knöpfe beim Blättern sichtbar */
+  .kal-unten.mitlaufend { position: static; }  /* zu wenig Höhe (fenster.js) */
   @media (max-width: 40rem) { dialog.kalender { padding: var(--space-3); } }  /* sieben Spalten à mindestens 44 px */
   /* 320 px: sieben Spalten à 44 px = 308 px. Titel und Knöpfe behalten den Abstand der anderen Fenster. */
   @media (max-width: 24rem) { dialog.kalender { padding-inline: 2px; border-inline-width: 0; } .kalender .kopf, .kal-unten { padding-inline: calc(var(--space-4) - 2px); } }
@@ -700,6 +701,10 @@
   .v-aktionen .knopf { min-width: 0; padding-block: var(--space-2); }
   .f-fuss.v-aktionen > .haupt { flex: 1 1 9rem; text-wrap: balance; }  /* am Handy neben „Abbrechen“, der Text darf umbrechen */
   .v-liste { padding-bottom: var(--space-4); scroll-padding-bottom: var(--space-4); overflow: auto; overflow-wrap: anywhere; }
+  /* Zu wenig Höhe für Liste und Leiste (fenster.js): Das ganze Fenster scrollt. */
+  dialog:has(> .v-aktionen.mitlaufend) { overflow: auto; }
+  dialog[open]:has(> .v-aktionen.mitlaufend) { display: block; }
+  .v-liste:has(+ .mitlaufend) { overflow: visible; }
   @media (max-width: 36rem) { #abwahl-frage .knopf { width: 100%; } }
   @media (max-height: 22rem) {
     dialog[open]:has(.v-liste) { padding-block: var(--space-1); }

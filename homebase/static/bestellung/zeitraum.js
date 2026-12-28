@@ -1,7 +1,7 @@
 /* Angezeigter Zeitraum: Woche, 1 bis 12 Wochen und der Kalender für einen eigenen Zeitraum. */
 import {abrufSperreAnwenden} from "./abruf.js";
 import {gleiten, gleitenFortsetzen} from "./bewegung.js";
-import {fensterFuss, schliessenKnopf} from "./fenster.js";
+import {fensterFuss, fensterMessen, schliessenKnopf} from "./fenster.js";
 import {$, dargestellt, datumKurz, el, isoPlus, kalendertage, kalenderwoche, montagVon, symbol, WOCHENTAGE_ALLE} from "./grund.js";
 import {sammelnSperren} from "./leiste.js";
 import {app, heuteIso, zustand} from "./zustand.js";
@@ -176,7 +176,8 @@ export function kalenderOeffnen() {
     if (ziel < monat) blaettern(-1); else if (ziel >= naechsterMonat(monat, 2)) blaettern(1);
     fenster.querySelector(`[data-kal="${ziel}"]`)?.focus();  // nach dem Neuzeichnen: der neu erzeugte Knopf des Zieltags
   };
-  fenster.replaceChildren(el("div", {klasse: "kopf"}, titel),
+  fenster.replaceChildren(el("div", {klasse: "kopf"}, titel,
+    el("button", {klasse: "schliessen", type: "button", "aria-label": "Fenster schließen", onclick: () => fenster.close()}, symbol("schliessen"))),
     el("div", {klasse: "kal-wrap"},
       el("div", {klasse: "kal-leiste"}, el("button", {klasse: "knopf", type: "button", "aria-label": "Früherer Monat", onclick: () => blaettern(-1)}, symbol("zurueck")),
         el("button", {klasse: "knopf", type: "button", "aria-label": "Späterer Monat", onclick: () => blaettern(1)}, symbol("weiter"))),
@@ -186,6 +187,7 @@ export function kalenderOeffnen() {
   fenster.setAttribute("aria-labelledby", "kalender-titel");
   zeichnen();
   if (!fenster.open) fenster.showModal();
+  fensterMessen(fenster);
 }
 
 export function zeitraumWochen(von, bis) {

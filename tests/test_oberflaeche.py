@@ -1204,6 +1204,26 @@ class OberflaecheA6(unittest.TestCase):
         seite.set_viewport_size({"width": 390, "height": 800})
         seite.wait_for_function("() => getComputedStyle(document.querySelector('#termin-dialog .fenster-fuss')).position === 'sticky'")
 
+    def test_eigener_zeitraum_bleibt_bei_grosser_schrift_im_niedrigen_fenster_bedienbar(self):
+        # Codex-Review von PR #105 zum Kalender in Essen: Kein Fuß darf die Tage an jeder Scrollposition verdecken.
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, 390, 844, "light")
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        seite.get_by_role("button", name="Eigener Zeitraum …").click()
+        fenster = seite.get_by_role("dialog", name="Eigener Zeitraum")
+        fenster.get_by_role("button", name="Schließen", include_hidden=True).wait_for(state="hidden")
+        seite.evaluate("document.documentElement.style.setProperty('font-size', '200%', 'important')")
+        seite.set_viewport_size({"width": 390, "height": 240})
+        seite.wait_for_function("() => document.getAnimations().length === 0 && document.querySelector('#ausnahmen-zeitraum .mitlaufend')")
+        fenster.get_by_role("button", name="Schließen").wait_for()  # „Abbrechen“ ist nicht zu sehen
+        frei, alle = seite.evaluate("""() => { const f = document.querySelector('#ausnahmen-zeitraum'), alle = [...f.querySelectorAll('.handy-monatstage button:not(:disabled)')], frei = new Set();
+          for (let y = 0; y <= f.scrollHeight; y += 20) { f.scrollTop = y;
+            for (const e of alle) { const r = e.getBoundingClientRect(); if (e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))) frei.add(e); } }
+          f.scrollTop = 0; return [frei.size, alle.length]; }""")
+        self.assertEqual((frei, alle > 20), (alle, True))
+        fenster.get_by_role("button", name="Schließen").click()
+        seite.wait_for_function("() => !document.querySelector('#ausnahmen-zeitraum').open")
+
     def test_knoepfe_sind_40_px_hoch_mit_44_px_beruehrflaeche(self):
         self.planen_einrichten()
         seite = self.seite(ELTERN, 1366, 900, "light")

@@ -12,12 +12,17 @@ export const schliessenKnopf = (text = "Schließen", merkmale = {}) =>
    Fenster mehr als die Hälfte ein, läuft sie mit, sonst wäre der Inhalt nicht zu lesen (Codex-Review von PR #73). */
 const fussHoehe = new ResizeObserver((eintraege) => {
   for (const f of new Set(eintraege.map((e) => e.target.closest("dialog")))) {
-    const fuss = f && [...f.querySelectorAll(".f-fuss")].find((x) => x.closest("dialog") === f);  // die Rückfrage liegt im Fenster der Vorschau
+    const reihe = f && [...f.querySelectorAll(".f-fuss")].find((x) => x.closest("dialog") === f);  // die Rückfrage liegt im Fenster der Vorschau
+    const fuss = reihe?.closest(".kal-unten") || reihe;  // im Kalender haftet der Stand mit
     if (!fuss?.offsetHeight) continue;
-    const mitlaufend = f.scrollHeight > f.clientHeight && fuss.offsetHeight > f.clientHeight / 2, fokus = document.activeElement;
+    const liste = fuss.matches(".v-aktionen") && f.querySelector(".v-liste");  // in der Vorschau scrollt nur die Liste
+    const lang = f.scrollHeight > f.clientHeight || (liste && liste.scrollHeight > liste.clientHeight);
+    const mitlaufend = lang && fuss.offsetHeight > f.clientHeight / 2, fokus = document.activeElement;
+    const gewechselt = fuss.classList.contains("mitlaufend") !== mitlaufend;
     fuss.classList.toggle("mitlaufend", mitlaufend);
-    f.style.scrollPaddingBottom = mitlaufend ? "" : `${fuss.offsetHeight}px`;
-    if (fokus !== f && f.contains(fokus) && !fokus.closest(".f-fuss")) fokus.scrollIntoView({block: "nearest"});
+    f.style.scrollPaddingBottom = mitlaufend || liste ? "" : `${fuss.offsetHeight}px`;
+    if (liste && !gewechselt) continue;  // rollende Zahlen im Knopf dürfen die Liste nicht verschieben
+    if (fokus !== f && f.contains(fokus) && !fuss.contains(fokus)) fokus.scrollIntoView({block: "nearest"});
   }
 });
 export function fensterFuss(...knoepfe) {
