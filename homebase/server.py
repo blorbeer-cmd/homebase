@@ -432,11 +432,15 @@ class Zustand(steuerung.Bestellsteuerung):
 
     def mitteilungen(self, konto: str) -> list[dict]:
         """Die Mitteilungen der letzten 30 Tage für diesen Zugang, neueste zuerst. Laufende Aufträge stehen erst nach ihrem Ende darin."""
+        return self._mitteilungen_mit_lesestand(konto)[0]
+
+    def _mitteilungen_mit_lesestand(self, konto: str) -> tuple[list[dict], dict[str, str]]:
         if self.speicher is None:
-            return []
+            return [], {}
         jetzt = self.jetzt()
         laufend = self.laufende_auftraege()  # vor dem Lesen: Was hier noch läuft, erscheint mit der nächsten Abfrage
-        roh = self.speicher.mitteilungen_grundlage(konto, jetzt - timedelta(days=mitteilungen_modul.TAGE))
+        kalender = {k.id for k in konfiguration.lesen(self.speicher.familie()).kalender} if self.echt else set()
+        roh = self.speicher.mitteilungen_grundlage(konto, jetzt - timedelta(days=mitteilungen_modul.TAGE), kalender)
         namen = {k["id"]: k.get("name", k["id"]) for k in self.daten.get("kinder", [])}
         gesamt_laufend = {mitteilungen_modul.gesamt_kennung(k)[0] for k in laufend}
         anfragen = []
@@ -453,18 +457,19 @@ class Zustand(steuerung.Bestellsteuerung):
         liste = mitteilungen_modul.auftraege(anfragen, roh["eigene"], namen)
         liste += mitteilungen_modul.nichts_gesendet(roh["eigene"], {e["id"] for e in liste} | gesamt_laufend)
         if self.echt:
-            ziele = {"mensamax": set(self.speicher.mensamax_kennzeichen()), "google": {k.id for k in konfiguration.lesen(self.speicher.familie()).kalender}}
+            ziele = {"mensamax": set(self.speicher.mensamax_kennzeichen()), "google": kalender}
             liste += mitteilungen_modul.hinweise(roh["hinweise"], namen) + mitteilungen_modul.stoerungen(roh["protokoll"], ziele)
-        return mitteilungen_modul.zusammenstellen(liste, roh["gelesen"], roh["beginn"], jetzt)
+        return mitteilungen_modul.zusammenstellen(liste, roh["gelesen"], roh["beginn"], jetzt), roh["gelesen"]
 
     def mitteilungen_lesen(self, konto: str, staende: dict[str, str | None]) -> list[dict]:
         """Markiert Mitteilungen für diesen Zugang als gelesen, jede nur in dem Stand, den die Seite gezeigt hat (None: im jetzigen). Hat sie sich
         inzwischen geändert, bleibt sie neu. Unbekannte Kennungen speichert homebase nicht."""
         if self.speicher is None:
             return []
-        gelesen = {e["id"]: e["stand"] for e in self.mitteilungen(konto) if e["neu"] and e["id"] in staende and staende[e["id"]] in (None, e["stand"])}
+        liste, vorher = self._mitteilungen_mit_lesestand(konto)
+        gelesen = {e["id"]: e["stand"] for e in liste if e["neu"] and e["id"] in staende and staende[e["id"]] in (None, e["stand"])}
         if gelesen:
-            self.speicher.mitteilungen_gelesen(konto, gelesen, self.jetzt())
+            self.speicher.mitteilungen_gelesen(konto, gelesen, vorher, self.jetzt())
         return self.mitteilungen(konto)
 
     def mitteilung_ergebnis(self, konto: str, kennung: str) -> dict | None:

@@ -79,7 +79,10 @@ def stoerungen(protokoll: list[tuple[str, str, str, bool, str | None]], ziele: d
 
     Bei MensaMax zählt jede Woche eines Kindes für sich: Eine Störung endet erst, wenn jede ihrer Wochen wieder gelesen ist (Review PR #106). Eine vergangene
     Woche ruft niemand mehr ab; sie fällt weg, sobald eine andere Woche des Kindes gelesen wurde. Fehlt nach einem fehlerfreien Abruf etwas anderes, ist das
-    eine neue Störung, auch wenn eine frühere noch auf eine einzelne Woche wartet."""
+    eine neue Störung, auch wenn eine frühere noch auf eine einzelne Woche wartet.
+
+    Das Protokoll muss bis vor den Beginn einer noch laufenden Störung reichen (speicher.py), sonst bekäme sie eine neue Kennung. Die 30 Tage gelten erst
+    danach (`zusammenstellen`), gezählt ab ihrem Beginn."""
     liste = []
     for quelle in ANBIETER:
         laeufe: dict[str, dict[tuple[str, str], bool]] = {}

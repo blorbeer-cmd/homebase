@@ -725,8 +725,25 @@ class Speicher:
             db.execute("INSERT OR REPLACE INTO mitteilungen VALUES (?, ?, ?)",
                        (kennung, jetzt.isoformat(timespec="seconds"), json.dumps(inhalt, ensure_ascii=False)))
 
-    def mitteilungen_grundlage(self, konto: str, ab: datetime) -> dict:
-        """Alles, woraus die Liste entsteht, aus demselben Datenbankstand."""
+    @staticmethod
+    def _stoerung_vorgeschichte(db: sqlite3.Connection, ab: str, kalender: set[str]) -> str:
+        """Ab wann das Google-Protokoll nötig ist, damit eine zur Zeit `ab` laufende Störung ihren wirklichen Beginn behält (von ihm hängt ihre Kennung
+        ab): bis vor den ersten Fehlabruf jedes Kalenders seit seinem letzten Erfolg. War dort ein anderer Kalender gestört, gehört auch dessen Beginn dazu."""
+        platz = ", ".join("?" * len(kalender))
+        while True:
+            frueher = db.execute(
+                "WITH vorher AS (SELECT ziel, zeit, ok, julianday(zeit) AS tag FROM abruf_protokoll "
+                f"WHERE quelle = 'google' AND ziel IN ({platz}) AND julianday(zeit) < julianday(?)), "
+                "gelesen AS (SELECT ziel, MAX(tag) AS tag FROM vorher WHERE ok GROUP BY ziel) "
+                "SELECT zeit FROM vorher v WHERE NOT ok AND tag >= COALESCE((SELECT tag FROM gelesen g WHERE g.ziel = v.ziel), 0) ORDER BY tag LIMIT 1",
+                (*kalender, ab)).fetchone()
+            if frueher is None:
+                return ab
+            ab = frueher[0]
+
+    def mitteilungen_grundlage(self, konto: str, ab: datetime, kalender: set[str] = frozenset()) -> dict:
+        """Alles, woraus die Liste entsteht, aus demselben Datenbankstand. Das Abrufprotokoll reicht weiter zurück als `ab`, damit eine lange Störung ihren
+        Beginn behält: bei MensaMax (wenige Abrufe am Tag) ganz, bei Google (alle zehn Minuten) so weit wie für diese Kalender nötig."""
         grenze = (ab.isoformat(timespec="seconds"),)
         with self.eine_transaktion(), self._verbindung() as db:
             beginn = db.execute("SELECT wert FROM meta WHERE schluessel = 'mitteilungen_beginn'").fetchone()
@@ -739,14 +756,18 @@ class Speicher:
                     "SELECT anfrage_id, ergebnis, erstellt FROM bestellanfragen WHERE julianday(erstellt) >= julianday(?) "
                     "AND anfrage_id NOT IN (SELECT anfrage_id FROM buchungen WHERE zustand = 'geplant')", grenze)],
                 "protokoll": [(z, q, ziel, bool(ok), m) for z, q, ziel, ok, m in db.execute(
-                    "SELECT zeit, quelle, ziel, ok, meldung FROM abruf_protokoll WHERE quelle IN ('mensamax', 'google') "
-                    "AND julianday(zeit) >= julianday(?) ORDER BY julianday(zeit), rowid", grenze)],
+                    "SELECT zeit, quelle, ziel, ok, meldung FROM abruf_protokoll WHERE quelle = 'mensamax' "
+                    "OR (quelle = 'google' AND julianday(zeit) >= julianday(?)) ORDER BY julianday(zeit), rowid",
+                    (self._stoerung_vorgeschichte(db, *grenze, kalender),))],
                 "hinweise": self.hinweise(offen=False)}
 
-    def mitteilungen_gelesen(self, konto: str, staende: dict[str, str], jetzt: datetime) -> None:
+    def mitteilungen_gelesen(self, konto: str, staende: dict[str, str], vorher: dict[str, str], jetzt: datetime) -> None:
+        """vorher: der Lesestand, mit dem geprüft wurde. Hat ein anderer Tab dieses Zugangs seitdem einen anderen gespeichert, bleibt dessen Eintrag:
+        Eine verspätete Anfrage setzt ihn nicht auf einen älteren Stand zurück (Review PR #106)."""
         with self._verbindung() as db:
-            db.executemany("INSERT OR REPLACE INTO mitteilungen_gelesen VALUES (?, ?, ?, ?)",
-                           [(konto, k, stand, jetzt.isoformat(timespec="seconds")) for k, stand in staende.items()])
+            db.executemany("INSERT INTO mitteilungen_gelesen (konto, id, stand, zeit) VALUES (?, ?, ?, ?) "
+                           "ON CONFLICT (konto, id) DO UPDATE SET stand = excluded.stand, zeit = excluded.zeit WHERE stand IS ?",
+                           [(konto, k, stand, jetzt.isoformat(timespec="seconds"), vorher.get(k)) for k, stand in staende.items()])
 
     def aufraeumen(self, jetzt: datetime) -> int:
         """Löscht abgerufene Stände und Protokoll, die älter als ein Jahr sind (E7)."""

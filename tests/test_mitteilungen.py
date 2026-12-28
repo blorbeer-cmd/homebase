@@ -11,6 +11,7 @@ import threading
 import time
 import unittest
 from datetime import timedelta
+from unittest.mock import patch
 from urllib.parse import quote
 
 from homebase import mitteilungen
@@ -161,6 +162,39 @@ class Gelesen(Abfragen, test_essen_neu.EssenNeu):
             self.assertEqual(self.ergebnis(kennung)[0], 404)
         self.assertTrue(self.liste()[0]["neu"])
 
+    def test_verspaetete_anfrage_setzt_neueren_lesestand_nicht_zurueck(self):
+        """Fund aus dem Review von PR #106: Ein zweiter Tab hatte den geklärten Ausgang schon gelesen, die ältere Anfrage machte ihn wieder neu."""
+        self.anbieter.nach_senden_defekt = {("ben", FREITAG)}
+        self.senden(("anna", FREITAG), ("ben", FREITAG))
+        def auftrag():
+            return next(e for e in self.liste() if e["art"] == "auftrag")
+        alt = auftrag()["stand"]
+        speicher, angekommen, weiter = self.zustand.speicher, threading.Event(), threading.Event()
+        speichern = speicher.mitteilungen_gelesen
+        def anhalten(konto, staende, *rest):
+            if staende.get("auftrag-0001") == alt:
+                angekommen.set()
+                weiter.wait(20)
+            speichern(konto, staende, *rest)
+        with patch.object(speicher, "mitteilungen_gelesen", side_effect=anhalten):
+            aelter = threading.Thread(target=self.lesen, args=({"id": "auftrag-0001", "stand": alt},), daemon=True)
+            aelter.start()
+            try:
+                self.assertTrue(angekommen.wait(20))
+                self.anbieter.nach_senden_defekt = set()
+                self.spaeter()
+                self.abrufen(self.zustand.jetzt())
+                self.zustand.auffrischen()
+                neu = auftrag()["stand"]
+                self.assertNotEqual(neu, alt)
+                self.assertEqual(self.lesen({"id": "auftrag-0001", "stand": neu})[0], 200)
+                self.assertFalse(auftrag()["neu"])
+            finally:
+                weiter.set()
+                aelter.join(20)
+        self.assertFalse(aelter.is_alive())
+        self.assertFalse(auftrag()["neu"])
+
     def test_nach_dreissig_tagen_verschwinden_mitteilung_und_lesestand(self):
         self.nicht_gesendet("ben", "ausgang-0001", MONTAG)
         self.senden(("anna", FREITAG))
@@ -207,6 +241,30 @@ class Quellen(Abfragen, test_automatik.AutomatikBasis):
         self.assertEqual((geklaert["id"], geklaert["neu"]), (eintrag["id"], False))
         self.assertEqual(geklaert["ende"], (jetzt - timedelta(minutes=20)).isoformat(timespec="seconds"))
         self.assertEqual(self.ergebnis(eintrag["id"])[0], 404)  # hat kein Ergebnisfenster
+
+    def test_lange_stoerung_wird_nach_dreissig_tagen_nicht_wieder_neu(self):
+        """Fund aus dem Review von PR #106: Fiel der erste Fehlabruf aus dem Zeitraum, begann dieselbe Störung mit dem nächsten von vorn."""
+        speicher, beginn = self.zustand.speicher, self.zustand.jetzt()
+        familie = {**speicher.familie(), "kalender": [{"id": k, "name": k, "art": "familie", "google_id": f"{k}@example.org"} for k in ("kita", "sport")]}
+        # Erst fällt „kita“ aus, dann zusätzlich „sport“; „kita“ geht wieder: durchgehend dieselbe Störung. „weg“ gibt es nicht mehr.
+        laeufe = {0: (True, True), 1: (False, True), 3: (False, False), 10: (True, False), 33: (True, False), 40: (True, True), 41: (True, False)}
+        def stand(tag):
+            self.zustand.jetzt_fest = beginn + timedelta(days=tag, hours=1)
+            self.eltern = self.anmelden(test_api.ELTERN)
+            return [(e["id"], e["neu"], e["ende"] is None) for e in self.liste() if e["art"] == "stoerung"]
+        def kennung(tag):
+            return f"stoerung-google-{(beginn + timedelta(days=tag)).isoformat(timespec='seconds')}"
+        with patch.object(speicher, "familie", return_value=familie):
+            for tag, (kita, sport) in laeufe.items():
+                for ziel, ok in (("kita", kita), ("sport", sport), ("weg", False)):
+                    speicher.protokollieren("google", ziel, ok, None, beginn + timedelta(days=tag))
+                if tag == 3:
+                    self.assertEqual(stand(3), [(kennung(1), True, True)])
+                    self.lesen({"id": kennung(1)})
+                if tag in (10, 33):
+                    self.assertEqual(stand(tag), [(kennung(1), False, True)] if tag == 10 else [])
+                    speicher.aufraeumen(self.zustand.jetzt())
+            self.assertEqual(stand(41), [(kennung(41), True, True)])  # erst nach einem fehlerfreien Abruf eine neue
 
     def test_stoerung_endet_erst_wenn_jede_betroffene_woche_gelesen_ist(self):
         """Fund aus dem Review von PR #106: Eine andere Woche desselben Kindes erklärte die Störung für behoben."""
