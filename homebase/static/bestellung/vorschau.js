@@ -52,7 +52,9 @@ export function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitrau
   const ok = el("button", {klasse: "knopf haupt", type: "button", id: "bestaetigen"}, okText);
   const abbrechen = schliessenKnopf(kuerzen ? "Schließen" : "Abbrechen", {onclick: () => fensterAbbrechen(f)});
   const titel = ab && be ? "abbestellen und bestellen" : ab ? "abbestellen" : "bestellen";
-  const f = fensterOeffnen(kuerzen ? "Auswahl verkleinern" : "Vorschau: " + titel, liste, el("div", {klasse: "f-fuss v-aktionen"}, abbrechen, kuerzen ? null : ok));
+  const fuss = fensterFuss(abbrechen, kuerzen ? null : ok);
+  fuss.classList.add("v-aktionen");
+  const f = fensterOeffnen(kuerzen ? "Auswahl verkleinern" : "Vorschau: " + titel, liste, fuss);
   nichtImFenster();
   const konten = zeitraum?.konten || {...zustand.auswahlKonto};
   let version = 0, warten = null, zahlen = new Map();  // zahlen: zuletzt gezeigte Texte mit Zahlen, von dort rollen sie zum neuen Wert
@@ -172,7 +174,7 @@ export function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitrau
       clearTimeout(warten);
       okText.textContent = "Vorschau nicht möglich";
       hinweise.replaceChildren(el("p", {klasse: "meldung schlecht"}, fehler.message));
-      liste.scrollTop = 0;
+      f.scrollTop = liste.scrollTop = 0;
     }
   }
 
@@ -216,7 +218,7 @@ export function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitrau
       if (nl && abrufLaeuft() && !zustand.leseAuftraege.size) {
         status.hidden = false;
         status.textContent = "Es läuft gerade ein MensaMax-Abruf. Bitte kurz warten und erneut bestätigen. Es wurde nichts gesendet.";
-        liste.scrollTop = 0;
+        f.scrollTop = liste.scrollTop = 0;
         return;
       }
       uebernehmen();

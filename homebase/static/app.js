@@ -7240,7 +7240,8 @@ function ausnahmenZeitraumWaehlen(filter, heute, fertig) {
     fertig(von.value, bis.value);
   } }, "Übernehmen");
   const abbrechen = el("button", { type: "button", class: "ghost", "data-schliesst": "", onclick: () => dialogAbbrechen(dialog) }, "Abbrechen");
-  dialog.replaceChildren(el("div", { class: "dialog-head" }, el("h2", { id: "ausnahmen-zeitraum-titel" }, "Eigener Zeitraum")),
+  dialog.replaceChildren(el("div", { class: "dialog-head" }, el("h2", { id: "ausnahmen-zeitraum-titel" }, "Eigener Zeitraum"),
+    kreuzKnopf("Schließen", { onclick: () => dialogAbbrechen(dialog) })),  // nur solange die Knöpfe mitlaufen
   monatsZeitraum(von, bis, heute, { schluessel: "filter" }), fensterFuss(abbrechen, uebernehmen));
   dialog.showModal();
 }

@@ -1832,6 +1832,24 @@ class OberflaecheEssenNeu(EssenNeu):
         self.assertEqual(self.filterstand(seite), [MONTAG.isoformat(), 2, {"von": von.isoformat(), "bis": bis.isoformat()}, ["ben"], ["fr"]])
         self.assertEqual(self.anbieter.gesendet, [])
 
+    def test_kalender_bleibt_bei_grosser_schrift_im_niedrigen_fenster_bedienbar(self):
+        # Codex-Review von PR #105: Der Fuß verdeckte an jeder Scrollposition alle Tage. Den Ablauf prüft LunchLoop, hier zählt die Gestaltung von homebase.
+        seite = self.seite(PC)
+        seite.clock.set_fixed_time(self.zustand.jetzt())
+        ansicht_oeffnen(seite, "#/organisieren/essen")
+        self.zelle(seite, "anna", MONTAG).wait_for()
+        seite.locator("#eigener-zeitraum").click()
+        seite.evaluate("document.documentElement.style.setProperty('font-size', '200%', 'important')")
+        seite.set_viewport_size({"width": 390, "height": 300})
+        seite.wait_for_function("() => document.getAnimations().length === 0 && document.querySelector('#kalender .mitlaufend')")
+        frei, alle = seite.evaluate("""() => { const f = document.querySelector('#kalender'), alle = [...f.querySelectorAll('[data-kal]:not(:disabled)')], frei = new Set();
+          for (let y = 0; y <= f.scrollHeight; y += 20) { f.scrollTop = y;
+            for (const e of alle) { const r = e.getBoundingClientRect(); if (e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))) frei.add(e); } }
+          f.scrollTop = 0; return [frei.size, alle.length]; }""")
+        self.assertEqual((frei, alle > 20), (alle, True))
+        seite.locator("#kalender").get_by_role("button", name="Fenster schließen").click()
+        seite.wait_for_function("() => !document.querySelector('#kalender').open")
+
     def test_neuladen_nach_dem_ruecksprunglink_behaelt_die_filter(self):
         # Review PR #88: Die Adresse nennt Kind und Tag; beim Neuladen schaltete sie beide wieder ein.
         seite = self.seite(PC)

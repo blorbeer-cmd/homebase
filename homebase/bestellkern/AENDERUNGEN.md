@@ -399,6 +399,14 @@ Einheitliche Abstände und Knöpfe in allen Fenstern (Rückmeldung des Nutzers v
 - Neu für die App: `schliessenKnopf()`, `fensterFuss()` und `fensterMeldung()` in `fenster.js`. Eigene Fenster kennzeichnen ihren Knopf zum Schließen mit `data-schliesst`.
 - Python-Teil unverändert.
 
+## 1.22.1
+
+Kalender und Vorschau bei großer Schrift in niedrigen Fenstern (Codex-Review von homebase PR #105).
+
+- Nimmt der Fuß von „Eigener Zeitraum“ (Stand und Knöpfe) mehr als die Hälfte des Fensters ein, läuft er mit. Bisher haftete er weiter und verdeckte bei 200 % Schrift und 300 px Höhe alle Tage.
+- Ebenso in der Bestellvorschau: Bei zu wenig Höhe scrollt das ganze Fenster statt nur der Liste. In beiden erscheint dann das Kreuz.
+- Python-Teil unverändert.
+
 ## 1.23.0
 
 Meldungen überlagern nichts mehr, bis man sie wegklickt (Rückmeldung des Nutzers vom 27.12.2026).
