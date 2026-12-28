@@ -1158,13 +1158,16 @@ class OberflaecheA6(unittest.TestCase):
                 self.assertTrue(umplanen.evaluate(masse)["kreuz"])
 
     def test_umplanen_verdeckt_bei_niedriger_hoehe_weder_vorschauknopf_noch_folgen(self):
-        # Zweites Review von PR #105: Die feste Knopfreihe lag bei niedriger Höhe über dem fokussierten Knopf „Vorschau anzeigen“.
+        # Zweites Review von PR #105: Die feste Knopfreihe lag bei niedriger Höhe über dem fokussierten Knopf „Vorschau anzeigen“. Codex-Review: ebenso,
+        # wenn eine Fehlermeldung die Reihe bei großer Schrift höher macht. Beide Lagen stammen aus einer Messung, das Fenster darf sich noch bewegen.
+        frei = """() => { const k = document.activeElement, r = k.getBoundingClientRect(), f = document.querySelector('#termin-dialog'), fuss = f.querySelector('.fenster-fuss');
+          return k.textContent === 'Vorschau anzeigen' && r.bottom <= fuss.getBoundingClientRect().top + 1 && r.top >= f.getBoundingClientRect().top; }"""
         self.planen_einrichten()
-        for breite, hoehe in ((740, 360), (683, 325), (844, 390)):
+        for breite, hoehe, schrift in ((740, 360, "100%"), (683, 325, "100%"), (844, 390, "100%"), (390, 430, "200%")):
             with self.subTest(breite=breite, hoehe=hoehe):
                 seite = self.seite(ELTERN, breite, hoehe, "light")
                 _, _, umplanen = self.umplanen_oeffnen(seite)
-                fuss = umplanen.locator(".fenster-fuss")
+                seite.evaluate("(s) => document.documentElement.style.setProperty('font-size', s, 'important')", schrift)
                 umplanen.locator("#u-datum").focus()
                 umplanen.evaluate("(f) => f.scrollTo(0, 0)")
                 knopf = umplanen.get_by_role("button", name="Vorschau anzeigen")
@@ -1172,9 +1175,15 @@ class OberflaecheA6(unittest.TestCase):
                     if knopf.evaluate("(k) => k === document.activeElement"):
                         break
                     seite.keyboard.press("Tab")
-                self.assertTrue(knopf.evaluate("(k) => k === document.activeElement"))
-                k = knopf.bounding_box()
-                self.assertLessEqual(k["y"] + k["height"], fuss.bounding_box()["y"])
+                seite.wait_for_function(frei)
+                umplanen.get_by_label("Beginn").fill("16:00")
+                umplanen.get_by_label("Ende").fill("15:00")
+                knopf.focus()
+                seite.keyboard.press("Enter")
+                umplanen.locator(".fenster-fuss .form-meldung", has_text="Ende muss nach dem Beginn").wait_for()
+                seite.wait_for_function(frei)
+                umplanen.get_by_label("Ende").fill("17:00")
+                knopf.focus()
                 seite.keyboard.press("Enter")
                 seite.wait_for_function("""() => { const f = document.querySelector('#termin-dialog'), b = f.querySelector('.vorschau-box'), r = b.firstElementChild?.getBoundingClientRect();
                   return r && r.top < f.querySelector('.fenster-fuss').getBoundingClientRect().top - 20 && r.top >= f.getBoundingClientRect().top; }""")

@@ -3428,6 +3428,24 @@ function dialogHolen(id) {
   return dialog;
 }
 
+// Knopfreihe am Ende eines Fensters: links zurück, rechts die Hauptaktion, davor eine Meldung. Sie haftet unten und wächst mit Meldung und Schrift: Das Fenster
+// hält ihre gemessene Höhe beim Scrollen frei, und das Element mit dem Fokus bleibt darüber sichtbar (Codex-Review PR #105).
+const fussHoehe = new ResizeObserver((eintraege) => {
+  for (const { target: fuss } of eintraege) {
+    const dialog = fuss.closest("dialog");
+    if (!dialog) { fussHoehe.unobserve(fuss); continue; }
+    if (!fuss.offsetHeight) continue;  // Fenster zu oder dieser Schritt verborgen
+    dialog.style.scrollPaddingBottom = `${fuss.offsetHeight}px`;
+    const fokus = document.activeElement;
+    if (fokus !== dialog && dialog.contains(fokus) && !fuss.contains(fokus)) fokus.scrollIntoView({ block: "nearest" });
+  }
+});
+function fensterFuss(...inhalte) {
+  const fuss = el("div", { class: "fenster-fuss" }, ...inhalte);
+  fussHoehe.observe(fuss);
+  return fuss;
+}
+
 // Alle Fenster gleich: ein kleines Kreuz oben rechts (statt eines Textknopfs „Schließen“) und ein Tipp neben das Fenster schließt es.
 function kreuzKnopf(name = "Schließen", attribute = {}) {
   return el("button", { type: "button", class: "ghost dialog-kreuz", "aria-label": name, title: name, ...attribute }, icon("schliessen"));
@@ -3980,7 +3998,7 @@ function terminUmplanen(t, ausloeser = null) {
       el("div", { class: "dialog-head" }, el("h2", { id: "termin-dialog-titel" }, `Umgeplant: ${t.titel}`)),
       el("p", { class: "pill sim" }, "Simulation – im Kalender wird noch nichts geändert"),
       el("p", { role: "status" }, `✓ Gespeichert. Neuer Zeitpunkt: ${termin.neu} (bisher ${termin.bisher}).`),
-      el("div", { class: "fenster-fuss" }, fertig));
+      fensterFuss(fertig));
     fertig.focus();
     route();
   }
@@ -3999,7 +4017,7 @@ function terminUmplanen(t, ausloeser = null) {
       vorschauBox,
       el("p", { class: "small muted" }, "Andere Teilnehmer werden dabei nicht benachrichtigt. Wiederkehrende Termine bitte im Kalender ändern."),
       // Speichern steht unter den Folgen: erst lesen, dann bestätigen.
-      el("div", { class: "fenster-fuss" }, meldung, speichern)));
+      fensterFuss(meldung, speichern)));
   dauerZeigen();
   dialog.showModal();
 }
@@ -6046,7 +6064,7 @@ async function essenSchnell(tag, kindIds, aktion, ausloeser = null, { trotzTage 
   const inhaltFenster = document.getElementById("essen-inhalt");
   const status = el("p", { class: "small", role: "status", tabindex: "-1" });
   const abbrechen = el("button", { type: "button", class: "ghost", "data-fokus": "schnell-abbrechen", "data-schliesst": "", onclick: () => dialog.close() }, "Abbrechen");
-  const knoepfe = el("div", { class: "fenster-fuss" }, abbrechen);
+  const knoepfe = fensterFuss(abbrechen);
   const bereich = el("div", { class: "essen-schnell" }, status, knoepfe);
   inhaltFenster.replaceChildren(bereich);
   if (!dialog.open) {
@@ -6574,11 +6592,11 @@ function ausnahmeFenster(planung, vorgabe) {
     el("div", { class: "dialog-head" }, el("h2", { id: "ausnahme-titel" }, "Ausnahme eintragen"), kreuz()), vorlaeufigHinweis, status,
     feldZeile("Was ist los?", "a-art", art), zeilen.wer, kalender, zeilen.datum, zeilen.bis, imZeitraum, zeilen.uhrzeit, zeilen.person,
     zeilen.bringt, zeilen.holt, zeilen.von, zeilen.zbis, zeilen.notiz,
-    el("div", { class: "fenster-fuss" }, meldung, zuruecksetzen, vorschauKnopf));
+    fensterFuss(meldung, zuruecksetzen, vorschauKnopf));
   const folgenTitel = el("h2", { id: "ausnahme-vorschau-titel", tabindex: "-1" }, "Das ändert sich");
   const folgenSchritt = el("div", { class: "einstellungen", hidden: true },
     el("div", { class: "dialog-head" }, folgenTitel, kreuz()), vorschauStatus, vorschauBox,
-    el("div", { class: "fenster-fuss" }, vorschauMeldung, zurueckKnopf, speichernKnopf));
+    fensterFuss(vorschauMeldung, zurueckKnopf, speichernKnopf));
   const fenster = el("dialog", { id: "ausnahme-dialog", "aria-labelledby": "ausnahme-titel" }, form, folgenSchritt);
   dialogAussenSchliesst(fenster);
   dialogWegziehen(fenster);
@@ -6789,7 +6807,7 @@ async function werUebernimmt(tag, gruppe, { feld, person: eigene }) {
       if (!aktuell()) return;
       if (fehler instanceof NichtAngemeldet) { zeigeAnmeldung("Bitte erneut anmelden."); return; }
       zeigen(kopf(frage), ...worum, el("p", { class: "form-meldung", role: "alert" }, fehlerText(fehler, "Keine Verbindung. Eintragen ist gerade nicht möglich.")),
-        el("div", { class: "fenster-fuss" }, el("button", { type: "button", class: "primary", onclick: laden }, "Erneut versuchen")));
+        fensterFuss(el("button", { type: "button", class: "primary", onclick: laden }, "Erneut versuchen")));
       return;
     }
     if (!aktuell()) return;
@@ -6805,7 +6823,7 @@ async function werUebernimmt(tag, gruppe, { feld, person: eigene }) {
     const weiter = el("button", { type: "submit", class: "primary" }, "Weiter zur Vorschau");
     const form = el("form", { class: "einstellungen", novalidate: true }, kopf(frage), ...worum, el("div", { class: "bestellung" }, auswahlFeld),
       feldZeile("Notiz (freiwillig)", "wer-notiz", notiz, "Sichtbar für die Eltern und auf dem Küchentablet."),
-      el("div", { class: "fenster-fuss" }, meldung, weiter));
+      fensterFuss(meldung, weiter));
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const person = form.querySelector("[name='wer-person']:checked")?.value;
@@ -6854,7 +6872,7 @@ async function werUebernimmt(tag, gruppe, { feld, person: eigene }) {
         speichern.textContent = "Speichern";
       }
     });
-    zeigen(kopf("Das ändert sich"), ausnahmeVorschau(antwort.vorschau, ausnahme, planung), el("div", { class: "fenster-fuss" }, meldung, zurueck, speichern));
+    zeigen(kopf("Das ändert sich"), ausnahmeVorschau(antwort.vorschau, ausnahme, planung), fensterFuss(meldung, zurueck, speichern));
     dialog.querySelector("#wer-dialog-titel").focus({ preventScroll: true });
   }
   await laden();
@@ -6950,7 +6968,7 @@ function essenNachAusnahme({ anfrage, v, trotz }, a) {
   const status = el("p", { role: "status", tabindex: "-1" }, "Ausnahme gespeichert. Essen wird abbestellt …");
   const ja = el("button", { type: "button", class: "primary" }, "Wird gesendet …");
   const schliessen = el("button", { type: "button", class: "ghost", "data-fokus": "schnell-abbrechen", "data-schliesst": "", onclick: () => dialog.close() }, "Schließen");
-  const bereich = el("div", { class: "essen-schnell" }, status, el("div", { class: "fenster-fuss" }, schliessen, ja));
+  const bereich = el("div", { class: "essen-schnell" }, status, fensterFuss(schliessen, ja));
   document.getElementById("essen-inhalt").replaceChildren(bereich);
   const aktuell = () => nr === essenSchnellNr && sitzung === zustand.sitzung && dialog.open && bereich.isConnected;
   dialog.addEventListener("close", () => { essenDetailsAnsicht = null; }, { once: true });
@@ -7156,7 +7174,7 @@ function ausnahmeLoeschen(a, planung, namen) {
     weitere.length ? el("div", {}, el("p", {}, "An diesen Tagen gelten weiter:"),
       el("ul", {}, weitere.map((x) => el("li", {}, ausnahmeText(x, namen).titel))), el("p", {}, "Sonst gilt der Wochenrhythmus."))
       : el("p", {}, von === bis ? "Danach gilt an diesem Tag wieder der Wochenrhythmus." : "Danach gilt an diesen Tagen wieder der Wochenrhythmus."),
-    el("div", { class: "fenster-fuss" }, meldung, behalten, loeschen));
+    fensterFuss(meldung, behalten, loeschen));
   dialog.showModal();
   behalten.focus();
 }
@@ -7184,7 +7202,7 @@ function ausnahmenZeitraumWaehlen(filter, heute, fertig) {
   } }, "Übernehmen");
   const abbrechen = el("button", { type: "button", class: "ghost", "data-schliesst": "", onclick: () => dialogAbbrechen(dialog) }, "Abbrechen");
   dialog.replaceChildren(el("div", { class: "dialog-head" }, el("h2", { id: "ausnahmen-zeitraum-titel" }, "Eigener Zeitraum")),
-  monatsZeitraum(von, bis, heute, { schluessel: "filter" }), el("div", { class: "fenster-fuss" }, abbrechen, uebernehmen));
+  monatsZeitraum(von, bis, heute, { schluessel: "filter" }), fensterFuss(abbrechen, uebernehmen));
   dialog.showModal();
 }
 
