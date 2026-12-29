@@ -7045,16 +7045,22 @@ function essenFensterOeffnen({ v, a, aktion, titel, text, knopf }) {
   dialog.showModal();
   status.focus({ preventScroll: true });
   return { dialog, status, ja, schliessen, bereich, tage, aktuell: () => nr === essenSchnellNr && sitzung === zustand.sitzung && dialog.open && bereich.isConnected,
-    // Was offen bleibt, lässt sich in „Essen“ mit denselben Tagen erneut prüfen.
-    pruefen: () => {
-      bereich.querySelector("[data-fokus='schnell-pruefen']")?.remove();
+    // Was offen bleibt, lässt sich in „Essen“ mit denselben Tagen erneut prüfen. Klärt sich der Ausgang später, verschwindet der Knopf wieder.
+    pruefen: (offen = true) => {
+      const alt = bereich.querySelector("[data-fokus='schnell-pruefen']");
+      if (Boolean(alt) === offen) return;
+      if (alt) {
+        if (alt === document.activeElement) schliessen.focus({ preventScroll: true });
+        alt.remove();
+        return;
+      }
       schliessen.after(el("button", { type: "button", class: "primary", "data-fokus": "schnell-pruefen", onclick: () => {
         dialog.close();
         essenZeitraumOeffnen(aktion, [...new Set(tage.map((t) => t.kind))], ...ausnahmeTage(a));
       } }, aktion === "abbestellen" ? "Abbestellung prüfen" : "Bestellung prüfen"));
     } };
 }
-const ausgangOffen = (e) => Boolean(e.nicht_gebucht.length || e.stand_unbekannt?.length);
+const ausgangOffen = (e) => Boolean(e.nicht_gebucht.length || e.unklar.length || e.stand_unbekannt?.length);
 
 // Nach dem Speichern der Ausnahme: sendet die mitbestätigte Abbestellung und zeigt den Ausgang je Kind und Tag. Die Ausnahme bleibt in jedem Fall.
 function essenNachAusnahme({ v, trotz }, a) {
@@ -7071,7 +7077,7 @@ function essenNachAusnahme({ v, trotz }, a) {
   return essenSchnellSenden({ anfrage: { aktion: "abbestellen", tage }, v, ja, abbrechen: schliessen, status, aktuell, ab: true, dialog, trotz, mehrereTage: true, schliessbar: true,
     danach: (e) => {
       status.prepend(el("span", {}, "Ausnahme gespeichert."));
-      if (ausgangOffen(e)) pruefen();
+      pruefen(ausgangOffen(e));
     } });
 }
 
@@ -7099,7 +7105,7 @@ async function essenNachLoeschen(essen, a) {
     f.schliessen.textContent = "Schließen";
     document.getElementById("essen-titel").textContent = "Essen bestellen";
     essenSchnellSenden({ anfrage: { aktion: "bestellen", tage: f.tage }, v, ja: f.ja, abbrechen: f.schliessen, status: f.status, aktuell: f.aktuell, ab: false,
-      dialog: f.dialog, mehrereTage: true, schliessbar: true, danach: (e) => { if (ausgangOffen(e)) f.pruefen(); } });
+      dialog: f.dialog, mehrereTage: true, schliessbar: true, danach: (e) => f.pruefen(ausgangOffen(e)) });
   });
 }
 

@@ -573,6 +573,17 @@ class KrankUndAbbestellen(test_buchen.BuchenBasis):
                 self.ohne_ueberlauf(seite, "Ergebnis")
                 self.assertEqual([(k, t) for k, t, _ in self.anbieter.gesendet], [("anna", MONTAG)])
 
+    def test_nicht_lesbar_fuehrt_zum_erneuten_pruefen(self):
+        self.stand_veralten()
+        self.anbieter.lesen_fehler = "MensaMax nicht erreichbar."
+        seite = self.vorschau_oeffnen()
+        seite.get_by_role("button", name="Speichern und abbestellen").click()
+        ergebnis = seite.get_by_role("dialog", name="Essen abbestellen")
+        ergebnis.get_by_text("Stand unbekannt").first.wait_for()
+        ergebnis.get_by_role("button", name="Abbestellung prüfen").click()
+        seite.wait_for_url("**/#/organisieren/essen/**")
+        self.assertEqual(self.anbieter.gesendet, [])
+
     def test_nichts_bestellt_steht_kurz_da(self):
         self.anbieter.bestellt.clear()
         self.stand_lesen(self.zustand.jetzt())
