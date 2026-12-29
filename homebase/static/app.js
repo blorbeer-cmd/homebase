@@ -3349,7 +3349,7 @@ function monatsZeitraum(von, bis, heute, { schluessel, einzeln = () => false, ma
 function bestaetigungAus(v) {
   return {
     // Abbestellen: das Menü, das die Vorschau gezeigt hat. Wurde es seitdem in MensaMax gewechselt, sendet der Server nichts.
-    tage: v.kinder.flatMap((k) => k.tage.filter((t) => t.art === v.aktion).map((t) => ({ kind: k.kind, datum: t.datum, preis_cent: t.preis_cent ?? null,
+    tage: v.kinder.flatMap((k) => k.tage.filter((t) => t.art === v.aktion && !t.lesen).map((t) => ({ kind: k.kind, datum: t.datum, preis_cent: t.preis_cent ?? null,
       ...(v.aktion === "abbestellen" && t.menue ? { menue: t.menue } : {}) }))),
     summe_cent: v.summe_cent,
     ...(v.konto_stand && { konto_stand: v.konto_stand }),  // echtes MensaMax: gilt nur für die Zuordnung der Vorschau
@@ -3758,7 +3758,7 @@ function tagBearbeiten(tag, nachricht = null, frueherAusloeser = null, frueherOe
         zustand.essenAuftragLaeuft ? "Ein Essensauftrag wird gesendet … Weitere Essensaktionen sind so lange gesperrt."
           : standVeraltet ? "Der aktuelle Stand konnte nicht geladen werden. Essensaktionen sind gesperrt, bis er geladen ist." : "")),
     el("section", { class: "dialog-abschnitt" }, el("h3", {}, "Ausnahme eintragen"),
-      el("div", { class: "bestellung ausnahme-chips" }, ausnahmeLink("krank", "Krank"), ausnahmeLink("spaeter_bringen", "Später bringen"),
+      el("div", { class: "bestellung ausnahme-chips" }, ausnahmeLink("krank", "Bleibt zuhause"), ausnahmeLink("spaeter_bringen", "Später bringen"),
         ausnahmeLink("frueher_abholen", "Früher abholen"), ausnahmeLink("zustaendigkeit", "Wer bringt oder holt"), ausnahmeLink("essen_verzicht", "Isst nicht mit"))),
     terminAbschnitt(tag, standVeraltet)].filter(Boolean));
   if (!dialog.open) {
@@ -4240,7 +4240,7 @@ function automatikKarte() {
   preisInfo.knopf.setAttribute("aria-controls", "a-preis-hinweis");
   const form = el("form", { class: "einstellungen", novalidate: true, "aria-labelledby": "automatik-titel" },
     ...mitInfo(el("h2", { id: "automatik-titel" }, "Essen automatisch bestellen"),
-      "Nur an Tagen mit Betreuung und Essen laut Wochenrhythmus und ohne Ausnahme (krank, Schließtag, isst nicht mit). "
+      "Nur an Tagen mit Betreuung und Essen laut Wochenrhythmus und ohne Ausnahme (bleibt zuhause, Schließtag, isst nicht mit). "
       + "homebase prüft jeden Tag einzeln und danach in MensaMax."),
     // Wirkung der Einstellung (kostenpflichtig): bleibt sichtbar (DESIGN.md, Hinweise hinter „i“)
     el("p", { class: "small muted" }, "Bestellt jeden Montag ab 6:30 Uhr automatisch, nur bestellen, nie abbestellen."),
@@ -6227,8 +6227,14 @@ async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, 
   let e;
   let gelesen = false;
   try {
-    e = await api("/api/essen/bestellen", { method: "POST",
-      body: JSON.stringify({ ...anfrage, anfrage_id: anfrageId, bestaetigt: bestaetigungAus(v), ...(trotz.length ? { trotz_frist: trotz } : {}) }) });
+    const ungelesen = v.kinder.flatMap((k) => k.tage.filter((t) => t.lesen).map((t) => ({ kind: k.kind, datum: t.datum })));
+    const frist = trotz.length ? { trotz_frist: trotz } : {};
+    // Ungelesene Tage: Beim Abbestellen liest der Server zuerst und bestellt nur Bestelltes ab, beim Bestellen gilt der Durchgang des Bestellkerns.
+    e = !ungelesen.length ? await api("/api/essen/bestellen", { method: "POST", body: JSON.stringify({ ...anfrage, anfrage_id: anfrageId, bestaetigt: bestaetigungAus(v), ...frist }) })
+      : ab ? await api("/api/essen/abbestellen", { method: "POST", body: JSON.stringify({ anfrage_id: anfrageId, tage: paare, ...frist,
+        ...(v.anzahl ? { bestaetigt: bestaetigungAus(v), konto_kinder: v.konto_kinder } : {}) }) })
+        : await api("/api/essen/bestellen", { method: "POST", body: JSON.stringify({ aktion: "bestellen", anfrage_id: anfrageId, lesen: ungelesen,
+          ...(v.anzahl ? { tage: paare.filter((p) => !ungelesen.some((u) => u.kind === p.kind && u.datum === p.datum)), bestaetigt: bestaetigungAus(v) } : {}) }) });
     if (!bestellantwortLesbar(e)) throw new Verbindungsfehler("Rückmeldung nicht lesbar.");
     gelesen = true;
     wartenEnde();
@@ -6265,10 +6271,11 @@ async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, 
     const zusatz = nachgelesen ? " · beim Server nachgelesen" : "";
     const wer = (z) => (mehrereTage ? `${z.name} · ${datumKurz(z.datum)}` : z.name);
     const zeilen = [
-      ...e.gebucht.map((z) => el("li", { class: "ok" }, `✓ ${wer(z)}: ${ok}${e.simulation === false ? "" : e.simulation ? " (Simulation)" : ""}${zusatz}`)),
+      ...e.gebucht.map((z) => el("li", { class: "ok" }, `✓ ${wer(z)}: ${ok}${e.durchgang ? [z.preis_cent == null ? "" : ` · ${euro(z.preis_cent)}`, z.grund ? ` · ${z.grund}` : ""].join("") : ""}${e.simulation === false ? "" : e.simulation ? " (Simulation)" : ""}${zusatz}`)),
       ...e.nicht_gebucht.map((z) => el("li", { class: "problem" }, `✕ ${wer(z)}: ${ab ? "Nicht abbestellt" : "Nicht bestellt"} – ${z.grund || "–"}${zusatz}`)),
       ...[...e.unklar, ...(e.stand_unbekannt ?? [])].map((z) => el("li", { class: "problem" }, `? ${wer(z)}: ${z.grund || "Stand unklar"}${zusatz}`)),
-      ...(e.uebersprungen ?? []).map((z) => el("li", {}, `– ${wer(z)}: Übersprungen – ${z.grund || "–"}${zusatz}`)),
+      ...(e.uebersprungen ?? []).map((z) => el("li", {}, `– ${wer(z)}: ${{ "nichts bestellt": "War nicht bestellt", "schon bestellt": "Ist schon bestellt" }[z.grund]
+        || `Übersprungen – ${z.grund || "–"}`}${zusatz}`)),
     ];
     // Bestellfrist vorbei und homebase hat in MensaMax „Nein“ gewählt: erst nach eigener Bestätigung „Ja“ (nie automatisch).
     const fristKinder = ab && !trotz.length && nochmal ? [...new Set(e.nicht_gebucht.filter((z) => FRIST_NEIN.test(z.grund || "")).map((z) => z.kind))] : [];
@@ -6300,7 +6307,7 @@ async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, 
 const WOCHENTAGE = [["mo", "Mo"], ["di", "Di"], ["mi", "Mi"], ["do", "Do"], ["fr", "Fr"], ["sa", "Sa"], ["so", "So"]];
 const WOCHENTAG_NAMEN = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 const AUSNAHME_ARTEN = {
-  krank: { text: "Krank / bleibt zu Hause", kurz: "Krank", fuer: "kind", zeitraum: true },
+  krank: { text: "Bleibt zuhause", fuer: "kind", zeitraum: true },
   spaeter_bringen: { text: "Später bringen", fuer: "kind" },
   frueher_abholen: { text: "Früher abholen", fuer: "kind" },
   zustaendigkeit: { text: "Wer bringt oder holt, ändert sich", fuer: "kind" },
@@ -6553,7 +6560,7 @@ function ausnahmeFenster(planung, vorgabe) {
     zeilen.von.hidden = zeilen.zbis.hidden = !["nicht_verfuegbar", "laenger_arbeiten"].includes(art.value);
     zeilen.von.querySelector("p")?.remove();
     if (art.value === "nicht_verfuegbar") zeilen.von.append(el("p", { class: "small muted" }, "Ohne Uhrzeit gilt der ganze Tag."));
-    // Wer die Notiz liest: Ein Krankheitsgrund bleibt bei den Eltern, alle anderen Notizen zeigt auch das Küchentablet.
+    // Wer die Notiz liest: Die Notiz zu „Bleibt zuhause“ (z. B. krank) bleibt bei den Eltern, alle anderen Notizen zeigt auch das Küchentablet.
     zeilen.notiz.querySelector("p").textContent = art.value === "krank"
       ? "Nur für Eltern sichtbar."
       : "Sichtbar für die Eltern und auf dem Küchentablet.";
@@ -6687,7 +6694,7 @@ function ausnahmeFenster(planung, vorgabe) {
     vorschauKnopf.disabled = true;
     try {
       const antwort = await api("/api/ausnahmen/vorschau", { method: "POST", body: JSON.stringify({ ausnahme: kandidat }) });
-      const essen = await abbestellVorschlag(antwort.abbestellen);
+      const essen = await abbestellVorschlag(antwort.essen);
       if (!form.isConnected || stand !== eingabeStand) return;  // Eingabe inzwischen geändert
       gepruefte = kandidat;
       anfrageId = neueAnfrageId();
@@ -6718,7 +6725,7 @@ function ausnahmeFenster(planung, vorgabe) {
       if (!form.isConnected) { if (abbestellen) essenNachAusnahme(essen, gesendet); return; }
       // Die Adresse verliert die Vorgaben, damit ein Neuladen nichts erneut vorausfüllt.
       if (location.hash.includes("?")) history.replaceState(null, "", ausnahmenBereichPfad());
-      const folgen = antwort.angelegt ? ausnahmeFolgen(gesendet, planung, geprueftVorschau, abbestellen && essen.vollstaendig) : null;
+      const folgen = antwort.angelegt ? ausnahmeFolgen(gesendet, planung, geprueftVorschau, Boolean(essen?.nichts || (abbestellen && essen.vollstaendig))) : null;
       // Vor jedem Neuladen der Anzeige: Hängt es oder geht die Seite zu, ist die bestätigte Abbestellung trotzdem unterwegs.
       if (abbestellen) essenNachAusnahme(essen, gesendet);
       if (gesendet !== gepruefte || gesendetStand !== eingabeStand) {
@@ -6747,7 +6754,7 @@ function ausnahmeFenster(planung, vorgabe) {
         // Folgen haben sich geändert: neue Vorschau zeigen, Speichern bestätigt dann genau diese.
         let neu;
         try {
-          neu = await abbestellVorschlag(e.daten.abbestellen, !essen || abbestellen);
+          neu = await abbestellVorschlag(e.daten.essen, !essen?.waehlbar || abbestellen);
         } catch (fehler) {
           if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
           throw fehler;
@@ -6948,79 +6955,120 @@ function ausnahmeVorschau(vorschau, a, planung, essen = null) {
     liste);
 }
 
-// „Essen gleich abbestellen“ in der Vorschau von „Krank“ und „Isst nicht mit“ (Auftrag des Nutzers vom 27.12.2026): Eine Bestätigung speichert die
-// Ausnahme und bestellt danach genau die gezeigten Tage ab. Die Tage nennt der Server (paare), geprüft und gesendet wird wie bei jeder Abbestellung.
-// Liefert null, wenn dazu nichts zu sagen ist.
-async function abbestellVorschlag(paare, vorgewaehlt = true) {
-  if (!paare?.length || !essenZeitraumMoeglich()) return null;
-  const anfrage = { aktion: "abbestellen", tage: paare };
-  const nurHinweis = (text) => ({ box: el("div", { class: "essen-gleich" }, el("p", { class: "small problem" }, text)), gewaehlt: () => false, sperren() {}, nennt: () => false, vollstaendig: false });
-  let v;
+// Welche Essen nach dem Eintragen oder Löschen einer Ausnahme zu ändern sind (Auftrag des Nutzers vom 28.12.2026). essen: Vorschlag des Servers. Bekannte
+// Tage bekommen Preis und Einzelheiten aus der Vorschau, unbekannte (lesen) stehen gleichberechtigt daneben und werden erst beim Senden gelesen.
+async function essenStandLaden(essen, aktion) {
+  const ab = aktion === "abbestellen";
+  const v = essen.paare.length ? await api("/api/essen/vorschau", { method: "POST", body: JSON.stringify({ aktion, tage: essen.paare }) })
+    : { aktion, kinder: [], anzahl: 0, summe_cent: 0, ohne_preis: 0, frist_bekannt: essen.frist_bekannt, echt_buchen: true };
+  v.konto_kinder = v.kinder.map((k) => k.kind);  // für sie gilt v.konto_stand; unbekannte Tage kommen gleich dazu
+  const offen = [];  // was homebase nicht erledigen kann, mit Grund
+  for (const k of v.kinder) for (const t of k.tage) if (t.art === "pruefen") offen.push({ datum: t.datum, text: `${t.titel} · ${k.name}: ${t.text}` });
+  for (const { kind, name, ...t } of essen.lesen) {
+    if (t.grund) { offen.push({ datum: t.datum, text: `${t.titel} · ${name}: ${t.grund}` }); continue; }
+    let k = v.kinder.find((x) => x.kind === kind);
+    if (!k) v.kinder.push(k = { kind, name, tage: [] });
+    k.tage.push({ ...t, art: aktion, preis_cent: null, lesen: true });
+  }
+  const zeilen = new Map();  // je Tag eine Zeile mit den Kindern
+  for (const k of v.kinder) for (const t of k.tage) {
+    if (t.art !== aktion) continue;
+    if (!zeilen.has(t.datum)) zeilen.set(t.datum, { ...t, kinder: [] });
+    zeilen.get(t.datum).kinder.push({ name: k.name, lesen: Boolean(t.lesen) });
+  }
+  offen.sort((x, y) => x.datum.localeCompare(y.datum));
+  const tage = [...zeilen.values()].sort((x, y) => x.datum.localeCompare(y.datum));
+  const ungelesen = tage.some((t) => t.kinder.some((k) => k.lesen));
+  const gemischt = ungelesen && v.anzahl > 0;
+  const frist = (t) => t.frist.replace(/^(Abbestellen|Bestellen) möglich /, "").replace(/\.$/, "");
+  const liste = el("ul", { class: "small" }, tage.map((t) =>
+    el("li", {}, `${t.titel} · ${namenListe(t.kinder.map((k) => (gemischt && k.lesen ? `${k.name} (Stand unbekannt)` : k.name)))}`,
+      v.frist_bekannt ? el("span", { class: "muted" }, ` · ${frist(t)}`) : null)));
+  const preis = v.ohne_preis ? (v.summe_cent ? `${euro(v.summe_cent)} + ${v.ohne_preis} Preis unbekannt` : "Preis unbekannt") : euro(v.summe_cent);
+  const geld = [
+    v.anzahl ? `${ab ? "Erstattung " : ""}${preis}` : null,
+    !ungelesen ? null : !ab ? `${gemischt ? "Unbekannte Tage" : "Stand unbekannt"}: Preis laut MensaMax.`
+      : `${gemischt ? "Unbekannte Tage liest homebase" : "Stand unbekannt: homebase liest"} zuerst und bestellt nur ab, was bestellt ist.`];
+  return { v, offen, tage, zeilen, liste, geld: geld.filter(Boolean).map((text) => el("p", { class: "small muted" }, text)),
+    nichtDabei: (kopf) => (offen.length ? el("div", { class: "small" }, el("p", {}, kopf), el("ul", {}, offen.map((o) => el("li", {}, o.text)))) : null) };
+}
+
+// „Essen gleich abbestellen“ in der Vorschau von „Bleibt zuhause“ und „Isst nicht mit“ (Aufträge des Nutzers vom 27. und 28.12.2026): Eine Bestätigung
+// speichert die Ausnahme und bestellt danach die gezeigten Tage ab. Liefert null, wenn dazu nichts zu sagen ist.
+async function abbestellVorschlag(essen, vorgewaehlt = true) {
+  if (!essen || !essenZeitraumMoeglich()) return null;
+  const nurKasten = (...teile) => ({ box: el("div", { class: "essen-gleich" }, teile), gewaehlt: () => false, sperren() {}, nennt: () => false, vollstaendig: false });
+  const problem = (text) => nurKasten(el("p", { class: "small problem" }, text));
+  if (essen.nichts_zu_tun) return { ...nurKasten(el("p", { class: "small" }, "Kein Essen bestellt, nichts abzubestellen.")), nichts: true };
+  if (!essen.paare.length && !essen.lesen.length) return null;
+  let stand;
   try {
-    v = await api("/api/essen/vorschau", { method: "POST", body: JSON.stringify(anfrage) });
+    stand = await essenStandLaden(essen, "abbestellen");
   } catch (fehler) {
     if (fehler instanceof NichtAngemeldet) throw fehler;
-    return nurHinweis("Bestelltes Essen nicht geprüft. Bitte nach dem Speichern unter „Essen“ abbestellen.");
+    return problem("Bestelltes Essen nicht geprüft. Bitte nach dem Speichern unter „Essen“ abbestellen.");
   }
-  const zeilen = new Map(), offen = [];  // je Tag eine Zeile mit den Kindern; was homebase nicht abbestellen kann, mit Grund
-  for (const k of v.kinder) for (const t of k.tage) {
-    if (t.art === "abbestellen") {
-      if (!zeilen.has(t.datum)) zeilen.set(t.datum, { ...t, namen: [] });
-      zeilen.get(t.datum).namen.push(k.name);
-    } else if (t.art === "pruefen") offen.push({ datum: t.datum, text: `${t.titel} · ${k.name}: ${t.text}` });
-  }
-  if (!zeilen.size && !offen.length) return null;
-  offen.sort((a, b) => a.datum.localeCompare(b.datum));
-  const nichtDabei = offen.length ? el("div", { class: "small" }, el("p", {}, zeilen.size ? "Nicht dabei:" : "Mittagessen bitte unter „Essen“ prüfen:"),
-    el("ul", {}, offen.map((o) => el("li", {}, o.text)))) : null;
-  if (!zeilen.size) return { ...nurHinweis(""), box: el("div", { class: "essen-gleich" }, nichtDabei) };
-  if (zustand.standUngeprueft) return nurHinweis("Stand unbekannt. Bitte nach dem Speichern unter „Essen“ abbestellen.");
+  const { v, tage, zeilen, offen } = stand;
+  if (!tage.length) return offen.length ? nurKasten(stand.nichtDabei("Mittagessen bitte unter „Essen“ prüfen:")) : null;
+  if (zustand.standUngeprueft) return problem("Stand unbekannt. Bitte nach dem Speichern unter „Essen“ abbestellen.");
   // Nach der Bestellfrist ist das Abbestellen endgültig: Dann setzt der Nutzer den Haken selbst.
   const trotz = fristTrotz(v);
   const haken = el("input", { type: "checkbox", id: "a-essen-gleich", checked: vorgewaehlt && !trotz.length });
-  const preis = v.ohne_preis ? (v.summe_cent ? `${euro(v.summe_cent)} + ${v.ohne_preis} Preis unbekannt` : "Preis unbekannt") : euro(v.summe_cent);
   const info = infoKnopf(`Speichert zuerst die Ausnahme und bestellt danach diese Tage in MensaMax ab. Ohne Haken bleibt das Essen bestellt.${
-    v.frist_bekannt ? "" : ` ${[...zeilen.values()][0].frist}`}`);
+    v.frist_bekannt ? "" : ` ${tage[0].frist}`}`);
   const box = el("div", { class: "essen-gleich" },
     el("div", { class: "titel-zeile" }, el("p", { class: "haken" }, haken,
       el("label", { for: "a-essen-gleich" }, trotz.length ? "Essen trotzdem gleich abbestellen" : "Essen gleich abbestellen")), info.knopf),
-    info.absatz,
-    el("ul", { class: "small" }, [...zeilen.values()].sort((a, b) => a.datum.localeCompare(b.datum)).map((t) =>
-      el("li", {}, `${t.titel} · ${namenListe(t.namen)}`, v.frist_bekannt ? el("span", { class: "muted" }, ` · ${t.frist.replace(/^Abbestellen möglich /, "").replace(/\.$/, "")}`) : null))),
-    el("p", { class: "small muted" }, `Erstattung ${preis}`),
-    ...[trotz.length ? el("p", { class: "small" }, fristWarnung(v, trotz)) : null, nichtDabei].filter(Boolean));
+    info.absatz, stand.liste, ...stand.geld,
+    ...[trotz.length ? el("p", { class: "small" }, fristWarnung(v, trotz)) : null, stand.nichtDabei("Nicht dabei:")].filter(Boolean));
   // Zeilen der Tagesliste, die nur dasselbe Essen noch einmal nennen
-  const nennt = (datum, text) => (zeilen.get(datum)?.namen ?? []).some((name) =>
-    text.startsWith(`${name}: Mittagessen ist bestellt`) || text === `Neu zu klären: ${name} · Essen noch bestellt`
+  const nennt = (datum, text) => (zeilen.get(datum)?.kinder ?? []).some(({ name, lesen }) =>
+    (lesen && (text.startsWith(`${name}: Mittagessen – `) || text.startsWith(`Neu zu klären: ${name} · Mittagessen prüfen`)))
+    || text.startsWith(`${name}: Mittagessen ist bestellt`) || text === `Neu zu klären: ${name} · Essen noch bestellt`
     || (text.startsWith(`${name}: Mittagessen – `) && text.endsWith("Essen noch bestellt")));
-  return { box, anfrage, v, trotz, nennt, vollstaendig: !offen.length, gewaehlt: () => haken.checked, sperren: (zu) => { haken.disabled = zu; } };
+  return { box, v, trotz, nennt, waehlbar: true, vollstaendig: !offen.length, gewaehlt: () => haken.checked, sperren: (zu) => { haken.disabled = zu; } };
 }
 
-// Nach dem Speichern der Ausnahme: sendet die mitbestätigte Abbestellung und zeigt den Ausgang je Kind und Tag. Die Ausnahme bleibt in jedem Fall.
-function essenNachAusnahme({ anfrage, v, trotz }, a) {
+// Fenster für das Essen zu einer eben gespeicherten oder gelöschten Ausnahme: Text, „Schließen“ und die Aktion. „pruefen“ öffnet „Essen“ mit denselben Tagen.
+function essenFensterOeffnen({ v, a, aktion, titel, text, knopf }) {
   const dialog = document.getElementById("essen-dialog");
   const nr = ++essenSchnellNr, sitzung = zustand.sitzung;
   essenSchnellErgebnis = null;
   if (dialog.open) dialog.close();
-  essenDetailsAnsicht = { kind: null, datum: anfrage.tage[0].datum, schnell: true };
-  document.getElementById("essen-titel").textContent = "Essen abbestellen";
-  const status = el("p", { role: "status", tabindex: "-1" }, "Ausnahme gespeichert. Essen wird abbestellt …");
-  const ja = el("button", { type: "button", class: "primary" }, "Wird gesendet …");
+  const tage = v.kinder.flatMap((k) => k.tage.filter((t) => t.art === aktion).map((t) => ({ kind: k.kind, datum: t.datum })));
+  essenDetailsAnsicht = { kind: null, datum: tage[0].datum, schnell: true };
+  document.getElementById("essen-titel").textContent = titel;
+  const status = el("div", { role: "status", tabindex: "-1" }, text);
+  const ja = el("button", { type: "button", class: "primary" }, knopf);
   const schliessen = el("button", { type: "button", class: "ghost", "data-fokus": "schnell-abbrechen", "data-schliesst": "", onclick: () => dialog.close() }, "Schließen");
   const bereich = el("div", { class: "essen-schnell" }, status, fensterFuss(schliessen, ja));
   document.getElementById("essen-inhalt").replaceChildren(bereich);
-  const aktuell = () => nr === essenSchnellNr && sitzung === zustand.sitzung && dialog.open && bereich.isConnected;
   dialog.addEventListener("close", () => { essenDetailsAnsicht = null; }, { once: true });
   dialog.showModal();
   status.focus({ preventScroll: true });
-  // Was offen bleibt, lässt sich in „Essen“ mit denselben Tagen erneut prüfen.
-  const pruefen = () => {
-    bereich.querySelector("[data-fokus='schnell-pruefen']")?.remove();
-    schliessen.after(el("button", { type: "button", class: "primary", "data-fokus": "schnell-pruefen", onclick: () => {
-      dialog.close();
-      essenZeitraumOeffnen("abbestellen", [...new Set(anfrage.tage.map((t) => t.kind))], ...ausnahmeTage(a));
-    } }, "Abbestellung prüfen"));
-  };
+  return { dialog, status, ja, schliessen, bereich, tage, aktuell: () => nr === essenSchnellNr && sitzung === zustand.sitzung && dialog.open && bereich.isConnected,
+    // Was offen bleibt, lässt sich in „Essen“ mit denselben Tagen erneut prüfen. Klärt sich der Ausgang später, verschwindet der Knopf wieder.
+    pruefen: (offen = true) => {
+      const alt = bereich.querySelector("[data-fokus='schnell-pruefen']");
+      if (Boolean(alt) === offen) return;
+      if (alt) {
+        if (alt === document.activeElement) schliessen.focus({ preventScroll: true });
+        alt.remove();
+        return;
+      }
+      schliessen.after(el("button", { type: "button", class: "primary", "data-fokus": "schnell-pruefen", onclick: () => {
+        dialog.close();
+        essenZeitraumOeffnen(aktion, [...new Set(tage.map((t) => t.kind))], ...ausnahmeTage(a));
+      } }, aktion === "abbestellen" ? "Abbestellung prüfen" : "Bestellung prüfen"));
+    } };
+}
+const ausgangOffen = (e) => Boolean(e.nicht_gebucht.length || e.unklar.length || e.stand_unbekannt?.length);
+
+// Nach dem Speichern der Ausnahme: sendet die mitbestätigte Abbestellung und zeigt den Ausgang je Kind und Tag. Die Ausnahme bleibt in jedem Fall.
+function essenNachAusnahme({ v, trotz }, a) {
+  const ungelesen = v.kinder.some((k) => k.tage.some((t) => t.lesen));
+  const { dialog, status, ja, schliessen, tage, aktuell, pruefen } = essenFensterOeffnen({ v, a, aktion: "abbestellen", titel: "Essen abbestellen",
+    text: `Ausnahme gespeichert. ${ungelesen ? "MensaMax wird gelesen, bestelltes Essen danach abbestellt …" : "Essen wird abbestellt …"}`, knopf: "Wird gesendet …" });
   if (zustand.standUngeprueft || zustand.essenAuftragLaeuft) {
     status.textContent = `Ausnahme gespeichert. Essen noch nicht abbestellt: ${zustand.standUngeprueft ? "Die Verbindung war gestört."
       : "Es wird gerade ein anderer Essensauftrag gesendet."}`;
@@ -7028,11 +7076,39 @@ function essenNachAusnahme({ anfrage, v, trotz }, a) {
     pruefen();
     return Promise.resolve();
   }
-  return essenSchnellSenden({ anfrage, v, ja, abbrechen: schliessen, status, aktuell, ab: true, dialog, trotz, mehrereTage: true, schliessbar: true,
+  return essenSchnellSenden({ anfrage: { aktion: "abbestellen", tage }, v, ja, abbrechen: schliessen, status, aktuell, ab: true, dialog, trotz, mehrereTage: true, schliessbar: true,
     danach: (e) => {
       status.prepend(el("span", {}, "Ausnahme gespeichert."));
-      if (e.nicht_gebucht.length) pruefen();
+      pruefen(ausgangOffen(e));
     } });
+}
+
+// Nach dem Löschen von „Bleibt zuhause“ oder „Isst nicht mit“: bietet an, das Essen der wieder geplanten Tage gleich zu bestellen. Ohne Tage bleibt es still.
+async function essenNachLoeschen(essen, a) {
+  if (!essen || !essenZeitraumMoeglich() || !(essen.paare.length || essen.lesen.some((t) => !t.grund))) return;
+  const sitzung = zustand.sitzung, nr = essenSchnellNr;
+  let stand;
+  try {
+    stand = await essenStandLaden(essen, "bestellen");
+  } catch (fehler) {
+    if (fehler instanceof NichtAngemeldet) zeigeAnmeldung("Bitte erneut anmelden.");
+    return;  // der Folgeknopf in der Liste führt weiter zu „Essen“
+  }
+  const { v } = stand;
+  // Inzwischen anderswo: kein Fenster über einer anderen Ansicht oder einem anderen Fenster
+  if (!stand.tage.length || zustand.standUngeprueft || zustand.essenAuftragLaeuft || sitzung !== zustand.sitzung || nr !== essenSchnellNr
+    || aktuelleRoute().ansicht !== "planen" || document.querySelector("dialog[open]")) return;
+  const f = essenFensterOeffnen({ v, a, aktion: "bestellen", titel: "Essen wieder bestellen?", knopf: "Bestellen",
+    text: [el("p", {}, "Ausnahme gelöscht."), stand.liste, ...stand.geld, stand.nichtDabei("Nicht dabei:")].filter(Boolean) });
+  f.schliessen.textContent = "Nicht jetzt";
+  f.bereich.dataset.bestaetigung = "";  // Schutz bei Verbindungsstörung, bis gesendet wird
+  bestaetigungenSperren();
+  f.ja.addEventListener("click", () => {
+    f.schliessen.textContent = "Schließen";
+    document.getElementById("essen-titel").textContent = "Essen bestellen";
+    essenSchnellSenden({ anfrage: { aktion: "bestellen", tage: f.tage }, v, ja: f.ja, abbrechen: f.schliessen, status: f.status, aktuell: f.aktuell, ab: false,
+      dialog: f.dialog, mehrereTage: true, schliessbar: true, danach: (e) => f.pruefen(ausgangOffen(e)) });
+  });
 }
 
 function ausnahmeText(a, namen) {
@@ -7181,9 +7257,9 @@ function ausnahmeLoeschen(a, planung, namen) {
     const sperren = (an) => { laeuft = an; loeschen.disabled = behalten.disabled = an; };
     sperren(true);
     meldung.textContent = "";
-    let text = "Ausnahme gelöscht.";
+    let text = "Ausnahme gelöscht.", essen = null;
     try {
-      await api(`/api/ausnahmen/${encodeURIComponent(a.id)}`, { method: "DELETE" });
+      ({ essen = null } = await api(`/api/ausnahmen/${encodeURIComponent(a.id)}`, { method: "DELETE" }));
     } catch (e) {
       if (e instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
       if (e.status !== 404) {
@@ -7200,6 +7276,7 @@ function ausnahmeLoeschen(a, planung, namen) {
     if (loeschen.isConnected) dialog.close();  // sonst zeigt das Fenster schon eine andere Ausnahme
     try {
       await ausnahmenListeAktualisieren(text, ausnahmeFolgenNachLoeschen(a, planung));
+      await essenNachLoeschen(essen, a);
     } catch (e) {
       if (e instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
       ausnahmenRueckmeldung(`${text} Die Liste ist noch alt: ${e.message}`);
@@ -7220,7 +7297,7 @@ function ausnahmeLoeschen(a, planung, namen) {
 
 // Filter der Liste: Kinder, Grund und Zeitraum, als Auswahl wie in Essen. Er bleibt beim Neuzeichnen erhalten. `ohne` sind abgewählte
 // Kinder: Ein neues Kind ist damit immer dabei.
-const AUSNAHMEN_GRUENDE = [["krank", "Krank", ["krank"]], ["wege", "Bringen und Abholen", ["spaeter_bringen", "frueher_abholen", "zustaendigkeit"]],
+const AUSNAHMEN_GRUENDE = [["krank", "Bleibt zuhause", ["krank"]], ["wege", "Bringen und Abholen", ["spaeter_bringen", "frueher_abholen", "zustaendigkeit"]],
   ["essen", "Essen", ["essen_verzicht"]], ["eltern", "Eltern", ["nicht_verfuegbar", "laenger_arbeiten", "dienstreise"]]];
 const ausnahmenGefiltert = (f) => Boolean(f && (f.ohne.length || f.grund || f.von));
 function ausnahmeFilterPasst(a, f) {

@@ -70,7 +70,7 @@ Termin Pflicht; fehlt sie, startet die App nicht.
 
 | Tag | Besonderheit |
 |---|---|
-| Mo 30.11. | Mila krank (Familienbildschirm: „Bleibt zu Hause“), Essen abbestellt |
+| Mo 30.11. | Mila „Bleibt zuhause“ (die Notiz mit dem Grund sehen nur Eltern), Essen abbestellt |
 | Di 1.12. | Omi + Opa holen ab; Jonas hat 10–11 Uhr Kinderarzt → „Termin während der Kita-Zeit“; Essen „Stand unbekannt“: bei Mila Abruf fehlgeschlagen, bei Jonas Stand zu alt → „Mittagessen prüfen“ |
 | Mi 2.12. | Jonas kommt erst um 9:00, Papa bringt; bei Mila „Noch kein Gericht angezeigt“ (kein Hinweis) |
 | Do 3.12. | **Jonas: 14:30 Abholung offen** (Mama hat einen vertraulichen Termin im Kalender) und „Essen fehlt“ |

@@ -1,8 +1,8 @@
-# Aktueller Auftrag: Kurze Meldungen und Glocke mit Mitteilungen
+# Aktueller Auftrag: „Bleibt zuhause“ und Essen gleich miterledigen
 
-**28.12.2026** · Rückmeldung des Nutzers: Nachrichten wie „Bestellung erledigt“ sollen nichts überlagern, bis man sie wegklickt; dafür vielleicht ein Mitteilungscenter. Nach einem Entwurf mit
-Bildern hat er „Ja, mit Glocke bauen“ gewählt: eine kurze Meldung, die von selbst verschwindet (gemeinsamer Kern, LunchLoop PR #75, Kern 1.23.0), und eine Glocke im Kopf mit den Mitteilungen der
-letzten 30 Tage. Baut auf PR #105 auf. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+**28.12.2026** · Rückmeldung des Nutzers: Der Ausnahmegrund „Krank / bleibt zu Hause“ soll nur „Bleibt zuhause“ heißen, krank passt in die Notiz. Beim Eintragen soll ein unbekannter
+Essensstand nicht erst zu klären sein: homebase liest die betroffenen Tage und bestellt gleich ab oder nach dem Löschen wieder, danach steht da, was geklappt hat und was nicht. Ist der
+Stand aktuell, zeigt die Vorschau Einzelheiten oder dass nichts zu tun ist. Der Bestellkern bleibt unverändert. Nur Simulator und erfundene Daten, kein Merge durch Claude.
 
 ## Frühere Aufträge
 

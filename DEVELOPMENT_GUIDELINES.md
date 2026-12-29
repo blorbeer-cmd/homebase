@@ -13,7 +13,7 @@ Abweichung melden.
    Ergänzung zu `GEMEINSAME_REGELN.md` Abschnitt 7): Es steht im Haushalt und darf im Alltag alles,
    was Eltern dürfen (Ausnahmen, Essen bestellen, Termine umplanen, Abrufen), und sieht dafür
    Guthaben, Preise und Notizen zu Ausnahmen der Kinder. Titel privater Termine, private Gründe
-   der Erwachsenen und den Grund einer Krankheit (Notiz zu „Krank“, `FAMILIENALLTAG-REGELN.md`)
+   der Erwachsenen und den Grund einer Krankheit (Notiz zu „Bleibt zuhause“, `FAMILIENALLTAG-REGELN.md`)
    erhält es nie; Familie, Quellen, Einstellungen, Wochenrhythmus und Codes bleiben den Eltern
    vorbehalten.
 2. **Verlässliche Aussagen:** Ein falscher Erfolg ist schlimmer als „Stand unbekannt“. Jede

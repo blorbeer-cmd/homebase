@@ -217,7 +217,7 @@ Voraus“ (1 bis 12 Wochen, Standard 4) und die Preisgrenze je Essen (Pflicht zu
 3. Unter der Sperre `abruf.allein` wird zuerst die Zielwoche bei MensaMax gelesen (der geplante Abruf liest nur die
    laufende und nächste Woche).
 4. Bestellt wird nur, was die normale Vorschau als „bestellen“ zeigt: Kita mit Essen laut Wochenrhythmus, keine Ausnahme
-   (krank, Schließtag, isst nicht mit), frischer Stand, Frist offen, Menüzelle mit Preis. Zusätzlich nicht: Preis über der
+   (bleibt zuhause, Schließtag, isst nicht mit), frischer Stand, Frist offen, Menüzelle mit Preis. Zusätzlich nicht: Preis über der
    Grenze, oder für den Tag ist noch ein anderer Auftrag offen (dann „Stand unbekannt“).
 5. Danach derselbe Weg wie von Hand (Abschnitte 2 und 3): Planen, einzeln je Kind und Tag senden, Preis und Zustand
    unmittelbar vor dem Klick prüfen (ein seit dem Lesen geänderter Preis stoppt den Tag), danach nachlesen.
@@ -238,7 +238,7 @@ Versuch wird mit dem gelesenen Stand entschieden; Tage ohne belastbaren Stand st
 als „nicht bestellt“. Dasselbe gilt, wenn MensaMax beim Bestellen selbst nicht erreichbar ist: Wurde dabei nichts gesendet,
 bleibt die Woche offen und wird erneut versucht. Ein ausgelassener Tag ohne lesbaren MensaMax-Stand heißt immer „Stand
 unbekannt“ (mit dem Grund des Auslassens), auch wenn er aus einem anderen Grund ausgelassen wurde (z. B. kein Wochenrhythmus oder
-krank an einem Werktag). Am Wochenende bietet MensaMax kein Essen an; dort bleibt es bei „keine Kita“. Wurde ein Tag gesendet und später ohne sichere Zuordnung als
+„bleibt zuhause“ an einem Werktag). Am Wochenende bietet MensaMax kein Essen an; dort bleibt es bei „keine Kita“. Wurde ein Tag gesendet und später ohne sichere Zuordnung als
 „nicht bestellt“ geschlossen, ohne dass MensaMax das Ergebnis belegt (weitere Tage geändert, MensaMax-Konto nach dem Senden
 gewechselt, oder MensaMax zeigt ihn inzwischen als bestellt), steht er als „Stand unbekannt“ mit Grund da. Ein Tag, den MensaMax beim Bestellen schon als bestellt zeigt, steht als
 „schon bestellt“ da. Das Protokoll nennt geplante, tatsächlich gesendete und bestätigte Tage.
@@ -291,6 +291,12 @@ geändert:
 - **Ungelesene Tage in einem Durchgang** (`POST /api/essen/bestellen` mit `lesen`, Entscheidung des Nutzers vom 21.12.2026): Je Woche
   wird gelesen, gleich geklickt und nachgelesen. Jeder Preis, den MensaMax vor dem Klick zeigt, gilt; eine Abweichung steht danach als
   Hinweis am Tag (Spalte `buchungen.preis_hinweis`, mit „gesendet“ gespeichert).
+- **Erst lesen, dann abbestellen** (`POST /api/essen/abbestellen` mit `anfrage_id`, `tage` und bei Bedarf `trotz_frist`, Auftrag des Nutzers vom 28.12.2026,
+  `Zustand.abbestellen_lesend`): nur für „Bleibt zuhause“ und „Isst nicht mit“ bei unbekanntem Stand. Bestätigt sind Kinder und Tage. Sind auch Tage mit bekanntem Stand
+  dabei, schickt die Oberfläche deren gezeigte Angaben mit (`bestaetigt`, `konto_kinder`): Hat sich dort Preis oder Menü geändert, bleibt der Tag bestellt und steht mit Grund
+  im Ergebnis; bei geänderter Kontozuordnung wird nichts gesendet. homebase wartet
+  höchstens zehn Minuten auf einen laufenden Abruf, liest je Kind nur die Wochen ohne belastbaren Stand und sendet über den Bestellkern nur bestellte Tage. Ist für einen
+  der Tage inzwischen wieder Essen geplant (Ausnahme gelöscht oder geändert), wird nichts gesendet; das prüft homebase auch noch vor jedem Klick. Nicht lesbare Tage bleiben „Stand unbekannt“.
 - **Bestellen und Abbestellen in einem Zug** (`POST /api/essen/beides` mit `anfrage_id`, `abbestellen` und `bestellen`): Erst der
   Auftrag `<Kennung>-ab`, nur wenn MensaMax jede Abbestellung bestätigt, der Auftrag `<Kennung>-be`. Zusammen höchstens 200
   Kind-Tage.

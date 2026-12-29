@@ -2,6 +2,12 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Kurze Meldungen und Glocke mit Mitteilungen, erledigt (PR #106)
+
+**28.12.2026** · Rückmeldung des Nutzers: Nachrichten wie „Bestellung erledigt“ sollen nichts überlagern, bis man sie wegklickt; dafür vielleicht ein Mitteilungscenter. Nach einem Entwurf mit
+Bildern hat er „Ja, mit Glocke bauen“ gewählt: eine kurze Meldung, die von selbst verschwindet (gemeinsamer Kern, LunchLoop PR #75, Kern 1.23.0), und eine Glocke im Kopf mit den Mitteilungen der
+letzten 30 Tage. Baut auf PR #105 auf. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+
 ## Ausrichtung und Abstände aller Fenster (PR #105)
 
 **27.12.2026** · Rückmeldung des Nutzers zu „Auswahl aufheben?“ am Handy: Der Abstand unter dem Titel ist zu groß, der über den Knöpfen zu klein, das Kreuz neben „Abbrechen“ wohl überflüssig.

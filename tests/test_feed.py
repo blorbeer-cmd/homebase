@@ -51,7 +51,7 @@ class Regeln(unittest.TestCase):
         self.assertEqual(set(vor), {(DI.isoformat(), "anna")})  # Ben ist nicht betroffen
         self.assertEqual(set(nach), set(vor))  # weiter bestellt, der Hinweis bleibt
         vor, nach = vor[DI.isoformat(), "anna"], nach[DI.isoformat(), "anna"]
-        self.assertEqual((vor["text"], vor["detail"]), ("Essen noch bestellt", "Krank gemeldet, das Mittagessen ist aber noch bestellt."))
+        self.assertEqual((vor["text"], vor["detail"]), ("Essen noch bestellt", "Bleibt zuhause, das Mittagessen ist aber noch bestellt."))
         self.assertEqual((vor["essen"]["aktion"], vor["essen"]["vorbei"]), ("abbestellen", False))
         self.assertIn("Abbestellen möglich bis Montag, 7.12. 08:00", vor["essen"]["frist"])
         self.assertTrue(nach["essen"]["vorbei"])

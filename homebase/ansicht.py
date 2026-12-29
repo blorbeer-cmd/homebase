@@ -126,8 +126,8 @@ def _essen_vielleicht_ausgegeben(tag: date, jetzt: datetime) -> bool:
 
 
 def _noch_bestellt_text(plan: regeln.TagesPlan, ausgegeben: bool) -> str:
-    # „Krank“ sieht auch das Küchentablet, nur der Grund der Krankheit nicht (FAMILIENALLTAG-REGELN).
-    anlass = (plan.schliesstag or ("Krank gemeldet" if plan.krank else "Kein Essen geplant" if plan.kita else f"Keine {BETREUUNG}"))
+    # „Bleibt zuhause“ sieht auch das Küchentablet, nur die Notiz dazu nicht (FAMILIENALLTAG-REGELN).
+    anlass = (plan.schliesstag or ("Bleibt zuhause" if plan.krank else "Kein Essen geplant" if plan.kita else f"Keine {BETREUUNG}"))
     if ausgegeben:
         return f"{anlass}, das Mittagessen war aber bestellt und ist vielleicht schon ausgegeben."
     return f"{anlass}, das Mittagessen ist aber noch bestellt."
@@ -206,7 +206,7 @@ def _kind_tag(daten, kind, tag, jetzt, einst, rolle, person) -> tuple[dict, list
     if plan.schliesstag:
         info["abwesend"] = plan.schliesstag
     elif plan.krank:
-        info["abwesend"] = "Krank · bleibt zu Hause"
+        info["abwesend"] = "Bleibt zuhause"
         # Ein Krankheitsgrund ist privat und bleibt in der Elternansicht, nie auf dem Küchentablet (FAMILIENALLTAG-REGELN).
         notiz = _ausnahme(daten, plan.krank_ausnahme).get("notiz") if rolle == ELTERN else None
         if notiz:
@@ -656,21 +656,43 @@ def vorschau(vorher: dict, nachher: dict, tage: list[date], jetzt: datetime, ein
     return {"tage": ergebnis, "anzahl": sum(len(t["aenderungen"]) for t in ergebnis)}
 
 
-def ausnahme_abbestellen(daten: dict, kinder: list[str], tage: list[date], jetzt: datetime, einst: Einstellungen,
-                         offen: set[tuple[str, str]] = frozenset()) -> list[dict]:
-    """Kind-Tag-Paare, bei denen nach „Krank“ oder „Isst nicht mit“ ein bestelltes Essen übrig bliebe: bestellte Tage und Tage mit unbekanntem
-    Stand, an denen das Kind sonst mitgegessen hätte. daten: Stand vor der Ausnahme. Was davon wirklich abzubestellen ist, sagt danach
-    bestell_vorschau. offen: Tage, die ein Auftrag gerade bearbeitet."""
-    paare = []
+def ausnahme_essen(daten: dict, plan_daten: dict, aktion: str, kinder: list[str], tage: list[date], jetzt: datetime, einst: Einstellungen, *,
+                   offen: set[tuple[str, str]] = frozenset(), unbelegt: set[tuple[str, str]] = frozenset(), konten: set[str] = frozenset(),
+                   letzter: date, frist_gemeldet: frozenset = frozenset()) -> dict:
+    """Welche Essen nach einer Ausnahme zu ändern sind, je Kind und Tag. aktion „abbestellen“: Das Kind bleibt zuhause oder isst nicht mit
+    (plan_daten: Stand ohne die Ausnahme). „bestellen“: Diese Ausnahme wurde gelöscht (plan_daten: Stand danach).
+
+    paare: laut belastbarem Stand zu ändern; Preis und Einzelheiten nennt danach bestell_vorschau. lesen: An diesen Tagen ist Essen geplant, aber der Stand
+    unbekannt (Auftrag des Nutzers vom 28.12.2026: nicht erst klären lassen, sondern lesen und gleich erledigen). grund: warum ein unbekannter Tag nicht
+    dabei sein kann. nichts_zu_tun: Der Stand aller Tage, an denen das Kind üblicherweise isst, ist bekannt, und keiner ist zu ändern. offen: Tage in einem laufenden oder ungeklärten
+    Auftrag; unbelegt: Tage, deren Stand vor dem letzten Senden gelesen wurde; letzter: letzter Tag, den MensaMax zeigt (spätere lassen sich noch nicht bestellen)."""
+    namen = {k["id"]: k["name"] for k in daten["kinder"]}
+    paare, lesen, geplant, ungeklaert = [], [], False, False
     for tag_ in tage:
-        if regeln.tag_vergangen(tag_, jetzt):
+        if regeln.tag_vergangen(tag_, jetzt) or tag_ > letzter:
             continue
         for kind in kinder:
-            plan = regeln.gueltiger_plan(daten, kind, tag_)
-            stand = regeln.essensstatus(plan, regeln.essen_eintrag(daten, kind, tag_), jetzt, einst)
-            if (kind, tag_.isoformat()) not in offen and (stand.status == regeln.BESTELLT or stand.status == regeln.UNBEKANNT and plan.essen_geplant):
-                paare.append({"kind": kind, "datum": tag_.isoformat()})
-    return paare
+            schluessel = (kind, tag_.isoformat())
+            plan = regeln.gueltiger_plan(plan_daten, kind, tag_)
+            stand = regeln.UNBEKANNT if schluessel in unbelegt else _kern_regeln.essensstatus(regeln.essen_eintrag(daten, kind, tag_), jetzt, einst)
+            isst = plan.essen_geplant and not (aktion == "bestellen" and plan.essen_unklar)
+            geplant = geplant or isst
+            if schluessel in offen:
+                ungeklaert = True
+            elif stand == (regeln.BESTELLT if aktion == "abbestellen" else regeln.NICHT_BESTELLT) and (isst or aktion == "abbestellen"):
+                paare.append({"kind": kind, "datum": schluessel[1]})
+            elif stand == regeln.UNBEKANNT and isst:
+                zeile = {"kind": kind, "name": namen[kind], "datum": schluessel[1], "titel": datum_lang(tag_), "frist": _frist_text(tag_, aktion, jetzt, einst),
+                         "bestellfrist_vorbei": aktion == "abbestellen" and (_essen_frist_vorbei(tag_, "bestellen", jetzt, einst) or schluessel in frist_gemeldet)}
+                if kind not in konten:
+                    zeile["grund"] = "Stand unbekannt, kein MensaMax-Konto zugeordnet"
+                elif _essen_frist_vorbei(tag_, aktion, jetzt, einst):
+                    zeile["grund"] = f"Stand unbekannt, {'Abbestellfrist' if aktion == 'abbestellen' else 'Bestellfrist'} abgelaufen"
+                lesen.append(zeile)
+            elif stand == regeln.UNBEKANNT and aktion == "abbestellen" and regeln.regelplan(plan_daten, kind, tag_).essen_geplant:
+                ungeklaert = True  # schon durch eine andere Ausnahme ohne Essen, bestellt sein kann es trotzdem noch
+    return {"paare": paare, "lesen": lesen, "nichts_zu_tun": geplant and not (paare or lesen or ungeklaert),
+            "frist_bekannt": getattr(einst, f"{aktion}_tage_vorher") is not None}
 
 
 # ---------- Bestellen und Abbestellen für einen Zeitraum oder einzelne Tage (MensaMax-Simulator) ----------
@@ -705,7 +727,7 @@ def plan_haken(daten: dict):
         if not plan.plan_bekannt:
             return "pruefen", "kein Wochenrhythmus hinterlegt"
         if not plan.essen_geplant:
-            return plan.schliesstag or ("krank" if plan.krank else f"keine {BETREUUNG}" if not plan.kita
+            return plan.schliesstag or ("bleibt zuhause" if plan.krank else f"keine {BETREUUNG}" if not plan.kita
                                         else "Essen wird für dieses Kind nicht über MensaMax bestellt" if not essen.get(kind, True)
                                         else "isst nicht mit")
         if plan.essen_unklar:
@@ -715,7 +737,7 @@ def plan_haken(daten: dict):
 
 
 def planhinweis(daten: dict, kind: str, tag_: date) -> str | None:
-    """Kurzer Hinweis aus dem Familienplan für die Essen-Ansicht (Feld „planhinweis“): Schließtag, krank, isst nicht mit, Betreuung
+    """Kurzer Hinweis aus dem Familienplan für die Essen-Ansicht (Feld „planhinweis“): Schließtag, bleibt zuhause, isst nicht mit, Betreuung
     entfällt, Betreuungszeit prüfen, Bringen oder Abholung klären. Nur, wo der Tag vom Wochenrhythmus abweicht oder etwas zu klären ist.
     Der Text ist für jede Rolle gleich und nennt nie einen Grund: Notizen zu Krankheit, Termine und Gründe der Erwachsenen gehören nicht in
     die gemeinsame Bestellansicht (docs/gemeinsamer-bestellprozess.md), auch nicht für Eltern."""
@@ -726,7 +748,7 @@ def planhinweis(daten: dict, kind: str, tag_: date) -> str | None:
     if not plan.kita:
         if not ueblich.kita:
             return None
-        return plan.schliesstag or ("Krank" if plan.krank else f"Keine {BETREUUNG}")
+        return plan.schliesstag or ("Bleibt zuhause" if plan.krank else f"Keine {BETREUUNG}")
     teile = []
     if ueblich.essen_geplant and not plan.essen_geplant:
         teile.append("Isst nicht mit")

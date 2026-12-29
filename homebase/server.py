@@ -32,7 +32,7 @@ from urllib.parse import parse_qs, urlsplit
 from . import ansicht, daten as daten_modul, regeln, speicher as speicher_modul, zugang
 from . import abruf as abruf_modul, einrichten, erinnerung as erinnerung_modul, familie as familie_modul, geheim as geheim_modul
 from . import mitteilungen as mitteilungen_modul, push as push_modul
-from .bestellkern import ablauf as kern_ablauf, automatik as automatik_modul, buchungen as buchen_modul, kinderzeichen, mensamax, sim as mensamax_sim, steuerung
+from .bestellkern import ablauf as kern_ablauf, automatik as automatik_modul, buchungen as buchen_modul, kinderzeichen, mensamax, regeln as kern_regeln, sim as mensamax_sim, steuerung
 from .quellen import google_kalender, konfiguration
 from .ansicht import ELTERN, FAMILIE
 from .regeln import Einstellungen
@@ -127,6 +127,8 @@ class Zustand(steuerung.Bestellsteuerung):
         # Vertrauenswürdige Proxys (Traefik) am internen Eingang: nur deren X-Forwarded-For/-Proto zählen.
         self.proxys = tuple(proxys)
         self.buchen_fn = buchen_fn  # Ersatz für mensamax.buchen (Tests)
+        # Aufträge aus abbestellen_lesend: Die Ausnahme muss vor jedem Klick noch gelten. Je Auftrag Tage, die von der Vorschau abweichen, mit Grund.
+        self._wegen_ausnahme: dict[str, dict[tuple[str, str], str]] = {}
         # Zugänge (Kennwörter, Google) richtet die Einstellungsseite am PC selbst ein, auf dem Home-Lab-Server auch mit
         # persönlichem Elternzugang über HTTPS (siehe _einrichten_sperre).
         self.geheim_fabrik = geheim_fabrik
@@ -1178,6 +1180,15 @@ class Zustand(steuerung.Bestellsteuerung):
             return "Wochenrhythmus oder Ausnahme wurde inzwischen geändert – nichts gesendet."
         return None
 
+    def _vor_klick_manuell(self, aktion, kind, tag, anbieter=None, anfrage_id=None) -> str | None:
+        """Wie im Kern. Beim Abbestellen wegen einer Ausnahme (abbestellen_lesend) muss sie außerdem vor jedem Klick noch gelten."""
+        grund = super()._vor_klick_manuell(aktion, kind, tag, anbieter, anfrage_id)
+        if grund is None and anfrage_id in self._wegen_ausnahme:
+            if regeln.gueltiger_plan(self.speicher.daten(), kind, tag).essen_geplant:
+                return "Die Ausnahme wurde inzwischen geändert oder gelöscht – nichts gesendet."
+            return self._wegen_ausnahme[anfrage_id].get((kind, tag.isoformat()))
+        return grund
+
     @contextmanager
     def browser_belegen(self):
         """Dieselbe Sperre wie jeder Abruf (abruf.allein): nie zwei Browserläufe gleichzeitig, auch nicht mit dem Zeitplan-Dienst.
@@ -1303,6 +1314,113 @@ class Zustand(steuerung.Bestellsteuerung):
             stand["kurz"] = f"Stand {_uhrzeit(stand['beendet'], jetzt)} ({_kalenderwochen(stand['wochen'])})"
         return stand
 
+    def ausnahme_essen(self, daten: dict, plan_daten: dict, aktion: str, kinder: list[str], tage: list[date]) -> dict:
+        """Vorschlag zum Essen nach dem Eintragen oder Löschen einer Ausnahme (ansicht.ausnahme_essen)."""
+        jetzt = self.jetzt()
+        letzter = ansicht.tag_montag(regeln.lokal(jetzt).date()) + timedelta(weeks=abruf_modul.MENSAMAX_MAX_WOCHEN_VORAUS, days=6)
+        return ansicht.ausnahme_essen(daten, plan_daten, aktion, kinder, tage, jetzt, self.einstellungen, offen=self.laufende_paare(),
+                                      unbelegt=self._ohne_nachweis(daten), konten=set(self.speicher.mensamax_kennzeichen()), letzter=letzter,
+                                      frist_gemeldet=self.frist_gemeldet())
+
+    def abbestellen_lesend(self, eingabe) -> tuple[HTTPStatus, dict]:
+        """Bestellt an den bestätigten Tagen ab, was MensaMax als bestellt zeigt. Wochen mit unbekanntem Stand liest homebase vorher (Auftrag des Nutzers
+        vom 28.12.2026). Läuft ganz auf dem Server: Wer die Seite schließt, bekommt das Ergebnis über die Glocke. Bestätigt sind Kinder und Tage,
+        bei unbekanntem Stand ohne Preis und Menü, denn die kennt vorher niemand. bestaetigt: Tage, deren Preis, Menü und Konto die Vorschau schon gezeigt
+        hat (konto_kinder: Kinder, für die ihr Kontokennzeichen gilt); weicht dort etwas ab, wird der Tag nicht abbestellt. Gesendet wird über den Bestellkern mit denselben Prüfungen wie jede Abbestellung."""
+        anfrage_id = eingabe.get("anfrage_id") if isinstance(eingabe, dict) else None
+        try:
+            if not isinstance(anfrage_id, str) or not 8 <= len(anfrage_id) <= 64:
+                raise ValueError("Anfrage-Kennung fehlt.")
+            if anfrage_id.startswith(automatik_modul.PRAEFIX):
+                raise ValueError(AUTO_KENNUNG)
+            if not {"anfrage_id", "tage"} <= set(eingabe) <= {"anfrage_id", "tage", "trotz_frist", "bestaetigt", "konto_kinder"}:
+                raise ValueError("Ungültige Angaben.")
+            if isinstance(eingabe["tage"], list) and any(not isinstance(t, dict) or set(t) != {"kind", "datum"} for t in eingabe["tage"]):
+                raise ValueError("Ungültige Auswahl.")
+            paare = kern_ablauf.bestell_paare({"tage": eingabe["tage"]}, self.bestell_kinder())
+            schluessel = frozenset((k, t.isoformat()) for k, t in paare)
+            trotz = trotz_frist_eingabe(eingabe, "abbestellen", schluessel)
+            gezeigt = gezeigte_tage(eingabe, schluessel, self.bestell_kinder())
+            kern_ablauf.lesen_wochen(paare, regeln.lokal(self.jetzt()).date(), abruf_modul.MENSAMAX_MAX_WOCHEN_VORAUS)
+        except ValueError as fehler:
+            return self._bekannte_kennung(anfrage_id) or (HTTPStatus.BAD_REQUEST, {"fehler": str(fehler)})
+        abgebrochen = HTTPStatus.CONFLICT, {"fehler": kern_ablauf.ABGEBROCHEN_NICHTS, "abgebrochen": True}
+        try:
+            with self.auftrag_laufend(anfrage_id, paare, "abbestellen") as versuch:
+                with self.schreib_sperre:
+                    beantwortet = self._frueherer_auftrag(anfrage_id, versuch)
+                if beantwortet:
+                    return beantwortet
+                self._wegen_ausnahme[anfrage_id] = {}
+                try:
+                    status, antwort = self._lesen_und_abbestellen(anfrage_id, versuch, paare, trotz, gezeigt)
+                except AuftragVerworfen:
+                    if self._gestoppt(anfrage_id):
+                        return abgebrochen
+                    raise
+                if 400 <= status < 500:  # endgültig: Eine verspätete Kopie derselben Anfrage sendet nie
+                    self._ungesendet_endgueltig(anfrage_id)
+                return status, antwort
+        except AuftragVerworfen:
+            return abgebrochen if self._gestoppt(anfrage_id) else (HTTPStatus.CONFLICT, {"fehler": self.VERWORFEN_TEXT})
+        except steuerung.WirdBeendet:
+            return HTTPStatus.CONFLICT, {"fehler": steuerung.beendet_text()}
+
+    def _lesen_und_abbestellen(self, anfrage_id: str, versuch, paare: list[tuple[str, date]], trotz: frozenset[date],
+                               gezeigt: dict) -> tuple[HTTPStatus, dict]:
+        """Wartet, bis der Browser frei ist: Die Ausnahme ist schon gespeichert, und oft läuft gerade ein Abruf, der den Stand klären sollte."""
+        ende = zeit.monotonic() + LESEN_WARTEN
+        while True:
+            if self._gestoppt(anfrage_id):
+                raise AuftragVerworfen(anfrage_id)
+            try:
+                abruf_modul.playwright_pruefen()
+                geheim = self.geheim()
+                with self._browser_an_der_reihe(anfrage_id):
+                    self._unbekannte_wochen_lesen(anfrage_id, paare, geheim)
+                    if self._gestoppt(anfrage_id):
+                        raise AuftragVerworfen(anfrage_id)
+                    daten = self._daten_belegt()
+                    if any(regeln.gueltiger_plan(daten, kind, tag).essen_geplant for kind, tag in paare):
+                        return HTTPStatus.CONFLICT, {"fehler": "Die Ausnahme wurde inzwischen geändert oder gelöscht. Es wurde nichts abbestellt."}
+                    vorschau = ansicht.bestell_vorschau(daten, paare, self.jetzt(), self.einstellungen, "abbestellen", echt=True,
+                                                        frist_gemeldet=self.frist_gemeldet())
+                    dabei = [(k["kind"], t) for k in vorschau["kinder"] for t in k["tage"] if t["art"] == "abbestellen"]
+                    kennzeichen = self.speicher.mensamax_kennzeichen()
+                    if gezeigt["konto_stand"] and buchen_modul.konto_stand(kennzeichen, gezeigt["konto_kinder"]) != gezeigt["konto_stand"]:
+                        return HTTPStatus.CONFLICT, {"fehler": steuerung.STAND_GEAENDERT}
+                    self._wegen_ausnahme[anfrage_id] = abweichungen(gezeigt["tage"], dabei)
+                    konto = buchen_modul.konto_stand(kennzeichen, [k["kind"] for k in vorschau["kinder"]])
+                    return self._bestellen_echt(
+                        anfrage_id, "abbestellen", ansicht.bestell_auswahl(vorschau), paare, {(k, t["datum"]): t["preis_cent"] for k, t in dabei}, konto, versuch,
+                        frozenset(d for d in trotz if any(t["datum"] == d.isoformat() for _, t in dabei)), {},
+                        {(k, t["datum"]): t["menue"] for k, t in dabei if t.get("menue")}, belegt=True)
+            except self.BELEGT:
+                if zeit.monotonic() > ende:
+                    return HTTPStatus.CONFLICT, {"fehler": "MensaMax wurde zu lange von einem anderen Abruf belegt. Es wurde nichts abbestellt."}
+                zeit.sleep(0.5)
+            except (abruf_modul.AbrufFehler, geheim_modul.GeheimFehler, steuerung.WarteschlangeVoll) as fehler:
+                if self._gestoppt(anfrage_id):
+                    raise AuftragVerworfen(anfrage_id) from None
+                return HTTPStatus.CONFLICT, {"fehler": f"{fehler} Es wurde nichts abbestellt."}
+
+    def _unbekannte_wochen_lesen(self, anfrage_id: str, paare: list[tuple[str, date]], geheim) -> None:
+        """Liest je Kind die Wochen, in denen ein bestätigter Tag keinen belastbaren Stand hat. Was dabei nicht lesbar ist, bleibt „Stand unbekannt“."""
+        daten, jetzt = self._daten_belegt(), self.jetzt()
+        je_kind: dict[str, set[date]] = {}
+        for kind, tag in paare:
+            eintrag = regeln.essen_eintrag(daten, kind, tag)
+            if kern_regeln.essensstatus(eintrag, jetzt, self.einstellungen) == regeln.UNBEKANNT:
+                je_kind.setdefault(kind, set()).add(ansicht.tag_montag(tag))
+        quellen = konfiguration.lesen(self.speicher.familie())
+        for kind in sorted(je_kind):
+            if self._gestoppt(anfrage_id):
+                return
+            abruf_modul.mensamax_abrufen(self.speicher, quellen, geheim, jetzt, self.kanal, sorted(je_kind[kind]), kind=kind,
+                                         abbruch=lambda: self._gestoppt(anfrage_id))
+        if je_kind:  # wie beim Nachlesen: zählt nicht als Abrufstand der Essen-Ansicht
+            self.speicher.protokollieren("mensamax-nachlesen", "Ausnahme", True, None, jetzt)
+
     def bestell_konten(self, eingabe):
         """Die Oberfläche von homebase sendet die Kontozuordnung nicht mit: Dann gilt die jetzige Zuordnung aller Kinder (wie bisher
         prüft die Bestätigung der Vorschau das Konto beim Senden)."""
@@ -1404,6 +1522,7 @@ def einstellungen_pruefen(alt: Einstellungen, eingabe) -> Einstellungen:
     return ergebnis
 
 
+LESEN_WARTEN = 600  # Sekunden, die „Essen gleich abbestellen“ auf einen laufenden Abruf wartet
 ABRUF_PAUSE = 60  # Sekunden zwischen zwei Abrufen per Knopf
 GOOGLE_EINFUEGEN_FRIST = 900  # Sekunden für Zustimmung und Einfügen der Rückleitung in der App (Server ohne Browser)
 LOKALE_ADRESSEN = ("127.0.0.1", "localhost")  # der Webserver bindet nur IPv4; "::1" ginge nicht
@@ -1575,6 +1694,32 @@ def bestaetigung_eingabe(eingabe) -> tuple[frozenset, int]:
             raise ValueError("Ungültige Bestätigung.")
         paare.add((t["kind"], t["datum"]))
     return frozenset(paare), b["summe_cent"]
+
+
+def gezeigte_tage(eingabe: dict, paare: frozenset, kinder) -> dict:
+    """Für abbestellen_lesend: was die Vorschau für schon bekannte Tage gezeigt hat (Preis, Menü, Kontokennzeichen). Ohne bestaetigt leer."""
+    if "bestaetigt" not in eingabe:
+        if "konto_kinder" in eingabe:
+            raise ValueError("Ungültige Angaben.")
+        return {"tage": {}, "konto_stand": None, "konto_kinder": []}
+    b, konto_kinder = eingabe["bestaetigt"], eingabe.get("konto_kinder")
+    if not bestaetigung_eingabe({**eingabe, "aktion": "abbestellen"})[0] <= paare or not all("preis_cent" in t for t in b["tage"]) or "konto_stand" not in b \
+            or not isinstance(konto_kinder, list) or not all(isinstance(k, str) and k in kinder for k in konto_kinder):
+        raise ValueError("Ungültige Bestätigung.")
+    return {"tage": {(t["kind"], t["datum"]): t for t in b["tage"]}, "konto_stand": b["konto_stand"], "konto_kinder": konto_kinder}
+
+
+def abweichungen(gezeigt: dict, dabei: list[tuple[str, dict]]) -> dict[tuple[str, str], str]:
+    """Tage, deren gelesener Preis oder deren Menü nicht mehr zur bestätigten Vorschau passt, mit Grund. Ein dort unbekannter Preis passt immer."""
+    ergebnis = {}
+    for kind, t in dabei:
+        alt = gezeigt.get((kind, t["datum"]))
+        if alt is None:
+            continue
+        was = "Der Preis" if alt["preis_cent"] is not None and alt["preis_cent"] != t["preis_cent"] else "Das Menü" if alt.get("menue") != t.get("menue") else None
+        if was:
+            ergebnis[(kind, t["datum"])] = f"{was} hat sich seit der Vorschau geändert – nichts gesendet. Bitte die Vorschau neu anzeigen."
+    return ergebnis
 
 
 def bestaetigte_preise(eingabe) -> dict | None:
@@ -1753,7 +1898,7 @@ class Anfrage(BaseHTTPRequestHandler):
             laenge = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             raise ValueError("Ungültige Länge.") from None
-        grenze = MAX_KOERPER_ESSEN if self.path in ("/api/essen/vorschau", "/api/essen/bestellen", "/api/essen/beides") \
+        grenze = MAX_KOERPER_ESSEN if self.path in ("/api/essen/vorschau", "/api/essen/bestellen", "/api/essen/abbestellen", "/api/essen/beides") \
             else MAX_KOERPER_ZEICHEN if _ZEICHEN_PFAD.match(self.path) else MAX_KOERPER
         if laenge <= 0 or laenge > grenze:
             raise ValueError("Anfrage ist leer oder zu groß.")
@@ -1841,6 +1986,10 @@ class Anfrage(BaseHTTPRequestHandler):
             if self._alltag_pruefen() is None:
                 return None
             return self._bestellen()
+        if pfad == "/api/essen/abbestellen":
+            if self._alltag_pruefen() is None:
+                return None
+            return self._abbestellen_lesend()
         if pfad == "/api/essen/beides":
             if self._alltag_pruefen() is None:
                 return None
@@ -1934,7 +2083,10 @@ class Anfrage(BaseHTTPRequestHandler):
             if not z.speicher.ausnahme_loeschen(ausnahme_id, z.jetzt()):
                 return self._fehler(HTTPStatus.NOT_FOUND, "Diese Ausnahme gibt es nicht (mehr).")
             z.daten = z.speicher.daten()
-        return self._json(HTTPStatus.OK, {"ok": True})
+            essen = {}
+            if weg is not None and weg["art"] in ESSEN_ENTFAELLT and z.echt and z.buchen:  # nur ein Vorschlag, wie beim Eintragen
+                essen = {"essen": z.ausnahme_essen(z.daten, z.daten, "bestellen", [weg["kind"]], ansicht.ausnahme_tage(weg))}
+        return self._json(HTTPStatus.OK, {"ok": True, **essen})
 
     # --- Planen (Etappe B) --------------------------------------------------------
     def _eltern_pruefen(self) -> str | None:
@@ -2038,11 +2190,10 @@ class Anfrage(BaseHTTPRequestHandler):
                 return self._fehler(HTTPStatus.BAD_REQUEST, widerspruch)
             vorschau = ansicht.vorschau(vorher, nachher, tage, z.jetzt(), z.einstellungen, person, rolle)
             stand = vorschau_stand(vorschau)
-            # Nur ein Vorschlag für „Essen gleich abbestellen“; gesendet wird über /api/essen/bestellen mit eigener Vorschau und Prüfung.
+            # Nur ein Vorschlag für „Essen gleich abbestellen“; gesendet wird über /api/essen/bestellen oder /api/essen/abbestellen mit eigener Prüfung.
             essen = {}
             if ausnahme["art"] in ESSEN_ENTFAELLT and z.echt and z.buchen:
-                paare = ansicht.ausnahme_abbestellen(vorher, [a["kind"] for a in ausnahmen], tage, z.jetzt(), z.einstellungen, z.laufende_paare())
-                essen = {"abbestellen": paare} if paare else {}
+                essen = {"essen": z.ausnahme_essen(vorher, vorher, "abbestellen", [a["kind"] for a in ausnahmen], tage)}
             if not speichern:
                 return self._json(HTTPStatus.OK, {"vorschau": vorschau, "vorschau_stand": stand, **essen})
             if stand != bestaetigt:
@@ -2179,6 +2330,26 @@ class Anfrage(BaseHTTPRequestHandler):
             return self._fehler(HTTPStatus.CONFLICT, "Dieser Auftrag kam zu spät an und wurde bereits als nicht angekommen "
                                 "gemeldet. Es wurde nichts gesendet. Bitte die Vorschau neu anzeigen und erneut bestätigen.")
         return self._json(status, inhalt)
+
+    def _abbestellen_lesend(self):
+        """„Bleibt zuhause“ und „Isst nicht mit“ bei unbekanntem Stand: erst lesen, dann abbestellen, was bestellt ist (Zustand.abbestellen_lesend)."""
+        z = self.zustand
+        if not z.echt or z.speicher is None:
+            return self._fehler(HTTPStatus.CONFLICT, NUR_ECHT)
+        try:
+            eingabe = self._koerper()
+        except ValueError as fehler:
+            return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+        beginn = zeit.monotonic()
+        status, ergebnis = z.abbestellen_lesend(eingabe)
+        z.daten_neu_laden()
+        z.abschluss_merken(eingabe.get("anfrage_id") if isinstance(eingabe, dict) else None, status, ergebnis)
+        if status == HTTPStatus.CREATED:  # nicht bei OK: Das ist ein gespeichertes Ergebnis, die Wiederholung selbst kann unvollständig sein
+            # Was MensaMax gar nicht als bestellt zeigt, war nicht abzubestellen: keine Störung und keine Nachricht.
+            ohne = {(u["kind"], u["datum"]) for u in ergebnis.get("uebersprungen") or []}
+            eingabe = {**eingabe, "bestaetigt": {"tage": [t for t in eingabe["tage"] if (t["kind"], t["datum"]) not in ohne]}}
+        z.push_bestellung(eingabe, status, ergebnis, zeit.monotonic() - beginn)
+        return self._json(status, ergebnis)
 
     def _beides(self):
         """Abbestellen und bestellen in einem Zug (nur echtes MensaMax, Bestellkern): erst abbestellen, und nur wenn MensaMax jede

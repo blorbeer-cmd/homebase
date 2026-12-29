@@ -73,7 +73,7 @@ class Anbieter:
         self.nach_klick = None  # optional: nach den Klicks einer Woche, vor dem Nachlesen (z. B. Uhr weiterstellen)
 
     def __call__(self, konten, geheim_, auftraege, aktion, vor_senden, kanal=None, klick_sperre=None, trotz_frist=frozenset(),
-                 start_url=None, menue=None, menue_je_tag=None, nach_woche=None):
+                 start_url=None, menue=None, menue_je_tag=None, nach_woche=None, preis_offen=False):
         self.aufrufe.append({"aktion": aktion, "auftraege": auftraege})
         self.trotz.append(sorted(trotz_frist))
         frist_nein: set[tuple[str, date]] = set()
@@ -94,7 +94,7 @@ class Anbieter:
                     if bestellt == ziel_bestellt:
                         ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht",  # Texte wie mensamax.buchen_woche
                                               "grund": mensamax.SCHON_BESTELLT if ziel_bestellt else "MensaMax zeigt schon den Zielzustand – nichts gesendet."}
-                    elif aktuell_preis != preis:
+                    elif aktuell_preis != preis and not preis_offen:
                         ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht",
                                               "grund": "Der Preis hat sich seit der Vorschau geändert – nichts gesendet."}
                     else:
@@ -103,7 +103,7 @@ class Anbieter:
                         # wie Portal.buchen_woche: klick_sperre umschließt Prüfung, Speichern von „gesendet“ und den Klick
                         with klick_sperre if klick_sperre is not None else contextlib.nullcontext():
                             try:  # Scheitert das Speichern des Zustands, wird nicht gesendet
-                                vor_senden(konto.kind, tag)
+                                vor_senden(konto.kind, tag, *((aktuell_preis,) if preis_offen else ()))
                             except mensamax.NichtSenden as grund:
                                 ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": str(grund)}
                                 continue
@@ -121,7 +121,8 @@ class Anbieter:
                                 frist_nein.add(schluessel)  # wie das Portal: Meldung mit „Nein“ geschlossen
                             elif schluessel not in self.ablehnen:
                                 (self.bestellt.add if ziel_bestellt else self.bestellt.discard)(schluessel)
-                        ergebnis_tage[tag] = {"gesendet": True, "ergebnis": "unklar", "grund": "Nach dem Senden nicht bestätigt."}
+                        ergebnis_tage[tag] = {"gesendet": True, "ergebnis": "unklar", "grund": "Nach dem Senden nicht bestätigt.",
+                                              **({"preis_cent": aktuell_preis} if preis_offen else {})}
                 if gesendet and self.nach_klick:
                     self.nach_klick()
                 woche_ = auswertung(montag, self.bestellt, self.preise, konto.kind)
@@ -1554,7 +1555,7 @@ class OberflaecheBuchen(BuchenBasis):
         knopf.wait_for()
         self.anbieter.bestellt.add(("anna", FREITAG))
         knopf.click()
-        fenster.get_by_text("– Anna: Übersprungen – schon bestellt").wait_for()
+        fenster.get_by_text("– Anna: Ist schon bestellt").wait_for()
         self.assertEqual(self.anbieter.gesendet, [])
         # Derselbe Fall im Tagesdialog (Tag bearbeiten) für Ben: „Übersprungen“ statt „Nicht gebucht: –“.
         seite.keyboard.press("Escape")

@@ -251,7 +251,7 @@ class Planhinweise(EssenNeu):
             antwort = self.uebersicht(keks=keks)
             self.assertNotIn(GEHEIM, json.dumps(antwort, ensure_ascii=False))
             tage = {k["id"]: {t["datum"]: t for t in k["tage"]}[MONTAG.isoformat()] for k in antwort["kinder"]}
-            self.assertEqual((tage["anna"]["planhinweis"], tage["anna"]["gewaehlt"]), ("Krank", False))
+            self.assertEqual((tage["anna"]["planhinweis"], tage["anna"]["gewaehlt"]), ("Bleibt zuhause", False))
             self.assertEqual((tage["ben"]["planhinweis"], tage["ben"]["gewaehlt"]), ("Isst nicht mit", False))
         self.assertEqual(self.uebersicht(), self.uebersicht(keks=tablet))
 
@@ -984,7 +984,7 @@ class OberflaecheEssenNeu(EssenNeu):
         seite.get_by_role("button", name="Abbestellung prüfen: Anna").click()
         seite.locator("#essen-neu-hinweis").get_by_text("2 Tage sind zum Abbestellen angehakt", exact=False).wait_for()
         self.assertEqual(self.gewaehlt(seite), {f"anna|{MONTAG}", f"anna|{DIENSTAG}"})
-        self.assertEqual(self.aufklappen(seite, MONTAG).get_by_text("Krank", exact=False).all_inner_texts(), ["Anna: Krank"] * 2)
+        self.assertEqual(self.aufklappen(seite, MONTAG).get_by_text("Bleibt zuhause", exact=False).all_inner_texts(), ["Anna: Bleibt zuhause"] * 2)
         self.assertNotIn(GEHEIM, seite.locator("#essen-neu").inner_text())
         self.assertEqual(self.anbieter.gesendet, [])
 
@@ -993,7 +993,8 @@ class OberflaecheEssenNeu(EssenNeu):
         self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
         seite = self.seite(HANDY)
         ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
-        ausnahme_loeschen(seite, seite.locator("ul.ausnahmen > li", has_text="Krank").first)
+        ausnahme_loeschen(seite, seite.locator("ul.ausnahmen > li", has_text="Bleibt zuhause").first)
+        seite.locator("#essen-dialog").get_by_role("button", name="Nicht jetzt").click()  # das Angebot, gleich zu bestellen (test_erinnerung.py)
         seite.get_by_role("button", name="Essen wieder bestellen: Anna").click()
         self.zelle(seite, "anna", MONTAG).wait_for()
         seite.locator("#essen-neu-hinweis").get_by_text("2 Tage sind zum Bestellen angehakt", exact=False).wait_for()  # nicht schon „werden geladen …“
@@ -1410,7 +1411,7 @@ class OberflaecheEssenNeu(EssenNeu):
         samstag, gelesen = date(2026, 12, 26), date(2026, 12, 12)
         self.ausnahme(art="krank", kind="anna", datum=samstag.isoformat())
         self.stand_lesen(self.zustand.jetzt() - timedelta(minutes=20))
-        self.assertEqual((self.tag("anna", samstag)["status"], self.tag("anna", samstag)["planhinweis"]), ("unbekannt", "Krank"))
+        self.assertEqual((self.tag("anna", samstag)["status"], self.tag("anna", samstag)["planhinweis"]), ("unbekannt", "Bleibt zuhause"))
         self.assertEqual(self.tag("anna", gelesen)["status"], "kein_angebot")
         seite = self.seite(HANDY)
         hinweis = seite.locator("#essen-neu-hinweis")
