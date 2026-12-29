@@ -425,3 +425,12 @@ Meldungen überlagern nichts mehr, bis man sie wegklickt (Rückmeldung des Nutze
 - Wer kurz nacheinander zwei Ergebnisse öffnet, sieht das zuletzt gewählte. Das andere bleibt ungelesen und wird danach wieder angekündigt (sechstes Codex-Review von PR #75).
 - Vertrag: neue Pflichtangaben `meldungenGeaendert()` und `meldungenOeffnen()` in `einrichten()`; neu exportiert sind `meldungenOffen`, `meldungenLeeren` und `ergebnisMeldung`. `#ergebnis-hinweis` und seine Gestaltung in der App
   entfallen, `#banner` braucht die Bestelloberfläche nicht mehr.
+
+## 1.23.1
+
+Tests näher am echten MensaMax (Auftrag des Nutzers vom 27.12.2026, Seite am 29.12.2026 mit ihm gelesen). App-Code unverändert.
+
+- Das Testportal (`tests/kern/test_testportal.py`) hat den Schalter `wie_mensamax`: Wochenseite mit Aufbau und Verhalten der echten Seite. Auch bestellte Gerichte tragen den Knopf „Bestellen“, ein Klick
+  wirkt ohne Rückfrage, ein anderes Menü ersetzt das bisherige, vergangene Tage haben keinen Knopf und geschlossene Tage zeigen „Keine Ausgabe“ mit Grund.
+- Neue Tests von der Anmeldung bis zum Nachlesen: Ferienwoche, einzelne Schließtage, vergangene Tage, wiederholtes Bestellen und Abbestellen, anderes bestelltes Menü, Fristende sowie abgerissene und langsame
+  Antworten.

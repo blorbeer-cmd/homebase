@@ -6,8 +6,9 @@ Anders als die übrigen Browsertests startet hier der Lesedienst selbst den Brow
 ``mensamax.buchen`` mit dem Kanal aus ``<APP>_BROWSER_KANAL`` (tests/kern/app.py), Standard Microsoft Edge). Die Tests prüfen Anmeldung,
 Rahmen, Wochenseite, Bestellen und Abbestellen und, dass nie eine andere Adresse als das Testportal erreicht wird.
 
-Das Portal ist frei erfunden und bildet nur die Merkmale nach, auf die sich ``bestellkern/mensamax.py`` stützt.
-Keine echten Konten, keine Netzwerkzugriffe nach außen.
+Das Portal ist frei erfunden und bildet nur die Merkmale nach, auf die sich ``bestellkern/mensamax.py`` stützt. Mit
+``Portal.wie_mensamax`` entspricht die Wochenseite im Aufbau und Verhalten der echten (gelesen am 29.12.2026, siehe
+``Anfrage._echte_wochenseite``); Namen, Gerichte und Preise bleiben erfunden. Keine echten Konten, keine Netzwerkzugriffe nach außen.
 """
 from __future__ import annotations
 
@@ -17,12 +18,13 @@ import os
 import secrets
 import socket
 import threading
+import time
 import unittest
 from datetime import date, timedelta
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 from .app import UMGEBUNG, abruf, automatik, mensamax, regeln, seitencheck
 from .hilfen import MensaMaxKonto
@@ -58,12 +60,25 @@ class Portal:
         self.ohne_knopf: dict[str, set[date]] = {}  # Benutzer -> Tage ohne „Bestellen“/„Stornieren“ (z. B. nach Fristende)
         self.gesperrt: set[date] = set()  # Montage ganz gesperrter Wochen (z. B. Ferien): alle Zellen „tddisabled“, kein Knopf
         self.aenderung_je: dict[str, set[str]] = {}  # Benutzer -> Änderungen nur auf dessen Wochenseite
+        # Ab hier nur mit wie_mensamax (Aufbau und Verhalten der echten Seite, siehe Anfrage._echte_wochenseite)
+        self.wie_mensamax = False
+        self.heute = MO - timedelta(days=1)
+        self.andere_menues: dict[str, dict[date, str]] = {b: {} for b in KENNWOERTER}  # Benutzer -> Tag -> bestelltes anderes Menü
+        self.geschlossen: dict[date, str] = {}  # Tage „Keine Ausgabe“ -> Grund
+        self.frist_vorbei: set[date] = set()  # Abbestellen fragt erst nach („Ja“/„Nein“)
+        self.antwortzeit = 0.0  # Sekunden bis zur Antwort auf eine Aktion (die Bestellung ist dann schon gespeichert)
+        self.abreissen: str | None = None  # Aktionen bleiben ohne Antwort: "vorher" (nichts gespeichert) oder "nachher" (gespeichert)
 
 
 def _woche_text(start: date, anders: bool = False) -> str:
     if anders:
         return f"Woche ab {start:%Y-%m-%d}"
     return f"{start:%d.%m.%Y} - {start + timedelta(days=6):%d.%m.%Y}"
+
+
+WEITERE_MENUES = ("Tagesessen Krippe", "Allergikeressen", "Vegetarische Alternative")
+FRISTFRAGE = ("Die Bestellfrist ist bereits abgelaufen, eine erneute Bestellung für diesen Tag ist nicht mehr möglich."
+              "<br>Wollen Sie diese Bestellung tatsächlich löschen?")
 
 
 class Anfrage(BaseHTTPRequestHandler):
@@ -116,8 +131,11 @@ class Anfrage(BaseHTTPRequestHandler):
         if teile.path == "/Start.aspx":
             return self._senden(200, "<!doctype html><html><body>Willkommen</body></html>")
         if teile.path == "/PlanForm.aspx":
-            woche = parse_qs(teile.query).get("woche", [MO.isoformat()])[0]
-            return self._wochenseite(benutzer, mensamax.montag(date.fromisoformat(woche)))
+            werte = {k: v[0] for k, v in parse_qs(teile.query).items()}
+            start = mensamax.montag(date.fromisoformat(werte.get("woche", MO.isoformat())))
+            if self.portal.wie_mensamax:
+                return self._echte_aktion(benutzer, start, werte) if "action" in werte else self._echte_wochenseite(benutzer, start)
+            return self._wochenseite(benutzer, start)
         return self._senden(404, "nicht gefunden")
 
     def _wochenseite(self, benutzer: str, start: date):
@@ -176,6 +194,93 @@ class Anfrage(BaseHTTPRequestHandler):
               }}
             </script></body></html>""")
 
+    def _echte_aktion(self, benutzer: str, start: date, werte: dict[str, str]):
+        """Bestellen („save“) und Abbestellen („delete“) wie bei MensaMax: ein Seitenaufruf, dessen Antwort die neue Wochenseite ist."""
+        portal, tag, menue = self.portal, date.fromisoformat(werte["day"]), werte["menue"]
+        frage = ""
+        with portal.sperre:
+            abreissen = portal.abreissen
+            if werte["action"] == "delete" and tag in portal.frist_vorbei and werte.get("ja") != "1":
+                adresse = f"PlanForm.aspx?woche={start}"
+                ja = f"{adresse}&action=delete&menue={quote(menue)}&day={tag}&ja=1"
+                frage = (f'<div role="dialog" style="position:absolute;top:80px;left:80px"><span>Meldung</span><div>{FRISTFRAGE}</div>'
+                         f'<input type="button" value="Ja" onclick="document.location={html.escape(json.dumps(ja))}">'
+                         f'<input type="button" value="Nein" onclick="document.location={html.escape(json.dumps(adresse))}"></div>')
+            elif abreissen != "vorher":
+                portal.klicks.append((benutzer, tag))
+                # Je Tag gilt höchstens ein Menü: Ein Klick auf ein anderes ersetzt das bisherige ohne Rückfrage.
+                portal.bestellt[benutzer].discard(tag)
+                portal.andere_menues[benutzer].pop(tag, None)
+                if werte["action"] == "save" and menue == mensamax.MENUE:
+                    portal.bestellt[benutzer].add(tag)
+                elif werte["action"] == "save":
+                    portal.andere_menues[benutzer][tag] = menue
+        time.sleep(portal.antwortzeit)
+        if abreissen:  # Verbindung ohne Antwort beenden
+            self.close_connection = True
+            return self.connection.shutdown(socket.SHUT_RDWR)
+        try:
+            return self._echte_wochenseite(benutzer, start, frage)
+        except (BrokenPipeError, ConnectionResetError):  # der Browser hat inzwischen neu geladen
+            return None
+
+    def _echte_wochenseite(self, benutzer: str, start: date, frage: str = ""):
+        """Wochenseite mit Aufbau und Verhalten des echten MensaMax (Mensahaus, gelesen am 29.12.2026), Inhalte erfunden:
+
+        - Auch ein bestelltes Gericht trägt den Knopf „Bestellen“; „Stornieren“ gibt es nicht. Nur die Klasse tdSelected unterscheidet es.
+        - Der Klick fragt nicht nach. addMenu färbt die Zelle sofort um („tdSelected“ bzw. „tdSelected3“) und ruft die Seite neu auf.
+        - Vergangene Tage behalten Gericht und Markierung, statt des Knopfs steht „bereits vergangener Tag“ ohne Klick.
+        - Geschlossene Tage haben in jeder Menüzeile eine Zelle speiseplan-sperrtag mit „Keine Ausgabe“ und Grund, auch einzelne Tage.
+        - Jede Menüzelle hat daneben den Knopf „Bestellhistorie“, und die Tabelle endet mit einer ausgeblendeten Fußzeile.
+        """
+        portal = self.portal
+        with portal.sperre:
+            bestellt = {**portal.andere_menues[benutzer], **{t: mensamax.MENUE for t in portal.bestellt[benutzer]}}
+        tage = [start + timedelta(days=i) for i in range(5)]
+        zeilen = ""
+        for nr, menue in enumerate((mensamax.MENUE, *WEITERE_MENUES)):
+            zellen = ""
+            for i, tag in enumerate(tage):
+                if tag in portal.geschlossen:
+                    zellen += (f'<td title="gesperrter Tag" class="speiseplan-sperrtag">Keine Ausgabe<br><br>{html.escape(portal.geschlossen[tag])}'
+                               f'<div><img src="{GIF}" width="16" height="16"></div></td>')
+                    continue
+                gewaehlt = bestellt.get(tag) == menue
+                aufruf = html.escape(f"showBitteWarten();addMenu(this, {json.dumps(str(tag))}, {json.dumps(menue)})")
+                knopf = ('<td title="bereits vergangener Tag">' if tag <= portal.heute else f'<td title="Bestellen" onclick="{aufruf}">')
+                zellen += (f'<td id="td{tag:%Y%m%d}_{1000 + nr * 10 + i}" class="speiseplan-menue{" tdSelected" if gewaehlt else ""}"><table><tbody>'
+                           f'<tr class="tdFooter3">{knopf}<ul><li>Gericht {nr + 1}.{i + 1}<sup class="zusatzstoffe">1,<span title="Weizen">a</span></sup></li></ul></td></tr>'
+                           f'<tr class="tdFooter3 nowrap"><td><img src="{GIF}"></td><td title="Bestellhistorie" onclick="showMitteilungBox()"><img src="{GIF}"></td></tr>'
+                           f'<tr class="tdFooter3 nowrap"><td class="menue-preis">{PREIS // 100},{PREIS % 100:02d} €</td><td></td></tr></tbody></table></td>')
+            zeilen += f'<tr class="tdFooter no-hover"><td class="menueCell">{menue}</td>{zellen}</tr>'
+        koepfe = "".join(f"<th>{'Mo Di Mi Do Fr'.split()[i]}, {t:%d.%m.%Y}</th>" for i, t in enumerate(tage))
+        self._senden(200, f"""<html><body><form method="post" action="/PlanForm.aspx">
+            <table id="MainTable" class="Outertable"><tbody><tr><td class="tdHeaderTop">
+              <input type="submit" id="btnZurueck" class="button previous" value="Zurück" formaction="/PlanForm.aspx?woche={start - timedelta(days=7)}">
+              <span id="lblWoche">{_woche_text(start)} KW {start.isocalendar().week}</span>
+              <input type="submit" id="btnVor" class="button next" value="Vor" formaction="/PlanForm.aspx?woche={start + timedelta(days=7)}"></td></tr>
+            <tr><td><span id="lblLegende1" class="tdselected">&nbsp;&nbsp;</span><span id="lblBereitsbestellt">= bereits bestellt</span></td>
+              <td class="align-right"><span id="lblKontostand" class="label2">Guthaben 40,00 €</span></td></tr>
+            <tr><td><span id="lblHinweis" class="hinweis" style="display:none"></span></td></tr>
+            <tr><td><div id="divCon"><table class="dataform"><thead><tr class="tdHeader"><th></th>{koepfe}</tr></thead><tbody>{zeilen}
+              <tr class="tdFooter" style="display:none">{'<td class="menuCell"></td>' * 6}</tr></tbody></table></div></td></tr></tbody></table>
+            </form><iframe id="iAuswahlBox" style="display:none"></iframe>{frage}
+            <script>
+              function showBitteWarten() {{
+                const warten = document.createElement('div');
+                warten.style.position = 'absolute';
+                warten.textContent = 'Bitte warten ...';
+                document.body.append(warten);
+              }}
+              function showMitteilungBox() {{ throw new Error('Bestellhistorie darf nie geöffnet werden'); }}
+              function addMenu(knopf, tag, menue) {{
+                const zelle = knopf.closest('.speiseplan-menue');
+                const loeschen = zelle.classList.contains('tdSelected');
+                zelle.className = 'speiseplan-menue ' + (loeschen ? 'tdSelected3' : 'tdSelected');  // vorläufig, noch ohne Server
+                document.location = 'PlanForm.aspx?woche={start}&action=' + (loeschen ? 'delete' : 'save') + '&menue=' + encodeURIComponent(menue) + '&day=' + tag;
+              }}
+            </script></body></html>""")
+
     def do_POST(self):
         teile = urlsplit(self.path)
         laenge = int(self.headers.get("Content-Length") or 0)
@@ -190,6 +295,8 @@ class Anfrage(BaseHTTPRequestHandler):
             self.portal.sitzungen[sid] = benutzer
             return self._senden(303, kopf={"Location": "/Main.aspx", "Set-Cookie": f"sid={sid}; Path=/; HttpOnly"})
         benutzer = self._benutzer()
+        if teile.path == "/PlanForm.aspx" and benutzer and self.portal.wie_mensamax:  # Blättern schickt das Formular ab
+            return self._echte_wochenseite(benutzer, mensamax.montag(date.fromisoformat(parse_qs(teile.query)["woche"][0])))
         if teile.path == "/Klick.aspx" and benutzer:
             zelle = parse_qs(teile.query).get("id", [""])[0]
             tag = date(int(zelle[2:6]), int(zelle[6:8]), int(zelle[8:10]))
@@ -933,6 +1040,94 @@ class LesedienstGegenTestportal(unittest.TestCase):
         self.assertEqual((woche["tage"][mittwoch]["ergebnis"], gesendet), ("bestaetigt", [("anna", mittwoch)]))
         self.assertEqual(self.portal.bestellt["anna-test"], {dienstag})
         self.assertEqual(len(self.portal.klicks), 3)
+
+    # --- Aufbau und Verhalten der echten Seite (Portal.wie_mensamax) ---------------------------------------------------------------
+
+    def echt(self, heute: date | None = None) -> None:
+        self.portal.wie_mensamax = True
+        if heute:
+            self.heute = self.portal.heute = heute
+
+    def test_wie_mensamax_liest_ferien_einzelne_schliesstage_und_vergangene_tage(self):
+        B, N, K = regeln.BESTELLT, regeln.NICHT_BESTELLT, regeln.KEIN_ANGEBOT
+        ferien, danach = MO + timedelta(days=7), MO + timedelta(days=14)
+        self.echt(heute=MO + timedelta(days=1))  # Montag und Dienstag sind vorbei
+        self.portal.geschlossen = {**{MO + timedelta(days=i): "Weihnachts-Betriebsferien" for i in (3, 4)},
+                                   **{ferien + timedelta(days=i): "Weihnachts-Betriebsferien" for i in range(5)}}
+        self.portal.bestellt["anna-test"] = {MO, MO + timedelta(days=2)}
+        self.portal.bestellt["ben-test"] = {danach}
+        self.portal.andere_menues["ben-test"] = {danach + timedelta(days=1): "Vegetarische Alternative"}
+        ergebnis = self.lesen([ANNA, BEN], [MO, ferien, danach])
+        anna, ben = ergebnis["anna"]["wochen"], ergebnis["ben"]["wochen"]
+        for woche in (*anna.values(), *ben.values()):
+            self.assertIsInstance(woche, dict, woche)
+        self.assertEqual([t["status"] for t in anna[MO]["tage"]], [B, N, B, K, K, K, K])
+        self.assertEqual((anna[MO]["tage"][0]["gericht"], anna[MO]["tage"][0]["preis_cent"], anna[MO]["guthaben_cent"]), ("Gericht 1.1", PREIS, 4000))
+        self.assertEqual({(t["status"], t["hinweis"]) for t in anna[ferien]["tage"]}, {(K, "Keine Ausgabe (Weihnachts-Betriebsferien)")})
+        self.assertEqual([t["status"] for t in ben[danach]["tage"]], [B, B, N, N, N, K, K])
+        self.assertEqual(ben[danach]["tage"][1]["bestellt_menue"], "Vegetarische Alternative")
+        self.assertEqual(self.portal.klicks, [])
+
+    def test_wie_mensamax_bestellen_abbestellen_und_wiederholen(self):
+        self.echt()
+        dienstag, mittwoch = MO + timedelta(days=1), MO + timedelta(days=2)
+        self.portal.bestellt["ben-test"] = {dienstag}
+        woche, _ = self.buchen(ANNA, [dienstag, mittwoch], "bestellen")
+        self.assertEqual({t: e["ergebnis"] for t, e in woche["tage"].items()}, {dienstag: "bestaetigt", mittwoch: "bestaetigt"})
+        # Der Knopf heißt weiter „Bestellen“, ein zweiter Klick würde abbestellen: Eine Wiederholung darf nie klicken.
+        woche, gesendet = self.buchen(ANNA, [dienstag], "bestellen")
+        self.assertEqual((woche["tage"][dienstag]["ergebnis"], gesendet, len(self.portal.klicks)), ("nicht_gebucht", [], 2))
+        woche, _ = self.buchen(ANNA, [mittwoch], "abbestellen")
+        self.assertEqual(woche["tage"][mittwoch]["ergebnis"], "bestaetigt")
+        woche, gesendet = self.buchen(ANNA, [mittwoch], "abbestellen")  # hier würde ein Klick wieder bestellen
+        self.assertEqual((woche["tage"][mittwoch]["ergebnis"], gesendet, len(self.portal.klicks)), ("nicht_gebucht", [], 3))
+        self.assertEqual((self.portal.bestellt["anna-test"], self.portal.bestellt["ben-test"]), ({dienstag}, {dienstag}))
+
+    def test_wie_mensamax_bestelltes_anderes_menue_wird_nie_ersetzt(self):
+        # Ein Klick auf „Tagesessen Kita“ würde die vegetarische Bestellung ohne Rückfrage ersetzen.
+        self.echt()
+        dienstag, mittwoch = MO + timedelta(days=1), MO + timedelta(days=2)
+        self.portal.andere_menues["anna-test"] = {dienstag: "Vegetarische Alternative"}
+        woche, gesendet = self.buchen(ANNA, [dienstag, mittwoch], "bestellen")
+        self.assertEqual({t: e["ergebnis"] for t, e in woche["tage"].items()}, {dienstag: "nicht_gebucht", mittwoch: "bestaetigt"})
+        self.assertEqual(gesendet, [("anna", mittwoch)])
+        self.assertEqual(self.portal.andere_menues["anna-test"], {dienstag: "Vegetarische Alternative"})
+
+    def test_wie_mensamax_vergangener_und_geschlossener_tag_werden_nicht_geklickt(self):
+        self.echt(heute=MO + timedelta(days=1))
+        dienstag, mittwoch, freitag = (MO + timedelta(days=i) for i in (1, 2, 4))
+        self.portal.geschlossen = {freitag: "Teamtag"}
+        woche, gesendet = self.buchen(ANNA, [dienstag, mittwoch, freitag], "bestellen")
+        self.assertIsInstance(woche["woche"], dict, woche["woche"])  # keine Seitenänderung, der offene Tag geht durch
+        self.assertEqual({t: e["ergebnis"] for t, e in woche["tage"].items()},
+                         {dienstag: "nicht_gebucht", mittwoch: "bestaetigt", freitag: "nicht_gebucht"})
+        self.assertEqual((gesendet, self.portal.bestellt["anna-test"]), ([("anna", mittwoch)], {mittwoch}))
+
+    def test_wie_mensamax_abgerissene_oder_langsame_antwort_zaehlt_nur_nach_dem_nachlesen(self):
+        self.echt()
+        dienstag = MO + timedelta(days=1)
+        for fall, ergebnis, stand in (("vorher", "nicht_gebucht", set()), ("nachher", "bestaetigt", {dienstag}), ("langsam", "bestaetigt", {dienstag})):
+            with self.subTest(fall=fall):
+                self.portal.bestellt["anna-test"] = set()
+                self.portal.abreissen = fall if fall != "langsam" else None
+                self.portal.antwortzeit = 2.0 if fall == "langsam" else 0.0  # länger als das hier verkürzte Warten nach dem Klick
+                with patch.object(mensamax, "NACH_KLICK_SEKUNDEN", 1.0):
+                    woche, gesendet = self.buchen(ANNA, [dienstag], "bestellen")
+                self.assertEqual(woche["tage"][dienstag]["ergebnis"], ergebnis, woche["tage"][dienstag]["grund"])
+                # Chromium ruft eine abgerissene Seite von selbst noch einmal auf. Das schadet nicht, weil die Adresse „save“ nennt statt
+                # umzuschalten; LunchLoop bzw. homebase selbst sendet genau einmal.
+                self.assertEqual((gesendet, self.portal.bestellt["anna-test"]), ([("anna", dienstag)], stand))
+
+    def test_wie_mensamax_nach_fristende_nur_mit_ausdruecklichem_trotzdem(self):
+        self.echt()
+        dienstag = MO + timedelta(days=1)
+        self.portal.frist_vorbei = {dienstag}
+        self.portal.bestellt = {"anna-test": {dienstag}, "ben-test": {dienstag}}
+        for trotz, ergebnis, stand in ((frozenset(), "nicht_gebucht", {dienstag}), (frozenset({dienstag}), "bestaetigt", set())):
+            woche = mensamax.buchen([ANNA], self.geheim, {"anna": {MO: {dienstag: PREIS}}}, "abbestellen", lambda kind, tag: None,
+                                    browser_kanal(), start_url=self.start_url, trotz_frist=trotz)["anna"]["wochen"][MO]
+            self.assertEqual((woche["tage"][dienstag]["ergebnis"], self.portal.bestellt["anna-test"]), (ergebnis, stand))
+        self.assertEqual(self.portal.bestellt["ben-test"], {dienstag})
 
 
 if __name__ == "__main__":

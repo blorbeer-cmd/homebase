@@ -1,12 +1,12 @@
 {
   "quelle": "blorbeer-cmd/lunchloop",
-  "stand": "kern-v1.23.0",
-  "commit": "565c289dbbe03930465b15517c17974c57b637b3",
-  "version": "1.23.0",
+  "stand": "kern-v1.23.1",
+  "commit": "ed3ff33bb6dee85b93a1c43363994b928f3ec47a",
+  "version": "1.23.1",
   "dateien": {
-    "homebase/bestellkern/AENDERUNGEN.md": "bf85b6e78725f3e252122daa78f7228d862c65fc6760cf3c7c7c289eeb6fc2c3",
+    "homebase/bestellkern/AENDERUNGEN.md": "053c6098399c3ba71cf5d0ec96bfe6ab1dc32db67e91fc070aa4f1e6d05d21f2",
     "homebase/bestellkern/LICENSE": "a8950720278d9b8704d3f67d8efb3f20cff9c7a735d30651cb8d52efb97a6e66",
-    "homebase/bestellkern/VERSION": "8fc21140add9202a29f2eec0793eaa9dcf4065a756d9d91775190096d44a62aa",
+    "homebase/bestellkern/VERSION": "f24986f850ee6e66a4c7fdbe8ea5f72f94bee5434a3bcd1892799e3bc46f3d12",
     "homebase/bestellkern/__init__.py": "807baea64f479e7a3818b1226c28873b635d97747d9bc07d6a6308090978474e",
     "homebase/bestellkern/ablauf.py": "cbdf6048248fec7b09d5ec390fc2e1de3d819b70d04dcd49b03acf042cb10730",
     "homebase/bestellkern/abruf.py": "88ba2a3c76d08998abcf2871540d23d97debd8020f6081303f70cf4698a1ea3f",
@@ -66,7 +66,7 @@
     "tests/kern/test_regeln.py": "6c2ca1e365a63efcfa605548deef9daf9214cc2adc5626548988a4e0681657b3",
     "tests/kern/test_seitencheck.py": "1f1d2196ec68fef9f54601c1d7de4c774e368ffbc3b64212f63fb730481e9915",
     "tests/kern/test_simulator.py": "145501f42a325b7501f145907f0dce75469f60cf39f2e8b319c4dac5a02f91a4",
-    "tests/kern/test_testportal.py": "af8a920ef38e61aa55c69be5c819235a0e88ba2e3262e5b8466a50b2bba55e3e",
+    "tests/kern/test_testportal.py": "dd98bc7a454ca6590bef006fe381a397722dfcc981da599cd7366582ebae2cef",
     "tests/kern/test_vertrag.py": "ee6988518759608ecea48f1b22287b1d753d7ffd66d81fe0918b555f4103cbc9"
   }
 }
