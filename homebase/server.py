@@ -127,7 +127,8 @@ class Zustand(steuerung.Bestellsteuerung):
         # Vertrauenswürdige Proxys (Traefik) am internen Eingang: nur deren X-Forwarded-For/-Proto zählen.
         self.proxys = tuple(proxys)
         self.buchen_fn = buchen_fn  # Ersatz für mensamax.buchen (Tests)
-        self._wegen_ausnahme: set[str] = set()  # Aufträge aus abbestellen_lesend: Die Ausnahme muss vor jedem Klick noch gelten
+        # Aufträge aus abbestellen_lesend: Die Ausnahme muss vor jedem Klick noch gelten. Je Auftrag Tage, die von der Vorschau abweichen, mit Grund.
+        self._wegen_ausnahme: dict[str, dict[tuple[str, str], str]] = {}
         # Zugänge (Kennwörter, Google) richtet die Einstellungsseite am PC selbst ein, auf dem Home-Lab-Server auch mit
         # persönlichem Elternzugang über HTTPS (siehe _einrichten_sperre).
         self.geheim_fabrik = geheim_fabrik
@@ -1182,8 +1183,10 @@ class Zustand(steuerung.Bestellsteuerung):
     def _vor_klick_manuell(self, aktion, kind, tag, anbieter=None, anfrage_id=None) -> str | None:
         """Wie im Kern. Beim Abbestellen wegen einer Ausnahme (abbestellen_lesend) muss sie außerdem vor jedem Klick noch gelten."""
         grund = super()._vor_klick_manuell(aktion, kind, tag, anbieter, anfrage_id)
-        if grund is None and anfrage_id in self._wegen_ausnahme and regeln.gueltiger_plan(self.speicher.daten(), kind, tag).essen_geplant:
-            return "Die Ausnahme wurde inzwischen geändert oder gelöscht – nichts gesendet."
+        if grund is None and anfrage_id in self._wegen_ausnahme:
+            if regeln.gueltiger_plan(self.speicher.daten(), kind, tag).essen_geplant:
+                return "Die Ausnahme wurde inzwischen geändert oder gelöscht – nichts gesendet."
+            return self._wegen_ausnahme[anfrage_id].get((kind, tag.isoformat()))
         return grund
 
     @contextmanager
@@ -1322,19 +1325,22 @@ class Zustand(steuerung.Bestellsteuerung):
     def abbestellen_lesend(self, eingabe) -> tuple[HTTPStatus, dict]:
         """Bestellt an den bestätigten Tagen ab, was MensaMax als bestellt zeigt. Wochen mit unbekanntem Stand liest homebase vorher (Auftrag des Nutzers
         vom 28.12.2026). Läuft ganz auf dem Server: Wer die Seite schließt, bekommt das Ergebnis über die Glocke. Bestätigt sind Kinder und Tage,
-        nicht Preis und Menü, denn die kennt vorher niemand. Gesendet wird über den Bestellkern mit denselben Prüfungen wie jede Abbestellung."""
+        bei unbekanntem Stand ohne Preis und Menü, denn die kennt vorher niemand. bestaetigt: Tage, deren Preis, Menü und Konto die Vorschau schon gezeigt
+        hat (konto_kinder: Kinder, für die ihr Kontokennzeichen gilt); weicht dort etwas ab, wird der Tag nicht abbestellt. Gesendet wird über den Bestellkern mit denselben Prüfungen wie jede Abbestellung."""
         anfrage_id = eingabe.get("anfrage_id") if isinstance(eingabe, dict) else None
         try:
             if not isinstance(anfrage_id, str) or not 8 <= len(anfrage_id) <= 64:
                 raise ValueError("Anfrage-Kennung fehlt.")
             if anfrage_id.startswith(automatik_modul.PRAEFIX):
                 raise ValueError(AUTO_KENNUNG)
-            if not {"anfrage_id", "tage"} <= set(eingabe) <= {"anfrage_id", "tage", "trotz_frist"}:
+            if not {"anfrage_id", "tage"} <= set(eingabe) <= {"anfrage_id", "tage", "trotz_frist", "bestaetigt", "konto_kinder"}:
                 raise ValueError("Ungültige Angaben.")
             if isinstance(eingabe["tage"], list) and any(not isinstance(t, dict) or set(t) != {"kind", "datum"} for t in eingabe["tage"]):
                 raise ValueError("Ungültige Auswahl.")
             paare = kern_ablauf.bestell_paare({"tage": eingabe["tage"]}, self.bestell_kinder())
-            trotz = trotz_frist_eingabe(eingabe, "abbestellen", frozenset((k, t.isoformat()) for k, t in paare))
+            schluessel = frozenset((k, t.isoformat()) for k, t in paare)
+            trotz = trotz_frist_eingabe(eingabe, "abbestellen", schluessel)
+            gezeigt = gezeigte_tage(eingabe, schluessel, self.bestell_kinder())
             kern_ablauf.lesen_wochen(paare, regeln.lokal(self.jetzt()).date(), abruf_modul.MENSAMAX_MAX_WOCHEN_VORAUS)
         except ValueError as fehler:
             return self._bekannte_kennung(anfrage_id) or (HTTPStatus.BAD_REQUEST, {"fehler": str(fehler)})
@@ -1345,9 +1351,9 @@ class Zustand(steuerung.Bestellsteuerung):
                     beantwortet = self._frueherer_auftrag(anfrage_id, versuch)
                 if beantwortet:
                     return beantwortet
-                self._wegen_ausnahme.add(anfrage_id)
+                self._wegen_ausnahme[anfrage_id] = {}
                 try:
-                    status, antwort = self._lesen_und_abbestellen(anfrage_id, versuch, paare, trotz)
+                    status, antwort = self._lesen_und_abbestellen(anfrage_id, versuch, paare, trotz, gezeigt)
                 except AuftragVerworfen:
                     if self._gestoppt(anfrage_id):
                         return abgebrochen
@@ -1360,7 +1366,8 @@ class Zustand(steuerung.Bestellsteuerung):
         except steuerung.WirdBeendet:
             return HTTPStatus.CONFLICT, {"fehler": steuerung.beendet_text()}
 
-    def _lesen_und_abbestellen(self, anfrage_id: str, versuch, paare: list[tuple[str, date]], trotz: frozenset[date]) -> tuple[HTTPStatus, dict]:
+    def _lesen_und_abbestellen(self, anfrage_id: str, versuch, paare: list[tuple[str, date]], trotz: frozenset[date],
+                               gezeigt: dict) -> tuple[HTTPStatus, dict]:
         """Wartet, bis der Browser frei ist: Die Ausnahme ist schon gespeichert, und oft läuft gerade ein Abruf, der den Stand klären sollte."""
         ende = zeit.monotonic() + LESEN_WARTEN
         while True:
@@ -1379,7 +1386,11 @@ class Zustand(steuerung.Bestellsteuerung):
                     vorschau = ansicht.bestell_vorschau(daten, paare, self.jetzt(), self.einstellungen, "abbestellen", echt=True,
                                                         frist_gemeldet=self.frist_gemeldet())
                     dabei = [(k["kind"], t) for k in vorschau["kinder"] for t in k["tage"] if t["art"] == "abbestellen"]
-                    konto = buchen_modul.konto_stand(self.speicher.mensamax_kennzeichen(), [k["kind"] for k in vorschau["kinder"]])
+                    kennzeichen = self.speicher.mensamax_kennzeichen()
+                    if gezeigt["konto_stand"] and buchen_modul.konto_stand(kennzeichen, gezeigt["konto_kinder"]) != gezeigt["konto_stand"]:
+                        return HTTPStatus.CONFLICT, {"fehler": steuerung.STAND_GEAENDERT}
+                    self._wegen_ausnahme[anfrage_id] = abweichungen(gezeigt["tage"], dabei)
+                    konto = buchen_modul.konto_stand(kennzeichen, [k["kind"] for k in vorschau["kinder"]])
                     return self._bestellen_echt(
                         anfrage_id, "abbestellen", ansicht.bestell_auswahl(vorschau), paare, {(k, t["datum"]): t["preis_cent"] for k, t in dabei}, konto, versuch,
                         frozenset(d for d in trotz if any(t["datum"] == d.isoformat() for _, t in dabei)), {},
@@ -1683,6 +1694,32 @@ def bestaetigung_eingabe(eingabe) -> tuple[frozenset, int]:
             raise ValueError("Ungültige Bestätigung.")
         paare.add((t["kind"], t["datum"]))
     return frozenset(paare), b["summe_cent"]
+
+
+def gezeigte_tage(eingabe: dict, paare: frozenset, kinder) -> dict:
+    """Für abbestellen_lesend: was die Vorschau für schon bekannte Tage gezeigt hat (Preis, Menü, Kontokennzeichen). Ohne bestaetigt leer."""
+    if "bestaetigt" not in eingabe:
+        if "konto_kinder" in eingabe:
+            raise ValueError("Ungültige Angaben.")
+        return {"tage": {}, "konto_stand": None, "konto_kinder": []}
+    b, konto_kinder = eingabe["bestaetigt"], eingabe.get("konto_kinder")
+    if not bestaetigung_eingabe({**eingabe, "aktion": "abbestellen"})[0] <= paare or not all("preis_cent" in t for t in b["tage"]) or "konto_stand" not in b \
+            or not isinstance(konto_kinder, list) or not all(isinstance(k, str) and k in kinder for k in konto_kinder):
+        raise ValueError("Ungültige Bestätigung.")
+    return {"tage": {(t["kind"], t["datum"]): t for t in b["tage"]}, "konto_stand": b["konto_stand"], "konto_kinder": konto_kinder}
+
+
+def abweichungen(gezeigt: dict, dabei: list[tuple[str, dict]]) -> dict[tuple[str, str], str]:
+    """Tage, deren gelesener Preis oder deren Menü nicht mehr zur bestätigten Vorschau passt, mit Grund. Ein dort unbekannter Preis passt immer."""
+    ergebnis = {}
+    for kind, t in dabei:
+        alt = gezeigt.get((kind, t["datum"]))
+        if alt is None:
+            continue
+        was = "Der Preis" if alt["preis_cent"] is not None and alt["preis_cent"] != t["preis_cent"] else "Das Menü" if alt.get("menue") != t.get("menue") else None
+        if was:
+            ergebnis[(kind, t["datum"])] = f"{was} hat sich seit der Vorschau geändert – nichts gesendet. Bitte die Vorschau neu anzeigen."
+    return ergebnis
 
 
 def bestaetigte_preise(eingabe) -> dict | None:

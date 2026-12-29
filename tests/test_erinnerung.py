@@ -304,6 +304,17 @@ class LesenUndAbbestellen(test_push.PushBasis):
             e = self.ab(("anna", MONTAG))[1]
         self.assertEqual((len(self.anbieter.lesen_aufrufe), [z["kind"] for z in e["gebucht"]]), (1, ["anna"]))
 
+    def test_geaendertes_konto_oder_menue_seit_der_vorschau_sendet_den_tag_nicht(self):
+        def gezeigt(stand, **tag):
+            return {"konto_kinder": ["anna"], "bestaetigt": {"summe_cent": 380, "konto_stand": stand,
+                                                             "tage": [{"kind": "anna", "datum": str(MONTAG), "preis_cent": 380, **tag}]}}
+        status, e = self.ab(kennung="ausnahme-konto", **gezeigt("altes-konto"))
+        self.assertEqual((status, self.anbieter.gesendet), (409, []), e)
+        stand = server.buchen_modul.konto_stand(self.zustand.speicher.mensamax_kennzeichen(), ["anna"])
+        status, e = self.ab(kennung="ausnahme-menue", **gezeigt(stand, menue="Anderes Menü"))
+        self.assertEqual((status, [z["kind"] for z in e["gebucht"]]), (201, ["ben"]), e)
+        self.assertIn("Das Menü hat sich seit der Vorschau geändert", e["nicht_gebucht"][0]["grund"])
+
     def test_nichts_bestellt_ist_ein_ergebnis_ohne_klick(self):
         self.anbieter.bestellt.clear()
         status, e = self.ab()
@@ -365,6 +376,10 @@ class LesenUndAbbestellen(test_push.PushBasis):
     def test_ungueltige_angaben_und_rechte(self):
         for falsch in ({"trotz_frist": [str(MONTAG + timedelta(days=9))]}, {"aktion": "bestellen"}, {"tage": []},
                        {"tage": [{"kind": "anna", "datum": str(MONTAG + timedelta(weeks=30))}]}, {"tage": [{"kind": "fremd", "datum": str(MONTAG)}]}):
+            with self.subTest(falsch=falsch):
+                self.assertEqual(self.ab(**falsch)[0], 400)
+        gezeigt = {"tage": [{"kind": "anna", "datum": str(MITTWOCH), "preis_cent": 380}], "summe_cent": 380, "konto_stand": "x"}
+        for falsch in ({"bestaetigt": gezeigt, "konto_kinder": ["anna"]}, {"bestaetigt": {**gezeigt, "tage": []}}, {"konto_kinder": ["anna"]}):
             with self.subTest(falsch=falsch):
                 self.assertEqual(self.ab(**falsch)[0], 400)
         koerper = {"anfrage_id": "ausnahme-0009", "tage": [{"kind": "anna", "datum": str(MONTAG)}]}
@@ -572,6 +587,31 @@ class KrankUndAbbestellen(test_buchen.BuchenBasis):
                 self.assertEqual(ergebnis.get_by_role("button", name="Abbestellung prüfen").count(), 0)
                 self.ohne_ueberlauf(seite, "Ergebnis")
                 self.assertEqual([(k, t) for k, t, _ in self.anbieter.gesendet], [("anna", MONTAG)])
+
+    def test_gemischte_tage_halten_die_gezeigte_erstattung_ein(self):
+        """Montag bekannt mit 3,80 €, Dienstag unbekannt (Review PR #107): Ändert sich der Montagspreis, bleibt Montag bestellt."""
+        for geaendert in (True, False):
+            with self.subTest(geaendert=geaendert):
+                self.anbieter.preise = {}
+                self.anbieter.bestellt = {("anna", MONTAG), ("anna", DIENSTAG)}
+                self.anbieter.gesendet.clear()
+                for a in self.zustand.speicher.daten()["ausnahmen"]:
+                    self.api("DELETE", f"/api/ausnahmen/{a['id']}")
+                self.stand_lesen(self.zustand.jetzt())
+                with closing(sqlite3.connect(self.zustand.speicher.pfad)) as db, db:
+                    db.execute("DELETE FROM abruf_essen WHERE datum = ?", (str(DIENSTAG),))
+                self.zustand.daten_neu_laden()
+                seite = self.vorschau_oeffnen()
+                box = seite.locator(".essen-gleich")
+                self.assertIn("Erstattung 3,80\xa0€", box.inner_text())
+                self.assertIn("Unbekannte Tage liest homebase", box.inner_text())
+                if geaendert:
+                    self.anbieter.preise = {MONTAG: 100}
+                seite.get_by_role("button", name="Speichern und abbestellen").click()
+                ergebnis = seite.get_by_role("dialog", name="Essen abbestellen")
+                ergebnis.get_by_text("✓ Anna · 8.12.: Abbestellt").wait_for()
+                self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG)} if geaendert else set())
+                self.assertEqual("Der Preis hat sich seit der Vorschau geändert" in ergebnis.inner_text(), geaendert)
 
     def test_nicht_lesbar_fuehrt_zum_erneuten_pruefen(self):
         self.stand_veralten()

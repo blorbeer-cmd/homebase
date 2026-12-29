@@ -6231,7 +6231,8 @@ async function essenSchnellSenden({ anfrage, v, ja, abbrechen, status, aktuell, 
     const frist = trotz.length ? { trotz_frist: trotz } : {};
     // Ungelesene Tage: Beim Abbestellen liest der Server zuerst und bestellt nur Bestelltes ab, beim Bestellen gilt der Durchgang des Bestellkerns.
     e = !ungelesen.length ? await api("/api/essen/bestellen", { method: "POST", body: JSON.stringify({ ...anfrage, anfrage_id: anfrageId, bestaetigt: bestaetigungAus(v), ...frist }) })
-      : ab ? await api("/api/essen/abbestellen", { method: "POST", body: JSON.stringify({ anfrage_id: anfrageId, tage: paare, ...frist }) })
+      : ab ? await api("/api/essen/abbestellen", { method: "POST", body: JSON.stringify({ anfrage_id: anfrageId, tage: paare, ...frist,
+        ...(v.anzahl ? { bestaetigt: bestaetigungAus(v), konto_kinder: v.konto_kinder } : {}) }) })
         : await api("/api/essen/bestellen", { method: "POST", body: JSON.stringify({ aktion: "bestellen", anfrage_id: anfrageId, lesen: ungelesen,
           ...(v.anzahl ? { tage: paare.filter((p) => !ungelesen.some((u) => u.kind === p.kind && u.datum === p.datum)), bestaetigt: bestaetigungAus(v) } : {}) }) });
     if (!bestellantwortLesbar(e)) throw new Verbindungsfehler("Rückmeldung nicht lesbar.");
@@ -6960,6 +6961,7 @@ async function essenStandLaden(essen, aktion) {
   const ab = aktion === "abbestellen";
   const v = essen.paare.length ? await api("/api/essen/vorschau", { method: "POST", body: JSON.stringify({ aktion, tage: essen.paare }) })
     : { aktion, kinder: [], anzahl: 0, summe_cent: 0, ohne_preis: 0, frist_bekannt: essen.frist_bekannt, echt_buchen: true };
+  v.konto_kinder = v.kinder.map((k) => k.kind);  // für sie gilt v.konto_stand; unbekannte Tage kommen gleich dazu
   const offen = [];  // was homebase nicht erledigen kann, mit Grund
   for (const k of v.kinder) for (const t of k.tage) if (t.art === "pruefen") offen.push({ datum: t.datum, text: `${t.titel} · ${k.name}: ${t.text}` });
   for (const { kind, name, ...t } of essen.lesen) {
