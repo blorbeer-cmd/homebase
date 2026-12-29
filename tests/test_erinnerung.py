@@ -292,6 +292,11 @@ class LesenUndAbbestellen(test_push.PushBasis):
         self.assertEqual((e["nicht_gebucht"], e["unklar"], self.anbieter.bestellt), ([], [], set()))
         self.assertEqual(self.anbieter.lesen_aufrufe, [[MONTAG], [MONTAG]])  # je Kind nur die betroffene Woche
         self.assertEqual(self.ab()[1]["wiederholt"], True)
+        nachrichten = len(self.nachrichten(self.mama))
+        for koerper in ({"anfrage_id": "ausnahme-0001"}, {"anfrage_id": "ausnahme-0001", "tage": "x"}):  # unvollständige Wiederholung (Review PR #107)
+            status, wieder = self.api("POST", "/api/essen/abbestellen", koerper)
+            self.assertEqual((status, wieder["wiederholt"], len(wieder["gebucht"])), (200, True, 2))
+        self.assertEqual(len(self.nachrichten(self.mama)), nachrichten)
         self.assertEqual(len(self.anbieter.gesendet), 2)  # dieselbe Kennung sendet nie zweimal
         # Was gar nicht bestellt war, ist keine Störung.
         self.assertFalse([n for n in self.nachrichten(self.mama) if n["titel"] != "Abbestellung erledigt"])

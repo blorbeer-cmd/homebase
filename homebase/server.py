@@ -2344,7 +2344,7 @@ class Anfrage(BaseHTTPRequestHandler):
         status, ergebnis = z.abbestellen_lesend(eingabe)
         z.daten_neu_laden()
         z.abschluss_merken(eingabe.get("anfrage_id") if isinstance(eingabe, dict) else None, status, ergebnis)
-        if status in (HTTPStatus.OK, HTTPStatus.CREATED):
+        if status == HTTPStatus.CREATED:  # nicht bei OK: Das ist ein gespeichertes Ergebnis, die Wiederholung selbst kann unvollständig sein
             # Was MensaMax gar nicht als bestellt zeigt, war nicht abzubestellen: keine Störung und keine Nachricht.
             ohne = {(u["kind"], u["datum"]) for u in ergebnis.get("uebersprungen") or []}
             eingabe = {**eingabe, "bestaetigt": {"tage": [t for t in eingabe["tage"] if (t["kind"], t["datum"]) not in ohne]}}
