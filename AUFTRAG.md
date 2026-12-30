@@ -1,8 +1,8 @@
-# Aktueller Auftrag: Bestellkern 1.23.1 übernehmen
+# Aktueller Auftrag: Automatik lässt abbestellte Tage aus
 
-**29.12.2026** · Folge des Auftrags „Wir machen nachher 2“ aus LunchLoop PR #77: Das nachgebaute MensaMax in den gemeinsamen Tests verhält sich jetzt wie das echte (Aufbau der Seite, Bestellen und
-Abbestellen, Frist, geschlossene Tage, abgerissene Verbindung). homebase übernimmt den Kern 1.23.1 als byte-gleiche Kopie. Es ändern sich nur Tests, Versionsnummer und Doku, die App bleibt
-unverändert. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+**30.12.2026** · Entscheidung des Nutzers („Das sollte auch in homebase so laufen“) zu LunchLoop PR #79: Tage, die über die App abbestellt wurden, bestellt die Automatik nicht wieder, bis sie
+dort wieder bestellt sind. In Essen steht dazu nichts, die Regel gehört in die Erklärung zur Automatik. Sie kommt aus dem gemeinsamen Kern (1.24.0) als byte-gleiche Kopie. Baut auf PR #108
+auf. Nur Simulator und erfundene Daten, kein Merge durch Claude.
 
 ## Frühere Aufträge
 

@@ -696,6 +696,23 @@ class Lauf(AutomatikBasis):
         # Gemeinsamer Kern (Paket 3): Ein Abruf, der nicht nach dem offenen Senden liegt, zeigt den Tag schon als „Stand unbekannt“.
         self.assertIn("Stand unbekannt", grund)
 
+    def test_in_homebase_abbestellte_tage_bleiben_aus_bis_sie_wieder_bestellt_sind(self):
+        self.stand_lesen(JETZT - timedelta(minutes=30), wochen=[ZIEL])
+        beide = (("anna", ZIEL), ("ben", ZIEL))
+        for nr, (paare, aktion) in enumerate(((beide, "bestellen"), (beide, "abbestellen"), (beide[1:], "bestellen"))):
+            status, antwort = self.senden(*paare, aktion=aktion, anfrage_id=f"hand-{nr:05d}")
+            self.assertEqual(status, 201, antwort)
+            self.spaeter()
+        von_hand = len(self.anbieter.gesendet)
+        self.einschalten()
+        self.assertEqual(self.zustand.automatik_pruefen(), "fertig")
+        self.assertEqual({(k, t) for k, t, _ in self.anbieter.gesendet[von_hand:]}, {(k, t) for k in ("anna", "ben") for t in WOCHE[1:]})
+        ergebnis = self.api("GET", "/api/essen/automatik")[1]["ergebnisse"][0]
+        gruende = {(u["kind"], u["datum"]): u["grund"] for u in ergebnis["uebersprungen"]}
+        self.assertEqual((gruende[("anna", "2026-12-28")], gruende[("ben", "2026-12-28")]), ("in homebase abbestellt", "schon bestellt"))
+        self.assertEqual(self.senden(("anna", ZIEL), anfrage_id="hand-00009")[0], 201)  # von Hand jederzeit wieder bestellbar
+        self.assertIn(("anna", ZIEL), self.anbieter.bestellt)
+
     def test_terminanzeige_ueberspringt_erledigte_zielwochen(self):
         self.einschalten()
         self.zustand.automatik_pruefen()  # diese Woche: 28.12.

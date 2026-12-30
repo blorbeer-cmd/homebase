@@ -434,3 +434,12 @@ Tests näher am echten MensaMax (Auftrag des Nutzers vom 27.12.2026, Seite am 29
   wirkt ohne Rückfrage, ein anderes Menü ersetzt das bisherige, vergangene Tage haben keinen Knopf und geschlossene Tage zeigen „Keine Ausgabe“ mit Grund.
 - Neue Tests von der Anmeldung bis zum Nachlesen: Ferienwoche, einzelne Schließtage, vergangene Tage, wiederholtes Bestellen und Abbestellen, anderes bestelltes Menü, Fristende sowie abgerissene und langsame
   Antworten.
+
+## 1.24.0
+
+Über die App abbestellte Tage bestellt die Automatik nicht wieder (Entscheidung des Nutzers vom 30.12.2026).
+
+- Neu `automatik.abbestellte(buchungen)`: Tage, deren letzte bestätigte Aktion je Kind eine Abbestellung ist. Eine gesendete Abbestellung mit nur in MensaMax klärbarem Ausgang zählt ebenfalls. Eine bestätigte
+  Bestellung über die App hebt das auf.
+- `automatik.vorschau_begrenzen` nimmt sie als `abbestellt` entgegen und lässt diese Tage mit dem Grund „in LunchLoop abbestellt“ bzw. „in homebase abbestellt“ aus. Ohne die Angabe bleibt alles wie bisher.
+- Die Regel gilt nur für die Automatik. Von Hand sind die Tage wie jeder andere bestellbar. Direkt bei MensaMax Abbestelltes steht nicht im Aktionsprotokoll und wird nicht erkannt.

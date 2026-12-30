@@ -2,6 +2,12 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Bestellkern 1.23.1 übernehmen (PR #108)
+
+**29.12.2026** · Folge des Auftrags „Wir machen nachher 2“ aus LunchLoop PR #77: Das nachgebaute MensaMax in den gemeinsamen Tests verhält sich jetzt wie das echte (Aufbau der Seite, Bestellen und
+Abbestellen, Frist, geschlossene Tage, abgerissene Verbindung). homebase übernimmt den Kern 1.23.1 als byte-gleiche Kopie. Es ändern sich nur Tests, Versionsnummer und Doku, die App bleibt
+unverändert. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+
 ## „Bleibt zuhause“ und Essen gleich miterledigen, erledigt (PR #107)
 
 **28.12.2026** · Rückmeldung des Nutzers: Der Ausnahmegrund „Krank / bleibt zu Hause“ soll nur „Bleibt zuhause“ heißen, krank passt in die Notiz. Beim Eintragen soll ein unbekannter

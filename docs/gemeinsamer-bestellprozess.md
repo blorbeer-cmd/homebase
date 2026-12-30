@@ -34,7 +34,7 @@ Fachliche Vorlage sind [LunchLoops Bedienkonzept](https://github.com/blorbeer-cm
 | Guthaben | Die Vorschau warnt je Kind und Konto, nennt den Abrufstand und schätzt in zeitlicher Reihenfolge, bis zu welchem Tag das Guthaben reicht. MensaMax entscheidet über die Buchung. |
 | Fristen | Nach Fristende nur nach Warnung und ausdrücklichem „Trotzdem abbestellen“. Die App bestätigt nur eine genau bekannte Rückfrage für die freigegebenen Tage. |
 | Seitenprüfung | Bei unbekanntem Seitenaufbau keine weiteren Klicks. Die Automatik pausiert. Die App erklärt, welche Prüfung fehlgeschlagen ist. |
-| Automatik | Standardmäßig aus. Nur bestellen, nie abbestellen. Höchstpreis erforderlich. Das Standardmenü des Kindes gilt. Welche Tage infrage kommen, bestimmt in Homebase der Familienplan. |
+| Automatik | Standardmäßig aus. Nur bestellen, nie abbestellen. Höchstpreis erforderlich. Das Standardmenü des Kindes gilt. Über die App abbestellte Tage bleiben aus, bis sie dort wieder bestellt sind. Welche Tage infrage kommen, bestimmt in Homebase der Familienplan. |
 
 Ein fehlgeschlagener oder veralteter Abruf bedeutet „Stand unbekannt“. Nur ein erfolgreicher Abruf belegt „nicht bestellt“. Eine Buchung ist erst erfolgreich, wenn MensaMax sie beim erneuten Lesen für Kind, Datum und Menü bestätigt. Nach Verbindungsabbruch wird der ursprüngliche Auftrag über seine Kennung geklärt. Es gibt keine blinde Wiederholung.
 

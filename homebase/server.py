@@ -829,7 +829,8 @@ class Zustand(steuerung.Bestellsteuerung):
                                                         self.einstellungen, "bestellen", echt=True)
                     offen = {(b["kind"], b["datum"]) for b in self.speicher.buchungen(nur_offen=True)} | self.laufende_paare()
                     automatik_modul.vorschau_begrenzen(vorschau, einst.preis_max_cent, offen, self.daten,
-                                                       automatik_modul.pause_grund(self.speicher))
+                                                       automatik_modul.pause_grund(self.speicher),
+                                                       automatik_modul.abbestellte(self.speicher.buchungen()))
                     auswahl = ansicht.bestell_auswahl(vorschau)[0]
                 betroffen = sorted((kind, date.fromisoformat(tag)) for kind, tag in auswahl)
                 preise = {(z["kind"], z["datum"]): z["preis_cent"] for z in ansicht.bestell_ergebnis_start(vorschau, "bestellen", auswahl)[1]}

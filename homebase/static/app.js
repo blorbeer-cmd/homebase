@@ -4241,7 +4241,8 @@ function automatikKarte() {
   const form = el("form", { class: "einstellungen", novalidate: true, "aria-labelledby": "automatik-titel" },
     ...mitInfo(el("h2", { id: "automatik-titel" }, "Essen automatisch bestellen"),
       "Nur an Tagen mit Betreuung und Essen laut Wochenrhythmus und ohne Ausnahme (bleibt zuhause, Schließtag, isst nicht mit). "
-      + "homebase prüft jeden Tag einzeln und danach in MensaMax."),
+      + "homebase prüft jeden Tag einzeln und danach in MensaMax. In homebase abbestellte Tage bleiben aus, bis sie dort wieder bestellt sind. "
+      + "Was direkt bei MensaMax abbestellt wurde, erkennt homebase nicht."),
     // Wirkung der Einstellung (kostenpflichtig): bleibt sichtbar (DESIGN.md, Hinweise hinter „i“)
     el("p", { class: "small muted" }, "Bestellt jeden Montag ab 6:30 Uhr automatisch, nur bestellen, nie abbestellen."),
     el("p", {}, el("span", { class: "haken" }, ein, el("label", { for: "a-ein" }, "Automatisch bestellen"))),
