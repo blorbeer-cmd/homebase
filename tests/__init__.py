@@ -98,10 +98,15 @@ _connect = sqlite3.connect
 
 def _connect_ohne_warten(*args, **kwargs):
     db = _connect(*args, **kwargs)
+    # Bei gesperrter Datei sofort aufgeben: Sonst käme die Wartezeit hier zu der des Codes unter Test hinzu.
+    wartezeit = db.execute("PRAGMA busy_timeout").fetchone()[0]
+    db.execute("PRAGMA busy_timeout = 0")
     try:
         db.execute("PRAGMA synchronous = OFF")
     except sqlite3.DatabaseError:
         pass  # beschädigte oder gesperrte Datei: Das soll der Code unter Test selbst melden
+    finally:
+        db.execute(f"PRAGMA busy_timeout = {wartezeit}")
     return db
 
 
