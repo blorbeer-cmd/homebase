@@ -114,6 +114,13 @@ class Begrenzung(unittest.TestCase):
         zusatz = automatik.ergebnis_zusatz(vorschau, {"nicht_gebucht": [], "unklar": []})
         self.assertEqual({(u["kind"], u["datum"]) for u in zusatz["uebersprungen"] if u["grund"] == automatik.ABBESTELLT}, abbestellt)
 
+    def test_letzte_aktion_gilt_auch_in_der_doppelten_stunde_der_zeitumstellung(self):
+        zeile = {"zustand": "bestaetigt", "gesendet": "x", "manuell": False, "datum": "2026-11-23"}
+        frueher, spaeter = ({"geplant": z, "beendet": z} for z in ("2026-10-25T02:50:00+02:00", "2026-10-25T02:10:00+01:00"))
+        buchungen = [{**zeile, "kind": kind, "aktion": aktion, **zeit} for kind, erste, zweite in
+                     (("anna", "bestellen", "abbestellen"), ("ben", "abbestellen", "bestellen")) for aktion, zeit in ((zweite, spaeter), (erste, frueher))]
+        self.assertEqual(automatik.abbestellte(buchungen), {("anna", "2026-11-23")})
+
     def test_ohne_lesbaren_stand_heisst_stand_unbekannt_nie_nicht_bestellt(self):
         speicher, _ = speicher_mit_zwei_kindern(self)
         for kind in ("anna", "ben"):

@@ -1,7 +1,7 @@
 {
   "quelle": "blorbeer-cmd/lunchloop",
-  "stand": "fdd74a1",
-  "commit": "fdd74a141160b91a0e56990c1a2be73e5ff90dd5",
+  "stand": "kern-v1.24.0",
+  "commit": "f030cce6d035cef69eacc30b7a290e022da233f0",
   "version": "1.24.0",
   "dateien": {
     "homebase/bestellkern/AENDERUNGEN.md": "0bd8d2f652bd2463e2ba58ce354a6adb38e4230b4c0fe20731a4b6cd74296600",
@@ -12,7 +12,7 @@
     "homebase/bestellkern/abruf.py": "88ba2a3c76d08998abcf2871540d23d97debd8020f6081303f70cf4698a1ea3f",
     "homebase/bestellkern/anbieter.py": "dde1bb09104343d0112f3399b6a8fc6c538f92d66b16224ab3c18e1337ef6621",
     "homebase/bestellkern/app.py": "384e167a795eb10cb3a61195b29b645aed96b32e3f437095805ce8f73f85eaa9",
-    "homebase/bestellkern/automatik.py": "5c436aebe5ee1486f63d8ff9f77c75d275813c45c7fa7e76406e636e88ff7c13",
+    "homebase/bestellkern/automatik.py": "f0c6338fae74eda87c6e9d11d37e1751487638918c659fa4d274d15cd8f7f679",
     "homebase/bestellkern/bestandsvergleich.py": "85e62a3c1961bfb39487a3fbbcbf00e97bb854770655b18e9da02eb2840df37b",
     "homebase/bestellkern/buchungen.py": "57229de746a00f45d1af03e8f43051335f94dfc55f6325d1384aa81217fd0eeb",
     "homebase/bestellkern/kinderzeichen.py": "a6c82763b808d9631d022868fc7ada52f1cae405b51c259f9dd915dfe0787997",
@@ -55,7 +55,7 @@
     "tests/kern/hilfen.py": "02341bf658d85adb87499bbb59471f386017d7fa730152fc667cf1725bc437f4",
     "tests/kern/test_abruf_wochen.py": "18566a83a0b1ea0dfc9a7a004142e05fafe17c7f3a81740c175a5e8ea7102b3c",
     "tests/kern/test_auswertung.py": "a9802cbc1e4dc918c6339e490605338fffb2f8842a6f53714cc42046b37f781e",
-    "tests/kern/test_automatik.py": "fd2fcee9b66416ce366eab3ee282de7b9d81eabc60d050c9db91cdeea7e4307c",
+    "tests/kern/test_automatik.py": "c983ccd5a9b99101a300d1f6a1969c6a60329ed828975097aac1670f2323e3e4",
     "tests/kern/test_bestandsvergleich.py": "331f1670b6f73d753730928a324825b0872e3cc21375fefbf49911b8586f54a2",
     "tests/kern/test_buchen.py": "b3b88ca9fcb817fe306d403b741d24896a8c435a10399847af1e4b9c8794c2f1",
     "tests/kern/test_dialog.py": "75aff06f20f47c6257ba8e29a673a3ece6be41c6cd8411958ff917d0791b5d3e",

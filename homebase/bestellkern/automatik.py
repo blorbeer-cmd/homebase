@@ -140,8 +140,10 @@ def abbestellte(buchungen: list[dict]) -> set[tuple[str, str]]:
     Es zählt die letzte bestätigte Aktion. Eine gesendete Abbestellung, deren Ausgang nur in MensaMax zu klären ist (manuell), zählt
     ebenfalls: Im Zweifel bestellt die Automatik nicht, was jemand abbestellen wollte. Direkt bei MensaMax Abbestelltes steht nicht
     im Aktionsprotokoll und wird deshalb nicht erkannt."""
+    # Echte Zeitpunkte vergleichen, nicht die Texte: In der Stunde der Zeitumstellung im Herbst sortieren diese falsch.
+    zeit = lambda text: datetime.fromisoformat(text).timestamp() if text else 0.0  # noqa: E731
     letzte = {}
-    for b in sorted(buchungen, key=lambda b: (b["geplant"], b["beendet"] or "")):
+    for b in sorted(buchungen, key=lambda b: (zeit(b["geplant"]), zeit(b["beendet"]))):
         if b["zustand"] == "bestaetigt" or (b["aktion"] == "abbestellen" and b["gesendet"] and b["manuell"]):
             letzte[(b["kind"], b["datum"])] = b["aktion"]
     return {tag for tag, aktion in letzte.items() if aktion == "abbestellen"}
