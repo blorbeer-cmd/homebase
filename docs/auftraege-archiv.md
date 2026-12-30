@@ -2,6 +2,12 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Automatik lässt abbestellte Tage aus, erledigt (PR #109)
+
+**30.12.2026** · Entscheidung des Nutzers („Das sollte auch in homebase so laufen“) zu LunchLoop PR #79: Tage, die über die App abbestellt wurden, bestellt die Automatik nicht wieder, bis sie
+dort wieder bestellt sind. In Essen steht dazu nichts, die Regel gehört in die Erklärung zur Automatik. Sie kommt aus dem gemeinsamen Kern (1.24.0) als byte-gleiche Kopie. Baut auf PR #108
+auf. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+
 ## Bestellkern 1.23.1 übernehmen (PR #108)
 
 **29.12.2026** · Folge des Auftrags „Wir machen nachher 2“ aus LunchLoop PR #77: Das nachgebaute MensaMax in den gemeinsamen Tests verhält sich jetzt wie das echte (Aufbau der Seite, Bestellen und
