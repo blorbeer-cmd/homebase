@@ -294,8 +294,9 @@ class Oberflaeche(EssenNeu):
         seite.evaluate("window.dispatchEvent(new Event('online'))")
         seite.wait_for_function("() => { const f = document.querySelector('.hinweis-feed'); return f && !f.dataset.alt; }")
         self.assertEqual(seite.locator(".hinweis-feed .hinweis:visible").count(), gesamt)
-        self.assertTrue(letzte.locator("details").evaluate("d => d.open"))
-        self.assertTrue(letzte.locator("summary").evaluate("s => s === document.activeElement"))
+        # In einem Schritt lesen: Zeichnet die Seite gerade noch einmal, hielte ein vorher gesuchtes Element die ersetzte Zeile fest.
+        self.assertEqual(seite.evaluate("""() => { const d = [...document.querySelectorAll('.hinweis-feed .hinweis')].at(-1).querySelector('details');
+            return [d.open, d.querySelector('summary') === document.activeElement]; }"""), [True, True])
 
     def test_anderer_tag_zeigt_seine_punkte_wie_bisher(self):
         seite = self.seite(PC)
