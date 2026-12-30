@@ -219,6 +219,11 @@ Voraus“ (1 bis 12 Wochen, Standard 4) und die Preisgrenze je Essen (Pflicht zu
 4. Bestellt wird nur, was die normale Vorschau als „bestellen“ zeigt: Kita mit Essen laut Wochenrhythmus, keine Ausnahme
    (bleibt zuhause, Schließtag, isst nicht mit), frischer Stand, Frist offen, Menüzelle mit Preis. Zusätzlich nicht: Preis über der
    Grenze, oder für den Tag ist noch ein anderer Auftrag offen (dann „Stand unbekannt“).
+   Tage, die über homebase abbestellt und danach nicht wieder bestellt wurden, lässt die Automatik aus (Entscheidung des Nutzers vom
+   30.12.2026, Kern 1.24.0, Grund „in homebase abbestellt“). Es zählt die letzte bestätigte Aktion je Kind und Tag, auch eine
+   Abbestellung wegen einer Ausnahme: Wird die Ausnahme gelöscht, ohne „Essen wieder bestellen“ zu bestätigen, bleibt der Tag aus.
+   Eine gesendete Abbestellung, deren Ausgang nur in MensaMax zu klären ist, zählt ebenfalls. Direkt bei MensaMax Abbestelltes
+   erkennt homebase nicht. Die Regel steht im „i“ der Automatik, in Essen steht dazu nichts.
 5. Danach derselbe Weg wie von Hand (Abschnitte 2 und 3): Planen, einzeln je Kind und Tag senden, Preis und Zustand
    unmittelbar vor dem Klick prüfen (ein seit dem Lesen geänderter Preis stoppt den Tag), danach nachlesen.
    Die Einstellung gilt im Augenblick der Planung und jedes Klicks: Ausgeschaltet, Preisgrenze gesenkt oder „Wie weit im
@@ -261,7 +266,7 @@ Hinweis wieder.
 
 **Ergebnis:** Profil → Einstellungen zeigt den nächsten Lauf (nur wenn Buchen auf dem Server eingeschaltet ist; „versucht es
 erneut“ nur, wenn ein Versuch tatsächlich ansteht) und die vier zuletzt gelaufenen Wochen je Kind und Tag als
-bestellt, nicht bestellt (mit Grund), Stand unbekannt oder ausgelassen (schon bestellt, keine Kita, Ausnahme). Ein älteres,
+bestellt, nicht bestellt (mit Grund), Stand unbekannt oder ausgelassen (schon bestellt, in homebase abbestellt, keine Kita, Ausnahme). Ein älteres,
 noch offenes Profilformular übernimmt nur die darin geänderten Felder; Eingeben und Speichern gehen erst, wenn die Einstellung
 geladen ist,
 und während des Speicherns ist das Formular gesperrt. Geht die Antwort verloren (Ausgang unbekannt), lädt das Profil den

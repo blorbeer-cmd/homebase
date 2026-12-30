@@ -1,8 +1,8 @@
-# Aktueller Auftrag: „Bleibt zuhause“ und Essen gleich miterledigen
+# Aktueller Auftrag: Automatik lässt abbestellte Tage aus
 
-**28.12.2026** · Rückmeldung des Nutzers: Der Ausnahmegrund „Krank / bleibt zu Hause“ soll nur „Bleibt zuhause“ heißen, krank passt in die Notiz. Beim Eintragen soll ein unbekannter
-Essensstand nicht erst zu klären sein: homebase liest die betroffenen Tage und bestellt gleich ab oder nach dem Löschen wieder, danach steht da, was geklappt hat und was nicht. Ist der
-Stand aktuell, zeigt die Vorschau Einzelheiten oder dass nichts zu tun ist. Der Bestellkern bleibt unverändert. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+**30.12.2026** · Entscheidung des Nutzers („Das sollte auch in homebase so laufen“) zu LunchLoop PR #79: Tage, die über die App abbestellt wurden, bestellt die Automatik nicht wieder, bis sie
+dort wieder bestellt sind. In Essen steht dazu nichts, die Regel gehört in die Erklärung zur Automatik. Sie kommt aus dem gemeinsamen Kern (1.24.0) als byte-gleiche Kopie. Baut auf PR #108
+auf. Nur Simulator und erfundene Daten, kein Merge durch Claude.
 
 ## Frühere Aufträge
 

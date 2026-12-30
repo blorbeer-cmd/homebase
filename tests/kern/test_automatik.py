@@ -89,6 +89,38 @@ class Begrenzung(unittest.TestCase):
         self.assertTrue(ben["2026-12-28"]["text"].startswith(automatik.UNLESBAR))
         self.assertEqual(vorschau["anzahl"], 9)
 
+    def aktion(self, speicher, nr, kind, datum, aktion, zustand="bestaetigt", manuell=False, gesendet=True):
+        zeit = JETZT + timedelta(minutes=nr)
+        self.assertIsNone(speicher.buchung_planen(f"hand-{nr:04d}", aktion, [(kind, datum, 380)], zeit))
+        if gesendet:
+            speicher.buchung_senden(f"hand-{nr:04d}", kind, datum, zeit)
+        self.assertTrue(speicher.buchung_setzen(f"hand-{nr:04d}", kind, datum, zustand, None, zeit, manuell=manuell))
+
+    def test_ueber_die_app_abbestellte_tage_bleiben_aus_bis_sie_wieder_bestellt_sind(self):
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        daten, vorschau = self.vorschau(speicher, {})
+        self.aktion(speicher, 1, "anna", "2026-12-28", "abbestellen")
+        self.aktion(speicher, 2, "ben", "2026-12-29", "abbestellen")
+        self.aktion(speicher, 3, "ben", "2026-12-29", "bestellen")  # wieder bestellt: gilt nicht mehr als abbestellt
+        self.aktion(speicher, 4, "anna", "2026-12-30", "abbestellen")
+        self.aktion(speicher, 5, "anna", "2026-12-30", "bestellen", "nicht_gebucht")  # Wiederbestellen hat nicht geklappt
+        self.aktion(speicher, 6, "ben", "2026-12-30", "abbestellen", "nicht_gebucht", gesendet=False)  # nie gesendet
+        self.aktion(speicher, 7, "ben", "2026-12-31", "abbestellen", "nicht_gebucht", manuell=True)  # Ausgang nur in MensaMax klärbar
+        abbestellt = automatik.abbestellte(speicher.buchungen())
+        self.assertEqual(abbestellt, {("anna", "2026-12-28"), ("anna", "2026-12-30"), ("ben", "2026-12-31")})
+        automatik.vorschau_begrenzen(vorschau, 450, set(), daten, abbestellt=abbestellt)
+        self.assertEqual((vorschau["anzahl"], vorschau["summe_cent"]), (7, 7 * 380))
+        self.assertEqual([(k["bestellen"], k["pruefen"]) for k in vorschau["kinder"]], [(3, 0), (4, 0)])
+        zusatz = automatik.ergebnis_zusatz(vorschau, {"nicht_gebucht": [], "unklar": []})
+        self.assertEqual({(u["kind"], u["datum"]) for u in zusatz["uebersprungen"] if u["grund"] == automatik.ABBESTELLT}, abbestellt)
+
+    def test_letzte_aktion_gilt_auch_in_der_doppelten_stunde_der_zeitumstellung(self):
+        zeile = {"zustand": "bestaetigt", "gesendet": "x", "manuell": False, "datum": "2026-11-23"}
+        frueher, spaeter = ({"geplant": z, "beendet": z} for z in ("2026-10-25T02:50:00+02:00", "2026-10-25T02:10:00+01:00"))
+        buchungen = [{**zeile, "kind": kind, "aktion": aktion, **zeit} for kind, erste, zweite in
+                     (("anna", "bestellen", "abbestellen"), ("ben", "abbestellen", "bestellen")) for aktion, zeit in ((zweite, spaeter), (erste, frueher))]
+        self.assertEqual(automatik.abbestellte(buchungen), {("anna", "2026-11-23")})
+
     def test_ohne_lesbaren_stand_heisst_stand_unbekannt_nie_nicht_bestellt(self):
         speicher, _ = speicher_mit_zwei_kindern(self)
         for kind in ("anna", "ben"):
