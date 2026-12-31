@@ -4122,12 +4122,45 @@ function zeichneZugang() {
     ...mitInfo(el("h2", { id: "zugang-titel" }, "Zugangscode"),
       "Den Code des Familienbildschirms legen die Eltern beim Start von homebase fest."));
 
+  const neu = neuKarte();
   inhalt.replaceChildren(...profilKopf("zugang", "Profil", null),
-    el("div", { class: "profil-raster zugang-raster" }, konto, darstellung, zugang));
+    el("div", { class: "profil-raster zugang-raster" }, konto, darstellung, zugang, neu));
   if (pushMoeglich()) {
     const raster = inhalt.querySelector(".zugang-raster");
-    pushLaden().then((push) => { if (raster.isConnected) raster.append(push.karte()); }).catch(() => {});  // ohne Netz fehlt nur diese Karte
+    pushLaden().then((push) => { if (raster.isConnected) neu.before(push.karte()); }).catch(() => {});  // ohne Netz fehlt nur diese Karte
   }
+}
+
+// Changelog (CHANGELOG.md): der neueste Tag steht offen da, frühere eingeklappt. Öffnet sich nie von selbst.
+// Technische Einträge erscheinen nur mit Haken; er gilt, bis man die Ansicht verlässt.
+function neuKarte() {
+  const feld = el("input", { type: "checkbox", id: "neu-technisch" });
+  const haken = el("div", { class: "haken", hidden: true }, feld, el("label", { for: "neu-technisch" }, "Technische Änderungen anzeigen"));
+  const liste = el("div", { class: "neu-liste" }, el("p", { class: "small muted", role: "status" }, "Lädt …"));
+  const punkte = (texte) => el("ul", {}, texte.map((text) => el("li", {}, text)));
+  const tagZeigen = (t) => [el("h3", {}, new Date(`${t.datum}T12:00:00`).toLocaleDateString("de-DE", { day: "numeric", month: "long", year: "numeric" })),
+    ...(t.eintraege.length ? [punkte(t.eintraege)] : []),
+    ...(feld.checked && t.technisch.length ? [el("div", { class: "neu-technisch small" }, el("h4", {}, "Technisch"), punkte(t.technisch))] : [])];
+  const zeichnen = (tage) => {
+    const offen = Boolean(liste.querySelector("details")?.open);
+    const [neuester, ...frueher] = tage.filter((t) => t.eintraege.length || feld.checked);
+    liste.replaceChildren(...(neuester ? tagZeigen(neuester) : [el("p", { class: "small muted" }, "Noch keine Einträge.")]),
+      ...(frueher.length ? [el("details", { class: "familie-details", open: offen }, el("summary", {}, "Frühere Änderungen"),
+        el("div", { class: "neu-liste" }, frueher.flatMap(tagZeigen)))] : []));
+  };
+  const sitzung = zustand.sitzung;
+  // nebenbei: Fehlt nur das Changelog, meldet das die Karte; der Rest des Profils bleibt auch am Fernzugang bedienbar.
+  api("/api/aenderungen", { nebenbei: true }).then(({ tage }) => {
+    if (sitzung !== zustand.sitzung) return;
+    zeichnen(tage);
+    haken.hidden = !tage.some((t) => t.technisch.length);
+    feld.addEventListener("change", () => zeichnen(tage));
+  }).catch((fehler) => {
+    if (sitzung !== zustand.sitzung) return;
+    if (fehler instanceof NichtAngemeldet) return zeigeAnmeldung("Bitte erneut anmelden.");
+    liste.replaceChildren(el("p", { class: "small", role: "status" }, `Nicht abrufbar: ${fehler.message}`));
+  });
+  return el("section", { class: "panel", "aria-labelledby": "neu-titel" }, el("h2", { id: "neu-titel" }, "Changelog"), haken, liste);
 }
 
 // Fernzugang: Offline-Stand nur auf eigenen Geräten, pro Browser eingeschaltet. Zugangscodes gibt es hier nicht.

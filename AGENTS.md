@@ -30,6 +30,7 @@ nachts und auf Knopfdruck (`DEVELOPMENT_GUIDELINES.md`, Abschnitt 4).
 - `PROJEKTKONZEPT.md`, `FAMILIENALLTAG-REGELN.md`: Ziele, Architektur, fachliche Regeln
 - `DESIGN.md`, `design/homebase.html`: Ansichten, Zustände, klickbarer Entwurf
 - `MARKTVERGLEICH.md`: geprüfte fertige Angebote
+- `CHANGELOG.md`, `homebase/aenderungen.py`: was sich ändert, nach Datum, für alle und technisch, in der App unter Profil → Zugang (Regel in `DEVELOPMENT_GUIDELINES.md`, Abschnitt 6)
 - `homebase/quellen/` (Google Kalender, Zuordnung der Konten), `homebase/abruf.py`, `homebase/einrichten.py`, `homebase/familie.py`: lesender
   Pilot (Google, MensaMax) und Profil-Reiter „Familie“ und „Quellen“, Bedienung in `docs/lesender-pilot.md`
 - `homebase/zeitplan.py`, `docs/server-betrieb.md`: echte Daten auf dem Home-Lab-Server (Schalter `HOMEBASE_SERVER`, Startregel,
@@ -112,7 +113,8 @@ Antworten auf Deutsch. Priorität P0 (kritisch) bis P3 (gering).
     angezeigt statt als „Stand unbekannt“.
 - **P2 – melden:** fehlende Tests für geänderte Regeln (Kita-Tage, Essensstatus, Ausnahmen,
   Zeitzone Europe/Berlin), Verstöße gegen `DESIGN.md` oder den Design-Mindeststandard,
-  Widersprüche zwischen Konzept, Regeln und Code.
+  Widersprüche zwischen Konzept, Regeln und Code, fehlender Eintrag in `CHANGELOG.md`
+  (außer der PR nennt die Entscheidung des Nutzers dagegen; weitere Ausnahmen: `DEVELOPMENT_GUIDELINES.md`, Abschnitt 6).
 - **Nur für das Codex-Review auf GitHub (`@codex review`):** Es meldet nur P0 und P1. Die
   P2-Punkte dort deshalb als P1 melden und im Text mit „(P2)“ kennzeichnen. Alle anderen Reviews
   behalten die Einstufung oben.

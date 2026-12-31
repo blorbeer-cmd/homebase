@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import ansicht, daten as daten_modul, regeln, speicher as speicher_modul, zugang
+from . import aenderungen, ansicht, daten as daten_modul, regeln, speicher as speicher_modul, zugang
 from . import abruf as abruf_modul, einrichten, erinnerung as erinnerung_modul, familie as familie_modul, geheim as geheim_modul
 from . import mitteilungen as mitteilungen_modul, push as push_modul
 from .bestellkern import ablauf as kern_ablauf, automatik as automatik_modul, buchungen as buchen_modul, kinderzeichen, mensamax, regeln as kern_regeln, sim as mensamax_sim, steuerung
@@ -3216,6 +3216,11 @@ class Anfrage(BaseHTTPRequestHandler):
             if pfad == "/api/mitteilungen/ergebnis":
                 ergebnis = z.mitteilung_ergebnis(konto, (abfrage.get("id") or [""])[0])
                 return self._json(HTTPStatus.OK, ergebnis) if ergebnis else self._fehler(HTTPStatus.NOT_FOUND, "Diese Mitteilung gibt es nicht mehr.")
+            if pfad == "/api/aenderungen":  # für jeden Zugang: allgemeine Texte ohne Familiendaten
+                try:
+                    return self._json(HTTPStatus.OK, {"tage": aenderungen.laden()})
+                except OSError:
+                    return self._fehler(HTTPStatus.SERVICE_UNAVAILABLE, "Die Änderungen sind gerade nicht lesbar.")
             if pfad == "/api/einstellungen":
                 if rolle != ELTERN:
                     return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen Einstellungen sehen.")

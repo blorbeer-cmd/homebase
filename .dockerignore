@@ -1,4 +1,5 @@
-# Nur der Ordner homebase/ gehört ins Image. Prototyp, Tests, Doku und lokale Daten bleiben draußen.
+# Nur der Ordner homebase/ und CHANGELOG.md („Changelog“ im Profil) gehören ins Image. Prototyp, Tests, Doku und lokale Daten bleiben draußen.
 *
 !homebase/
+!CHANGELOG.md
 homebase/**/__pycache__

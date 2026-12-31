@@ -2,6 +2,12 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Nächtlichen Windows-Testlauf reparieren, erledigt (PR #110)
+
+**30.12.2026** · Auftrag des Nutzers („Ja, reparieren“): Der nächtliche Windows-Lauf war am 29. und 30.12. rot. Die Tests löschten ihren Datenordner, während im Hintergrund noch eine Anfrage der
+Glocke oder eine Pushnachricht darauf zugriff, ein Test hing von der Reihenfolge zweier Anfragen ab, und langsames Speichern lief in Zeitlimits. Geändert werden nur Tests, App und Bestellkern
+bleiben unverändert. Kein Merge durch Claude.
+
 ## Automatik lässt abbestellte Tage aus, erledigt (PR #109)
 
 **30.12.2026** · Entscheidung des Nutzers („Das sollte auch in homebase so laufen“) zu LunchLoop PR #79: Tage, die über die App abbestellt wurden, bestellt die Automatik nicht wieder, bis sie
