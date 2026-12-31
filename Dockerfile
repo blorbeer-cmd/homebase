@@ -29,6 +29,7 @@ RUN apt-get update \
  && python -m playwright install --only-shell chromium \
  && rm -rf /ms-playwright/ffmpeg-* /tmp/*
 COPY homebase /app/homebase
+COPY CHANGELOG.md /app/CHANGELOG.md
 
 # Datenordner für den gespeicherten Eltern-Code (nur Hash); als Volume eingebunden.
 RUN mkdir /daten && chown 65534:65534 /daten && chmod 700 /daten

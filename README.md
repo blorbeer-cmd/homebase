@@ -19,7 +19,7 @@ per Docker startbar ([docs/etappe-a.md](docs/etappe-a.md)). Der frühere Arbeits
 | [FAMILIENALLTAG-REGELN.md](FAMILIENALLTAG-REGELN.md) | Wochenrhythmus, Ausnahmen, Essen, Betreuung, Erinnerungen |
 | [DESIGN.md](DESIGN.md) und [design/homebase.html](design/homebase.html) | Ansichten, Zustände, klickbarer Entwurf mit erfundenen Daten |
 | [MARKTVERGLEICH.md](MARKTVERGLEICH.md) | Geprüfte fertige Angebote und warum selbst gebaut wird |
-| [CHANGELOG.md](CHANGELOG.md) | Was sich für die Familie ändert, nach Datum |
+| [CHANGELOG.md](CHANGELOG.md) | Was sich ändert, nach Datum |
 | [AUFTRAG.md](AUFTRAG.md) | Aktueller Auftrag für Code-Agenten |
 | [docs/etappe-a.md](docs/etappe-a.md), `homebase/`, `tests/` | Web-App mit Beispieldaten: Start, Zugänge, Prüfschritte |
 | [docs/review-konzept.md](docs/review-konzept.md) | Review des Konzepts: Lücken, Entscheidungen, erste Etappe |

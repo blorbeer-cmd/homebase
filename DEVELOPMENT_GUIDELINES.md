@@ -117,9 +117,10 @@ Zustimmung des Nutzers.
 
 ## 6. Zusätzliche Definition of Done
 
-- Jeder PR, der für die Familie etwas ändert (Bedienung, Verhalten, behobener Fehler), ergänzt im selben PR einen Eintrag in [`CHANGELOG.md`](CHANGELOG.md): ein kurzer Satz ohne
-  Fachbegriffe mit PR-Nummer unter `## TT.MM.JJJJ` (Tag des Eintrags, neuester oben). Tests, CI, Doku und Umbauten ohne spürbare Wirkung bekommen keinen Eintrag; der PR
-  nennt dann „kein Changelog-Eintrag“ mit Grund. Das Repo ist öffentlich: keine echten Namen oder Familiendaten.
+- Jeder PR ergänzt im selben PR einen Eintrag in [`CHANGELOG.md`](CHANGELOG.md) mit PR-Nummer unter `## TT.MM.JJJJ` (Tag des Eintrags, neuester oben). Merkt man die Änderung in der
+  App (Bedienung, Verhalten, behobener Fehler), steht oben ein kurzer Satz ohne Fachbegriffe; Technisches (Umbau, Tests, CI, Abhängigkeiten, Regeln) steht darunter unter `### Technisch`.
+  Beides zugleich ist erlaubt. Reine Textkorrekturen der Doku und Dependabot-PRs brauchen keinen. Einträge sind einfacher Text ohne weitere Formatierung, weil homebase sie unter Profil → Zugang
+  so anzeigt. Das Repo ist öffentlich: keine echten Namen oder Familiendaten.
 - Für jede neue Datenquelle gibt es einen Datensteckbrief: Zweck, Felder, Empfänger, Ablage,
   Löschfrist und Widerruf.
 - Für den Betrieb im Home-Lab gilt zusätzlich die App-Definition-of-Done des Home-Lab-Repos

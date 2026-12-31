@@ -285,6 +285,7 @@ der Tabelle. Unter iOS bleibt die Schrift in Eingabefeldern 16 px, weil Safari s
   gültigen Wert zurück, der Grund steht direkt unter dem Feld (`role="alert"`, `aria-invalid`). Jedes Feld hat ein Label oder einen
   zugänglichen Namen. Ein neues Zeitfeld nimmt immer `zeitEingabe`, nie `input type="time"`; Datumsfelder bleiben `type="date"`.
 - **Zugang** (Profil): „Angemeldet“ und „Code ändern“ stehen links untereinander, „Darstellung“ rechts; keine Lücken im Raster.
+  Zuletzt kommt für jeden Zugang „Changelog“ aus `CHANGELOG.md`: der neueste Tag offen, frühere hinter „Frühere Änderungen“, technische Einträge nur mit dem Haken „Technische Änderungen anzeigen“ (anfangs aus, nicht gespeichert). Nach einem Update öffnet sich nichts von selbst.
 - **Hinweise hinter „i“ (Wunsch des Nutzers vom 08.12.2026):** Erklärungen stehen nicht als Dauertext in der Oberfläche, sondern hinter
   einem „i“ (Knopf mit Symbol, Berührungsfläche `touch`, Markierung und Fokusrahmen nur als kleiner Kreis um das Symbol, `aria-expanded`) neben der Überschrift; der Text klappt darunter auf. **Sichtbar bleiben:**
   Zustände und Fehler („Stand unbekannt“, „veraltet“, Abruffehler), der Grund, warum eine Aktion gesperrt ist, Texte, die vor einer
