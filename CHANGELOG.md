@@ -11,6 +11,8 @@ Das Datum ist der Tag des Eintrags, die PR-Nummer führt zur genauen Änderung. 
 ### Technisch
 
 - CHANGELOG.md wird mit der App ausgeliefert und über /api/aenderungen gelesen. Jeder PR braucht einen Eintrag. ([#111](https://github.com/blorbeer-cmd/homebase/pull/111))
+- Der nächtliche Windows-Testlauf scheitert nicht mehr an noch geöffneten Dateien und langsamem Speichern (nur Tests).
+  ([#110](https://github.com/blorbeer-cmd/homebase/pull/110))
 
 ## 30.12.2026
 

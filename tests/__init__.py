@@ -7,6 +7,7 @@ mehrere Minuten reines Warten. Für die Tests prüfen die Server alle 10 Millise
 die Wartezeit beim Beenden, nicht das Verhalten des Servers; der Produktivbetrieb ist nicht betroffen.
 """
 import socketserver
+import sqlite3
 import threading
 import time
 
@@ -66,15 +67,47 @@ def _process_request_thread_gezaehlt(self, request, client_address):
         _ende_melden(self)
 
 
-def _server_close_wartend(self):
-    _server_close(self)
-    zaehler = _laufende(self)
+def anfragen_abwarten(server):
+    """Wartet, bis dieser Server keine Anfrage mehr bearbeitet und keine Pushnachricht mehr verschickt (je höchstens 10 Sekunden). Für Tests mit
+    gemeinsamem Server, die ihren eigenen Datenordner löschen: Die Oberfläche fragt auch nach der letzten geprüften Anzeige noch nach, etwa für die Glocke."""
+    zaehler = _laufende(server)
     ende = time.monotonic() + 10
     with zaehler[1]:
         while zaehler[0] and time.monotonic() < ende:
             zaehler[1].wait(ende - time.monotonic())
+    # Eine Nachricht wird erst nach der Antwort zugestellt und ihr Ausgang danach gespeichert (homebase/push.py).
+    ende = time.monotonic() + 10
+    for faden in threading.enumerate():
+        if faden.name == "homebase-push":
+            faden.join(max(0, ende - time.monotonic()))
+
+
+def _server_close_wartend(self):
+    _server_close(self)
+    anfragen_abwarten(self)
 
 
 socketserver.ThreadingMixIn.process_request = _process_request_gezaehlt
 socketserver.ThreadingMixIn.process_request_thread = _process_request_thread_gezaehlt
 socketserver.ThreadingMixIn.server_close = _server_close_wartend
+
+# SQLite wartet nach jedem Speichern, bis die Platte alles geschrieben hat. Das schützt bei Stromausfall und ist im Betrieb nötig. Die Testordner
+# werden gleich wieder gelöscht, und auf den Windows-Rechnern der CI dauerte das zeitweise so lange, dass Tests in ihre Zeitlimits liefen.
+_connect = sqlite3.connect
+
+
+def _connect_ohne_warten(*args, **kwargs):
+    db = _connect(*args, **kwargs)
+    # Bei gesperrter Datei sofort aufgeben: Sonst käme die Wartezeit hier zu der des Codes unter Test hinzu.
+    wartezeit = db.execute("PRAGMA busy_timeout").fetchone()[0]
+    db.execute("PRAGMA busy_timeout = 0")
+    try:
+        db.execute("PRAGMA synchronous = OFF")
+    except sqlite3.DatabaseError:
+        pass  # beschädigte oder gesperrte Datei: Das soll der Code unter Test selbst melden
+    finally:
+        db.execute(f"PRAGMA busy_timeout = {wartezeit}")
+    return db
+
+
+sqlite3.connect = _connect_ohne_warten

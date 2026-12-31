@@ -1281,8 +1281,18 @@ class MensaMaxImBrowser(MensaMaxBasis):
 
     def test_zweiter_tab_uebernimmt_den_laufenden_abruf(self):
         # Review PR #14 (Codex-Skill, Runde 3): 409 mit laufendem Lauf -> Fortschritt, Abbruchknopf und Ergebnis auch hier.
+        # Erst wenn der Server diesem Tab „kein Abruf“ gemeldet hat, startet der andere. Sonst kennt dieser den Lauf schon und sperrt den Knopf.
+        gefragt, status = threading.Event(), self.zustand.mensamax_abruf_status
+
+        def status_melden():
+            try:
+                return status()
+            finally:
+                gefragt.set()
+        self.zustand.mensamax_abruf_status = status_melden
         seite = self.seite(test_api.ELTERN, "pc", adresse="#/heute")
         self.datenstand_oeffnen(seite)
+        self.assertTrue(gefragt.wait(10))
         laeuft, weiter = self.blockieren()
         self.addCleanup(weiter.set)
         self.assertEqual(self.starten("2026-12-04")[0], 202)  # Start in einem anderen Tab
