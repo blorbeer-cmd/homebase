@@ -113,7 +113,8 @@ Antworten auf Deutsch. Priorität P0 (kritisch) bis P3 (gering).
     angezeigt statt als „Stand unbekannt“.
 - **P2 – melden:** fehlende Tests für geänderte Regeln (Kita-Tage, Essensstatus, Ausnahmen,
   Zeitzone Europe/Berlin), Verstöße gegen `DESIGN.md` oder den Design-Mindeststandard,
-  Widersprüche zwischen Konzept, Regeln und Code, fehlender Eintrag in `CHANGELOG.md`.
+  Widersprüche zwischen Konzept, Regeln und Code, fehlender Eintrag in `CHANGELOG.md`
+  (außer der PR nennt die Entscheidung des Nutzers dagegen; weitere Ausnahmen: `DEVELOPMENT_GUIDELINES.md`, Abschnitt 6).
 - **Nur für das Codex-Review auf GitHub (`@codex review`):** Es meldet nur P0 und P1. Die
   P2-Punkte dort deshalb als P1 melden und im Text mit „(P2)“ kennzeichnen. Alle anderen Reviews
   behalten die Einstufung oben.
