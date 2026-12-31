@@ -1,8 +1,7 @@
-# Aktueller Auftrag: Automatik lässt abbestellte Tage aus
+# Aktueller Auftrag: Changelog einführen
 
-**30.12.2026** · Entscheidung des Nutzers („Das sollte auch in homebase so laufen“) zu LunchLoop PR #79: Tage, die über die App abbestellt wurden, bestellt die Automatik nicht wieder, bis sie
-dort wieder bestellt sind. In Essen steht dazu nichts, die Regel gehört in die Erklärung zur Automatik. Sie kommt aus dem gemeinsamen Kern (1.24.0) als byte-gleiche Kopie. Baut auf PR #108
-auf. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+**31.12.2026** · Wunsch des Nutzers („Ggf eher als change log mit hinweis zur version? Auch für homebase“): Jede für die Familie spürbare Änderung bekommt einen Eintrag in `CHANGELOG.md`.
+homebase hat keine Versionsnummern, deshalb stehen die Einträge nach Datum mit PR-Nummer. Nur Doku und Regeln, die App bleibt unverändert. Kein Merge durch Claude.
 
 ## Frühere Aufträge
 
