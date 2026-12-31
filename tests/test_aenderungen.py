@@ -23,23 +23,19 @@ class Lesen(unittest.TestCase):
             {"datum": "2027-01-02", "eintraege": ["Erster Satz geht weiter."], "technisch": ["Umbau. (#2)"]},
             {"datum": "2027-01-01", "eintraege": [], "technisch": ["Nur Tests. (#1)"]}])
 
-    def test_grenze_zaehlt_nur_tage_mit_eintraegen_fuer_alle(self):
-        """Codex-Review PR #111: Viele rein technische Tage verdrängten sonst ältere Einträge für alle."""
-        def tag(nummer, technisch):
-            datum = date(2027, 6, 30) - timedelta(days=nummer)
-            return f"## {datum:%d.%m.%Y}\n\n" + ("### Technisch\n\n" if technisch else "") + f"- Eintrag {nummer}\n\n"
-        grenze = aenderungen.MAX_TAGE
-        tage = aenderungen.lesen("".join(tag(n, technisch=n < grenze) for n in range(2 * grenze + 5)))
-        self.assertEqual(sum(1 for t in tage if t["eintraege"]), grenze)
-        self.assertEqual(tage[-1]["eintraege"], [f"Eintrag {2 * grenze - 1}"])
+    def test_alte_eintraege_bleiben_erreichbar(self):
+        """Codex-Review PR #111: Eine Grenze nach Tagen ließ ältere Einträge aus „Frühere Änderungen“ verschwinden."""
+        anfang = date(2027, 6, 30)
+        text = "".join(f"## {anfang - timedelta(days=n):%d.%m.%Y}\n\n" + ("### Technisch\n\n" if n % 2 else "") + f"- Eintrag {n}\n\n" for n in range(400))
+        tage = aenderungen.lesen(text)
+        self.assertEqual([(t["eintraege"] + t["technisch"])[0] for t in tage], [f"Eintrag {n}" for n in range(400)])
 
     def test_echte_datei_haelt_die_form_ein(self):
         """Ein falsch geschriebener Eintrag fiele sonst erst in der App auf."""
         text = aenderungen.DATEI.read_text(encoding="utf-8")
         kopf = [z for z in text.splitlines() if z.startswith("## ")]
         self.assertLessEqual({z for z in text.splitlines() if z.startswith("###")}, {aenderungen.TECHNISCH})
-        with patch.object(aenderungen, "MAX_TAGE", len(kopf)):
-            tage = aenderungen.lesen(text)
+        tage = aenderungen.lesen(text)
         self.assertEqual(len(tage), len(kopf) - 1, "Jede Überschrift außer „Davor“ ist ein Datum (TT.MM.JJJJ) mit Einträgen")
         daten = [t["datum"] for t in tage]
         self.assertEqual(daten, sorted(set(daten), reverse=True), "neuester Tag oben, jeder Tag einmal")
