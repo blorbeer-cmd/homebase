@@ -22,6 +22,7 @@ from homebase import daten, server, speicher, zugang
 from homebase.ansicht import ELTERN, FAMILIE
 from homebase.bestellkern import sim as mensamax_sim
 
+from . import anfragen_abwarten
 from .hilfen import ansicht_oeffnen, ausnahme_formular, ausnahme_kinder, ausnahme_kinder_waehlen, ausnahme_loeschen, ausnahme_schliessen, ausnahme_tage_waehlen, beruehrhoehe, HANDY_TIPP
 
 try:
@@ -3118,6 +3119,7 @@ class OberflaecheA6(unittest.TestCase):
         def zuruecksetzen():
             z.speicher, z.daten = vorher
         self.addCleanup(zuruecksetzen)
+        self.addCleanup(anfragen_abwarten, self.server)  # zuerst: Der Server gehört der ganzen Klasse und liest sonst noch im gelöschten Ordner
         z.speicher = speicher.Speicher(ordner.name, daten.roh_laden())
         z.daten = z.speicher.daten()
 

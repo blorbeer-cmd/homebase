@@ -100,7 +100,8 @@ Zustimmung des Nutzers.
 - Braucht ein Testmodul etwas aus einer Testklasse eines anderen Moduls, importiert es das Modul (`from . import test_buchen`), nicht die Klasse;
   sonst laufen deren Tests doppelt (`tests/test_teilen.py` prüft das).
 - Test-Server beenden sich in den Tests sofort (`tests/__init__.py`); neue Tests mit eigenem Server
-  brauchen dafür nichts Zusätzliches. Feste Wartezeiten (`wait_for_timeout`, `sleep`) nur, wenn es
+  brauchen dafür nichts Zusätzliches. Nutzt ein Test den gemeinsamen Server seiner Klasse mit eigenem
+  Datenordner, wartet er vor dem Löschen mit `anfragen_abwarten` (sonst scheitert Windows). Feste Wartezeiten (`wait_for_timeout`, `sleep`) nur, wenn es
   kein Ereignis gibt, auf das gewartet werden kann.
 - Fremddienste werden in Tests simuliert. Keine echten Konten, keine Netzwerkzugriffe auf
   Anbieter. Ausnahme: das Google-Testkonto mit erfundenen Daten (`docs/google-testkonto.md`). Seine
