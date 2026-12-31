@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 
 DATEI = Path(__file__).parent.parent / "CHANGELOG.md"
-MAX_TAGE = 30
+MAX_TAGE = 30  # Tage mit Einträgen für alle; Tage nur mit Technischem zählen nicht, sonst verdrängten sie das Sichtbare
 _PR = re.compile(r"\s*\(\[(#\d+)\]\([^)]*\)\)")
 TECHNISCH = "### Technisch"
 
@@ -33,7 +33,9 @@ def lesen(text: str) -> list[dict]:
     for tag in tage:
         tag["eintraege"] = [_PR.sub("", e).strip() for e in tag["eintraege"]]
         tag["technisch"] = [_PR.sub(r" (\1)", e).strip() for e in tag["technisch"]]
-    return [t for t in tage if t["eintraege"] or t["technisch"]][:MAX_TAGE]
+    tage = [t for t in tage if t["eintraege"] or t["technisch"]]
+    sichtbar = [i for i, t in enumerate(tage) if t["eintraege"]]
+    return tage[:sichtbar[MAX_TAGE - 1] + 1] if len(sichtbar) > MAX_TAGE else tage
 
 
 def laden() -> list[dict]:

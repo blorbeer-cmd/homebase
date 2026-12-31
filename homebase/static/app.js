@@ -4149,7 +4149,8 @@ function neuKarte() {
         el("div", { class: "neu-liste" }, frueher.flatMap(tagZeigen)))] : []));
   };
   const sitzung = zustand.sitzung;
-  api("/api/aenderungen").then(({ tage }) => {
+  // nebenbei: Fehlt nur das Changelog, meldet das die Karte; der Rest des Profils bleibt auch am Fernzugang bedienbar.
+  api("/api/aenderungen", { nebenbei: true }).then(({ tage }) => {
     if (sitzung !== zustand.sitzung) return;
     zeichnen(tage);
     haken.hidden = !tage.some((t) => t.technisch.length);

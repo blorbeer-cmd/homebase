@@ -2,6 +2,7 @@
 
 import json
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -21,6 +22,16 @@ class Lesen(unittest.TestCase):
         self.assertEqual(aenderungen.lesen(text), [
             {"datum": "2027-01-02", "eintraege": ["Erster Satz geht weiter."], "technisch": ["Umbau. (#2)"]},
             {"datum": "2027-01-01", "eintraege": [], "technisch": ["Nur Tests. (#1)"]}])
+
+    def test_grenze_zaehlt_nur_tage_mit_eintraegen_fuer_alle(self):
+        """Codex-Review PR #111: Viele rein technische Tage verdrängten sonst ältere Einträge für alle."""
+        def tag(nummer, technisch):
+            datum = date(2027, 6, 30) - timedelta(days=nummer)
+            return f"## {datum:%d.%m.%Y}\n\n" + ("### Technisch\n\n" if technisch else "") + f"- Eintrag {nummer}\n\n"
+        grenze = aenderungen.MAX_TAGE
+        tage = aenderungen.lesen("".join(tag(n, technisch=n < grenze) for n in range(2 * grenze + 5)))
+        self.assertEqual(sum(1 for t in tage if t["eintraege"]), grenze)
+        self.assertEqual(tage[-1]["eintraege"], [f"Eintrag {2 * grenze - 1}"])
 
     def test_echte_datei_haelt_die_form_ein(self):
         """Ein falsch geschriebener Eintrag fiele sonst erst in der App auf."""

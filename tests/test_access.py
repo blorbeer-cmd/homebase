@@ -15,6 +15,7 @@ import time
 import unittest
 import urllib.parse
 from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest.mock import patch
 
 import jwt
@@ -22,7 +23,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from homebase import access, daten, geheim, server, speicher, zugang
+from homebase import access, aenderungen, daten, geheim, server, speicher, zugang
 from homebase.ansicht import ELTERN, FAMILIE
 from homebase.quellen import google_kalender
 from tests import test_familie, test_quellen
@@ -1197,6 +1198,17 @@ class FernzugangBrowser(unittest.TestCase):
         self.assertEqual(self.seite.get_by_role("button", name="Woche speichern").count(), 0)
         self.seite.unroute("**/api/planung*")
         self.kontext.set_offline(False)
+
+    def test_fehlendes_changelog_sperrt_das_profil_nicht(self):
+        # Codex-Review PR #111: Ein 503 nur für das Changelog galt als „Keine Verbindung“ und sperrte Darstellung und Abmelden.
+        self.enterContext(patch.object(aenderungen, "DATEI", Path(self.ordner.name) / "gibt-es-nicht.md"))
+        self.oeffnen()
+        self.seite.goto(self.cf.adresse + "#/profil")
+        self.seite.get_by_role("region", name="Changelog").get_by_text("Nicht abrufbar: Die Änderungen sind gerade nicht lesbar.").wait_for()
+        self.assertFalse(self.seite.evaluate("document.querySelector('main').inert"))
+        self.assertEqual(self.seite.get_by_text("Keine Verbindung").count(), 0)
+        self.seite.get_by_label("Dunkel").check(timeout=5000)
+        self.assertEqual(self.fehler, [])
 
     def test_abmelden_beendet_auch_die_cloudflare_sitzung(self):
         self.oeffnen()
