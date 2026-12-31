@@ -3429,7 +3429,8 @@ class OberflaecheA6(unittest.TestCase):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
         ansicht_oeffnen(seite, "#/profil/einstellungen")
-        seite.get_by_label("Bestellen: bis Uhrzeit", exact=True).wait_for()
+        # Erst wenn die gespeicherten Werte da sind: Sonst überschreibt die Antwort des Servers die Eingabe (zufälliger Fehler in der CI).
+        seite.locator("form.einstellungen-gruppen:not([aria-busy])").wait_for()
         for name in ("erinnerung_vortag", "bestellen_bis", "abbestellen_bis"):
             feld = seite.locator(f"[name={name}]")
             self.assertEqual((feld.get_attribute("type"), feld.get_attribute("inputmode"), feld.get_attribute("list")),
