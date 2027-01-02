@@ -1,9 +1,13 @@
-"""Google Kalender lesend über die Calendar API (nur Standardbibliothek).
+"""Google Kalender über die Calendar API (nur Standardbibliothek).
 
 Zugang: OAuth für eine Desktop-App mit zwei reinen Leserechten (SCOPES): Termine lesen und die Liste der
 Kalender lesen (für die Auswahl in den Einstellungen). Client-Kennung,
 Client-Geheimnis und Refresh-Token liegen als ein Eintrag im Anmeldespeicher (geheim.py); eingerichtet
-mit "python -m homebase.einrichten google". Es gibt hier keinen Aufruf, der etwas im Kalender ändert.
+mit "python -m homebase.einrichten google". Die Kalender der Familie werden nur gelesen.
+
+Freiwillig kommt ein drittes Recht dazu (SCOPE_EIGENE, calendar.app.created): Damit legt homebase einen eigenen Kalender
+an und verschickt daraus Blocker für den Arbeitskalender (arbeitskalender.py). Andere Kalender kann homebase damit nicht
+ändern. Ohne dieses Recht bleibt alles Übrige nutzbar.
 
 Regeln:
 - Ein Fehler beim Lesen ergibt "Stand unbekannt" für diesen Kalender, nie "keine Termine".
@@ -33,6 +37,7 @@ from .konfiguration import GoogleKalender
 SCOPE = "https://www.googleapis.com/auth/calendar.events.readonly"
 SCOPE_LISTE = "https://www.googleapis.com/auth/calendar.calendarlist.readonly"
 SCOPES = (SCOPE, SCOPE_LISTE)
+SCOPE_EIGENE = "https://www.googleapis.com/auth/calendar.app.created"
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 API_URL = "https://www.googleapis.com/calendar/v3"
@@ -47,7 +52,11 @@ VERTRAULICH = ("private", "confidential")
 
 
 class KalenderFehler(RuntimeError):
-    """Lesen nicht möglich. Die Meldung enthält keine Termindaten."""
+    """Lesen oder Senden nicht möglich. Die Meldung enthält keine Termindaten. code: HTTP-Status von Google, soweit bekannt."""
+
+    def __init__(self, meldung: str, code: int | None = None):
+        super().__init__(meldung)
+        self.code = code
 
 
 @dataclass
@@ -58,6 +67,7 @@ class Zugang:
     # Kennung dieser Verbindung: Abrufstände gelten nur für die Verbindung, mit der sie gelesen wurden. Nach "Trennen"
     # oder einer neuen Verbindung unter demselben Namen sind ältere Stände sofort "unbekannt".
     verbindung: str = ""
+    schreiben: bool = False  # Recht für den eigenen Kalender (SCOPE_EIGENE) erteilt; fehlt bei Zugängen vor 01/2027
 
     @classmethod
     def aus_text(cls, text: str | None) -> "Zugang":
@@ -65,21 +75,26 @@ class Zugang:
             raise KalenderFehler("Google-Zugang fehlt. Bitte 'python -m homebase.einrichten google' ausführen.")
         try:
             werte = json.loads(text)
-            return cls(werte["client_id"], werte["client_secret"], werte["refresh_token"], str(werte.get("verbindung", "")))
+            return cls(werte["client_id"], werte["client_secret"], werte["refresh_token"], str(werte.get("verbindung", "")),
+                       werte.get("schreiben") is True)
         except (ValueError, KeyError, TypeError):
             raise KalenderFehler("Google-Zugang ist unvollständig. Bitte neu einrichten.") from None
 
     def als_text(self) -> str:
         return json.dumps({"client_id": self.client_id, "client_secret": self.client_secret,
-                           "refresh_token": self.refresh_token, "verbindung": self.verbindung})
+                           "refresh_token": self.refresh_token, "verbindung": self.verbindung, "schreiben": self.schreiben})
 
 
-def _anfrage(url: str, daten: dict | None = None, kopf: dict | None = None) -> dict:
+def _anfrage(url: str, daten: dict | None = None, kopf: dict | None = None, methode: str | None = None, inhalt: dict | None = None) -> dict:
+    """daten: Formular (Anmeldung); inhalt: JSON (eigener Kalender). Eine leere Antwort (Löschen) ergibt {}."""
     koerper = urllib.parse.urlencode(daten).encode("ascii") if daten is not None else None
-    anfrage = urllib.request.Request(url, data=koerper, headers={"User-Agent": "homebase", **(kopf or {})})
+    if inhalt is not None:
+        koerper, kopf = json.dumps(inhalt).encode("utf-8"), {**(kopf or {}), "Content-Type": "application/json"}
+    anfrage = urllib.request.Request(url, data=koerper, headers={"User-Agent": "homebase", **(kopf or {})}, method=methode)
     try:
         with urllib.request.urlopen(anfrage, timeout=ZEITLIMIT) as antwort:
-            return json.loads(antwort.read(5_000_000))
+            roh = antwort.read(5_000_000)
+            return {} if not roh and methode == "DELETE" else json.loads(roh)
     except urllib.error.HTTPError as fehler:
         code = fehler.code
         try:
@@ -91,10 +106,10 @@ def _anfrage(url: str, daten: dict | None = None, kopf: dict | None = None) -> d
             raise KalenderFehler("Google-Zugang oder Code abgelaufen bzw. widerrufen. Bitte unter Profil → Quellen erneut mit "
                                  "Google verbinden (oder 'python -m homebase.einrichten google' ausführen).") from None
         if code in (401, 403):
-            raise KalenderFehler(f"Google verweigert den Zugriff (HTTP {code}). Kalender freigegeben?") from None
+            raise KalenderFehler(f"Google verweigert den Zugriff (HTTP {code}). Kalender freigegeben?", code) from None
         if code == 404:
-            raise KalenderFehler("Kalender nicht gefunden (HTTP 404). Kennung und Freigabe prüfen.") from None
-        raise KalenderFehler(f"Google antwortet mit Fehler (HTTP {code}).") from None
+            raise KalenderFehler("Kalender nicht gefunden (HTTP 404). Kennung und Freigabe prüfen.", code) from None
+        raise KalenderFehler(f"Google antwortet mit Fehler (HTTP {code}).", code) from None
     except (urllib.error.URLError, TimeoutError, OSError):
         raise KalenderFehler("Google nicht erreichbar.") from None
     except ValueError:
@@ -180,6 +195,8 @@ def kalenderliste(token: str, api_url: str = API_URL) -> list[dict]:
         for k in antwort.get("items", []):
             if not isinstance(k, dict) or not isinstance(k.get("id"), str) or len(k["id"]) > 200:
                 continue
+            if k.get("description") == EIGENER_KALENDER["description"]:
+                continue  # der eigene Kalender für Blocker ist keine Quelle
             name = _titel(k.get("summaryOverride")) or _titel(k.get("summary")) or k["id"]
             liste.append({"google_id": k["id"], "name": name[:100], "primaer": k.get("primary") is True})
         weiter = antwort.get("nextPageToken")
@@ -187,6 +204,103 @@ def kalenderliste(token: str, api_url: str = API_URL) -> list[dict]:
             return sorted(liste, key=lambda k: (not k["primaer"], k["name"].casefold()))
         parameter["pageToken"] = weiter
     raise KalenderFehler("Zu viele Seiten in der Antwort von Google; Abruf abgebrochen.")
+
+
+# ---------- Eigener Kalender mit Blockern für den Arbeitskalender (arbeitskalender.py) ----------
+# Der Name steht beim Empfänger als Absender der Einladung, deshalb neutral. An der Beschreibung erkennt homebase ihn wieder.
+EIGENER_KALENDER = {"summary": "Privat", "description": "Von homebase angelegt: Blocker für den Arbeitskalender.", "timeZone": "Europe/Berlin"}
+BLOCKER_TITEL = "Privat – nicht verfügbar"
+BLOCKER_MARKE = {"homebase": "arbeitskalender"}
+
+
+def _kopf(token: str) -> dict:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def eigener_kalender(token: str, api_url: str = API_URL) -> str | None:
+    """Kennung des früher angelegten eigenen Kalenders oder None."""
+    parameter = {"minAccessRole": "owner", "maxResults": "250"}
+    for _ in range(MAX_SEITEN):
+        antwort = _anfrage(f"{api_url}/users/me/calendarList?{urllib.parse.urlencode(parameter)}", kopf=_kopf(token))
+        if not isinstance(antwort, dict) or not isinstance(antwort.get("items", []), list):
+            break
+        for k in antwort.get("items", []):
+            if isinstance(k, dict) and isinstance(k.get("id"), str) and k.get("description") == EIGENER_KALENDER["description"]:
+                return k["id"]
+        if not antwort.get("nextPageToken"):
+            return None
+        parameter["pageToken"] = antwort["nextPageToken"]
+    raise KalenderFehler("Antwort von Google hat einen unbekannten Aufbau.")  # nie auf Verdacht einen zweiten anlegen
+
+
+def kalender_anlegen(token: str, api_url: str = API_URL) -> str:
+    antwort = _anfrage(f"{api_url}/calendars", kopf=_kopf(token), methode="POST", inhalt=EIGENER_KALENDER)
+    if not isinstance(antwort, dict) or not isinstance(antwort.get("id"), str) or not antwort["id"]:
+        raise KalenderFehler("Google hat den Kalender für Blocker nicht angelegt.")
+    return antwort["id"]
+
+
+def _blocker_adresse(kalender: str, api_url: str, kennung: str = "") -> str:
+    return f"{api_url}/calendars/{urllib.parse.quote(kalender, safe='')}/events" + (f"/{kennung}" if kennung else "")
+
+
+def _blocker_zeiten(b: dict) -> dict:
+    return {feld: {"dateTime": f"{b['datum']}T{b[wert]}:00", "timeZone": "Europe/Berlin"} for feld, wert in (("start", "von"), ("end", "bis"))}
+
+
+def blocker_lesen(token: str, kalender: str, kennung: str, api_url: str = API_URL) -> dict | None:
+    """None nur, wenn der Termin sicher fehlt: Google antwortet auch dann mit 404, wenn der ganze Kalender nicht erreichbar ist."""
+    try:
+        return _anfrage(_blocker_adresse(kalender, api_url, kennung), kopf=_kopf(token))
+    except KalenderFehler as fehler:
+        if fehler.code not in (404, 410):
+            raise
+    try:
+        _anfrage(f"{_blocker_adresse(kalender, api_url)}?maxResults=1", kopf=_kopf(token))
+    except KalenderFehler as fehler:
+        if fehler.code in (404, 410):
+            raise KalenderFehler("Google findet den Kalender „Privat“ für Blocker nicht.") from None
+        raise
+    return None
+
+
+def blocker_anlegen(token: str, kalender: str, b: dict, api_url: str = API_URL) -> dict:
+    """Lädt b["adresse"] ein. Nach außen gehen nur Zeit und neutraler Titel; die feste Kennung verhindert eine zweite Einladung."""
+    return _anfrage(f"{_blocker_adresse(kalender, api_url)}?sendUpdates=all", kopf=_kopf(token), methode="POST", inhalt={
+        "id": b["id"], "summary": BLOCKER_TITEL, **_blocker_zeiten(b), "attendees": [{"email": b["adresse"]}],
+        "visibility": "private", "transparency": "opaque", "guestsCanInviteOthers": False, "guestsCanSeeOtherGuests": False,
+        "reminders": {"useDefault": False}, "extendedProperties": {"private": BLOCKER_MARKE}})
+
+
+def blocker_verschieben(token: str, kalender: str, b: dict, api_url: str = API_URL) -> dict:
+    return _anfrage(f"{_blocker_adresse(kalender, api_url, b['id'])}?sendUpdates=all", kopf=_kopf(token), methode="PATCH", inhalt=_blocker_zeiten(b))
+
+
+def blocker_loeschen(token: str, kalender: str, kennung: str, api_url: str = API_URL) -> None:
+    """Sagt die Einladung ab. Schon gelöscht oder nie angekommen ist auch ein Erfolg, aber nur, wenn das feststeht."""
+    try:
+        _anfrage(f"{_blocker_adresse(kalender, api_url, kennung)}?sendUpdates=all", kopf=_kopf(token), methode="DELETE")
+    except KalenderFehler as fehler:
+        if fehler.code == 410:
+            return
+        if fehler.code != 404:
+            raise
+        vorhanden = blocker_lesen(token, kalender, kennung, api_url)
+        if vorhanden is not None and not (isinstance(vorhanden, dict) and vorhanden.get("status") == "cancelled"):
+            raise
+
+
+def blocker_stimmt(ereignis, b: dict) -> bool:
+    """Ob Google den Blocker so gespeichert hat, wie homebase ihn will: Zeit, Empfänger, nicht abgesagt."""
+    if not isinstance(ereignis, dict) or ereignis.get("status") == "cancelled":
+        return False
+    try:
+        zeiten = [_zeitpunkt(ereignis.get(feld)) for feld in ("start", "end")]
+    except ValueError:
+        return False
+    gaeste = [str(g.get("email", "")).casefold() for g in ereignis.get("attendees") or [] if isinstance(g, dict)]
+    return [z and z.strftime("%Y-%m-%dT%H:%M") for z in zeiten] == [f"{b['datum']}T{b['von']}", f"{b['datum']}T{b['bis']}"] \
+        and b["adresse"].casefold() in gaeste
 
 
 def _kennung(kalender_id: str, ereignis_id: str, zusatz: str = "") -> str:
@@ -356,8 +470,8 @@ def umwandeln_mit_wochen(eintraege: list, kalender_id: str, emails: dict, von: d
         try:
             if not isinstance(e, dict) or not isinstance(e.get("id"), str):
                 raise ValueError
-            if e.get("status") == "cancelled":
-                continue
+            if e.get("status") == "cancelled" or ((e.get("extendedProperties") or {}).get("private") or {}).get("homebase") == BLOCKER_MARKE["homebase"]:
+                continue  # auch eigene Blocker sind keine Termine
             titel = _titel(e.get("summary"))
             vertraulich = e.get("visibility") in VERTRAULICH or titel is None
             teilnehmer, abgesagt = [], []
@@ -417,7 +531,7 @@ def pkce() -> tuple[str, str]:
 
 def anmeldeadresse(client_id: str, rueckleitung: str, zustand: str, herausforderung: str, auth_url: str = AUTH_URL) -> str:
     return auth_url + "?" + urllib.parse.urlencode({
-        "client_id": client_id, "redirect_uri": rueckleitung, "response_type": "code", "scope": " ".join(SCOPES),
+        "client_id": client_id, "redirect_uri": rueckleitung, "response_type": "code", "scope": " ".join((*SCOPES, SCOPE_EIGENE)),
         "access_type": "offline", "prompt": "consent", "state": zustand,
         "code_challenge": herausforderung, "code_challenge_method": "S256"})
 
@@ -432,7 +546,7 @@ def code_einloesen(client_id: str, client_secret: str, code: str, rueckleitung: 
         raise KalenderFehler("Google hat kein Refresh-Token geliefert. Zugriff für homebase im Google-Konto entfernen "
                              "und Einrichtung wiederholen.")
     erlaubt = set(str(antwort.get("scope", "")).split())
-    if erlaubt != set(SCOPES):
-        raise KalenderFehler("Google hat nicht genau die beiden Leserechte (Termine, Kalenderliste) erteilt. Beide Häkchen "
+    if erlaubt - {SCOPE_EIGENE} != set(SCOPES):
+        raise KalenderFehler("Google hat nicht genau die nötigen Leserechte (Termine, Kalenderliste) erteilt. Beide Häkchen "
                              "bei der Zustimmung setzen. Einrichtung abgebrochen.")
-    return Zugang(client_id, client_secret, token, secrets.token_hex(8))
+    return Zugang(client_id, client_secret, token, secrets.token_hex(8), SCOPE_EIGENE in erlaubt)

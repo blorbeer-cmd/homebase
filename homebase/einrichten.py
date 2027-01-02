@@ -192,12 +192,13 @@ def google_einrichten(client_id: str, client_secret: str, konto: str, geheim, oe
     rueckleitung, abwarten = rueckleitung_einfuegen(zustand, eingabe) if einfuegen else rueckleitung_abwarten(zustand)
     adresse = google_kalender.anmeldeadresse(client_id, rueckleitung, zustand, herausforderung, auth_url)
     if einfuegen:
-        print("1. Diese Adresse am PC im Browser öffnen, mit dem Google-Konto anmelden und nur die beiden Leserechte "
-              "(Termine, Kalenderliste) erlauben:\n" + adresse)
+        print("1. Diese Adresse am PC im Browser öffnen, mit dem Google-Konto anmelden und die beiden Leserechte "
+              "(Termine, Kalenderliste) erlauben, für Blocker im Arbeitskalender auch „eigene Kalender anlegen“:\n" + adresse)
         print("2. Danach zeigt der Browser „Seite nicht erreichbar“ (127.0.0.1). Das ist richtig: die ganze Adresse aus der "
               "Adresszeile kopieren.")
     else:
-        print("Im Browser mit dem Google-Konto anmelden und nur die beiden Leserechte (Termine, Kalenderliste) erlauben.")
+        print("Im Browser mit dem Google-Konto anmelden und die beiden Leserechte (Termine, Kalenderliste) erlauben, für "
+              "Blocker im Arbeitskalender auch „eigene Kalender anlegen“.")
         print("Falls sich kein Browser öffnet, diese Adresse öffnen:\n" + adresse)
         oeffnen(adresse)
     code = abwarten()
@@ -258,7 +259,7 @@ def main(argv: list[str] | None = None) -> int:
                 client_id, client_secret = client_lesen(args.client)
             einfuegen = args.einfuegen or geheim_modul.server_betrieb()
             google_einrichten(client_id, client_secret, args.konto, geheim, speicher=speicher, einfuegen=einfuegen)
-            print(f"Google-Zugang '{args.konto}' gespeichert (nur Leserechte).")
+            print(f"Google-Zugang '{args.konto}' gespeichert.")
             return 0
         if args.befehl == "mensamax":
             konten = [k for k in quellen.mensamax if args.kind in (None, k.kind)]

@@ -476,7 +476,7 @@ class FamilieImBrowser(unittest.TestCase):
         seite = self.seite(1366, pfad="/#/profil/einstellungen")
         seite.get_by_role("heading", name="Einstellungen", exact=True).wait_for()
         karten = seite.locator(".einstellungen-raster > .panel")
-        self.assertEqual(karten.count(), 2)  # Einstellungen und automatische Bestellung (Lesebetrieb)
+        self.assertEqual(karten.count(), 3)  # Einstellungen, automatische Bestellung und Arbeitskalender (Lesebetrieb)
         links, rechts = karten.nth(0).bounding_box(), karten.nth(1).bounding_box()
         self.assertGreaterEqual(rechts["x"] - (links["x"] + links["width"]), 16, "Karten haben Abstand")
         self.assertAlmostEqual(links["y"], rechts["y"], delta=1)  # nebeneinander statt links gestapelt

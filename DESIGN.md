@@ -187,6 +187,10 @@ vom 23.12.2026). Gestaltet wird sie in LunchLoop. Für homebase gilt zusätzlich
 - Auf dem Handy stehen Tage und Formulare untereinander. Am Tablet können Tagesablauf und offene Punkte nebeneinander stehen. Die Woche nutzt auf ausreichend breiten Geräten bis zu sieben Spalten (mit fester Kalenderspalte am persönlichen PC höchstens vier). Fokus, lesbare Kontraste und berührbare Schaltflächen sind Teil der Abnahme.
 - Alle Status müssen vorkommen können, auch offline, veraltet, keine Bestellungen, Termin ausgefallen, Aktion geplant, fehlgeschlagen oder bestätigt. Kalender, Push und MensaMax haben jeweils einen eigenen Ergebnisstatus. Auf einem gemeinsam genutzten Gerät bleibt der Anlass privater Termine neutral.
 
+### Blocker im Arbeitskalender
+
+Einstellung je Elternteil als eigene Karte „Mein Arbeitskalender“ in Profil → Einstellungen. In der Vorschau einer Ausnahme steht über den Tagen ein Kasten mit Haken „Arbeitskalender von … blocken“ und den Feldern „Von“ und „Bis“, ohne Haken ohne Felder. Kann homebase nicht einladen, steht dort stattdessen die Zeit zum Selbsteintragen. In der Liste nennt jede Ausnahme den Stand der Einladung als Text, Absagen ohne Ausnahme stehen darüber. Vor dem Löschen nennt das Fenster die Absage (`docs/arbeitskalender.md`).
+
 ### Wechsel zwischen den Bereichen
 
 Übersicht, Essen und Ausnahmen stehen nach einem Tipp in der Navigation sofort da, ohne „Lädt …“ (Wunsch des Nutzers vom 26.12.2026). homebase lädt die drei Bereiche im
