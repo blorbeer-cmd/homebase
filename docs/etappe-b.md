@@ -58,6 +58,9 @@ Datenbank `homebase.sqlite3`. Danach ist die Datenbank maßgeblich.
   vorausgefüllt mit Kind, Datum und Uhrzeit (früher abholen bzw. später bringen).
 - **Eingetragene Ausnahmen:** zeigt alle noch nicht vergangenen Ausnahmen. „Löschen“ fragt nach
   und stellt danach den Wochenrhythmus wieder her.
+- **Ausnahme bearbeiten:** Ein Tipp auf die Ausnahme öffnet das Formular mit den bisherigen Angaben. Kind, Datum, Uhrzeit, Person und Notiz sind
+  änderbar, für eine andere Art löscht ihr sie und tragt sie neu ein. Die Vorschau zeigt vorher, was sich an alten und neuen Tagen ändert. Hat ein anderes Gerät sie
+  inzwischen geändert oder gelöscht, speichert homebase nichts und sagt das. Am Küchentablet fehlt bei „Bleibt zuhause“ das Notizfeld, die Notiz der Eltern bleibt erhalten.
 - **Wochenrhythmus:** Die Seite zeigt zuerst die ganze Woche (je Tag eine Zeile mit Kita-Zeiten, Bringen,
   Abholen, Essen und Arbeitszeiten; ungespeicherte Tage tragen „Geändert“). Ein Tag öffnet sich per Tipp;
   im Tag wechseln die Pfeile neben dem Wochentag oder waagerechtes Wischen zum Nachbartag, „‹ Woche“ führt
@@ -166,7 +169,7 @@ Ausnahme-Formular weist oben darauf hin, Uhrzeit und Person mit dem Termin abzug
 | Punkt | Inhalt |
 |---|---|
 | Zweck | Wochenrhythmus und Ausnahmen, damit „Heute“, „Woche“ und „Essen“ den gültigen Plan zeigen |
-| Felder | Wochenrhythmus je Version: Gültigkeitsbeginn; je Kind und Wochentag Kita, Bring-/Abholzeit, bringende/abholende Person, Mittagessen; je Elternteil Arbeitszeiten. Ausnahme: Art, Kind oder Person, Datum bzw. Zeitraum, Uhrzeiten, zuständige Person, freiwillige Notiz, Anlage- und Löschzeit, technische Anfrage-Kennung. Als „nicht angekommen“ gemeldete Essensaufträge: nur die zufällige Anfrage-Kennung und der Zeitpunkt (sperrt einen verspätet eintreffenden Auftrag) |
+| Felder | Wochenrhythmus je Version: Gültigkeitsbeginn; je Kind und Wochentag Kita, Bring-/Abholzeit, bringende/abholende Person, Mittagessen; je Elternteil Arbeitszeiten. Ausnahme: Art, Kind oder Person, Datum bzw. Zeitraum, Uhrzeiten, zuständige Person, freiwillige Notiz, Anlage- und Löschzeit, technische Anfrage-Kennung (auch der letzten Bearbeitung). Als „nicht angekommen“ gemeldete Essensaufträge: nur die zufällige Anfrage-Kennung und der Zeitpunkt (sperrt einen verspätet eintreffenden Auftrag) |
 | Empfänger | Beide Eltern sehen gemeinsame Kita- und Planungsnotizen. Nach Umstellung auf persönliche Zugänge bleiben private Gründe älterer Erwachsenenausnahmen beim betroffenen Konto. Küchentablet (seit 07.12.2026: legt Ausnahmen an wie die Eltern) sieht Notizen zu Ausnahmen der Kinder außer dem Grund einer Krankheit (Notiz zu „Krank“, bleibt bei den Eltern; das Formular sagt es unter dem Feld), bei Erwachsenen nur die Wirkung (z. B. „Mama nicht verfügbar“), keine privaten Gründe; den Wochenrhythmus ändern nur Eltern |
 | Ablage | `homebase.sqlite3` im Datenordner (Docker: Volume `homebase-daten`), nur auf dem eigenen Rechner bzw. später dem Home-Lab-Server |
 | Löschfrist | Noch keine automatische Löschung. Gelöschte Ausnahmen bleiben mit Löschzeit gespeichert, bis eine Frist nach E7 festgelegt ist (offener Punkt vor Etappe C) |

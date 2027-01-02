@@ -1,9 +1,8 @@
-# Aktueller Auftrag: Blocker im Arbeitskalender
+# Aktueller Auftrag: Ausnahmen bearbeiten
 
-**02.01.2027** · Auftrag des Nutzers („Baue es so, dass ich generell konfigurieren kann wie viel früher der blocker anfangen soll, bzw wie viel länger er gehen soll“): Übernimmt jemand durch eine Ausnahme
-das Bringen oder Abholen in seiner Arbeitszeit, lädt homebase seine Arbeitsadresse (beide Eltern nutzen Outlook) über den privaten Google-Zugang zu „Privat – nicht verfügbar“ ein. Haken und änderbare Zeit in der Vorschau,
-verschieben und absagen bei Änderungen, Minuten davor und danach je Elternteil. Einladungen an beide Arbeitgeber hat der Nutzer vorab geprüft. Tests nur gegen ein nachgebautes Google, Beschreibung in
-[`docs/arbeitskalender.md`](docs/arbeitskalender.md). Kein Merge durch Claude.
+**02.01.2027** · Auftrag des Nutzers („Ja, mache das“ zum Vorschlag, bestehende Ausnahmen zu bearbeiten): Ein Tipp auf eine Ausnahme öffnet das gewohnte Formular mit den bisherigen Angaben. Zeit, Datum, Person und
+Notiz sind änderbar, die Vorschau zeigt vor dem Speichern, was sich an Plan, Essen und Blocker ändert. Für eine andere Art wird sie neu angelegt. Dazu „Prüfe auch nochmal designs, buttons usw, wie sie im
+rest der app genutzt werden, damit es konsistent bleibt“. Baut auf PR #112 auf, nur nachgebautes Google und erfundene Daten. Kein Merge durch Claude.
 
 ## Frühere Aufträge
 

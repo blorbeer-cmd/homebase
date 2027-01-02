@@ -30,6 +30,8 @@ Standardmäßig ist alles ausgeschaltet.
 - **Ändern und absagen:** Ändert sich die Uhrzeit, verschiebt homebase den Blocker, eine von Hand geänderte Dauer bleibt. Entfällt die Aufgabe,
   übernimmt jemand anderes oder liegt der Blocker nicht mehr in der Arbeitszeit, sagt homebase ihn ab. Das gilt auch nach einer Änderung des
   Wochenrhythmus. Ein neuer Blocker entsteht nie ohne Haken. Ein Termin im Kalender oder ein gestörter Abruf ändert an Blockern nichts.
+- **Ausnahme bearbeiten:** Der Blocker geht mit, auch auf einen anderen Tag: Im Arbeitskalender wird dieselbe Einladung verschoben, statt eine abzusagen und eine neue zu
+  schicken. Die Vorschau nennt die bisherige Zeit, ohne Haken sagt homebase den Blocker ab.
 - **Anzeige:** Unter „Ausnahmen“ steht bei der Ausnahme „Einladung gesendet“, „wird gesendet“ oder der Grund, warum es nicht ging. **„Gesendet“
   heißt nur, dass Google die Einladung angenommen hat.** Ob Outlook sie zeigt, sieht nur der Empfänger.
 - **Fehler:** homebase versucht es bis zum Ende des Blockers weiter, in Abständen bis 30 Minuten. Nach drei Fehlversuchen geht einmal eine

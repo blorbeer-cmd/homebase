@@ -1992,7 +1992,7 @@ class OberflaecheA6(unittest.TestCase):
                 self.assertEqual(liste.count(), vorher + 1)
                 neu = liste.filter(has_text="Mi 9.12. bis Fr 11.12.")
                 self.assertIn("Bleibt zuhause", neu.inner_text())
-                self.assertIn("Mila", neu.get_by_role("button").get_attribute("aria-label"))
+                self.assertIn("Mila", neu.get_by_role("button", name="Ausnahme löschen", exact=False).get_attribute("aria-label"))
                 self.assertFalse(seite.locator("#ausnahme-dialog").evaluate("d => d.open"))
 
     def test_ausnahmen_liste_laesst_sich_nach_grund_person_und_zeitraum_filtern(self):
@@ -2120,6 +2120,90 @@ class OberflaecheA6(unittest.TestCase):
                 fenster.get_by_text("Löschen ging nicht.").wait_for()
                 fenster.get_by_role("button", name="Behalten").click()
                 self.assertEqual(gruppe("Später").locator("li").count(), 1)
+
+    def ausnahme_zum_bearbeiten(self, groesse, **ausnahme):
+        """Liste mit genau dieser zusätzlichen Ausnahme; liefert Seite und Zeile."""
+        z = self.zustand
+        self._nr = getattr(self, "_nr", 0) + 1
+        z.speicher.ausnahme_anlegen(ausnahme, f"bearbeiten-{self._nr:04d}", z.jetzt())
+        z.daten = z.speicher.daten()
+        seite = self.seite(ELTERN, *GROESSEN[groesse], "light")
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        return seite, seite.get_by_role("button", name="Ausnahme bearbeiten: Mila · Später bringen", exact=False)
+
+    def test_ausnahme_bearbeiten_mit_bisherigen_angaben_und_entwurf_bleibt(self):
+        self.planen_einrichten()
+        for nr, groesse in enumerate(("handy", "pc")):
+            with self.subTest(groesse=groesse):
+                tag = f"2026-12-{14 + nr}"
+                seite, zeile = self.ausnahme_zum_bearbeiten(groesse, art="spaeter_bringen", kind="mila", datum=tag, bringen="09:00", bringt="papa", notiz="erfunden")
+                # Ein begonnener Entwurf im Fenster „Ausnahme eintragen“ übersteht das Bearbeiten.
+                ausnahme_formular(seite)
+                seite.locator("#a-notiz").fill("Entwurf (erfunden)")
+                ausnahme_schliessen(seite)
+                zeile.filter(has_text=f"{14 + nr}.12.").click()
+                fenster = seite.locator("#ausnahme-dialog", has_text="Ausnahme bearbeiten")
+                fenster.wait_for()
+                self.assertEqual([fenster.locator(f).input_value() for f in ("#a-uhrzeit", "#a-person", "#a-notiz", "#a-datum")], ["09:00", "papa", "erfunden", tag])
+                self.assertFalse(fenster.locator("#a-art").is_visible())  # die Art steht fest
+                self.assertTrue(fenster.get_by_label("Mila").is_checked())
+                self.pruefe_ohne_ueberlauf(seite, f"Ausnahme bearbeiten {groesse}")
+                fenster.get_by_role("button", name="Weiter zur Vorschau").click()
+                fenster.get_by_text("Es ist noch nichts geändert.").wait_for()
+                fenster.locator("#a-uhrzeit").fill("10:15")
+                fenster.get_by_role("button", name="Weiter zur Vorschau").click()
+                fenster.get_by_text("Bisher:", exact=False).wait_for()
+                self.pruefe_ohne_ueberlauf(seite, f"Vorschau beim Bearbeiten {groesse}")
+                fenster.get_by_role("button", name="Speichern", exact=True).click()
+                seite.get_by_text("✓ Geändert.", exact=False).wait_for()
+                self.assertIn("10:15", zeile.filter(has_text=f"{14 + nr}.12.").inner_text())
+                ausnahme_formular(seite)
+                self.assertEqual((seite.locator("#ausnahme-titel").inner_text(), seite.locator("#a-notiz").input_value()), ("Ausnahme eintragen", "Entwurf (erfunden)"))
+
+    def test_ausnahme_bearbeiten_schliessen_verwirft_und_konflikt_laedt_neu(self):
+        self.planen_einrichten()
+        seite, zeile = self.ausnahme_zum_bearbeiten("handy", art="spaeter_bringen", kind="mila", datum="2026-12-14", bringen="09:00", bringt="papa")
+        zeile.click()
+        fenster = seite.locator("#ausnahme-dialog", has_text="Ausnahme bearbeiten")
+        fenster.locator("#a-uhrzeit").fill("10:00")
+        seite.keyboard.press("Escape")
+        fenster.wait_for(state="hidden")
+        seite.wait_for_function("() => document.activeElement?.classList.contains('ausnahme-zeile')")
+        zeile.click()
+        self.assertEqual(fenster.locator("#a-uhrzeit").input_value(), "09:00")
+        # Ein anderes Gerät löscht sie inzwischen.
+        z = self.zustand
+        kennung = next(a["id"] for a in z.daten["ausnahmen"] if a["art"] == "spaeter_bringen" and str(a.get("datum")) == "2026-12-14")
+        z.speicher.ausnahme_loeschen(kennung, z.jetzt())
+        z.daten = z.speicher.daten()
+        fenster.locator("#a-uhrzeit").fill("10:00")
+        fenster.get_by_role("button", name="Weiter zur Vorschau").click()
+        fenster.get_by_text("inzwischen geändert oder gelöscht", exact=False).wait_for()
+        fenster.get_by_role("button", name="Schließen").click()
+        seite.get_by_text("Liste neu geladen.").wait_for()
+        self.assertEqual(zeile.count(), 0)
+
+    def test_ausnahme_bearbeiten_nach_verlorener_antwort_nochmal_speichern(self):
+        self.planen_einrichten()
+        seite, zeile = self.ausnahme_zum_bearbeiten("handy", art="spaeter_bringen", kind="mila", datum="2026-12-14", bringen="09:00", bringt="papa")
+        zeile.click()
+        fenster = seite.locator("#ausnahme-dialog", has_text="Ausnahme bearbeiten")
+        fenster.locator("#a-uhrzeit").fill("10:00")
+        fenster.get_by_role("button", name="Weiter zur Vorschau").click()
+        verloren = []
+
+        def antwort_verlieren(route):
+            if verloren:
+                return route.continue_()
+            verloren.append(route.fetch().status)
+            route.abort()
+        seite.route("**/api/ausnahmen", antwort_verlieren)
+        fenster.get_by_role("button", name="Speichern", exact=True).click()
+        fenster.get_by_text("Keine Verbindung.", exact=False).wait_for()
+        fenster.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_text("War bereits gespeichert.").wait_for()
+        self.assertEqual(verloren, [200])
+        self.assertIn("10:00", zeile.inner_text())
 
     def test_loeschen_mit_verlorener_antwort_nennt_den_offenen_ausgang_und_laedt_die_liste_neu(self):
         # Review PR #92 (Runde 2): Der Server hatte gelöscht, die Liste zeigte die Ausnahme weiter, ein zweiter Versuch meldete nur einen Fehler.

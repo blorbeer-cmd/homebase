@@ -157,7 +157,8 @@ CREATE TABLE IF NOT EXISTS ausnahmen (
     inhalt TEXT NOT NULL,
     erstellt TEXT NOT NULL,
     geloescht TEXT,
-    gruppe TEXT
+    gruppe TEXT,
+    aenderung TEXT
 );
 """
 
@@ -246,6 +247,8 @@ class Speicher:
             for tabelle, spalte in (("abruf_essen", "konto"), ("abruf_guthaben", "konto"), ("abruf_kalender", "quelle"),
                                     ("abruf_kalender", "unklar"), ("abruf_kalender", "entfaellt"),
                                     ("ausnahmen", "gruppe"),  # gruppe: Anfrage einer Ausnahme für mehrere Kinder
+                                    ("ausnahmen", "aenderung"),  # Anfrage der letzten Bearbeitung
+                                    ("arbeitsblocker", "google_datum"),  # Tag zu google_bis, seit ein Blocker den Tag wechseln kann
                                     # Gemeinsamer Bestellkern (Paket 3): Menüs je Tag, gesendetes Menü und Preishinweis des Durchgangs
                                     ("abruf_essen", "menues"), ("buchungen", "menue"), ("buchungen", "preis_hinweis")):
                 if spalte not in {z[1] for z in db.execute(f"PRAGMA table_info({tabelle})")}:
@@ -872,6 +875,26 @@ class Speicher:
                                (eintrag["id"], anfrage_id if i == 0 else None, json.dumps(eintrag), zeit, anfrage_id))
             return [e["id"] for e in eintraege], True, geprueft
 
+    def ausnahmen_geaendert(self, kennungen: list[str], anfrage_id: str) -> bool:
+        """Ob genau diese Anfrage die Ausnahmen zuletzt geändert hat (Wiederholung nach einer verlorenen Antwort)."""
+        with self._verbindung() as db:
+            staende = [db.execute("SELECT aenderung FROM ausnahmen WHERE id = ?", (k,)).fetchone() for k in kennungen]
+        return bool(staende) and all(s is not None and s[0] == anfrage_id for s in staende)
+
+    def ausnahmen_aendern(self, neue: list[dict], anfrage_id: str) -> dict:
+        """Ersetzt den Inhalt vorhandener Ausnahmen (gleiche Kennung, gleicher Platz in der Reihenfolge): alle oder keine."""
+        je_id = {a["id"]: a for a in neue}
+        with self.sperre:
+            roh = self.roh()
+            if not je_id or len(je_id) != len(neue) or not set(je_id) <= {a["id"] for a in roh["ausnahmen"]}:
+                raise daten_modul.DatenFehler("Ausnahme nicht gefunden")
+            roh["ausnahmen"] = [je_id.get(a["id"], a) for a in roh["ausnahmen"]]
+            geprueft = daten_modul.pruefen(roh)
+            with self._verbindung() as db:
+                for kennung, eintrag in je_id.items():
+                    db.execute("UPDATE ausnahmen SET inhalt = ?, aenderung = ? WHERE id = ? AND geloescht IS NULL", (json.dumps(eintrag), anfrage_id, kennung))
+            return geprueft
+
     def sim_buchen(self, kind: str, datum: str, anfrage_id: str, jetzt: datetime) -> None:
         """Simulationsbuchung; eine zweite Buchung desselben Tages ändert nichts."""
         with self._verbindung() as db:
@@ -1071,7 +1094,7 @@ class Speicher:
     def blocker(self, nur_aktive: bool = False, nur_offene: bool = False) -> list[dict]:
         """nur_aktive: gewünschte Blocker (senden, gesendet); nur_offene: was noch an Google geht (senden, absagen)."""
         felder = ("id", "person", "datum", "richtung", "zeiten", "von", "bis", "adresse", "zustand", "stand", "kalender", "google_bis",
-                  "versuche", "naechster", "meldung")
+                  "google_datum", "versuche", "naechster", "meldung")
         wo = "WHERE zustand IN ('senden', 'gesendet')" if nur_aktive else "WHERE zustand IN ('senden', 'absagen')" if nur_offene else ""
         with self._verbindung() as db:
             zeilen = db.execute(f"SELECT {', '.join(felder)} FROM arbeitsblocker {wo} ORDER BY datum, von, id").fetchall()
@@ -1085,10 +1108,12 @@ class Speicher:
 
     # stand zählt jede gewollte Änderung: Das Ergebnis eines Versands gilt nur, wenn sich der Blocker währenddessen nicht geändert hat.
     def blocker_aendern(self, kennung: str, neu: dict, jetzt: datetime) -> None:
+        """Neue Zeiten, mit „datum“ auch ein anderer Tag. google_datum hält dann fest, an welchem Tag Google den Blocker noch kennt."""
         with self.sperre, self._verbindung() as db:
-            db.execute("UPDATE arbeitsblocker SET zeiten = ?, von = ?, bis = ?, zustand = 'senden', stand = stand + 1, versuche = 0, naechster = NULL, "
+            db.execute("UPDATE arbeitsblocker SET google_datum = CASE WHEN google_bis IS NULL THEN NULL ELSE COALESCE(google_datum, datum) END, "
+                       "datum = COALESCE(?, datum), zeiten = ?, von = ?, bis = ?, zustand = 'senden', stand = stand + 1, versuche = 0, naechster = NULL, "
                        "meldung = NULL, geaendert = ? WHERE id = ? AND zustand IN ('senden', 'gesendet')",
-                       (json.dumps(neu["zeiten"]), neu["von"], neu["bis"], jetzt.isoformat(timespec="seconds"), kennung))
+                       (neu.get("datum"), json.dumps(neu["zeiten"]), neu["von"], neu["bis"], jetzt.isoformat(timespec="seconds"), kennung))
 
     def blocker_absagen(self, kennung: str, jetzt: datetime) -> None:
         """Was Google nie bekommen hat (kalender leer), ist damit schon erledigt."""
@@ -1098,14 +1123,17 @@ class Speicher:
                        (jetzt.isoformat(timespec="seconds"), kennung))
 
     def blocker_versuch(self, b: dict, kalender: str | None) -> bool:
-        """Vor dem Senden. google_bis ist das späteste Ende, das Google kennen kann, auch wenn die Antwort verloren geht."""
+        """Vor dem Senden. google_datum und google_bis sind das späteste Ende, das Google kennen kann, auch wenn die Antwort verloren geht."""
+        bekannt = (b["google_datum"] or b["datum"], b["google_bis"]) if b["google_bis"] else ("", "")
+        tag, bis = max(bekannt, (b["datum"], b["bis"])) if kalender is not None else (None, None)
         with self.sperre, self._verbindung() as db:
-            return db.execute("UPDATE arbeitsblocker SET kalender = ?1, google_bis = CASE WHEN ?1 IS NULL THEN NULL ELSE MAX(COALESCE(google_bis, ''), bis) END "
-                              "WHERE id = ?2 AND stand = ?3", (kalender, b["id"], b["stand"])).rowcount == 1
+            return db.execute("UPDATE arbeitsblocker SET kalender = ?, google_datum = ?, google_bis = ? WHERE id = ? AND stand = ?",
+                              (kalender, tag, bis, b["id"], b["stand"])).rowcount == 1
 
     def blocker_fertig(self, b: dict, zustand: str, jetzt: datetime) -> None:
         with self.sperre, self._verbindung() as db:
-            db.execute("UPDATE arbeitsblocker SET zustand = ?1, google_bis = CASE WHEN ?1 = 'gesendet' THEN bis ELSE google_bis END, versuche = 0, "
+            db.execute("UPDATE arbeitsblocker SET zustand = ?1, google_bis = CASE WHEN ?1 = 'gesendet' THEN bis ELSE google_bis END, "
+                       "google_datum = CASE WHEN ?1 = 'gesendet' THEN datum ELSE google_datum END, versuche = 0, "
                        "naechster = NULL, meldung = NULL, geaendert = ?2 WHERE id = ?3 AND stand = ?4",
                        (zustand, jetzt.isoformat(timespec="seconds"), b["id"], b["stand"]))
 

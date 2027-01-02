@@ -217,7 +217,8 @@ class PlanenApi(ServerTest):
     def json(self, methode, pfad, koerper=None, keks=None, status=200, kopf=None):
         if (methode, pfad) == ("POST", "/api/ausnahmen") and isinstance(koerper, dict) and "vorschau_stand" not in koerper:
             # Wie die Oberfläche: erst Vorschau, dann mit deren Stand speichern.
-            vorab, text = self.anfrage("POST", "/api/ausnahmen/vorschau", {"ausnahme": koerper.get("ausnahme")}, keks=keks or self.keks)
+            werte = {k: koerper[k] for k in ("ausnahme", "ersetzt") if k in koerper}
+            vorab, text = self.anfrage("POST", "/api/ausnahmen/vorschau", werte, keks=keks or self.keks)
             koerper = {**koerper, "vorschau_stand": json.loads(text).get("vorschau_stand", "") if vorab.status == 200 else ""}
         if (methode == "PUT" and pfad.startswith("/api/termine/") and isinstance(koerper, dict)
                 and "stand" in koerper and "vorschau_stand" not in koerper):
@@ -321,6 +322,79 @@ class PlanenApi(ServerTest):
         self.json("DELETE", f"/api/ausnahmen/{antwort['id']}", status=404)
         tag = self.json("GET", "/api/tag?datum=2026-12-02")["tag"]
         self.assertEqual(next(k for k in tag["kinder"] if k["id"] == "mila")["abholen"]["zeit"], "15:30")
+
+    def _eintragen(self, kennung, **ausnahme):
+        ids = self.json("POST", "/api/ausnahmen", {"ausnahme": ausnahme, "anfrage_id": kennung}, status=201)["ids"]
+        return [a for a in self.json("GET", "/api/planung")["ausnahmen"] if a["id"] in ids]
+
+    def test_ausnahme_bearbeiten_ersetzt_sie_und_ist_wiederholbar(self):
+        alt, = self._eintragen("ui-aendern-01", art="frueher_abholen", kind="mila", datum="2026-12-02", abholen="12:00", holt="mama", notiz="Notiz (erfunden)")
+        reihenfolge = [a["id"] for a in self.json("GET", "/api/planung")["ausnahmen"]]
+        neu = {"art": "frueher_abholen", "kind": "mila", "datum": "2026-12-03", "abholen": "13:00", "holt": "papa"}
+        vorschau = self.json("POST", "/api/ausnahmen/vorschau", {"ausnahme": neu, "ersetzt": [alt]})["vorschau"]
+        self.assertEqual([t["datum"] for t in vorschau["tage"]], ["2026-12-02", "2026-12-03"])  # alter und neuer Tag
+        self.assertIn("Mila: Abholen 15:30 · Papa (bisher 12:00 · Mama)", vorschau["tage"][0]["aenderungen"])
+        anfrage = {"ausnahme": neu, "ersetzt": [alt], "anfrage_id": "ui-aendern-02"}
+        self.assertEqual(self.json("POST", "/api/ausnahmen", anfrage)["geaendert"], True)
+        # Wiederholung nach einer verlorenen Antwort: kein Konflikt und keine zweite Ausnahme
+        stand = self.json("POST", "/api/ausnahmen", {**anfrage, "vorschau_stand": "alt"})
+        self.assertEqual((stand["ids"], stand["geaendert"]), ([alt["id"]], False))
+        danach = self.json("GET", "/api/planung")["ausnahmen"]
+        self.assertEqual([a["id"] for a in danach], reihenfolge)
+        self.assertEqual(next(a for a in danach if a["id"] == alt["id"]), {**neu, "id": alt["id"]})  # die geleerte Notiz ist weg
+        self.assertEqual(speicher.Speicher(self.zustand.datenordner, daten.roh_laden()).daten()["ausnahmen"], self.zustand.daten["ausnahmen"])
+
+    def test_ausnahme_bearbeiten_erkennt_fremde_aenderung_und_loeschen(self):
+        alt, = self._eintragen("ui-aendern-11", art="spaeter_bringen", kind="jonas", datum="2026-12-02", bringen="09:00", bringt="papa")
+        neu = {k: w for k, w in alt.items() if k != "id"}
+        gespeichert = self.json("POST", "/api/ausnahmen", {"ausnahme": {**neu, "bringen": "09:30"}, "ersetzt": [alt], "anfrage_id": "ui-aendern-12"})
+        for pfad, koerper in (("/api/ausnahmen/vorschau", {}), ("/api/ausnahmen", {"anfrage_id": "ui-aendern-13", "vorschau_stand": "x"})):
+            antwort = self.json("POST", pfad, {"ausnahme": {**neu, "bringen": "10:00"}, "ersetzt": [alt], **koerper}, status=409)
+            self.assertIn("inzwischen geändert oder gelöscht", antwort["fehler"])
+            self.assertNotIn("vorschau", antwort)
+        self.json("DELETE", f"/api/ausnahmen/{gespeichert['id']}")
+        self.json("POST", "/api/ausnahmen/vorschau", {"ausnahme": neu, "ersetzt": [{**alt, "bringen": "09:30"}]}, status=409)
+
+    def test_ausnahme_bearbeiten_grenzen(self):
+        alt, = self._eintragen("ui-aendern-21", art="krank", kind="mila", von="2026-12-02", bis="2026-12-03")
+        krank = {k: w for k, w in alt.items() if k != "id"}
+        faelle = {"andere Art": ({"art": "essen_verzicht", "kind": "mila", "von": "2026-12-02", "bis": "2026-12-03"}, [alt]), "leer": (krank, []),
+                  "kein Objekt": (krank, [alt["id"]]), "ohne Kennung": (krank, [krank]), "doppelt": (krank, [alt, alt]), "kein Feld": (krank, "x"),
+                  "mehr Kinder als Ausnahmen": ({**{k: w for k, w in krank.items() if k != "kind"}, "kinder": ["mila", "jonas"]}, [alt]),
+                  "Ende vor Anfang": ({**krank, "bis": "2026-12-01"}, [alt])}
+        for name, (ausnahme, ersetzt) in faelle.items():
+            with self.subTest(name):
+                self.json("POST", "/api/ausnahmen/vorschau", {"ausnahme": ausnahme, "ersetzt": ersetzt}, status=400)
+                self.json("POST", "/api/ausnahmen", {"ausnahme": ausnahme, "ersetzt": ersetzt, "anfrage_id": "ui-aendern-22", "vorschau_stand": "x"}, status=400)
+        self.assertEqual(self.anfrage("POST", "/api/ausnahmen", {"ausnahme": krank, "ersetzt": [alt]})[0].status, 401)
+        self.assertIn(alt, self.json("GET", "/api/planung")["ausnahmen"])
+        # Ein falsch gewähltes Kind lässt sich berichtigen.
+        self.json("POST", "/api/ausnahmen", {"ausnahme": {**krank, "kind": "jonas"}, "ersetzt": [alt], "anfrage_id": "ui-aendern-23"})
+        self.assertEqual([a["kind"] for a in self.json("GET", "/api/planung")["ausnahmen"] if a["id"] == alt["id"]], ["jonas"])
+
+    def test_ausnahme_beider_kinder_gemeinsam_oder_einzeln_bearbeiten(self):
+        beide = self._eintragen("ui-aendern-31", art="krank", kinder=["mila", "jonas"], von="2026-12-02", bis="2026-12-02")
+        neu = {"art": "krank", "kinder": ["jonas", "mila"], "von": "2026-12-02", "bis": "2026-12-03"}
+        self.json("POST", "/api/ausnahmen", {"ausnahme": neu, "ersetzt": beide, "anfrage_id": "ui-aendern-32"})
+        stand = {a["kind"]: a for a in self.json("GET", "/api/planung")["ausnahmen"] if a["id"] in {b["id"] for b in beide}}
+        self.assertEqual({k: (a["id"], a["bis"]) for k, a in stand.items()}, {b["kind"]: (b["id"], "2026-12-03") for b in beide})
+        nur_mila = {"art": "krank", "kind": "mila", "von": "2026-12-02", "bis": "2026-12-02"}
+        self.json("POST", "/api/ausnahmen", {"ausnahme": nur_mila, "ersetzt": [stand["mila"]], "anfrage_id": "ui-aendern-33"})
+        danach = {a["kind"]: a["bis"] for a in self.json("GET", "/api/planung")["ausnahmen"] if a["id"] in {b["id"] for b in beide}}
+        self.assertEqual(danach, {"mila": "2026-12-02", "jonas": "2026-12-03"})
+
+    def test_kuechentablet_bearbeitet_ohne_den_krankheitsgrund_zu_sehen_oder_zu_verlieren(self):
+        alt, = self._eintragen("ui-aendern-41", art="krank", kind="mila", von="2026-12-02", bis="2026-12-02", notiz="Fieber (erfunden)")
+        tablet = self.anmelden(FAMILIE)
+        gesehen = {k: w for k, w in alt.items() if k != "notiz"}
+        neu = {"art": "krank", "kind": "mila", "von": "2026-12-02", "bis": "2026-12-03"}
+        antwort, inhalt = self.anfrage("POST", "/api/ausnahmen/vorschau", {"ausnahme": neu, "ersetzt": [gesehen]}, keks=tablet)
+        self.assertEqual(antwort.status, 200, inhalt)
+        self.assertNotIn("Fieber", inhalt)
+        self.json("POST", "/api/ausnahmen/vorschau", {"ausnahme": {**neu, "notiz": "anders"}, "ersetzt": [gesehen]}, status=400, keks=tablet)
+        self.json("POST", "/api/ausnahmen/vorschau", {"ausnahme": neu, "ersetzt": [alt]}, status=409, keks=tablet)  # verrät nicht, ob eine Notiz stimmt
+        self.json("POST", "/api/ausnahmen", {"ausnahme": neu, "ersetzt": [gesehen], "anfrage_id": "ui-aendern-42"}, keks=tablet)
+        self.assertEqual([(a["bis"], a["notiz"]) for a in self.json("GET", "/api/planung")["ausnahmen"] if a["id"] == alt["id"]], [("2026-12-03", "Fieber (erfunden)")])
 
     def test_wochenrhythmus_mit_arbeitszeit_speichern(self):
         planung = self.json("GET", "/api/planung")

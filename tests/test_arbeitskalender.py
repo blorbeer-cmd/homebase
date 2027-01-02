@@ -332,6 +332,52 @@ class Versand(Basis):
         self.assertEqual((self.zustaende(), self.google.gueltig(), self.anzeige()), (["abgesagt"], [], []))
         self.assertEqual([(m, s) for m, s, _ in self.google.aenderungen], [("POST", "all"), ("PATCH", "all"), ("PATCH", "all"), ("DELETE", "all")])
 
+    def bearbeiten(self, neu, anfrage_id, blocker="alle", **aenderung):
+        """Ändert alle eingetragenen Ausnahmen über die Vorschau und verschickt, was ansteht."""
+        ersetzt = self.api("GET", "/api/planung")[1]["ausnahmen"]
+        status, v = self.api("POST", "/api/ausnahmen/vorschau", {"ausnahme": neu, "ersetzt": ersetzt})
+        self.assertEqual(status, 200, v)
+        arbeit = v["vorschau"].get("arbeitskalender", {"vorschlaege": [], "absagen": []})
+        felder = ("person", "datum", "richtung", "von", "bis")
+        auswahl = [{**{f: b[f] for f in felder}, **aenderung} for b in arbeit["vorschlaege"]] if blocker == "alle" else blocker
+        status, antwort = self.api("POST", "/api/ausnahmen", {"ausnahme": neu, "ersetzt": ersetzt, "anfrage_id": anfrage_id, "vorschau_stand": v["vorschau_stand"],
+                                                              "arbeitskalender": auswahl})
+        self.assertEqual((status, antwort.get("geaendert")), (200, True), antwort)
+        self.zustand.arbeitskalender_pruefen()
+        return arbeit
+
+    def test_bearbeitete_ausnahme_verschiebt_dieselbe_einladung(self):
+        mit_zeit = {"art": "frueher_abholen", "kind": "anna", "datum": DIENSTAG.isoformat(), "abholen": "13:00", "holt": "papa"}
+        self.eintragen(mit_zeit, von="12:00", bis="13:30")
+        self.zustand.arbeitskalender_pruefen()
+        arbeit = self.bearbeiten({**mit_zeit, "abholen": "14:00"}, "anfrage-0011")
+        self.assertEqual([(v["bisher"], v["von"], v["bis"]) for v in arbeit["vorschlaege"]], [("12:00–13:30", "13:00", "14:30")])  # die eigene Dauer bleibt
+        arbeit = self.bearbeiten({**mit_zeit, "abholen": "14:00", "datum": MONTAG.isoformat()}, "anfrage-0012")  # auch auf einen früheren Tag
+        self.assertEqual([(v["bisher"], v["datum"], v["von"]) for v in arbeit["vorschlaege"]], [("Di 08.12. 13:00–14:30", MONTAG.isoformat(), "13:00")])
+        self.assertEqual(arbeit["absagen"], [])
+        self.assertEqual([m for m, _, _ in self.google.aenderungen], ["POST", "PATCH", "PATCH"])
+        self.assertEqual(self.google.gueltig(), [("2026-12-07T13:00:00", "2026-12-07T14:30:00")])
+        self.assertEqual(self.zustaende(), ["gesendet"])
+        # Nur die Notiz ändert sich: nichts geht hinaus. Übernimmt jemand anderes, sagt homebase ab.
+        self.assertEqual(self.bearbeiten({**mit_zeit, "abholen": "14:00", "datum": MONTAG.isoformat(), "notiz": "erfunden"}, "anfrage-0013", None)["vorschlaege"], [])
+        self.assertEqual(len(self.google.aenderungen), 3)
+        arbeit = self.bearbeiten({**mit_zeit, "datum": MONTAG.isoformat(), "holt": "omi-opa"}, "anfrage-0014")
+        self.assertEqual((len(arbeit["absagen"]), self.google.gueltig()), (1, []))
+
+    def test_umgezogener_blocker_ohne_haken_wird_abgesagt_und_bleibt_bei_fehlern_offen(self):
+        self.eintragen(uebernahme())
+        self.zustand.arbeitskalender_pruefen()
+        self.google.fehler["PATCH"] = 500
+        self.bearbeiten(uebernahme(datum=MONTAG), "anfrage-0021")
+        self.assertEqual(self.zustaende(), ["senden"])
+        self.zustand.jetzt_fest = datetime(2026, 12, 7, 20, 0, tzinfo=regeln.ZEITZONE)  # der neue Tag ist vorbei, der alte steht noch in Outlook
+        self.google.fehler.clear()
+        self.zustand.arbeitskalender_pruefen()
+        self.assertEqual(self.google.gueltig(), [("2026-12-07T14:30:00", "2026-12-07T15:45:00")])
+        self.zustand.jetzt_fest = JETZT
+        self.bearbeiten(uebernahme(datum=DIENSTAG), "anfrage-0022", [])
+        self.assertEqual(self.google.gueltig(), [])
+
     def test_andere_person_uebernimmt_und_wieder_zurueck(self):
         self.eintragen(uebernahme())
         self.zustand.arbeitskalender_pruefen()
@@ -608,6 +654,35 @@ class Oberflaeche(Basis):
                 self.zustand.arbeitskalender_pruefen()
                 self.assertEqual(self.google.gueltig(), [])
                 self.assertEqual(len(self.google.aenderungen), 2 * (nr + 1))
+
+    def test_bearbeiten_verschiebt_den_blocker_mit(self):
+        for groesse in (test_buchen.HANDY, test_buchen.PC):
+            with self.subTest(groesse=groesse):
+                seite = self.seite(groesse)
+                self.bis_vorschau(seite)
+                seite.get_by_role("button", name="Speichern", exact=True).click()
+                seite.get_by_text("✓ Gespeichert.", exact=False).wait_for()
+                self.zustand.arbeitskalender_pruefen()
+                zeile = seite.get_by_role("button", name="Ausnahme bearbeiten: Anna", exact=False)
+                zeile.click()
+                fenster = seite.locator("#ausnahme-dialog", has_text="Ausnahme bearbeiten")
+                self.assertEqual(fenster.locator("#a-holt").input_value(), "papa")
+                fenster.get_by_label("Ben").check()  # dieselbe Ausnahme gilt auch für Ben
+                ausnahme_tage_waehlen(seite, MONTAG.isoformat())
+                fenster.get_by_role("button", name="Weiter zur Vorschau").click()
+                gruppe = fenster.get_by_role("group", name="Arbeitskalender von Papa")
+                gruppe.wait_for()
+                self.assertIn("Di 08.12. 14:30–15:45", gruppe.inner_text())
+                self.assertIn("Bisher: Di 8.12.", fenster.inner_text())
+                self.ohne_ueberlauf(seite)
+                fenster.get_by_role("button", name="Speichern", exact=True).click()
+                seite.get_by_text("✓ Geändert.", exact=False).wait_for()
+                self.zustand.arbeitskalender_pruefen()
+                self.assertEqual(self.google.gueltig(), [("2026-12-07T14:30:00", "2026-12-07T15:45:00")])
+                self.assertEqual({(a["kind"], str(a["datum"])) for a in self.zustand.daten["ausnahmen"]}, {("anna", "2026-12-07"), ("ben", "2026-12-07")})
+                for a in list(self.zustand.daten["ausnahmen"]):
+                    self.api("DELETE", f"/api/ausnahmen/{a['id']}")
+                self.zustand.arbeitskalender_pruefen()
 
     def test_ohne_haken_und_ohne_google_recht(self):
         seite = self.seite(test_buchen.HANDY)

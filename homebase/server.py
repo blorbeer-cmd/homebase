@@ -1593,6 +1593,35 @@ def ausnahme_eingabe(eingabe: dict) -> dict:
     return ausnahme
 
 
+def sichtbare_ausnahme(a: dict, rolle: str) -> dict:
+    """Eine Ausnahme eines Kindes, wie dieser Zugang sie sieht: den Grund einer Krankheit nur die Eltern."""
+    return {k: v for k, v in a.items() if k != "notiz"} if a["art"] == "krank" and rolle != ELTERN else a
+
+
+def bearbeitete_ausnahmen(ersetzt: list[dict], ausnahmen: list[dict], roh: dict, rolle: str) -> list[dict] | None:
+    """Die neuen Inhalte vorhandener Ausnahmen mit deren Kennungen. ersetzt: die Ausnahmen so, wie das Formular sie geladen hat. None: Mindestens eine
+    davon wurde inzwischen geändert oder gelöscht. Eine einzelne darf das Kind wechseln, mehrere behalten je ihr Kind; die Art bleibt immer."""
+    vorhanden = {a["id"]: a for a in roh["ausnahmen"]}
+    alte = [vorhanden.get(a["id"]) for a in ersetzt]
+    if any(alt is None or sichtbare_ausnahme(alt, rolle) != gesehen for alt, gesehen in zip(alte, ersetzt)):
+        return None
+    art = ausnahmen[0]["art"]
+    if any(alt["art"] != art for alt in alte):
+        raise ValueError("Die Art einer Ausnahme lässt sich nicht ändern. Bitte löschen und neu eintragen.")
+    if len(alte) == 1 and len(ausnahmen) == 1:
+        paare = [(alte[0], ausnahmen[0])]
+    else:
+        je_kind = {a["kind"]: a for a in ausnahmen}
+        if sorted(alt["kind"] for alt in alte) != sorted(je_kind) or len({(a.get("datum"), a.get("von"), a.get("bis")) for a in alte}) != 1:
+            raise ValueError("Die gewählten Kinder passen nicht zu den bearbeiteten Ausnahmen.")
+        paare = [(alt, je_kind[alt["kind"]]) for alt in alte]
+    if art == "krank" and rolle != ELTERN:  # dieser Zugang sieht die Notiz nicht: Sie bleibt, wie sie ist
+        if any("notiz" in neu for _, neu in paare):
+            raise ValueError("Die Notiz zu „Bleibt zuhause“ ändern nur die Eltern.")
+        return [{**neu, "id": alt["id"], **({"notiz": alt["notiz"]} if "notiz" in alt else {})} for alt, neu in paare]
+    return [{**neu, "id": alt["id"]} for alt, neu in paare]
+
+
 def rhythmus_eingabe(eingabe, daten: dict) -> dict:
     """Ganze Woche aus der Oberfläche: alle Kinder, Montag bis Sonntag, optional Arbeitszeiten."""
     if not isinstance(eingabe, dict) or set(eingabe) - {"gueltig_ab", "kinder", "eltern"}:
@@ -1649,8 +1678,8 @@ def planung_als_json(z: "Zustand", person: str | None, rolle: str = ELTERN) -> d
         if a["art"] in daten_modul.AUSNAHME_ARTEN_PERSON and (rolle != ELTERN or person not in (None, a["person"])):
             # Nur die für die gemeinsame Planung nötige Abwesenheit ausgeben.
             a = {**{k: a[k] for k in ("id", "person", "datum", "von", "bis") if k in a}, "art": "nicht_verfuegbar"}
-        elif a["art"] == "krank" and rolle != ELTERN:
-            a = {k: v for k, v in a.items() if k != "notiz"}  # Krankheitsgrund nur für die Eltern
+        else:
+            a = sichtbare_ausnahme(a, rolle)
         ausnahmen.append(a)
     return {
         "aenderbar": True,
@@ -2195,6 +2224,12 @@ class Anfrage(BaseHTTPRequestHandler):
             if ausnahme.get("art") not in KINDER_ARTEN or any("kind" not in a for a in ausnahmen) or "person" in ausnahme:
                 raise ValueError("Termine und Abwesenheiten der Erwachsenen kommen aus dem Kalender. "
                                  "Neue Ausnahmen gibt es nur für Kinder.")
+            # Bearbeiten: die bisherigen Ausnahmen, wie das Formular sie geladen hat. Fehlt das Feld, entsteht eine neue.
+            ersetzt = eingabe.get("ersetzt")
+            if ersetzt is not None and (not isinstance(ersetzt, list) or not 1 <= len(ersetzt) <= 20
+                                        or any(not isinstance(a, dict) or not isinstance(a.get("id"), str) for a in ersetzt)
+                                        or len({a["id"] for a in ersetzt}) != len(ersetzt)):
+                raise ValueError("Ungültige Angaben zur bearbeiteten Ausnahme.")
             anfrage_id = eingabe.get("anfrage_id")
             if speichern and (not isinstance(anfrage_id, str) or not 8 <= len(anfrage_id) <= 64):
                 raise ValueError("Anfrage-Kennung fehlt.")
@@ -2205,34 +2240,61 @@ class Anfrage(BaseHTTPRequestHandler):
         except ValueError as fehler:
             return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
         with z.schreib_sperre:
-            if speichern:
+            if speichern and ersetzt is not None:
+                kennungen = [a["id"] for a in ersetzt]
+                if z.speicher.ausnahmen_geaendert(kennungen, anfrage_id):  # Wiederholung derselben Anfrage
+                    return self._json(HTTPStatus.OK, {"id": kennungen[0], "ids": kennungen, "geaendert": False, "vorschau": None})
+            elif speichern:
                 vorhanden = z.speicher.ausnahme_zu_anfrage(anfrage_id)
                 if vorhanden is not None:  # Wiederholung derselben Anfrage: nichts doppelt anlegen
                     return self._json(HTTPStatus.OK, {"id": vorhanden, "angelegt": False, "vorschau": None})
             vorher = z.daten
             roh = z.speicher.roh()
-            roh["ausnahmen"].extend({**a, "id": f"vorschau-{i}"} for i, a in enumerate(ausnahmen))
+            if ersetzt is None:
+                ausnahmen = [{**a, "id": f"vorschau-{i}"} for i, a in enumerate(ausnahmen)]
+                roh["ausnahmen"].extend(ausnahmen)
+            else:
+                try:
+                    ausnahmen = bearbeitete_ausnahmen(ersetzt, ausnahmen, roh, rolle)
+                except ValueError as fehler:
+                    return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+                if ausnahmen is None:
+                    return self._fehler(HTTPStatus.CONFLICT, "Diese Ausnahme wurde inzwischen geändert oder gelöscht. Es wurde nichts gespeichert. "
+                                                             "Bitte das Fenster schließen und neu öffnen.")
+                je_id = {a["id"]: a for a in ausnahmen}
+                roh["ausnahmen"] = [je_id.get(a["id"], a) for a in roh["ausnahmen"]]
             try:
                 nachher = daten_modul.pruefen(roh)
             except daten_modul.DatenFehler as fehler:
                 return self._fehler(HTTPStatus.BAD_REQUEST, meldung_ohne_ort(fehler))
-            neu = next(a for a in nachher["ausnahmen"] if a["id"] == "vorschau-0")  # alle Kinder haben dieselben Tage
-            tage = ansicht.ausnahme_tage(neu)
+            neu = next(a for a in nachher["ausnahmen"] if a["id"] == ausnahmen[0]["id"])  # alle Kinder haben dieselben Tage
+            neue_tage = tage = ansicht.ausnahme_tage(neu)
             if not all(ERSTES_DATUM <= t <= LETZTES_DATUM for t in tage):
                 return self._fehler(HTTPStatus.BAD_REQUEST, "Datum liegt außerhalb des erlaubten Bereichs.")
+            # Essen ändert sich beim Bearbeiten nur an Tagen, die neu dazukommen (abbestellen) oder wegfallen (wieder bestellen).
+            freie_tage, freie_kinder = [], []
+            if ersetzt is not None:
+                alte = [a for a in vorher["ausnahmen"] if a["id"] in je_id]
+                alte_tage = ansicht.ausnahme_tage(alte[0])
+                tage = sorted({*alte_tage, *neue_tage})
+                gleiche_kinder = {a["kind"] for a in alte} == {a["kind"] for a in ausnahmen}
+                freie_kinder = [a["kind"] for a in alte]
+                freie_tage = [t for t in alte_tage if not gleiche_kinder or t not in neue_tage]
+                neue_tage = [t for t in neue_tage if not gleiche_kinder or t not in alte_tage]
             widerspruch = ansicht.zeiten_widerspruch(nachher, tage)
             if widerspruch:
                 return self._fehler(HTTPStatus.BAD_REQUEST, widerspruch)
             vorschau = ansicht.vorschau(vorher, nachher, tage, z.jetzt(), z.einstellungen, person, rolle)
             # Blocker im Arbeitskalender gehören zu den bestätigten Folgen
-            arbeit = z.arbeitskalender.vorschau(vorher, nachher, tage) if z.arbeitskalender is not None else None
+            arbeit = z.arbeitskalender.vorschau(vorher, nachher, tage, umziehen=ersetzt is not None) if z.arbeitskalender is not None else None
             if arbeit is not None:
                 vorschau["arbeitskalender"] = arbeit
             stand = vorschau_stand(vorschau)
             # Nur ein Vorschlag für „Essen gleich abbestellen“; gesendet wird über /api/essen/bestellen oder /api/essen/abbestellen mit eigener Prüfung.
             essen = {}
-            if ausnahme["art"] in ESSEN_ENTFAELLT and z.echt and z.buchen:
-                essen = {"essen": z.ausnahme_essen(vorher, vorher, "abbestellen", [a["kind"] for a in ausnahmen], tage)}
+            mit_essen = ausnahme["art"] in ESSEN_ENTFAELLT and z.echt and z.buchen
+            if mit_essen and neue_tage:
+                essen = {"essen": z.ausnahme_essen(vorher, vorher, "abbestellen", [a["kind"] for a in ausnahmen], neue_tage)}
             if not speichern:
                 return self._json(HTTPStatus.OK, {"vorschau": vorschau, "vorschau_stand": stand, **essen})
             if stand != bestaetigt:
@@ -2245,11 +2307,18 @@ class Anfrage(BaseHTTPRequestHandler):
             except ValueError as fehler:
                 return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
             with z.speicher.eine_transaktion():  # Ausnahme und bestätigte Blocker gemeinsam oder gar nicht
-                ids, angelegt, daten = z.speicher.ausnahmen_anlegen(ausnahmen, anfrage_id, z.jetzt())
+                if ersetzt is None:
+                    ids, angelegt, daten = z.speicher.ausnahmen_anlegen(ausnahmen, anfrage_id, z.jetzt())
+                else:
+                    ids, angelegt, daten = list(je_id), True, z.speicher.ausnahmen_aendern(ausnahmen, anfrage_id)
                 if angelegt and z.arbeitskalender is not None:
                     z.arbeitskalender.uebernehmen(blocker, arbeit)
             z.daten = daten
             z.arbeitskalender_abgleichen()
+            if ersetzt is not None:
+                # Wie nach dem Löschen: An weggefallenen Tagen kann das Essen wieder bestellt werden, nur ein Vorschlag.
+                wieder = {"essen": z.ausnahme_essen(z.daten, z.daten, "bestellen", freie_kinder, freie_tage)} if mit_essen and freie_tage else {}
+                return self._json(HTTPStatus.OK, {"id": ids[0], "ids": ids, "geaendert": True, "vorschau": vorschau, **wieder})
         return self._json(HTTPStatus.CREATED if angelegt else HTTPStatus.OK,
                           {"id": ids[0], "ids": ids, "angelegt": angelegt, "vorschau": vorschau if angelegt else None})
 

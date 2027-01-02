@@ -26,6 +26,8 @@ Der Wochenrhythmus ist eine wiederkehrende Vorlage mit Montag bis Sonntag. Alle 
 
 ## Eine Ausnahme erfassen
 
+Eine eingetragene Ausnahme lässt sich bearbeiten (Kind, Tag, Uhrzeit, Person, Notiz; nicht die Art). Beim Essen zählen dabei nur die Tage, die dazukommen oder wegfallen, und bestellt oder abbestellt wird nur nach Bestätigung.
+
 Unter **„Ausnahme eintragen“** wählt ihr die Art, die betroffene Person und den Tag oder Zeitraum. Für Kinder gehören dazu **„Bleibt zuhause“**, **„Später bringen“**, **„Früher abholen“** und **„Wer bringt oder holt, ändert sich“**. Für Eltern sind **„Privater Termin“**, **„Länger arbeiten“** und **„Dienstreise“** vorgesehen. Ein privater Zusatzgrund ist freiwillig. Die Vorschau zeigt Kita-Änderung, Essensfolge, offene Betreuung sowie die vorgesehenen Kalenderaktionen.
 
 | Ausnahme | Regel für Kita und MensaMax |

@@ -1304,7 +1304,15 @@ input.zeitfeld { font-variant-numeric: tabular-nums; }
 @media (min-width: 900px) { .ausnahmen-gruppen { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .ausnahmen-gruppen h3 { margin: 0 0 var(--space-2); color: var(--muted-ink); font-size: var(--text-s); }
 .ausnahmen { list-style: none; margin: 0; padding: 0; border: 1px solid var(--edge); border-radius: var(--radius-m); background: var(--sheet); }
-.ausnahmen > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); }
+.ausnahmen > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-inline-end: var(--space-2); }
+.ausnahme-zeile {  /* die ganze Zeile öffnet das Bearbeiten, wie im Wochenrhythmus */
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); width: 100%; min-height: var(--touch);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); border: 0; border-radius: var(--radius-m); background: transparent; color: var(--ink); text-align: start;
+}
+button.ausnahme-zeile { cursor: pointer; }
+@media (hover: hover) { button.ausnahme-zeile:hover { background: var(--lilac); } }
+.ausnahme-zeile:focus-visible { outline: 3px solid var(--plum); outline-offset: -3px; }
+.ausnahme-zeile > .icon { color: var(--muted-ink); }
 .ausnahmen > li + li { border-top: 1px solid var(--edge); }
 :is(.ausnahmen, .ausnahme-worum) .t-text { display: grid; min-width: 0; line-height: 1.35; }
 .neu-offen { color: var(--alert); font-weight: 650; }

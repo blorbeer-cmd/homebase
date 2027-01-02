@@ -7,6 +7,7 @@ Google-Kalender, den homebase selbst anlegt; andere Kalender kann homebase mit s
 Regeln:
 - Gesendet wird nur, was jemand in der Vorschau der Ausnahme angehakt hat. Danach gleicht homebase selbst ab: andere Uhrzeit →
   verschieben, Aufgabe entfallen, andere Person oder nicht mehr in der Arbeitszeit → absagen.
+- Wird eine Ausnahme bearbeitet und liegt danach an einem anderen Tag, zieht der Blocker mit um (eine geänderte statt einer neuen Einladung).
 - Je Blocker eine feste Google-Kennung, vor dem Senden gespeichert: Eine Wiederholung erzeugt keine zweite Einladung.
 - „Gesendet“ heißt nur: Google hat die Einladung angenommen. Ein Fehler steht immer als solcher da, mit Uhrzeit zum Selbsteintragen.
 - Nach außen gehen nur Zeit, der neutrale Titel und die Arbeitsadresse, nie Kind, Grund oder Notiz.
@@ -97,9 +98,12 @@ def _zeitpunkt(tag: str, uhrzeit: str) -> datetime:
 
 
 def vorbei(blocker: dict, jetzt: datetime) -> bool:
-    """Ein schon verschickter Blocker zählt bis zu dem Ende, das Google noch kennen kann (google_bis): Auch eine auf eine vergangene Uhrzeit
-    vorgezogene Abholung muss dort noch ankommen."""
-    return regeln.frist_abgelaufen(jetzt, _zeitpunkt(blocker["datum"], max(blocker["bis"], blocker.get("google_bis") or "")))
+    """Ein schon verschickter Blocker zählt bis zu dem Ende, das Google noch kennen kann (google_datum, google_bis): Auch eine auf eine
+    vergangene Uhrzeit oder einen früheren Tag vorgezogene Abholung muss dort noch ankommen."""
+    ende = (blocker["datum"], blocker["bis"])
+    if blocker.get("google_bis"):
+        ende = max(ende, (blocker.get("google_datum") or blocker["datum"], blocker["google_bis"]))
+    return regeln.frist_abgelaufen(jetzt, _zeitpunkt(*ende))
 
 
 def neuer_stand(daten: dict, blocker: dict) -> dict | None:
@@ -165,9 +169,10 @@ class Arbeitskalender:
         return None
 
     # --- Vorschau einer Ausnahme ---
-    def vorschau(self, vorher: dict, nachher: dict, tage: list[date]) -> dict | None:
-        """Was die Ausnahme für Arbeitskalender bedeutet: Vorschläge zum Anhaken und Blocker, die homebase absagt. None: nichts."""
-        jetzt, vorschlaege, absagen = self.jetzt(), [], []
+    def vorschau(self, vorher: dict, nachher: dict, tage: list[date], umziehen: bool = False) -> dict | None:
+        """Was die Ausnahme für Arbeitskalender bedeutet: Vorschläge zum Anhaken und Blocker, die homebase absagt. None: nichts.
+        umziehen (eine Ausnahme wird bearbeitet): Entfällt ein Blocker an einem Tag und entsteht derselbe an einem anderen, verschiebt homebase ihn."""
+        jetzt, vorschlaege, absagen, abzusagen = self.jetzt(), [], [], []
         aktive = {(b["person"], b["datum"], b["richtung"]): b for b in self.speicher.blocker(nur_aktive=True)}
         hindernis = None
         for tag in tage:
@@ -186,12 +191,24 @@ class Arbeitskalender:
             offen = {(v["person"], v["datum"], v["richtung"]) for v in vorschlaege}
             for (person, datum, richtung), blocker in aktive.items():
                 if datum == tag.isoformat() and (person, datum, richtung) not in offen and not vorbei(blocker, jetzt) and neuer_stand(vorher, blocker) and not neuer_stand(nachher, blocker):
-                    absagen.append({"datum": datum, "person": person, "text": f"Blocker im Arbeitskalender von {self._name(nachher, person)} "
-                                    f"({spanne(blocker)}) wird abgesagt."})
-        if not vorschlaege and not absagen:
-            return None
+                    abzusagen.append(blocker)
         if vorschlaege:
             hindernis = self.hindernis()
+        if umziehen and hindernis is None:
+            for v in (v for v in vorschlaege if v["bisher"] is None):
+                blocker = next((b for b in abzusagen if (b["person"], b["richtung"]) == (v["person"], v["richtung"])), None)
+                if blocker is None:
+                    continue
+                abzusagen.remove(blocker)
+                zeit = neuer_stand(nachher, {**blocker, "datum": v["datum"]})
+                if zeit and not vorbei({"datum": v["datum"], **zeit}, jetzt):
+                    v.update(von=zeit["von"], bis=zeit["bis"])
+                v.update(bisher=f"{_tag_kurz(blocker['datum'])} {spanne(blocker)}", umzug=blocker["id"])
+        for b in abzusagen:
+            absagen.append({"datum": b["datum"], "person": b["person"], "text": f"Blocker im Arbeitskalender von {self._name(nachher, b['person'])} "
+                            f"({spanne(b)}) wird abgesagt."})
+        if not vorschlaege and not absagen:
+            return None
         # einstellung: Kennzeichen ohne die Adresse. Ändert jemand die Einstellung nach der Vorschau, passt deren Stand nicht mehr.
         return {"vorschlaege": vorschlaege, "absagen": absagen, "hindernis": hindernis,
                 "einstellung": {p: self.speicher.arbeitskalender_stand(p) for p in sorted({v["person"] for v in vorschlaege})}}
@@ -234,11 +251,12 @@ class Arbeitskalender:
         if gewaehlt is None:
             return
         jetzt = self.jetzt()
-        aktive = {(b["person"], b["datum"], b["richtung"]): b for b in self.speicher.blocker(nur_aktive=True)}
+        alle = self.speicher.blocker(nur_aktive=True)
+        aktive, je_id = {(b["person"], b["datum"], b["richtung"]): b for b in alle}, {b["id"]: b for b in alle}
         auswahl = {(b["person"], b["datum"], b["richtung"]): b for b in gewaehlt}
         for v in (vorschau or {}).get("vorschlaege", []):
             schluessel = (v["person"], v["datum"], v["richtung"])
-            neu, alt = auswahl.get(schluessel), aktive.get(schluessel)
+            neu, alt = auswahl.get(schluessel), aktive.get(schluessel) or je_id.get(v.get("umzug"))
             if neu is None:
                 if alt is not None:
                     self.speicher.blocker_absagen(alt["id"], jetzt)

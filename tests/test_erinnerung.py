@@ -400,6 +400,33 @@ class LesenUndAbbestellen(test_push.PushBasis):
         self.assertEqual((e["paare"], e["lesen"]), ([{"kind": "ben", "datum": str(MONTAG)}], []))  # Dienstag ist noch bestellt
 
 
+class EssenBeimBearbeiten(test_buchen.BuchenBasis):
+    def test_nur_dazugekommene_und_weggefallene_tage(self):
+        self.anbieter.bestellt = {("anna", MONTAG), ("anna", MITTWOCH), ("ben", MITTWOCH)}
+        self.stand_lesen(self.zustand.jetzt())
+        alt = {"art": "krank", "kind": "anna", "von": str(MONTAG), "bis": str(DIENSTAG)}
+        self.zustand.speicher.ausnahme_anlegen(alt, "ausnahme-anna", self.zustand.jetzt())
+        self.zustand.daten_neu_laden()
+
+        def aendern(kennung, **neu):
+            koerper = {"ausnahme": neu, "ersetzt": self.api("GET", "/api/planung")[1]["ausnahmen"]}
+            v = self.api("POST", "/api/ausnahmen/vorschau", koerper)[1]
+            status, antwort = self.api("POST", "/api/ausnahmen", {**koerper, "anfrage_id": kennung, "vorschau_stand": v["vorschau_stand"]})
+            self.assertEqual(status, 200, antwort)
+            return v, antwort
+        v, antwort = aendern("aendern-0001", **{**alt, "von": str(DIENSTAG), "bis": str(MITTWOCH)})
+        self.assertEqual(v["essen"]["paare"], [{"kind": "anna", "datum": str(MITTWOCH)}])  # Montag ist frei, Dienstag war schon dabei
+        self.assertEqual((antwort["essen"]["paare"], antwort["essen"]["lesen"]), ([], []))  # am Montag ist das Essen noch bestellt
+        v, antwort = aendern("aendern-0002", **{**alt, "von": str(MITTWOCH), "bis": str(MITTWOCH)})
+        self.assertNotIn("essen", v)  # nur gekürzt: nichts abzubestellen
+        self.assertEqual(antwort["essen"]["paare"], [{"kind": "anna", "datum": str(DIENSTAG)}])
+        v, antwort = aendern("aendern-0003", **{**alt, "von": str(MITTWOCH), "bis": str(MITTWOCH), "notiz": "erfunden"})
+        self.assertFalse("essen" in v or "essen" in antwort)
+        v, antwort = aendern("aendern-0004", art="krank", kind="ben", von=str(MITTWOCH), bis=str(MITTWOCH))  # falsches Kind berichtigt
+        self.assertEqual((v["essen"]["paare"], antwort["essen"]["paare"]), ([{"kind": "ben", "datum": str(MITTWOCH)}], []))
+        self.assertEqual(self.anbieter.gesendet, [])
+
+
 class AbbestellVorschlagOhneBuchen(test_buchen.BuchenBasis):
     BUCHEN = False
 
