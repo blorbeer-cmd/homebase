@@ -2864,21 +2864,24 @@ class Anfrage(BaseHTTPRequestHandler):
         quellen = konfiguration.lesen(familie)
         konten = {k.kind: k for k in quellen.mensamax}
         kinder = [{**k, "kennwort": vorhanden(konten[k["id"]].geheimnis) if k["id"] in konten else None} for k in familie["kinder"]]
-        def google_zustand(konto):
-            """verbunden nur, wenn der gespeicherte Zugang zur Verbindung in dieser Datenbank gehört."""
+        def google_zustand(konto) -> tuple[str, bool]:
+            """(Stand, Schreibrecht für Blocker) aus einem Lesezugriff. verbunden nur, wenn der gespeicherte Zugang zur Verbindung in dieser
+            Datenbank gehört."""
             if ablage is None:
-                return "unbekannt"
+                return "unbekannt", False
             try:
                 text = ablage.lesen(konfiguration.google_geheimnis(konto))
             except geheim_modul.GeheimFehler:
-                return "unbekannt"
+                return "unbekannt", False
             if not text:
-                return "fehlt"
+                return "fehlt", False
             try:
-                verbindung = google_kalender.Zugang.aus_text(text).verbindung
+                zugang = google_kalender.Zugang.aus_text(text)
             except google_kalender.KalenderFehler:
-                return "neu_verbinden"
-            return "gespeichert" if verbindung and verbindung == verbindungen.get(konto) else "neu_verbinden"
+                return "neu_verbinden", False
+            if zugang.verbindung and zugang.verbindung == verbindungen.get(konto):
+                return "gespeichert", zugang.schreiben
+            return "neu_verbinden", False
 
         verbindungen = z.speicher.google_verbindungen()
         sperre = self._einrichten_sperre()
@@ -2887,13 +2890,12 @@ class Anfrage(BaseHTTPRequestHandler):
             with z.google_sperre:
                 z.google_ablauf_pruefen(konto)
                 laufend = dict(z.google_status.get(konto, {}))
-            status = google_zustand(konto)
+            status, blocker = google_zustand(konto)
             eintrag = {"konto": konto, "status": "verbunden" if status == "gespeichert" else status,
                        "verbindung": laufend.get("status"), "meldung": laufend.get("meldung"),
                        # Kennung der aktuellen Verbindung: Eine Kalenderliste gilt nur für sie (Codex-Review PR #1).
                        "kennung": verbindungs_kennung(verbindungen.get(konto)) if status == "gespeichert" else None,
-                       "blocker": status == "gespeichert" and google_kalender.Zugang.aus_text(
-                           ablage.lesen(konfiguration.google_geheimnis(konto))).schreiben}
+                       "blocker": blocker}
             # Mit Einfügen nur, solange der Server noch auf die Adresse wartet: Während ein Abschluss eingelöst wird, gibt es
             # keinen Link und kein zweites Formular (Review PR #31).
             noch_offen = not laufend.get("einfuegen") or "abschluss" in laufend

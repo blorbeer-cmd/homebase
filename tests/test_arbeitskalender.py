@@ -42,6 +42,7 @@ class NachgebautesGoogle:
         self.termine: dict[tuple[str, str], dict] = {}
         self.aenderungen: list[tuple[str, str, dict]] = []  # (Methode, sendUpdates, Inhalt)
         self.fehler: dict[str, int] = {}  # Methode -> HTTP-Status
+        self.besitzer: dict[str, str] = {}  # Kalender -> Zugriffstoken; jedes Konto sieht nur seine eigenen
         self.antwort_verlieren = False  # führt aus, antwortet aber mit 500
         g = self
 
@@ -60,19 +61,22 @@ class NachgebautesGoogle:
                 teile = urllib.parse.urlsplit(self.path)
                 roh = self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 if teile.path == "/token":
-                    return self.antworten(200, {"access_token": "zugriff"})
+                    erneuern = urllib.parse.parse_qs(roh.decode())["refresh_token"][0]
+                    return self.antworten(200, {"access_token": erneuern.replace("erneuern", "zugriff")})
+                token = self.headers["Authorization"].removeprefix("Bearer ")
+                sichtbar = {i: k for i, k in g.kalender.items() if g.besitzer.get(i, token) == token}
                 pfad = [urllib.parse.unquote(t) for t in teile.path.removeprefix("/calendar/v3/").split("/")]
                 if pfad[-1] == "calendarList":
-                    return self.antworten(200, {"items": [{"id": i, **k} for i, k in g.kalender.items()]})
+                    return self.antworten(200, {"items": [{"id": i, **k} for i, k in sichtbar.items()]})
                 if self.command != "GET" and self.command in g.fehler:
                     return self.antworten(g.fehler[self.command], {"error": {}})
                 inhalt = json.loads(roh) if roh else {}
                 if pfad == ["calendars"]:
                     kennung = f"eigen{len(g.kalender)}@group.calendar.google.com"
-                    g.kalender[kennung] = inhalt
+                    g.kalender[kennung], g.besitzer[kennung] = inhalt, token
                     return self.antworten(200, {"id": kennung, **inhalt})
                 kalender = pfad[1]
-                if kalender not in g.kalender:
+                if kalender not in sichtbar:
                     return self.antworten(404, {"error": {}})
                 if self.command == "GET" and len(pfad) == 3:
                     return self.antworten(200, {"items": [t for (k, _), t in g.termine.items() if k == kalender and t["status"] != "cancelled"]})
@@ -163,7 +167,8 @@ class Basis(test_api.ServerTest):
         self.assertEqual(status, 200, antwort)
 
     def verbinden(self, schreiben, kennung="v1", konto="standard"):
-        self.zustand.geheim().schreiben(konfiguration.google_geheimnis(konto), google_kalender.Zugang("id", "geheim", "erneuern", kennung, schreiben).als_text())
+        self.zustand.geheim().schreiben(konfiguration.google_geheimnis(konto), google_kalender.Zugang(
+            "id", "geheim", "erneuern" if konto == "standard" else f"erneuern-{konto}", kennung, schreiben).als_text())
         self.zustand.speicher.google_verbindung_setzen(konto, kennung)
 
     def persoenlich(self, person):
@@ -430,6 +435,33 @@ class Versand(Basis):
             self.api("DELETE", f"/api/ausnahmen/{kennung}")
         self.zustand.arbeitskalender_pruefen()
         self.assertEqual((self.zustand.speicher.blocker_kalender()["konto"], self.zustaende(), self.google.gueltig()), ("zweit", ["abgesagt"], []))
+
+    def test_kurzer_kontowechsel_laesst_verschickte_blocker_bei_ihrem_konto(self):
+        kennungen = self.eintragen(uebernahme())
+        self.zustand.arbeitskalender_pruefen()
+        self.verbinden(False, "v2")  # ohne Schreibrecht neu verbunden
+        self.verbinden(True, "z1", "zweit")
+        self.eintragen(uebernahme(datum=MONTAG), "anfrage-0002")
+        self.zustand.arbeitskalender_pruefen()
+        self.assertEqual((self.zustaende(), len(self.google.gueltig())), (["gesendet", "gesendet"], 2))
+        for kennung in kennungen:
+            self.api("DELETE", f"/api/ausnahmen/{kennung}")
+        self.zustand.arbeitskalender_pruefen()
+        self.assertIn("früheren Google-Verbindung", " ".join(b["text"] for b in self.anzeige()))
+        self.verbinden(True, "v3")  # Recht wieder da: über das ursprüngliche Konto absagen, der andere Blocker bleibt
+        self.zustand.arbeitskalender_pruefen()
+        self.assertEqual((sorted(self.zustaende()), self.google.gueltig()), (["abgesagt", "gesendet"], [("2026-12-07T14:30:00", "2026-12-07T15:45:00")]))
+
+    def test_trennen_waehrend_des_lesens_bricht_die_quellen_nicht_ab(self):
+        lesen, gelesen = self.ablage.lesen, []
+
+        def nur_einmal(name):
+            gelesen.append(name)
+            return lesen(name) if gelesen.count(name) == 1 else None
+
+        with unittest.mock.patch.object(self.ablage, "lesen", nur_einmal):
+            status, antwort = self.api("GET", "/api/familie")
+        self.assertEqual((status, antwort["google"][0]["status"], antwort["google"][0]["blocker"]), (200, "verbunden", True))
 
     def test_gescheiterte_absage_bleibt_sichtbar_bis_sie_gelingt(self):
         kennungen = self.eintragen(uebernahme())

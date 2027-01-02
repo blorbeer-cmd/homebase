@@ -145,16 +145,23 @@ class Arbeitskalender:
 
     def _zugang(self) -> tuple[str, google_kalender.Zugang]:
         """Google-Zugang mit dem Recht, den eigenen Kalender zu schreiben. KalenderFehler, wenn es keinen gibt. Das Konto, in dem der
-        Kalender schon liegt, geht vor: Nur dort lassen sich verschickte Blocker ändern und absagen."""
+        Kalender schon liegt, geht vor."""
         verbindungen, bisher = self.speicher.google_verbindungen(), self.speicher.blocker_kalender().get("konto")
         for konto in sorted(verbindungen, key=lambda k: (k != bisher, k != "standard", k)):
-            try:
-                zugang = google_kalender.Zugang.aus_text(self.geheim().lesen(konfiguration.google_geheimnis(konto)))
-            except google_kalender.KalenderFehler:
-                continue
-            if zugang.schreiben and zugang.verbindung == verbindungen[konto]:
+            zugang = self._zugang_zu(konto, verbindungen)
+            if zugang is not None:
                 return konto, zugang
         raise google_kalender.KalenderFehler(NEU_VERBINDEN)
+
+    def _zugang_zu(self, konto: str, verbindungen: dict[str, str]) -> google_kalender.Zugang | None:
+        """Der Zugang dieses Kontos, wenn er verbunden ist und schreiben darf."""
+        if konto not in verbindungen:
+            return None
+        try:
+            zugang = google_kalender.Zugang.aus_text(self.geheim().lesen(konfiguration.google_geheimnis(konto)))
+        except google_kalender.KalenderFehler:
+            return None
+        return zugang if zugang.schreiben and zugang.verbindung == verbindungen[konto] else None
 
     def hindernis(self) -> str | None:
         """Warum gerade keine Einladung verschickt werden kann (ohne Anfrage an Google), sonst None."""
@@ -271,27 +278,40 @@ class Arbeitskalender:
                     self.speicher.blocker_fertig(b, "abgelaufen", jetzt)
                 elif b["naechster"] is None or datetime.fromisoformat(b["naechster"]) <= jetzt:
                     faellig.append(b)
-            if not faellig:
-                return
-            ziel, problem = None, None
-            try:
-                ziel = self._ziel()
-            except (google_kalender.KalenderFehler, GeheimFehler) as fehler:
-                problem = str(fehler)
+            ziele: dict[str | None, tuple[str, str] | str] = {}  # je Kalender einmal: Ziel oder Meldung
             for b in faellig:
                 try:
-                    if ziel is None:
-                        raise google_kalender.KalenderFehler(problem)
+                    if b["kalender"] not in ziele:
+                        try:
+                            ziele[b["kalender"]] = self._ziel_fuer(b["kalender"])
+                        except (google_kalender.KalenderFehler, GeheimFehler) as fehler:
+                            ziele[b["kalender"]] = str(fehler)
+                    ziel = ziele[b["kalender"]]
+                    if isinstance(ziel, str):
+                        raise google_kalender.KalenderFehler(ziel)
                     (self._absagen if b["zustand"] == "absagen" else self._einladen)(b, *ziel)
                 except google_kalender.KalenderFehler as fehler:
                     self._gescheitert(b, str(fehler))
+
+    def _ziel_fuer(self, kalender: str | None) -> tuple[str, str]:
+        """Ein schon verschickter Blocker bleibt in seinem Kalender, auch wenn neue inzwischen über ein anderes Konto gehen."""
+        gemerkt = self.speicher.blocker_kalender()
+        if kalender is not None and kalender != gemerkt.get("google_id"):
+            konto = gemerkt.get("konten", {}).get(kalender)
+            zugang = self._zugang_zu(konto, self.speicher.google_verbindungen()) if konto else None
+            if zugang is not None:
+                return google_kalender.zugriffstoken(zugang, self.urls["token"]), kalender
+        token, aktuell = self._ziel()
+        if kalender not in (None, aktuell):
+            raise google_kalender.KalenderFehler(FRUEHERE_VERBINDUNG)
+        return token, aktuell
 
     def _ziel(self) -> tuple[str, str]:
         """(Zugriffstoken, Google-Kennung des eigenen Kalenders); legt den Kalender beim ersten Mal an."""
         konto, zugang = self._zugang()
         token = google_kalender.zugriffstoken(zugang, self.urls["token"])
         gemerkt = self.speicher.blocker_kalender()
-        if gemerkt and gemerkt["verbindung"] == zugang.verbindung:
+        if gemerkt.get("verbindung") == zugang.verbindung:
             return token, gemerkt["google_id"]
         # Erst suchen: Nach einer neuen Verbindung oder einer verlorenen Antwort entsteht kein zweiter Kalender.
         google_id = google_kalender.eigener_kalender(token, self.urls["api"]) or google_kalender.kalender_anlegen(token, self.urls["api"])
@@ -300,8 +320,6 @@ class Arbeitskalender:
 
     def _einladen(self, b: dict, token: str, kalender: str) -> None:
         api = self.urls["api"]
-        if b["kalender"] and b["kalender"] != kalender:
-            raise google_kalender.KalenderFehler(FRUEHERE_VERBINDUNG)
         vorhanden = google_kalender.blocker_lesen(token, kalender, b["id"], api) if b["kalender"] else None
         if vorhanden is None:
             if vorbei({**b, "google_bis": None}, self.jetzt()):  # bei Google nie angekommen und inzwischen vorbei
@@ -329,8 +347,6 @@ class Arbeitskalender:
         self.speicher.blocker_fertig(b, "gesendet", self.jetzt())
 
     def _absagen(self, b: dict, token: str, kalender: str) -> None:
-        if b["kalender"] != kalender:
-            raise google_kalender.KalenderFehler(FRUEHERE_VERBINDUNG)
         google_kalender.blocker_loeschen(token, kalender, b["id"], self.urls["api"])
         self.speicher.blocker_fertig(b, "abgesagt", self.jetzt())
 

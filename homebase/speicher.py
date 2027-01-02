@@ -1061,12 +1061,15 @@ class Speicher:
         return self._meta_json("arbeitskalender_stand").get(person, "")
 
     def blocker_kalender(self) -> dict:
-        """Der eigene Google-Kalender: {"konto", "verbindung", "google_id"} oder leer."""
+        """Der eigene Google-Kalender für neue Blocker: {"konto", "verbindung", "google_id"}, dazu "konten": Google-Kennung -> Konto aller bisher
+        benutzten, damit verschickte Blocker nach einem Kontowechsel änderbar bleiben. Ohne Ziel fehlen die ersten drei."""
         return self._meta_json("arbeitskalender_ziel")
 
     def blocker_kalender_setzen(self, wert: dict | None) -> None:
-        with self.sperre, self._verbindung() as db:
-            db.execute("INSERT OR REPLACE INTO meta VALUES ('arbeitskalender_ziel', ?)", (json.dumps(wert or {}),))
+        with self.sperre:
+            konten = {**self.blocker_kalender().get("konten", {}), **({wert["google_id"]: wert["konto"]} if wert else {})}
+            with self._verbindung() as db:
+                db.execute("INSERT OR REPLACE INTO meta VALUES ('arbeitskalender_ziel', ?)", (json.dumps({**(wert or {}), "konten": konten}),))
 
     def blocker(self, nur_aktive: bool = False, nur_offene: bool = False) -> list[dict]:
         """nur_aktive: gewünschte Blocker (senden, gesendet); nur_offene: was noch an Google geht (senden, absagen)."""
