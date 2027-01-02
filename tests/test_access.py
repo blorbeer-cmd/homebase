@@ -665,7 +665,7 @@ class EinrichtenAufDemServer(unittest.TestCase):
         antwort, inhalt = self.anfrage("POST", "/api/quellen/google/rueckleitung", {"adresse": self.rueckleitung_fuer(start)},
                                        kopf=self.papa_fern, extern=True)
         self.assertEqual(antwort.status, 409, inhalt)
-        self.assertIn("Profil → Quellen", json.loads(inhalt)["fehler"])
+        self.assertIn("Profil → Google Kalender", json.loads(inhalt)["fehler"])
         self.assertIsNone(geheim.fuer_datenordner(self.zustand.speicher, self.ablage).lesen("google/standard"))
 
     def test_fehlgeschlagener_start_sperrt_nicht(self):
@@ -722,7 +722,7 @@ class EinrichtenAufDemServer(unittest.TestCase):
             antwort, inhalt = self.anfrage("POST", "/api/quellen/google/rueckleitung",
                                            {"adresse": self.rueckleitung_fuer(start)}, kopf=self.papa_fern, extern=True)
         self.assertEqual(antwort.status, 409, inhalt)
-        self.assertIn("Profil → Quellen", json.loads(inhalt)["fehler"])
+        self.assertIn("Profil → Google Kalender", json.loads(inhalt)["fehler"])
         self.assertEqual(aufrufe, [1])
         g = self.lesen(self.papa_fern, True)["google"][0]
         self.assertEqual(g["verbindung"], "fehler")
@@ -965,8 +965,8 @@ class FernzugangBrowser(unittest.TestCase):
         return self.seite.evaluate("localStorage.getItem('homebase-letzter-stand')")
 
     def offline_einschalten(self):
-        self.seite.goto(self.cf.adresse + "#/profil")
-        self.seite.get_by_role("heading", name="Dieses Gerät").wait_for()
+        self.seite.goto(self.cf.adresse + "#/profil/offline")
+        self.seite.get_by_role("heading", name="Ohne Netz").wait_for()
         self.seite.get_by_label("Das ist mein Gerät: letzten Stand offline speichern").check()
         self.seite.goto(self.cf.adresse + "#/heute")
         self.seite.wait_for_function("localStorage.getItem('homebase-letzter-stand') !== null")
@@ -974,8 +974,8 @@ class FernzugangBrowser(unittest.TestCase):
     def test_ohne_einschalten_wird_nichts_gespeichert_und_es_gibt_keine_code_anmeldung(self):
         self.oeffnen()
         self.assertEqual(self.seite.get_by_label("Zugangscode").count(), 0)
-        self.seite.goto(self.cf.adresse + "#/profil")
-        self.seite.get_by_role("heading", name="Dieses Gerät").wait_for()
+        self.seite.goto(self.cf.adresse + "#/profil/offline")
+        self.seite.get_by_role("heading", name="Ohne Netz").wait_for()
         self.assertFalse(self.seite.get_by_label("Das ist mein Gerät: letzten Stand offline speichern").is_checked())
         self.assertEqual(self.seite.get_by_role("heading", name="Zugangscode").count(), 0)
         self.assertIsNone(self.stand())
@@ -1041,8 +1041,8 @@ class FernzugangBrowser(unittest.TestCase):
         # Codex-Review PR #15: Der Aktualisierungstakt überspringt das Profil; die Sitzung wird beim Wiederverbinden trotzdem geprüft.
         self.oeffnen()
         self.offline_einschalten()
-        self.seite.goto(self.cf.adresse + "#/profil")
-        self.seite.get_by_role("heading", name="Dieses Gerät").wait_for()
+        self.seite.goto(self.cf.adresse + "#/profil/offline")
+        self.seite.get_by_role("heading", name="Ohne Netz").wait_for()
         self.kontext.set_offline(True)
         self.cf.angemeldet = False  # inzwischen in Cloudflare widerrufen
         self.kontext.set_offline(False)
@@ -1071,8 +1071,10 @@ class FernzugangBrowser(unittest.TestCase):
         # Codex-Review PR #15: Ein 502 von homebase hält die Cloudflare-Sitzung nicht offen.
         self.oeffnen()
         self.offline_einschalten()
-        self.seite.goto(self.cf.adresse + "#/profil")
-        self.seite.get_by_role("heading", name="Dieses Gerät").wait_for()
+        self.seite.goto(self.cf.adresse + "#/profil/offline")
+        self.seite.get_by_role("heading", name="Ohne Netz").wait_for()
+        self.seite.goto(self.cf.adresse + "#/profil/konto")
+        self.seite.get_by_role("button", name="Abmelden").first.wait_for()
         self.cf.stoerung = True
         self.seite.get_by_role("button", name="Abmelden").first.click()
         self.seite.wait_for_url("**/cdn-cgi/access/logout")
@@ -1082,8 +1084,8 @@ class FernzugangBrowser(unittest.TestCase):
     def test_einschalten_datiert_einen_alten_stand_nicht_neu(self):
         # Codex-Review PR #15: Beim Einschalten gilt die ursprüngliche Abrufzeit; älter als 7 Tage wird nichts gespeichert.
         self.oeffnen()
-        self.seite.goto(self.cf.adresse + "#/profil")
-        self.seite.get_by_role("heading", name="Dieses Gerät").wait_for()
+        self.seite.goto(self.cf.adresse + "#/profil/offline")
+        self.seite.get_by_role("heading", name="Ohne Netz").wait_for()
         self.seite.evaluate("zustand.letzterAbruf = new Date(Date.now() - 8 * 24 * 3600 * 1000)")
         self.seite.get_by_label("Das ist mein Gerät: letzten Stand offline speichern").check()
         self.assertIsNone(self.stand())
@@ -1099,13 +1101,13 @@ class FernzugangBrowser(unittest.TestCase):
         self.planen_einrichten()
         self.oeffnen()
         self.seite.goto(self.cf.adresse + "#/profil/einstellungen/wochenrhythmus")
-        speichern = self.seite.get_by_role("button", name="Woche speichern")
-        speichern.wait_for()
+        woche = self.seite.get_by_role("list", name="Tage der Woche")
+        woche.wait_for()
         self.kontext.set_offline(True)
         self.seite.get_by_text("Keine Verbindung. Stand unbekannt.").wait_for()
-        self.assertEqual(speichern.count(), 0)
+        self.assertEqual(woche.count(), 0)
         self.kontext.set_offline(False)
-        speichern.wait_for()
+        woche.wait_for()
         self.assertEqual(self.fehler, [])
 
     def test_ablehnung_in_einem_tab_gilt_fuer_alle_offenen_tabs(self):
@@ -1136,7 +1138,6 @@ class FernzugangBrowser(unittest.TestCase):
         self.offline_einschalten()
         self.seite.goto(self.cf.adresse + "#/profil/einstellungen/wochenrhythmus")
         speichern = self.seite.get_by_role("button", name="Woche speichern")
-        speichern.wait_for()
         self.seite.get_by_role("button", name="Montag bearbeiten").click()
         zeit = self.seite.locator("main input.zeitfeld").first
         zeit.fill("06:45")  # ungespeicherter Entwurf
@@ -1195,7 +1196,7 @@ class FernzugangBrowser(unittest.TestCase):
             gehalten[0].fulfill(response=antwort)
         # Eine verworfene Antwort hat kein eigenes Ereignis: kurz warten, bis die Seite sie verarbeitet hätte.
         self.seite.evaluate("() => new Promise((fertig) => setTimeout(fertig, 100))")
-        self.assertEqual(self.seite.get_by_role("button", name="Woche speichern").count(), 0)
+        self.assertEqual(self.seite.get_by_role("list", name="Tage der Woche").count(), 0)
         self.seite.unroute("**/api/planung*")
         self.kontext.set_offline(False)
 
@@ -1203,17 +1204,18 @@ class FernzugangBrowser(unittest.TestCase):
         # Codex-Review PR #111: Ein 503 nur für das Changelog galt als „Keine Verbindung“ und sperrte Darstellung und Abmelden.
         self.enterContext(patch.object(aenderungen, "DATEI", Path(self.ordner.name) / "gibt-es-nicht.md"))
         self.oeffnen()
-        self.seite.goto(self.cf.adresse + "#/profil")
+        self.seite.goto(self.cf.adresse + "#/profil/changelog")
         self.seite.get_by_role("region", name="Changelog").get_by_text("Nicht abrufbar: Die Änderungen sind gerade nicht lesbar.").wait_for()
         self.assertFalse(self.seite.evaluate("document.querySelector('main').inert"))
         self.assertEqual(self.seite.get_by_text("Keine Verbindung").count(), 0)
+        self.seite.goto(self.cf.adresse + "#/profil/darstellung")
         self.seite.get_by_label("Dunkel").check(timeout=5000)
         self.assertEqual(self.fehler, [])
 
     def test_abmelden_beendet_auch_die_cloudflare_sitzung(self):
         self.oeffnen()
         self.offline_einschalten()
-        self.seite.goto(self.cf.adresse + "#/profil")
+        self.seite.goto(self.cf.adresse + "#/profil/konto")
         self.seite.get_by_role("button", name="Abmelden").first.click()
         self.seite.wait_for_url("**/cdn-cgi/access/logout")
         self.assertFalse(self.cf.angemeldet)
@@ -1394,7 +1396,7 @@ class FernzugangEinrichtenBrowser(unittest.TestCase):
             s.wait_for_timeout(50)
         self.assertTrue(angehalten, "Abschluss unterwegs")
         s.goto(self.cf.adresse + "#/profil/familie")
-        s.get_by_role("heading", name="Profil · Familie", exact=True).wait_for()
+        s.get_by_role("heading", name="Kinder und Erwachsene", exact=True).wait_for()
         s.goto(self.cf.adresse + "#/profil/quellen")
         s.get_by_label("Adresse der Seite „nicht erreichbar“").fill(
             "http://127.0.0.1:8799/?" + urllib.parse.urlencode({"code": "guter-code", "state": state}))
@@ -1483,11 +1485,11 @@ class FernzugangEinrichtenBrowser(unittest.TestCase):
     def test_kennwort_und_google_am_handy_ueber_den_fernzugang(self):
         s = self.seite
         s.goto(self.cf.adresse + "#/profil/familie/kind/anna")
-        s.get_by_label("MensaMax-Kennwort (Kennwort fehlt)").wait_for()
+        s.get_by_label("Kennwort (fehlt)").wait_for()
         feld = s.locator("#fd-pw")
         feld.fill("erfunden-handy-1")
-        s.get_by_role("button", name="Kennwort speichern").click()
-        s.get_by_text("Kennwort gespeichert. homebase zeigt es nie wieder an.").wait_for()
+        s.get_by_role("button", name="Speichern", exact=True).click()
+        s.get_by_label("Kennwort (gespeichert)").wait_for()
         self.assertEqual(feld.input_value(), "")
         self.assertEqual(geheim.fuer_datenordner(self.zustand.speicher, self.ablage).lesen(test_quellen.ANNA_KONTO), "erfunden-handy-1")
 

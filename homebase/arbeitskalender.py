@@ -32,7 +32,7 @@ MAX_BLOCKER = 200
 PUSH_NACH = 3  # Fehlversuche, danach geht einmal eine Nachricht an die Geräte der Eltern
 AUFGABEN = {"holt": ("abholen", "Abholen"), "bringt": ("bringen", "Bringen")}
 _ADRESSE = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})+$")
-NEU_VERBINDEN = "Google fehlt das Recht für Blocker. Bitte unter Profil → Quellen neu verbinden."
+NEU_VERBINDEN = "Google fehlt das Recht für Blocker. Bitte unter Profil → Google Kalender neu verbinden."
 FRUEHERE_VERBINDUNG = "Der Blocker gehört zu einer früheren Google-Verbindung. Bitte in Outlook selbst anpassen."
 
 

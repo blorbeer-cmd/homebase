@@ -103,7 +103,7 @@ def _anfrage(url: str, daten: dict | None = None, kopf: dict | None = None, meth
             art = None
         if art == "invalid_grant":
             # Auch für Code und Zugang aus der App: zuerst den Weg in der App nennen (Review PR #31).
-            raise KalenderFehler("Google-Zugang oder Code abgelaufen bzw. widerrufen. Bitte unter Profil → Quellen erneut mit "
+            raise KalenderFehler("Google-Zugang oder Code abgelaufen bzw. widerrufen. Bitte unter Profil → Google Kalender erneut mit "
                                  "Google verbinden (oder 'python -m homebase.einrichten google' ausführen).") from None
         if code in (401, 403):
             raise KalenderFehler(f"Google verweigert den Zugriff (HTTP {code}). Kalender freigegeben?", code) from None
@@ -150,13 +150,13 @@ def termine_lesen(kal: GoogleKalender, token: str, von: date, bis: date, api_url
         eintraege.extend(items)
         if len(eintraege) > MAX_TERMINE:
             raise KalenderFehler(f"Mehr als {MAX_TERMINE} Termine im Abrufzeitraum; Abruf abgebrochen. "
-                                 "Bitte den Zeitraum in den Einstellungen verkürzen.")
+                                 "Bitte den Zeitraum unter Profil → Erweitert verkürzen.")
         weiter = antwort.get("nextPageToken")
         if not weiter:
             return eintraege
         parameter["pageToken"] = weiter
     raise KalenderFehler("Zu viele Seiten in der Antwort von Google; Abruf abgebrochen. "
-                         "Bitte den Zeitraum in den Einstellungen verkürzen.")
+                         "Bitte den Zeitraum unter Profil → Erweitert verkürzen.")
 
 
 MAX_SERIENABFRAGEN = 20

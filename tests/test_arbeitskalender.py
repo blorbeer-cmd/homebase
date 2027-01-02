@@ -641,11 +641,12 @@ class Oberflaeche(Basis):
         for nr, groesse in enumerate((test_buchen.HANDY, test_buchen.PC)):
             with self.subTest(groesse=groesse):
                 seite = self.seite(groesse)
-                ansicht_oeffnen(seite, "#/profil/einstellungen")
+                ansicht_oeffnen(seite, "#/profil/arbeitskalender")
                 karte = seite.locator("#arbeitskalender")
                 seite.wait_for_function("() => document.querySelector('#ak-adresse').value")
                 karte.get_by_label("Beginnt früher (Minuten)").fill("60")
-                karte.get_by_role("button", name="Arbeitskalender speichern").click()
+                karte.get_by_label("Dauert länger (Minuten)").fill(str(40 + nr))  # beim zweiten Gerät noch eine Änderung
+                karte.get_by_role("button", name="Speichern").click()
                 karte.get_by_text("Gespeichert.").wait_for()
                 self.ohne_ueberlauf(seite)
                 gruppe = self.bis_vorschau(seite)

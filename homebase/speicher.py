@@ -1198,7 +1198,7 @@ class Speicher:
             db.execute("DELETE FROM push_geraete WHERE konto = ?", (konto,))
 
     def push_ergebnis(self, endpunkt: str, fehler: str | None, jetzt: datetime) -> None:
-        """Ausgang des letzten Versands an dieses Gerät (für Profil → Zugang)."""
+        """Ausgang des letzten Versands an dieses Gerät (für Profil → Nachrichten und Erinnerung)."""
         with self.sperre, self._verbindung() as db:
             db.execute("UPDATE push_geraete SET zuletzt = ?, fehler = ? WHERE endpunkt = ?",
                        (jetzt.isoformat(timespec="seconds"), fehler, endpunkt))

@@ -9,9 +9,9 @@ und absagen lassen.
 
 1. **Recht bei Google freigeben** (einmal): In der Google Cloud Console unter „Google Auth Platform“ → „Datenzugriff“ zusätzlich den Bereich
    `https://www.googleapis.com/auth/calendar.app.created` eintragen.
-2. **Google neu verbinden:** Profil → Quellen → „Neu verbinden“ und bei Google alle Häkchen setzen. Ohne das dritte Häkchen liest homebase
+2. **Google neu verbinden:** Profil → Google Kalender → „Neu verbinden“ und bei Google alle Häkchen setzen. Ohne das dritte Häkchen liest homebase
    weiter Termine, kann aber nicht einladen.
-3. **Je Elternteil:** mit dem persönlichen Zugang Profil → Einstellungen → „Mein Arbeitskalender“: „Blocker vorschlagen“ einschalten, Adresse der
+3. **Je Elternteil:** mit dem persönlichen Zugang Profil → „Mein Arbeitskalender“: „Blocker vorschlagen“ einschalten, Adresse der
    Arbeit eintragen und festlegen, wie viele Minuten der Blocker früher beginnt und länger dauert (je 0 bis 240, Vorgabe 30 und 30). Die
    Arbeitszeit stammt aus dem Wochenrhythmus.
 4. **Einmal echt ausprobieren:** Die Einladung kommt vom eigenen Google-Kalender „Privat“, nicht von der privaten Adresse. Deshalb einmal eine

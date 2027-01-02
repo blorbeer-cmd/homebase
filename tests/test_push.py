@@ -427,7 +427,7 @@ class Automatik(PushBasis, AutomatikBasis):
         self.assertEqual(self.zustand.automatik_pruefen(), "fertig")
         self.zustand.automatik_pruefen()
         n, = self.nachrichten(self.mama)
-        self.assertEqual((n["titel"], n["ziel"]), ("Automatische Bestellung: nicht alles hat geklappt", "#/profil/einstellungen"))
+        self.assertEqual((n["titel"], n["ziel"]), ("Automatische Bestellung: nicht alles hat geklappt", "#/profil/automatik"))
         self.assertIn("Nicht bestellt: Di 29.12.", n["text"])
 
     # Review PR #91, Runde 1: Die Nachricht nannte diese Tage „Nicht bestellt“, das Profil dagegen richtig.
@@ -514,7 +514,7 @@ class PushOberflaeche(PushBasis):
             return kontext
         with patch.object(self.browser, "new_context", mit_ersatz):
             seite = test_buchen.OberflaecheBuchen.seite(self, groesse)
-        ansicht_oeffnen(seite, "#/profil")
+        ansicht_oeffnen(seite, "#/profil/nachrichten")
         return seite, seite.locator("#push-karte")
 
     def test_einschalten_testen_und_ausschalten(self):
@@ -541,10 +541,11 @@ class PushOberflaeche(PushBasis):
         alt = seite.evaluate("pushAbo()")
         self.zustand.speicher.push_ergebnis(alt, push.WEG, self.zustand.jetzt())  # der Push-Dienst kennt die Adresse nicht mehr
         ansicht_oeffnen(seite, "#/heute")
-        ansicht_oeffnen(seite, "#/profil")
+        ansicht_oeffnen(seite, "#/profil/nachrichten")
         karte.get_by_text("Eingeschaltet. Noch keine Nachricht verschickt.").wait_for()
         self.assertEqual([g["endpunkt"] for g in self.zustand.speicher.push_geraete()], [seite.evaluate("pushAbo()")])
         self.assertNotEqual(seite.evaluate("pushAbo()"), alt)
+        ansicht_oeffnen(seite, "#/profil/konto")
         seite.get_by_role("button", name="Abmelden").click()
         seite.get_by_label("Zugangscode").wait_for()
         self.assertEqual(seite.evaluate("[pushAbo(), localStorage.getItem('homebase-push')]"), [None, None])

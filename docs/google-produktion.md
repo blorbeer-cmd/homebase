@@ -55,7 +55,7 @@ Stand 10/2026). Deshalb laufen die Seiten unter einer Subdomain der eigenen Doma
 9. **Zielgruppe** → „App veröffentlichen“ → bestätigen. Der Status lautet danach „In Produktion“.
    Eine Überprüfung durch Google ist für die eigene Familie nicht nötig; die Anmeldung zeigt
    weiter den Hinweis „Google hat diese App nicht überprüft“, dort „Erweitert“ → fortfahren.
-10. **Google in homebase neu verbinden:** Profil → Quellen → Google-Verbindung neu einrichten. Der
+10. **Google in homebase neu verbinden:** Profil → Google Kalender → „Neu verbinden“. Der
     alte Zugang stammt noch aus dem Status „Test“ und verfällt trotzdem; erst ein neuer Zugang hält
     dauerhaft.
 11. **Nach etwa 8 Tagen prüfen**, dass der Kalender weiter abgerufen wird (Datenstand unter

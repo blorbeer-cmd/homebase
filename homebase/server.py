@@ -250,7 +250,7 @@ class Zustand(steuerung.Bestellsteuerung):
                 geheim = self.geheim()
                 quellen = konfiguration.lesen(self.speicher.familie())
                 if not quellen.kalender:
-                    return HTTPStatus.CONFLICT, {"fehler": "Es ist noch kein Google-Kalender zugeordnet (Profil → Familie)."}
+                    return HTTPStatus.CONFLICT, {"fehler": "Es ist noch kein Google-Kalender zugeordnet (Profil → Kinder und Erwachsene)."}
                 with abruf_modul.allein(self.datenordner):
                     self._letzter_handabruf = jetzt_zeit
                     jetzt = self.jetzt()
@@ -294,7 +294,7 @@ class Zustand(steuerung.Bestellsteuerung):
                 geheim = self.geheim()
                 quellen = konfiguration.lesen(self.speicher.familie())
                 if not quellen.mensamax:
-                    return HTTPStatus.CONFLICT, {"fehler": "Es ist noch kein MensaMax-Konto zugeordnet (Profil → Familie)."}
+                    return HTTPStatus.CONFLICT, {"fehler": "Es ist noch kein MensaMax-Konto zugeordnet (Profil → Kinder und Erwachsene)."}
                 if kind is not None and kind not in {k.kind for k in quellen.mensamax}:
                     return HTTPStatus.BAD_REQUEST, {"fehler": "Für dieses Kind ist kein MensaMax-Konto zugeordnet."}
                 stapel.enter_context(abruf_modul.allein(self.datenordner))
@@ -817,7 +817,7 @@ class Zustand(steuerung.Bestellsteuerung):
             geheim = self.geheim()
             quellen = konfiguration.lesen(self.speicher.familie())
             if not quellen.mensamax:
-                raise abruf_modul.AbrufFehler("Es ist kein MensaMax-Konto zugeordnet (Profil → Familie).")
+                raise abruf_modul.AbrufFehler("Es ist kein MensaMax-Konto zugeordnet (Profil → Kinder und Erwachsene).")
         except (abruf_modul.AbrufFehler, geheim_modul.GeheimFehler) as fehler:
             return aufgeben(str(fehler)) if letzter else spaeter(str(fehler))
         kanal = os.environ.get("HOMEBASE_BROWSER_KANAL", "msedge") or None
@@ -973,7 +973,7 @@ class Zustand(steuerung.Bestellsteuerung):
         return None
 
     def automatik_als_json(self) -> dict:
-        """Einstellung, nächster Lauf und die letzten Ergebnisse der Automatik (Profil → Einstellungen, nur Eltern)."""
+        """Einstellung, nächster Lauf und die letzten Ergebnisse der Automatik (Profil → Automatisch bestellen, nur Eltern)."""
         einst = self.automatik
         antwort = {**automatik_modul.als_json(einst), "verfuegbar": bool(self.echt and self.buchen and self.speicher is not None),
                    "lesebetrieb": self.echt, "laeuft": False, "laufende_zielwoche": None, "meldung": None, "naechster_lauf": None, "zielwoche": None,
@@ -1513,12 +1513,13 @@ def einstellungen_pruefen(alt: Einstellungen, eingabe) -> Einstellungen:
     if not isinstance(eingabe, dict) or not eingabe:
         raise ValueError("Bitte mindestens eine Einstellung angeben.")
     erlaubt = {"mensamax_max_alter_stunden": (1, 168), "kalender_max_alter_minuten": (1, 1440)}
+    namen = {"mensamax_max_alter_stunden": "Essensstatus zu alt nach (Stunden)", "kalender_max_alter_minuten": "Kalender zu alt nach (Minuten)"}
     neu = {}
     for feld, wert in eingabe.items():
         if feld in erlaubt:
             unten, oben = erlaubt[feld]
             if not isinstance(wert, int) or isinstance(wert, bool) or not unten <= wert <= oben:
-                raise ValueError(f"'{feld}' muss eine ganze Zahl zwischen {unten} und {oben} sein.")
+                raise ValueError(f"{namen[feld]}: bitte eine ganze Zahl von {unten} bis {oben} angeben.")
             neu[feld] = wert
         elif feld == "kalender_zeitraum":
             if not isinstance(wert, str) or wert not in regeln.KALENDER_ZEITRAEUME:
@@ -1545,7 +1546,7 @@ def einstellungen_pruefen(alt: Einstellungen, eingabe) -> Einstellungen:
                     raise ValueError
                 neu[feld] = time.fromisoformat(wert)
             except ValueError:
-                raise ValueError("'erinnerung_vortag' muss eine Uhrzeit HH:MM sein.") from None
+                raise ValueError("Erinnern am Vorabend: Uhrzeit bitte als HH:MM angeben.") from None
         else:
             raise ValueError(f"Unbekannte Einstellung '{feld}'.")
     ergebnis = replace(alt, **neu)
@@ -2895,7 +2896,9 @@ class Anfrage(BaseHTTPRequestHandler):
                        "verbindung": laufend.get("status"), "meldung": laufend.get("meldung"),
                        # Kennung der aktuellen Verbindung: Eine Kalenderliste gilt nur für sie (Codex-Review PR #1).
                        "kennung": verbindungs_kennung(verbindungen.get(konto)) if status == "gespeichert" else None,
-                       "blocker": blocker}
+                       "blocker": blocker,
+                       # Neu verbinden geht ohne Client-Datei, solange ein lesbarer Zugang gespeichert ist.
+                       "client": ablage is not None and status in ("gespeichert", "neu_verbinden") and self._google_client(ablage, konto) is not None}
             # Mit Einfügen nur, solange der Server noch auf die Adresse wartet: Während ein Abschluss eingelöst wird, gibt es
             # keinen Link und kein zweites Formular (Review PR #31).
             noch_offen = not laufend.get("einfuegen") or "abschluss" in laufend
@@ -2976,7 +2979,7 @@ class Anfrage(BaseHTTPRequestHandler):
         return self._familie_lesen()
 
     def _kinderzeichen_speichern(self, kind: str):
-        """Farbe und Foto eines Kindes (Profil → Familie). Fehlt eine der beiden Angaben, bleibt sie unverändert."""
+        """Farbe und Foto eines Kindes (Profil → Kinder und Erwachsene). Fehlt eine der beiden Angaben, bleibt sie unverändert."""
         z = self.zustand
         if z.speicher is None:
             return self._fehler(HTTPStatus.CONFLICT, PLANEN_AUS)
@@ -3074,6 +3077,15 @@ class Anfrage(BaseHTTPRequestHandler):
                 return self._json(HTTPStatus.OK, {"ok": True})
         return self._fehler(HTTPStatus.NOT_FOUND, "Nicht gefunden.")
 
+    @staticmethod
+    def _google_client(ablage, konto) -> tuple[str, str] | None:
+        """Client (Kennung, Geheimnis) des gespeicherten Zugangs. Er verlässt den Server nicht."""
+        try:
+            zugang = google_kalender.Zugang.aus_text(ablage.lesen(konfiguration.google_geheimnis(konto)))
+        except (geheim_modul.GeheimFehler, google_kalender.KalenderFehler):
+            return None
+        return zugang.client_id, zugang.client_secret
+
     def _google_verbinden(self):
         ablage = self._ablage()
         if ablage is None:
@@ -3085,9 +3097,12 @@ class Anfrage(BaseHTTPRequestHandler):
             client = eingabe.get("client") if isinstance(eingabe, dict) else None
             if not isinstance(konto, str) or not konfiguration._KONTO.match(konto):
                 raise ValueError("Name des Google-Zugangs: nur a-z, 0-9 und Bindestrich.")
-            if not isinstance(client, str) or len(client) > 20_000:
+            if client is None and isinstance(eingabe, dict) and (alt := self._google_client(ablage, konto)):
+                client_id, client_secret = alt  # neu verbinden mit der schon gespeicherten Client-Datei
+            elif not isinstance(client, str) or len(client) > 20_000:
                 raise ValueError("Bitte den Inhalt der Client-Datei von Google einfügen.")
-            client_id, client_secret = einrichten.client_aus_text(client)
+            else:
+                client_id, client_secret = einrichten.client_aus_text(client)
         except ValueError as f:
             return self._fehler(HTTPStatus.BAD_REQUEST, str(f))
         except google_kalender.KalenderFehler as f:
@@ -3229,7 +3244,7 @@ class Anfrage(BaseHTTPRequestHandler):
             verbindungen = self.zustand.speicher.google_verbindungen() if self.zustand.speicher is not None else {}
             if not zugang.verbindung or zugang.verbindung != verbindungen.get(konto):
                 return self._fehler(HTTPStatus.CONFLICT, "Google-Zugang passt nicht zu dieser Datenbank. "
-                                    "Bitte unter Profil → Quellen neu verbinden.")
+                                    "Bitte unter Profil → Google Kalender neu verbinden.")
             liste = google_kalender.kalenderliste(google_kalender.zugriffstoken(zugang, urls["token"]), urls["api"])
         except (google_kalender.KalenderFehler, geheim_modul.GeheimFehler) as f:
             return self._fehler(HTTPStatus.BAD_GATEWAY, str(f))

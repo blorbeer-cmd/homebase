@@ -181,7 +181,8 @@ def wirkung(alt: dict, neu: dict, roh: dict) -> list[str]:
     for kind in alt["kinder"]:
         if kind["id"] not in neu_kinder:
             ausnahmen = sum(1 for a in roh.get("ausnahmen", []) if a.get("kind") == kind["id"])
-            texte.append(f"{kind['name']} wird entfernt: Wochenrhythmus, {ausnahmen} Ausnahme(n) und Essensstand werden "
+            dabei = f", {ausnahmen} Ausnahme{'n' if ausnahmen > 1 else ''}" if ausnahmen else ""
+            texte.append(f"{kind['name']} wird entfernt: Wochenrhythmus{dabei} und Essensstand werden "
                          "nicht mehr angezeigt. Ein neu angelegtes Kind beginnt ohne diese Angaben.")
     neu_personen = {p["id"] for p in neu["personen"]}
     for person in alt["personen"]:
@@ -190,8 +191,10 @@ def wirkung(alt: dict, neu: dict, roh: dict) -> list[str]:
         dienste = sum(1 for v in roh.get("wochenrhythmus", []) for tage in v.get("kinder", {}).values()
                       for regel in tage.values() if person["id"] in (regel.get("bringt"), regel.get("holt")))
         ausnahmen = sum(1 for a in roh.get("ausnahmen", []) if person["id"] in (a.get("person"), a.get("bringt"), a.get("holt")))
-        texte.append(f"{person['name']} wird entfernt: {dienste} Bring- oder Abholdienst(e) im Wochenrhythmus werden offen, "
-                     f"{ausnahmen} Ausnahme(n) entfallen.")
+        folgen = [text for text in (
+            dienste and (f"{dienste} Bring- oder Abholdienste im Wochenrhythmus werden offen" if dienste > 1 else "1 Bring- oder Abholdienst im Wochenrhythmus wird offen"),
+            ausnahmen and (f"{ausnahmen} Ausnahmen entfallen" if ausnahmen > 1 else "1 Ausnahme entfällt")) if text]
+        texte.append(f"{person['name']} wird entfernt: {', '.join(folgen) or 'keine Dienste und keine Ausnahmen betroffen'}.")
     return texte
 
 

@@ -1,9 +1,8 @@
-# Aktueller Auftrag: Blocker im Arbeitskalender
+# Aktueller Auftrag: Profil übersichtlicher aufbauen
 
-**02.01.2027** · Auftrag des Nutzers („Baue es so, dass ich generell konfigurieren kann wie viel früher der blocker anfangen soll, bzw wie viel länger er gehen soll“): Übernimmt jemand durch eine Ausnahme
-das Bringen oder Abholen in seiner Arbeitszeit, lädt homebase seine Arbeitsadresse (beide Eltern nutzen Outlook) über den privaten Google-Zugang zu „Privat – nicht verfügbar“ ein. Haken und änderbare Zeit in der Vorschau,
-verschieben und absagen bei Änderungen, Minuten davor und danach je Elternteil. Einladungen an beide Arbeitgeber hat der Nutzer vorab geprüft. Tests nur gegen ein nachgebautes Google, Beschreibung in
-[`docs/arbeitskalender.md`](docs/arbeitskalender.md). Kein Merge durch Claude.
+**02.01.2027** · Auftrag des Nutzers: Einstellungen samt Unterseiten sind am Handy unübersichtlich, sollen kompakter werden und mit dem Rest der App einheitlich sein („Wenn in den überarbeiteten
+einstellungen neue elemente etc vorkommen, dann sollten sie auch im rest der app eingesetzt werden“), danach seine Freigabe zum Umsetzen der Empfehlung. Eine Liste aller Themen mit aktuellem Stand statt vier Reitern, je Thema eine
+Seite, eine Leiste zum Speichern, Schalter, Haken, Auswahlknöpfe und Listen nach einer Regel (`DESIGN.md`, „Auswählen und Einschalten“). Dazu die dabei gefundenen Fehler. Nur erfundene Daten, kein Merge durch Claude.
 
 ## Frühere Aufträge
 

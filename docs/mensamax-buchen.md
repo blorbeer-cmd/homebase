@@ -186,7 +186,7 @@ Stand 07.12.2026. Einmal je Woche bestellt homebase die Essen einer Woche im Vor
 Dauerbestellung von MensaMax wird bewusst nicht genutzt: So gelten Wochenrhythmus, Ausnahmen, Frist und Preisprüfung wie
 beim Bestellen von Hand.
 
-**Einschalten:** Profil → Einstellungen → „Essen automatisch bestellen“ (nur Eltern). Einstellbar sind „Wie weit im
+**Einschalten:** Profil → „Automatisch bestellen“ (nur Eltern). Einstellbar sind „Wie weit im
 Voraus“ (1 bis 12 Wochen, Standard 4) und die Preisgrenze je Essen (Pflicht zum Einschalten). Die Einstellung wirkt nur mit
 `HOMEBASE_BUCHEN=ein`; ohne den Schalter bestellt die Automatik nie, auch wenn sie im Profil eingeschaltet ist.
 
@@ -264,7 +264,7 @@ wenn ein bestelltes Essen nicht mehr bestellt ist (ohne Abbestellung durch homeb
 „Bei MensaMax geändert“ und lassen sich mit „Gesehen“ ausblenden (nur Eltern); tritt dasselbe später erneut auf, erscheint der
 Hinweis wieder.
 
-**Ergebnis:** Profil → Einstellungen zeigt den nächsten Lauf (nur wenn Buchen auf dem Server eingeschaltet ist; „versucht es
+**Ergebnis:** Profil → Automatisch bestellen zeigt den nächsten Lauf (nur wenn Buchen auf dem Server eingeschaltet ist; „versucht es
 erneut“ nur, wenn ein Versuch tatsächlich ansteht) und die vier zuletzt gelaufenen Wochen je Kind und Tag als
 bestellt, nicht bestellt (mit Grund), Stand unbekannt oder ausgelassen (schon bestellt, in homebase abbestellt, keine Kita, Ausnahme). Ein älteres,
 noch offenes Profilformular übernimmt nur die darin geänderten Felder; Eingeben und Speichern gehen erst, wenn die Einstellung
@@ -278,7 +278,7 @@ die Eingabe stehen und der Unterschied wird genannt. Geöffnete Wochen und der F
 begann, wird verworfen, damit sie den gerade gespeicherten Stand nicht überschreibt.
 Ist die Automatik wirksam, nennt das Menü „Abrufen und Datenstand“ neben den Buchungen von Hand auch die automatische
 Wochenbestellung. Die Nachbereitung eines Laufs liest und schreibt sein Ergebnis in einer Transaktion, damit eine gleichzeitige
-Klärung (Bestätigung nach einem Abruf) nicht überschrieben wird. Im Beispielbetrieb gibt es die Karte nicht. Gebuchte Tage stehen wie jeder Abruf in Heute, Tag und Woche. Wer es unter Profil → Zugang
+Klärung (Bestätigung nach einem Abruf) nicht überschrieben wird. Im Beispielbetrieb gibt es die Karte nicht. Gebuchte Tage stehen wie jeder Abruf in Heute, Tag und Woche. Wer es unter Profil → Nachrichten und Erinnerung
 einschaltet, bekommt nach einem Lauf mit fehlenden Tagen eine Pushnachricht ([`push.md`](push.md)); die Erinnerung am Vorabend nennt, was für morgen noch offen ist.
 
 ## 8. Gemeinsamer Bestellkern (seit Paket 3)

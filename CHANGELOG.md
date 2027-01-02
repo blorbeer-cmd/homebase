@@ -6,11 +6,17 @@ Das Datum ist der Tag des Eintrags, die PR-Nummer führt zur genauen Änderung. 
 
 ## 02.01.2027
 
+- Das Profil ist neu aufgebaut: eine Liste aller Themen mit dem aktuellen Stand, je Thema eine eigene Seite. Gespeichert wird überall mit derselben Leiste, die erst nach einer Änderung erscheint. ([#113](https://github.com/blorbeer-cmd/homebase/pull/113))
+- Ungespeicherte Eingaben im Profil bleiben erhalten, wenn man die Seite wechselt. ([#113](https://github.com/blorbeer-cmd/homebase/pull/113))
+- Im Wochenrhythmus lassen sich die Tage direkt antippen, und Kinder mit gleichem Tag werden gemeinsam eingestellt. ([#113](https://github.com/blorbeer-cmd/homebase/pull/113))
+- Behoben: „Speichern“ beim Kind übernimmt jetzt auch ein eingegebenes MensaMax-Kennwort. ([#113](https://github.com/blorbeer-cmd/homebase/pull/113))
+- Google lässt sich neu verbinden, ohne die Client-Datei noch einmal einzufügen. ([#113](https://github.com/blorbeer-cmd/homebase/pull/113))
 - Übernimmt ein Elternteil das Bringen oder Abholen während der Arbeitszeit, blockt homebase die Zeit auf Wunsch im Arbeitskalender, verschiebt den Blocker bei Änderungen und sagt ihn wieder ab.
-  Jeder Elternteil schaltet das unter Profil → Einstellungen ein und legt fest, wie viel früher der Blocker beginnt und wie viel länger er dauert. ([#112](https://github.com/blorbeer-cmd/homebase/pull/112))
+  Jeder Elternteil schaltet das unter Profil → Mein Arbeitskalender ein und legt fest, wie viel früher der Blocker beginnt und wie viel länger er dauert. ([#112](https://github.com/blorbeer-cmd/homebase/pull/112))
 
 ### Technisch
 
+- Schalter, Haken, Auswahlknöpfe und Listen folgen in der ganzen App einer Regel (DESIGN.md, Auswählen und Einschalten). ([#113](https://github.com/blorbeer-cmd/homebase/pull/113))
 - Einladungen laufen über einen eigenen Google-Kalender mit dem zusätzlichen Recht calendar.app.created. Dafür ist Google einmal neu zu verbinden, ohne das Recht bleibt alles Übrige wie bisher. ([#112](https://github.com/blorbeer-cmd/homebase/pull/112))
 
 ## 31.12.2026

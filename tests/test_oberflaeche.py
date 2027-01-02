@@ -1264,7 +1264,7 @@ class OberflaecheA6(unittest.TestCase):
         # Review PR #37: Datumszeile und Pfeile bleiben sichtbar 44 px hoch; Auswahlschalter 40 px sichtbar mit 44 px Radiofläche.
         for knopf in seite.locator(".datum-nav > .nav-btn").all():
             self.assertEqual(knopf.bounding_box()["height"], 44)
-        ansicht_oeffnen(seite, "#/profil")
+        ansicht_oeffnen(seite, "#/profil/darstellung")
         hell = seite.get_by_label("Hell", exact=True)
         self.assertGreaterEqual(hell.bounding_box()["height"], 44)
         self.assertEqual(seite.locator("label[for='schema-light']").bounding_box()["height"], 40)
@@ -1281,17 +1281,15 @@ class OberflaecheA6(unittest.TestCase):
         oben = dialog.locator("dl").bounding_box()
         self.assertGreaterEqual(knopf.bounding_box()["y"] - (oben["y"] + oben["height"]), 16)
 
-    def test_zugang_ordnet_die_karten_ohne_luecke(self):
-        seite = self.seite(ELTERN, 1366, 900, "light")
+    def test_kuechentablet_profil_ordnet_die_karten_ohne_luecke(self):
+        seite = self.seite(FAMILIE, 1366, 900, "light")
         ansicht_oeffnen(seite, "#/profil")
-        seite.locator("section.panel").nth(2).wait_for()
-        angemeldet = seite.locator("section[aria-labelledby='konto-titel']").bounding_box()
-        code = seite.get_by_role("region", name="Persönlichen Code ändern").bounding_box() if seite.get_by_role("region", name="Persönlichen Code ändern").count() else seite.locator("section.panel").nth(2).bounding_box()
-        darstellung = seite.get_by_role("region", name="Darstellung").bounding_box()
-        self.assertEqual(angemeldet["x"], code["x"])
-        self.assertGreater(darstellung["x"], angemeldet["x"] + angemeldet["width"])
-        self.assertEqual(angemeldet["y"], darstellung["y"])
-        self.assertLessEqual(code["y"] - (angemeldet["y"] + angemeldet["height"]), 16)  # nur der Abstand zwischen Karten
+        darstellung = seite.get_by_role("region", name="Darstellung")
+        darstellung.wait_for()
+        angemeldet = seite.locator(".profil-raster .panel").first.bounding_box()
+        lage = darstellung.bounding_box()
+        self.assertGreater(lage["x"], angemeldet["x"] + angemeldet["width"])
+        self.assertEqual(angemeldet["y"], lage["y"])
 
     def test_tagesdialog_mit_offener_einzelvorschau_offline_gesperrt(self):
         self.planen_einrichten()
@@ -2578,8 +2576,8 @@ class OberflaecheA6(unittest.TestCase):
         bereiche = (("#/heute", "Übersicht", "Übersicht · Mein Tag", 0), ("#/tag/2026-12-02", "Übersicht", "Übersicht · Mein Tag", 0),
                     ("#/woche/2026-11-30", "Übersicht", "Übersicht · Woche", 0), ("#/organisieren/essen", "Essen", "Essen", 0),
                     ("#/organisieren/ausnahmen", "Ausnahmen", "Ausnahmen", 0),
-                    ("#/profil", "Profil", "Profil", 1), ("#/profil/familie", "Profil", "Profil · Familie", 1),
-                    ("#/profil/quellen", "Profil", "Profil · Quellen", 1), ("#/profil/einstellungen", "Profil", "Profil · Einstellungen", 1),
+                    ("#/profil", "Profil", "Profil", 0), ("#/profil/familie", "Profil", "Kinder und Erwachsene", 0),
+                    ("#/profil/quellen", "Profil", "Google Kalender", 0), ("#/profil/fristen", "Profil", "Bestellfristen", 0),
                     ("#/profil/einstellungen/wochenrhythmus", "Profil", "Wochenrhythmus", 0))
         for breite in (320, 375, 759):
             seite = self.persoenliche_handyseite(breite=breite, hoehe=800)
@@ -2596,14 +2594,14 @@ class OberflaecheA6(unittest.TestCase):
                     self.assertEqual(" ".join(kopf.locator("h1:not(.visually-hidden)").first.text_content().split()), titel)
                     # Links steht das Logo, auf Unterseiten stattdessen der Pfeil zurück (Wunsch des Nutzers vom 26.12.2026).
                     logo = kopf.locator("h1:not(.visually-hidden)").first.evaluate("(h) => getComputedStyle(h, '::before').backgroundImage")
-                    self.assertEqual("icon.svg" in logo, titel != "Wochenrhythmus")
+                    self.assertEqual("icon.svg" in logo, not pfad.startswith("#/profil/"))
                     self.assertEqual(leiste.locator("[aria-current=page]").all_inner_texts(), [eintrag])
                     self.assertEqual(seite.locator("main .unter-reiter").count(), reiter)
                     if reiter:
                         self.assertGreaterEqual(seite.locator("main .unter-reiter").bounding_box()["y"], 40)
                     self.pruefe_ohne_ueberlauf(seite, f"{pfad} bei {breite} px")
-            seite.get_by_role("link", name="Zurück zu Einstellungen").click()
-            seite.get_by_role("heading", name="Profil · Einstellungen", exact=True).wait_for()
+            seite.get_by_role("link", name="Zurück zu Profil").click()
+            seite.get_by_role("heading", name="Profil", exact=True, level=1).wait_for()
 
     def test_fussleiste_oeffnet_essen_und_ausnahmen_beim_gewaehlten_tag(self):
         seite = self.persoenliche_handyseite(breite=375, hoehe=800)
@@ -2655,7 +2653,7 @@ class OberflaecheA6(unittest.TestCase):
 
     def test_erklaerungen_stehen_hinter_dem_info_knopf(self):
         seite = self.persoenliche_handyseite()
-        ansicht_oeffnen(seite, "#/profil/einstellungen")
+        ansicht_oeffnen(seite, "#/profil/fristen")
         knopf = seite.get_by_role("button", name="Hinweis anzeigen").first
         knopf.wait_for()
         self.assertEqual(knopf.get_attribute("aria-expanded"), "false")
@@ -2681,10 +2679,12 @@ class OberflaecheA6(unittest.TestCase):
 
     def test_einstellungen_zeigen_nur_kurze_warnungen_statt_erklaertexte(self):
         seite = self.persoenliche_handyseite(breite=1366, hoehe=900)
-        ansicht_oeffnen(seite, "#/profil/einstellungen")
-        seite.get_by_role("heading", name="Einstellungen", level=1).wait_for()
-        text = seite.locator("main").inner_text()
-        self.assertIn("Erinnerung am Vorabend", text)
+        text = ""
+        for pfad, titel in (("einstellungen/wochenrhythmus", "Wochenrhythmus"), ("fristen", "Bestellfristen"), ("nachrichten", "Nachrichten und Erinnerung")):
+            ansicht_oeffnen(seite, f"#/profil/{pfad}")
+            seite.get_by_role("heading", name=titel, level=1).wait_for()
+            text += seite.locator("main").inner_text()
+        self.assertIn("Erinnern am Vorabend", text)
         self.assertNotIn("Erinnerungen werden noch nicht verschickt", text)
         self.assertNotIn("Betreuung, Bringen, Abholen, Essen und Arbeitszeiten", text)
         self.assertNotIn("Kostet ein Essen mehr", text)  # Preisgrenze: Erklärung hinter dem „i“
@@ -3061,10 +3061,11 @@ class OberflaecheA6(unittest.TestCase):
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
         self.addCleanup(lambda: setattr(self.zustand, "einstellungen", type(self.zustand.einstellungen)()))
         seite.get_by_role("link", name="Profil").click()
-        seite.get_by_role("navigation", name="Profil").get_by_role("link", name="Einstellungen").click()
-        seite.get_by_role("group", name="Fristen fürs Mittagessen").wait_for()  # Einstellungen in Gruppen
-        # Beispielbetrieb: keine Automatik-Karte und kein Rest wie der Text „null“ (Review PR #29)
-        self.assertEqual(seite.locator("#automatik").count(), 0)
+        # Beispielbetrieb: keine Zeile zur Automatik und kein Rest wie der Text „null“ (Review PR #29)
+        seite.locator("[data-zeile=erweitert]").wait_for()
+        self.assertEqual(seite.locator("[data-zeile=automatik]").count(), 0)
+        seite.locator("[data-zeile=erweitert]").click()
+        seite.get_by_role("group", name="Aktualität").wait_for()
         self.assertNotIn("null", seite.locator("main").inner_text())
         feld = seite.get_by_label("Kalender zu alt nach (Minuten)")
         seite.wait_for_function("() => document.getElementById('e-kalender').value === '15'")
@@ -3074,7 +3075,7 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(self.zustand.einstellungen.kalender_max_alter_minuten, 60)
         feld.fill("0")
         seite.get_by_role("button", name="Speichern").click()
-        seite.get_by_text("zwischen 1 und 1440", exact=False).wait_for()
+        seite.locator(".form-meldung", has_text="Kalender zu alt nach (Minuten)").wait_for()  # der sichtbare Name, kein interner
         self.assertEqual(self.zustand.einstellungen.kalender_max_alter_minuten, 60)
 
     def test_eltern_code_im_profil_aendern(self):
@@ -3090,6 +3091,7 @@ class OberflaecheA6(unittest.TestCase):
 
         seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
         seite.get_by_role("link", name="Profil").click()
+        seite.locator("[data-zeile=konto]").click()
         seite.get_by_text("kein Speicherort", exact=False).wait_for()
         self.assertFalse(seite.get_by_label("Bisheriger Code").is_visible())
 
@@ -3152,10 +3154,9 @@ class OberflaecheA6(unittest.TestCase):
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["pc"], "dark")
         seite.get_by_role("link", name="Organisieren").click()
-        # Der Wochenrhythmus ist kein Reiter von Organisieren mehr, sondern eine Seite unter Profil → Einstellungen.
+        # Der Wochenrhythmus ist kein Reiter von Organisieren mehr, sondern eine Seite im Profil.
         self.assertEqual(seite.get_by_role("link", name="Wochenrhythmus", exact=True).count(), 0)
         seite.get_by_role("link", name="Profil").first.click()
-        seite.get_by_role("link", name="Einstellungen", exact=True).click()
         seite.get_by_role("link", name="Wochenrhythmus", exact=False).click()
         seite.get_by_role("heading", name="Wochenrhythmus", exact=True).wait_for()
         self.assertIn("#/profil/einstellungen/wochenrhythmus", seite.url)
@@ -3172,12 +3173,11 @@ class OberflaecheA6(unittest.TestCase):
 
     def test_wochenrhythmus_und_profil_am_handy(self):
         seite = self.persoenliche_handyseite(breite=360, hoehe=740)
-        # Profil: kompakter Kopf (nur Titel, keine Unterzeile), Reiter wie bei Organisieren.
+        # Profil: kompakter Kopf (nur Titel, keine Unterzeile), darunter die Liste der Themen.
         seite.locator("#handy-nav").get_by_role("link", name="Profil").tap()
         seite.get_by_role("heading", name="Profil", exact=True, level=1).wait_for()
         self.assertEqual(seite.locator(".view-head").count(), 0)
         self.assertEqual(seite.get_by_text("Dein Zugang und die Darstellung auf diesem Gerät").count(), 0)
-        seite.get_by_role("link", name="Einstellungen", exact=True).tap()
         seite.get_by_role("link", name="Wochenrhythmus", exact=False).tap()
         seite.get_by_role("heading", name="Wochenrhythmus", exact=True, level=1).wait_for()
         self.assertEqual(seite.locator("#handy-nav").get_by_role("link", name="Profil").get_attribute("aria-current"), "page")
@@ -3190,23 +3190,26 @@ class OberflaecheA6(unittest.TestCase):
         self.assertIn("Papa 8:00–15:00\narbeitet", montag)
         self.assertEqual(seite.locator("main input.zeitfeld").count(), 0)
         speichern = seite.get_by_role("button", name="Woche speichern")
-        nav = seite.locator("#handy-nav").bounding_box()
-        self.assertLessEqual(speichern.bounding_box()["y"] + speichern.bounding_box()["height"], nav["y"] + 1)
+        self.assertEqual(speichern.count(), 0)  # erst mit der ersten Änderung
         seite.get_by_role("button", name="Dienstag bearbeiten").tap()
         titel = seite.get_by_role("heading", name="Dienstag", exact=True)
         titel.wait_for()
         self.assertEqual(seite.evaluate("document.activeElement.id"), "rhythmus-tagtitel")
         seite.locator("#r-mila-abholen").fill("16:15")
         seite.locator("#r-mila-abholen").dispatch_event("change")
-        # Pfeile wechseln den Tag, am Rand der Woche ist Schluss; Eingaben anderer Tage bleiben im Entwurf.
-        seite.get_by_role("button", name="Nächster Wochentag").tap()
+        nav = seite.locator("#handy-nav").bounding_box()
+        self.assertLessEqual(speichern.bounding_box()["y"] + speichern.bounding_box()["height"], nav["y"] + 1)
+        # Die Leiste Mo bis So wechselt den Tag und kennzeichnet geänderte; Eingaben anderer Tage bleiben im Entwurf.
+        tage = seite.get_by_role("group", name="Wochentag", exact=True)
+        self.assertEqual(tage.get_by_role("button").count(), 7)
+        self.assertEqual(tage.locator("[aria-current]").get_attribute("aria-label"), "Dienstag (geändert)")
+        tage.get_by_role("button", name="Mittwoch", exact=True).tap()
         seite.get_by_role("heading", name="Mittwoch", exact=True).wait_for()
-        seite.get_by_role("button", name="Vorheriger Wochentag").tap()
+        tage.get_by_role("button", name="Dienstag (geändert)").tap()
         titel.wait_for()
         self.assertEqual(seite.locator("#r-mila-abholen").input_value(), "16:15")
-        seite.get_by_role("button", name="Vorheriger Wochentag").click()
+        tage.get_by_role("button", name="Montag", exact=True).click()
         seite.get_by_role("heading", name="Montag", exact=True).wait_for()
-        self.assertTrue(seite.get_by_role("button", name="Vorheriger Wochentag").is_disabled())
         # Wischen wechselt ebenfalls den Tag (wie in der Übersicht); der Titel leuchtet auf.
         flaeche = seite.locator(".rhythmus-tag")
         self.wischgeste(seite, flaeche, -150)
@@ -3224,9 +3227,9 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("button", name="Woche", exact=True).click()
         dienstag = seite.get_by_role("button", name="Dienstag bearbeiten (geändert, nicht gespeichert)")
         dienstag.wait_for()
-        self.assertIn("Mila 7:45–16:15", dienstag.inner_text())
+        self.assertIn("Mila + Jonas 7:45–16:15", dienstag.inner_text())  # beide gemeinsam eingestellt
         self.assertIn("Geändert", dienstag.inner_text())
-        self.assertEqual(seite.get_by_text("Geändert", exact=True).count(), 1)
+        self.assertEqual(seite.locator(".rhythmus-woche").get_by_text("Geändert", exact=True).count(), 1)
         self.assertEqual(seite.evaluate("document.activeElement.dataset.tag"), "mo")  # zuletzt geöffneter Tag
         seite.set_viewport_size({"width": 320, "height": 640})
         for zeile in seite.locator(".rhythmus-wochentag").all():
@@ -3234,8 +3237,8 @@ class OberflaecheA6(unittest.TestCase):
         self.pruefe_ohne_ueberlauf(seite, "Wochenrhythmus am Handy")
         speichern.click()
         seite.get_by_text("Gespeichert. Gilt ab", exact=False).wait_for()
-        self.assertEqual(seite.get_by_text("Geändert", exact=True).count(), 0)
-        self.assertIn("Mila 7:45–16:15", seite.get_by_role("button", name="Dienstag bearbeiten").inner_text())
+        self.assertEqual(seite.locator("main").get_by_text("Geändert", exact=True).filter(visible=True).count(), 0)
+        self.assertIn("Mila + Jonas 7:45–16:15", seite.get_by_role("button", name="Dienstag bearbeiten").inner_text())
 
     def test_handy_essensfenster_listet_nur_kinder_mit_essen(self):
         # Codex-Review PR #42: Auch das Essensfenster des Tages blendet ein Kind ohne Essen über MensaMax aus.
@@ -3289,18 +3292,41 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.locator("#r-mama-bis").input_value(), "15:30")
 
     def test_wochenrhythmus_tageswechsel_per_tastatur_behaelt_den_fokus(self):
-        # Codex-Review PR #30: Enter auf dem Pfeil blättert weiter; am Wochenrand landet der Fokus auf dem Titel.
+        # Codex-Review PR #30: Nach dem Tageswechsel per Tastatur bleibt der Fokus in der Leiste der Wochentage.
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
         ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
         seite.get_by_role("button", name="Freitag bearbeiten").click()
-        seite.get_by_role("button", name="Nächster Wochentag").focus()
-        seite.keyboard.press("Enter")
-        seite.get_by_role("heading", name="Samstag", exact=True).wait_for()
-        self.assertEqual(seite.evaluate("document.activeElement.getAttribute('aria-label')"), "Nächster Wochentag")
-        seite.keyboard.press("Enter")
-        seite.get_by_role("heading", name="Sonntag", exact=True).wait_for()
-        self.assertEqual(seite.evaluate("document.activeElement.id"), "rhythmus-tagtitel")
+        for name in ("Samstag", "Sonntag"):
+            knopf = seite.get_by_role("group", name="Wochentag", exact=True).get_by_role("button", name=name)
+            knopf.focus()
+            seite.keyboard.press("Enter")
+            seite.get_by_role("heading", name=name, exact=True).wait_for()
+            self.assertEqual(seite.evaluate("document.activeElement.getAttribute('aria-label')"), name)
+
+    def test_wochenrhythmus_entwurf_bleibt_beim_verlassen_und_ueberschreibt_nichts(self):
+        # Fund vom 02.01.2027: Ungespeicherte Zeiten gingen beim Wechsel der Seite verloren.
+        self.planen_einrichten()
+        seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
+        ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
+        seite.get_by_role("button", name="Montag bearbeiten").click()
+        seite.locator("#r-mama-bis").fill("15:45")
+        seite.locator("#r-mama-bis").dispatch_event("change")
+        ansicht_oeffnen(seite, "#/profil")
+        seite.locator("[data-zeile=rhythmus]").get_by_text("Nicht gespeichert").wait_for()
+        # Inzwischen speichert jemand anderes: Der alte Entwurf geht nicht darüber.
+        z = self.zustand
+        version = copy.deepcopy(z.speicher.roh()["wochenrhythmus"][-1])
+        version["eltern"]["mama"]["fr"] = [{"von": "08:00", "bis": "16:00"}]
+        z.daten = z.speicher.rhythmus_speichern(version, z.jetzt())
+        ansicht_oeffnen(seite, "#/profil/einstellungen/wochenrhythmus")
+        montag = seite.get_by_role("button", name="Montag bearbeiten (geändert, nicht gespeichert)")
+        montag.wait_for()
+        seite.get_by_role("button", name="Woche speichern").click()
+        seite.get_by_role("button", name="Neu laden").click()
+        montag.wait_for(state="detached")
+        self.assertTrue(seite.locator(".speicherleiste").is_hidden())
+        self.assertEqual(z.speicher.roh()["wochenrhythmus"][-1]["eltern"]["mama"]["fr"], [{"von": "08:00", "bis": "16:00"}])
 
     def test_wochenrhythmus_waehrend_des_speicherns_kein_tageswechsel(self):
         # Codex-Review PR #30: Während des Speicherns zeichnet weder Wischen noch ein Pfeil neue, freie Felder.
@@ -3317,7 +3343,7 @@ class OberflaecheA6(unittest.TestCase):
         seite.wait_for_timeout(300)
         self.assertEqual(seite.locator(".rhythmus-tagtitel").inner_text(), "Dienstag")
         self.assertTrue(seite.locator("#r-mila-abholen").is_disabled())
-        self.assertTrue(seite.get_by_role("button", name="Nächster Wochentag").is_disabled())
+        self.assertTrue(seite.get_by_role("button", name="Mittwoch", exact=True).is_disabled())
         angehalten[0].continue_()
         seite.get_by_text("Gespeichert. Gilt ab", exact=False).wait_for()
 
@@ -3325,7 +3351,8 @@ class OberflaecheA6(unittest.TestCase):
         box = locator.bounding_box()
         hoehe = seite.viewport_size["height"]
         nav = seite.locator("#handy-nav").bounding_box()
-        unten = min(hoehe, seite.locator(".rhythmus-speichern").bounding_box()["y"], nav["y"] if nav else hoehe)
+        leiste = seite.locator(".speicherleiste").bounding_box()
+        unten = min(hoehe, leiste["y"] if leiste else hoehe, nav["y"] if nav else hoehe)
         # Bruchteile eines Pixels zählen nicht: Edge unter Windows setzt einen oben ausgerichteten Kopf auf y = -0,5
         # (Windows-Lauf vom 07.12.2026); sichtbar ist er trotzdem.
         return box["y"] >= -1 and box["y"] + box["height"] <= unten + 1
@@ -3338,7 +3365,7 @@ class OberflaecheA6(unittest.TestCase):
             vv: window.visualViewport && [visualViewport.offsetTop, visualViewport.height],
             hoehe: document.documentElement.scrollHeight})""")
         self.fail(f"{name} nicht sichtbar: Element {locator.bounding_box()}, Speichern "
-                  f"{seite.locator('.rhythmus-speichern').bounding_box()}, Navigation {seite.locator('#handy-nav').bounding_box()}, {lage}")
+                  f"{seite.locator('.speicherleiste').bounding_box()}, Navigation {seite.locator('#handy-nav').bounding_box()}, {lage}")
 
     def test_wochenrhythmus_fehler_oeffnet_den_betroffenen_tag(self):
         # Review PR #30: Ein weit unten geöffneter Tag beginnt oben; bei einem Fehler steht das Feld sichtbar und hat den Fokus.
@@ -3418,7 +3445,8 @@ class OberflaecheA6(unittest.TestCase):
         self.assertEqual(seite.locator("#r-mila-abholen").input_value(), "16:15")
         self.assertEqual(seite.locator("#r-mama-bis").input_value(), "14:00")
         seite.get_by_text("Sonntag gilt jetzt wie Montag", exact=False).wait_for()
-        # „Wie Mila“ beim anderen Kind übernimmt den ganzen Tag dieses Kindes.
+        # Kinder mit gleichem Tag stehen zusammen; getrennt eingestellt übernimmt „Wie Mila“ den ganzen Tag dieses Kindes.
+        seite.get_by_role("group", name="Mila + Jonas").get_by_role("button", name="Getrennt einstellen").click()
         seite.locator("#r-jonas-abholen").fill("14:00")
         seite.locator("#r-jonas-abholen").dispatch_event("change")
         seite.get_by_role("button", name="Wie Mila", exact=True).click()
@@ -3430,10 +3458,13 @@ class OberflaecheA6(unittest.TestCase):
         # Wunsch des Nutzers vom 09.12.2026: Einstellungen, Umplanen und Ausnahmen nutzen dasselbe Feld wie der Wochenrhythmus.
         self.planen_einrichten()
         seite = self.seite(ELTERN, *GROESSEN["pc"], "light")
-        ansicht_oeffnen(seite, "#/profil/einstellungen")
+        ansicht_oeffnen(seite, "#/profil/nachrichten")
+        seite.locator("#e-erinnerung").wait_for()
+        self.assertEqual(seite.locator("#e-erinnerung").get_attribute("list"), "zeit-raster")
+        ansicht_oeffnen(seite, "#/profil/fristen")
         # Erst wenn die gespeicherten Werte da sind: Sonst überschreibt die Antwort des Servers die Eingabe (zufälliger Fehler in der CI).
         seite.locator("form.einstellungen-gruppen:not([aria-busy])").wait_for()
-        for name in ("erinnerung_vortag", "bestellen_bis", "abbestellen_bis"):
+        for name in ("bestellen_bis", "abbestellen_bis"):
             feld = seite.locator(f"[name={name}]")
             self.assertEqual((feld.get_attribute("type"), feld.get_attribute("inputmode"), feld.get_attribute("list")),
                              ("text", "numeric", "zeit-raster"))
@@ -4676,10 +4707,9 @@ class OberflaecheA6(unittest.TestCase):
         self.addCleanup(lambda: setattr(self.zustand, "einstellungen", type(self.zustand.einstellungen)()))
         seite_a = self.seite(ELTERN, *GROESSEN["pc"], "light")
         seite_b = self.seite(ELTERN, *GROESSEN["pc"], "light")
-        for seite in (seite_a, seite_b):
-            ansicht_oeffnen(seite, "#/profil/einstellungen")
-            seite.locator("#bestellen_tage_vorher, [name=bestellen_tage_vorher]").first.wait_for()
-            seite.wait_for_timeout(300)  # Einstellungen geladen
+        for seite, pfad in ((seite_a, "fristen"), (seite_b, "erweitert")):
+            ansicht_oeffnen(seite, f"#/profil/{pfad}")
+            seite.locator("form.einstellungen-gruppen:not([aria-busy])").wait_for()  # Einstellungen geladen
         seite_a.locator("[name=bestellen_tage_vorher]").fill("8")
         seite_a.locator("[name=bestellen_bis]").fill("07:30")
         seite_a.locator("[name=bestellen_tage_vorher]").locator("xpath=ancestor::form").get_by_role("button", name="Speichern").click()
@@ -4932,6 +4962,7 @@ class OberflaecheA6(unittest.TestCase):
         seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
         seite.route("**/api/abmelden", lambda route: route.abort("internetdisconnected"))
         seite.get_by_role("link", name="Profil").click()
+        seite.locator("[data-zeile=konto]").click()
         seite.get_by_role("button", name="Abmelden").click()
         seite.get_by_text("Die Abmeldung ist noch offen.", exact=False).wait_for()
         self.assertFalse(seite.get_by_label("Zugangscode").is_visible())
@@ -4950,6 +4981,7 @@ class OberflaecheA6(unittest.TestCase):
         seite = self.seite(ELTERN, *GROESSEN["handy"], "light")
         seite.route("**/api/abmelden", lambda route: route.abort("internetdisconnected"))
         seite.get_by_role("link", name="Profil").click()
+        seite.locator("[data-zeile=konto]").click()
         seite.get_by_role("button", name="Abmelden").click()
         seite.get_by_text("Die Abmeldung ist noch offen.", exact=False).wait_for()
         # Server wieder erreichbar: Der Start schließt die offene Abmeldung ohne Knopfdruck ab.
@@ -4963,6 +4995,7 @@ class OberflaecheA6(unittest.TestCase):
         seite.get_by_role("heading", name="Heute").wait_for()
         seite.route("**/api/abmelden", lambda route: route.abort("internetdisconnected"))
         seite.get_by_role("link", name="Profil").click()
+        seite.locator("[data-zeile=konto]").click()
         seite.get_by_role("button", name="Abmelden").click()
         seite.get_by_text("Die Abmeldung ist noch offen.", exact=False).wait_for()
         seite.unroute("**/api/abmelden")
@@ -4981,6 +5014,7 @@ class OberflaecheA6(unittest.TestCase):
                 seite.route("**/api/abmelden", lambda route, _anfrage=None, a=antwort: route.fulfill(**a))
                 if nummer == 0:
                     seite.get_by_role("link", name="Profil").click()
+                    seite.locator("[data-zeile=konto]").click()
                     seite.get_by_role("button", name="Abmelden").click()
                 else:
                     seite.reload()  # der Start versucht die offene Abmeldung erneut
@@ -5004,6 +5038,7 @@ class OberflaecheA6(unittest.TestCase):
 
         seite.route("**/api/abmelden", erste_halten)
         seite.get_by_role("link", name="Profil").click()
+        seite.locator("[data-zeile=konto]").click()
         with seite.expect_request("**/api/abmelden"):
             seite.get_by_role("button", name="Abmelden").click()
         for _ in range(200):  # der Route-Handler läuft erst bei der nächsten Rückfrage an den Browser
@@ -5020,6 +5055,7 @@ class OberflaecheA6(unittest.TestCase):
         erster = self.seite(ELTERN, *GROESSEN["handy"], "light")
         erster.route("**/api/abmelden", lambda route: route.abort("internetdisconnected"))
         erster.get_by_role("link", name="Profil").click()
+        erster.locator("[data-zeile=konto]").click()
         erster.get_by_role("button", name="Abmelden").click()
         erster.get_by_text("Die Abmeldung ist noch offen.", exact=False).wait_for()
         erster.unroute("**/api/abmelden")
@@ -5060,6 +5096,7 @@ class OberflaecheA6(unittest.TestCase):
           };
         }""")
         seite.get_by_role("link", name="Profil").click()
+        seite.locator("[data-zeile=konto]").click()
         with seite.expect_response("**/api/abmelden"):
             seite.get_by_role("button", name="Abmelden").click()
         seite.get_by_label("Zugangscode").wait_for()

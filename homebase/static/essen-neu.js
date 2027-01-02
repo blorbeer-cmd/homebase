@@ -44,7 +44,7 @@ export function starten(anbindung) {
   document.addEventListener("visibilitychange", () => { if (document.hidden) wahlSpeichern(); });
   einrichten({
     name: "homebase", tag: "Betreuungstag", fristVon: "der Betreuung", menuewahl: false, detailtafel: false,
-    leer: "Noch kein Kind mit Essen über MensaMax. Einrichten geht unter Profil → Familie.",
+    leer: "Noch kein Kind mit Essen über MensaMax. Einrichten geht unter Profil → Kinder und Erwachsene.",
     spaeter: "homebase später erneut öffnen: Der Tag bleibt „Stand unbekannt“, bis MensaMax ihn bestätigt",
     api, statusLaden, neuLaden: vonDerListe, sichtbar: homebase.sichtbar, abrufknopf: homebase.abrufknopf, leistenUnten: homebase.leistenUnten,
     meldungenGeaendert: homebase.meldungenGeaendert, meldungenOeffnen: homebase.meldungenOeffnen,

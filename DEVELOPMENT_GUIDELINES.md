@@ -123,7 +123,7 @@ Zustimmung des Nutzers.
   Beides zugleich ist erlaubt. Reine Textkorrekturen der Doku und Dependabot-PRs brauchen keinen.
   Der Nutzer kann entscheiden, dass eine Änderung nicht ins Changelog kommt, auch nicht unter „Technisch“. Der PR nennt dann „Kein Changelog-Eintrag (Entscheidung des Nutzers)“, und das
   Review meldet das Fehlen nicht. Agents entscheiden das nie selbst, können es aber vorschlagen.
-  Einträge sind einfacher Text ohne weitere Formatierung, weil homebase sie unter Profil → Zugang so anzeigt. Das Repo ist öffentlich: keine echten Namen oder Familiendaten.
+  Einträge sind einfacher Text ohne weitere Formatierung, weil homebase sie unter Profil → Changelog so anzeigt. Das Repo ist öffentlich: keine echten Namen oder Familiendaten.
 - Für jede neue Datenquelle gibt es einen Datensteckbrief: Zweck, Felder, Empfänger, Ablage,
   Löschfrist und Widerruf.
 - Für den Betrieb im Home-Lab gilt zusätzlich die App-Definition-of-Done des Home-Lab-Repos
