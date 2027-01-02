@@ -5851,8 +5851,8 @@ async function zeichneQuellen() {
 
   function zeichnen(fokus) {
     if (!aktuell()) return;
-    inhalt.replaceChildren(...kopf, el("p", { id: "quellen-meldung", class: "form-meldung", role: "alert" }),
-      googleKarte());
+    inhalt.replaceChildren(...kopf, el("div", { class: "profil-seite" },
+      el("p", { id: "quellen-meldung", class: "form-meldung", role: "alert" }), googleKarte()));
     const ziel = fokus && document.querySelector(fokus);
     if (ziel) ziel.focus();
   }

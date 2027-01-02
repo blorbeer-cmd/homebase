@@ -1261,13 +1261,11 @@ class OberflaecheA6(unittest.TestCase):
             self.assertEqual(knopf.evaluate("e => getComputedStyle(e).fontWeight"), "600", name)
         ansicht_oeffnen(seite, "#/heute")
         self.assertEqual(seite.get_by_role("button", name="Tag bearbeiten").first.bounding_box()["height"], 40)
-        # Review PR #37: Datumszeile und Pfeile bleiben sichtbar 44 px hoch; Auswahlschalter 40 px sichtbar mit 44 px Radiofläche.
+        # Review PR #37: Datumszeile und Pfeile bleiben sichtbar 44 px hoch.
         for knopf in seite.locator(".datum-nav > .nav-btn").all():
             self.assertEqual(knopf.bounding_box()["height"], 44)
         ansicht_oeffnen(seite, "#/profil/darstellung")
-        hell = seite.get_by_label("Hell", exact=True)
-        self.assertGreaterEqual(hell.bounding_box()["height"], 44)
-        self.assertEqual(seite.locator("label[for='schema-light']").bounding_box()["height"], 40)
+        self.assertGreaterEqual(seite.locator(".wahl label.chip", has_text="Hell").bounding_box()["height"], 44)  # die ganze Fläche wählt
 
     def test_abbestellen_ist_eine_flaeche_mit_abstand_zum_text(self):
         self.planen_einrichten()
@@ -3542,7 +3540,7 @@ class OberflaecheA6(unittest.TestCase):
                 heute = seite.get_by_role("link", name="Organisieren").bounding_box()
                 profil = seite.get_by_role("link", name="Profil").bounding_box()
                 seite.get_by_role("link", name="Profil").click()
-                seite.get_by_role("heading", name="Darstellung").wait_for()
+                seite.locator("[data-zeile=darstellung]").wait_for()
                 self.assertFalse(knopf.is_visible())
                 self.assertEqual(seite.get_by_role("link", name="Organisieren").bounding_box(), heute)
                 self.assertEqual(seite.get_by_role("link", name="Profil").bounding_box(), profil)

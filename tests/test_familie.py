@@ -322,7 +322,15 @@ class FamilieApi(test_api.ServerTest):
         liste = json.loads(inhalt)["kalender"]
         self.assertEqual([k["name"] for k in liste], ["Mama", "Familie"])  # Hauptkalender zuerst
         self.assertNotIn("geheim", json.dumps(self.lesen()))
+        # Neu verbinden ohne die Client-Datei: Der gespeicherte Client gilt weiter, sein Geheimnis verlässt den Server nicht.
+        self.assertIs(g["client"], True)
+        antwort, inhalt = self.anfrage("POST", "/api/quellen/google/verbinden", {"konto": "standard"}, keks=self.eltern)
+        self.assertEqual(antwort.status, 200, inhalt)
+        self.assertEqual(urllib.parse.parse_qs(urllib.parse.urlsplit(json.loads(inhalt)["adresse"]).query)["client_id"], ["id"])
+        self.assertNotIn("geheim", json.dumps([json.loads(inhalt), self.lesen()["google"]]))
         self.assertEqual(self.anfrage("DELETE", "/api/quellen/google/standard", keks=self.eltern)[0].status, 200)
+        self.assertEqual(self.anfrage("POST", "/api/quellen/google/verbinden", {"konto": "standard"}, keks=self.eltern)[0].status, 400)
+        self.assertIs(self.lesen()["google"][0]["client"], False)
         self.assertEqual(self.lesen()["google"][0]["status"], "fehlt")
 
     def test_alter_zugang_ohne_kalenderliste(self):

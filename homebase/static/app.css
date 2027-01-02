@@ -866,6 +866,8 @@ input[type="text"] {
 .rhythmus-arbeitszeit { border: 0; margin: 0; padding: 0; min-width: 0; }
 .gruppe .rhythmus-arbeitszeit > legend { font-weight: 600; padding: 0; }
 .rhythmus-raster { display: grid; gap: var(--space-2); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* Umbrechende Beschriftung: Die Felder bleiben auf einer Höhe, solange keine Fehlermeldung darunter steht. */
+.rhythmus-raster:not(:has(.zeit-fehler)) { align-items: end; }
 .rhythmus-raster .haken { grid-column: 1 / -1; }
 /* Wochenrhythmus: Wochenansicht (eine Zeile je Tag) und Tag mit Pfeilen und Wischen */
 .rhythmus-ansicht { display: grid; gap: var(--space-2); min-width: 0; }
@@ -1174,9 +1176,11 @@ input[type="file"]:hover::file-selector-button { background: var(--lilac); borde
   .handy-kopf > .handy-zurueck { flex: none; justify-content: center; margin-inline-start: calc(var(--space-3) * -1); }
   /* Profil: flache Abschnitte statt Karten, Kopf nur mit Titel */
   .persoenlicher-zugang main:has(> .profil-kopf) .panel {
-    padding: var(--space-3) 0 var(--space-2); border: 0; border-top: 1px solid var(--edge); border-radius: 0; background: transparent;
+    padding: var(--space-3) 0; border: 0; border-top: 1px solid var(--edge); border-radius: 0; background: transparent;
   }
   .persoenlicher-zugang main > :is(.profil-kopf, .profil-kopf + .info-text) + .panel, .persoenlicher-zugang main > :is(.profil-kopf, .profil-kopf + .info-text) + * > .panel:first-child,
+  .persoenlicher-zugang main > :is(.profil-kopf, .profil-kopf + .info-text) + * > :first-child > .panel:first-child,
+  .persoenlicher-zugang main:has(> .profil-kopf) #quellen-meldung:empty + .panel,
   .persoenlicher-zugang main:has(> .profil-kopf) .familie-layout > .panel { border-top: 0; }
   .persoenlicher-zugang main:has(> .profil-kopf) .panel > h2 { font-size: 0.9375rem; margin-bottom: var(--space-2); }
   .persoenlicher-zugang main:has(> .profil-kopf) .profil-raster { gap: 0; }
