@@ -377,13 +377,24 @@ class Versand(Basis):
         self.zustand.arbeitskalender_pruefen()
         self.assertEqual(([m for m, _, _ in self.google.aenderungen], self.zustaende()), (["POST"], ["gesendet"]))
 
-    def test_sicher_abgelehnte_einladung_raet_zum_selbsteintragen(self):
+    def test_sicher_abgelehnte_einladung_geht_spaeter_von_selbst_hinaus(self):
+        google_kalender.kalender_anlegen("zugriff", self.google.basis + "/calendar/v3")
+        self.eintragen(uebernahme())
+        self.google.fehler = {"POST": 429}
+        self.zustand.arbeitskalender_pruefen()
+        text = self.anzeige()[0]["text"]
+        self.assertIn("Einladung noch nicht gesendet", text)
+        self.assertIn("homebase versucht es weiter, bitte nicht zusätzlich selbst eintragen", text)
+        self.google.fehler = {}
+        self.spaeter(minutes=3)
+        self.zustand.arbeitskalender_pruefen()
+        self.assertEqual((self.zustaende(), len(self.google.gueltig())), (["gesendet"], 1))
+
+    def test_sicher_abgelehnte_einladung_braucht_keine_absage(self):
         google_kalender.kalender_anlegen("zugriff", self.google.basis + "/calendar/v3")
         kennungen = self.eintragen(uebernahme())
         self.google.fehler = {"POST": 403}
         self.zustand.arbeitskalender_pruefen()
-        self.assertIn("Einladung noch nicht gesendet", self.anzeige()[0]["text"])
-        self.assertIn("selbst eintragen", self.anzeige()[0]["text"])
         for kennung in kennungen:
             self.api("DELETE", f"/api/ausnahmen/{kennung}")
         self.assertEqual(self.zustaende(), ["abgesagt"])  # bei Google steht sicher nichts

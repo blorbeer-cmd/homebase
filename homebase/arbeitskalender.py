@@ -374,18 +374,18 @@ class Arbeitskalender:
             beteiligt = [a["id"] for a in daten["ausnahmen"] if "kind" in a and regeln._betrifft_tag(a, tag) and (b["richtung"] in a or zeitfeld in a)] \
                 if b["zustand"] != "absagen" else []
             endet = [i for i in beteiligt if neuer_stand({**daten, "ausnahmen": [a for a in daten["ausnahmen"] if a["id"] != i]}, b) is None]
-            # Was schon bestätigt war, kann mit der alten Zeit noch im Arbeitskalender stehen: nicht zum zweiten Eintrag raten.
+            # Offenes sendet homebase von selbst weiter, deshalb nie zum zweiten Eintrag raten. Bestätigtes kann noch mit der alten Zeit dastehen.
             if b["zustand"] == "absagen":
                 was, selbst = "Absage", "Bitte bei Bedarf selbst löschen."
             elif b["bestaetigt"]:
                 was, selbst = "Änderung", f"Im Arbeitskalender kann noch {b['bestaetigt']} stehen, bitte dort bei Bedarf selbst anpassen."
             else:
-                was, selbst = "Einladung", "Bitte die Zeit bei Bedarf selbst eintragen."
+                was, selbst = "Einladung", "homebase versucht es weiter, bitte nicht zusätzlich selbst eintragen."
             if b["zustand"] == "gesendet":
                 text = "Einladung gesendet"
             elif not b["meldung"]:
                 text = f"{was} wird gesendet"
-            elif was == "Einladung" and b["kalender"]:  # Versand versucht, Antwort unklar: nicht zum zweiten Eintrag raten
+            elif was == "Einladung" and b["kalender"]:  # Versand versucht, Antwort unklar
                 text = f"Einladung ungeklärt. {b['meldung']} Sie kann schon angekommen sein, homebase prüft das weiter."
             else:
                 text = f"{was} noch nicht gesendet. {b['meldung']} {selbst}"
