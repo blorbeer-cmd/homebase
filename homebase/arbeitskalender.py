@@ -333,7 +333,7 @@ class Arbeitskalender:
             except google_kalender.KalenderFehler as fehler:
                 if fehler.code == 404 and not b["kalender"]:  # den Kalender gibt es nicht mehr: beim nächsten Versuch neu anlegen
                     self.speicher.blocker_kalender_setzen(None)
-                    self.speicher.blocker_versuch(b, None)
+                    self.speicher.blocker_nie_angekommen(b["id"], kalender)
                 raise
         elif vorhanden.get("status") == "cancelled":  # von Hand im eigenen Google-Kalender gelöscht: nicht wieder einladen
             self.speicher.blocker_fertig(b, "abgesagt", self.jetzt())
@@ -372,11 +372,18 @@ class Arbeitskalender:
             beteiligt = [a["id"] for a in daten["ausnahmen"] if "kind" in a and regeln._betrifft_tag(a, tag) and (b["richtung"] in a or zeitfeld in a)] \
                 if b["zustand"] != "absagen" else []
             endet = [i for i in beteiligt if neuer_stand({**daten, "ausnahmen": [a for a in daten["ausnahmen"] if a["id"] != i]}, b) is None]
-            if not b["meldung"]:
-                text = {"senden": "Einladung wird gesendet", "gesendet": "Einladung gesendet", "absagen": "Absage wird gesendet"}[b["zustand"]]
+            # Was schon bestätigt war, kann mit der alten Zeit noch im Arbeitskalender stehen: nicht zum zweiten Eintrag raten.
+            if b["zustand"] == "absagen":
+                was, selbst = "Absage", "Bitte bei Bedarf selbst löschen."
+            elif b["bestaetigt"]:
+                was, selbst = "Änderung", f"Im Arbeitskalender kann noch {b['bestaetigt']} stehen, bitte dort bei Bedarf selbst anpassen."
             else:
-                selbst = ("Bitte bei Bedarf selbst löschen." if b["zustand"] == "absagen" else "Bitte die Zeit bei Bedarf selbst eintragen.")
-                text = f"{'Absage' if b['zustand'] == 'absagen' else 'Einladung'} noch nicht gesendet. {b['meldung']} {selbst}"
-            liste.append({"id": b["id"], "datum": b["datum"], "name": name, "spanne": spanne(b), "zustand": b["zustand"], "problem": bool(b["meldung"]),
-                          "text": f"Arbeitskalender {name} · {_tag_kurz(b['datum'])} {spanne(b)}: {text}", "kurz": f"Arbeitskalender {name} {spanne(b)}: {text}", "ausnahmen": beteiligt, "endet_mit": endet})
+                was, selbst = "Einladung", "Bitte im Arbeitskalender nachsehen und die Zeit bei Bedarf selbst eintragen."
+            if b["zustand"] == "gesendet":
+                text = "Einladung gesendet"
+            else:
+                text = f"{was} noch nicht gesendet. {b['meldung']} {selbst}" if b["meldung"] else f"{was} wird gesendet"
+            zeit = b["bestaetigt"] if b["zustand"] == "absagen" and b["bestaetigt"] else spanne(b)
+            liste.append({"id": b["id"], "datum": b["datum"], "name": name, "spanne": zeit, "zustand": b["zustand"], "problem": bool(b["meldung"]),
+                          "text": f"Arbeitskalender {name} · {_tag_kurz(b['datum'])} {zeit}: {text}", "kurz": f"Arbeitskalender {name} {zeit}: {text}", "ausnahmen": beteiligt, "endet_mit": endet})
         return liste

@@ -403,7 +403,11 @@ class Versand(Basis):
             self.eintragen({"art": "frueher_abholen", "kind": kind, "datum": DIENSTAG.isoformat(), "abholen": "10:00", "holt": "papa"}, f"anfrage-001{i}")
         self.zustand.arbeitskalender_pruefen()
         self.assertEqual((self.zustaende(), self.google.gueltig()), (["senden"], [("2026-12-08T14:30:00", "2026-12-08T15:45:00")]))
-        self.assertTrue(self.anzeige()[0]["problem"])
+        eintrag, = self.anzeige()
+        self.assertTrue(eintrag["problem"])
+        self.assertIn("9:30–10:45: Änderung noch nicht gesendet", eintrag["text"])
+        self.assertIn("Im Arbeitskalender kann noch 14:30–15:45 stehen", eintrag["text"])
+        self.assertNotIn("selbst eintragen", eintrag["text"])
         self.google.fehler = {}
         self.spaeter(minutes=3)
         for _ in range(2):  # der zweite Lauf ändert nichts mehr
@@ -524,6 +528,7 @@ class Versand(Basis):
         with unittest.mock.patch.object(google_kalender, "blocker_anlegen", dazwischen):
             self.zustand.arbeitskalender.versenden()
         self.assertEqual(self.zustaende(), ["absagen"])
+        self.assertEqual(self.zustand.speicher.blocker()[0]["bestaetigt"], "14:30–15:45")
         self.zustand.arbeitskalender_pruefen()
         self.assertEqual(self.google.gueltig(), [])
 
@@ -540,6 +545,29 @@ class Versand(Basis):
         self.spaeter(minutes=3)
         self.zustand.arbeitskalender_pruefen()
         self.assertEqual(self.zustaende(), ["gesendet"] * 3)
+
+    def test_geloeschter_kalender_waehrend_zeitaenderung_oder_loeschen(self):
+        original = google_kalender.blocker_anlegen
+        for nr, loeschen in enumerate((False, True)):
+            with self.subTest(loeschen=loeschen):
+                tag = (DIENSTAG, MONTAG)[nr]
+                self.zustand.speicher.blocker_kalender_setzen({"konto": "standard", "verbindung": "v1", "google_id": "weg@group.calendar.google.com"})
+                kennungen = self.eintragen(uebernahme(datum=tag), f"anfrage-00{nr}1")
+
+                def dazwischen(*args):
+                    if loeschen:
+                        for kennung in kennungen:
+                            self.api("DELETE", f"/api/ausnahmen/{kennung}")
+                    else:
+                        self.eintragen({"art": "frueher_abholen", "kind": "anna", "datum": tag.isoformat(), "abholen": "14:00", "holt": "papa"}, "anfrage-0009")
+                    return original(*args)
+
+                with unittest.mock.patch.object(google_kalender, "blocker_anlegen", dazwischen):
+                    self.zustand.arbeitskalender.versenden()
+                self.spaeter(minutes=3)
+                self.zustand.arbeitskalender_pruefen()
+                self.assertEqual(self.google.gueltig(), [("2026-12-08T13:30:00", "2026-12-08T15:45:00")])
+                self.assertEqual(sorted(self.zustaende()), ["abgesagt", "gesendet"] if loeschen else ["gesendet"])
 
     def test_alte_blocker_werden_geloescht(self):
         self.eintragen(uebernahme())
@@ -640,6 +668,19 @@ class Oberflaeche(Basis):
                 self.zustand.arbeitskalender_pruefen()
                 self.assertEqual(self.google.gueltig(), [])
                 self.assertEqual(len(self.google.aenderungen), 2 * (nr + 1))
+
+    def test_neue_vorschau_uebernimmt_nur_von_hand_geaenderte_zeiten(self):
+        seite = self.seite(test_buchen.HANDY)
+        gruppe = self.bis_vorschau(seite)
+        gruppe.get_by_label("Bis", exact=True).fill("16:00")
+        frueher = {"art": "frueher_abholen", "kind": "anna", "datum": DIENSTAG.isoformat(), "abholen": "14:00", "holt": "papa"}
+        self.assertEqual(self.speichern(frueher, "anfrage-0009", blocker=None)[0], 201)  # anderes Gerät
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        gruppe.get_by_text("Neuer Vorschlag: 13:30–15:45 statt 14:30–15:45. Deine geänderte Zeit ist noch eingetragen.").wait_for()
+        self.assertEqual([gruppe.get_by_label(f, exact=True).input_value() for f in ("Von", "Bis")], ["13:30", "16:00"])
+        self.ohne_ueberlauf(seite)
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.locator("ul.ausnahmen > li").get_by_text("13:30–16:00", exact=False).first.wait_for()
 
     def test_ohne_haken_und_ohne_google_recht(self):
         seite = self.seite(test_buchen.HANDY)

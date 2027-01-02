@@ -145,7 +145,7 @@ CREATE TABLE IF NOT EXISTS mitteilungen_gelesen (
 CREATE TABLE IF NOT EXISTS arbeitsblocker (
     id TEXT PRIMARY KEY, person TEXT NOT NULL, datum TEXT NOT NULL, richtung TEXT NOT NULL, zeiten TEXT NOT NULL,
     von TEXT NOT NULL, bis TEXT NOT NULL, adresse TEXT NOT NULL, zustand TEXT NOT NULL, stand INTEGER NOT NULL DEFAULT 1,
-    kalender TEXT, google_bis TEXT, versuche INTEGER NOT NULL DEFAULT 0, naechster TEXT, meldung TEXT, geaendert TEXT NOT NULL
+    kalender TEXT, google_bis TEXT, bestaetigt TEXT, versuche INTEGER NOT NULL DEFAULT 0, naechster TEXT, meldung TEXT, geaendert TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS verworfene_anfragen (
     anfrage_id TEXT PRIMARY KEY,
@@ -1072,8 +1072,9 @@ class Speicher:
                 db.execute("INSERT OR REPLACE INTO meta VALUES ('arbeitskalender_ziel', ?)", (json.dumps({**(wert or {}), "konten": konten}),))
 
     def blocker(self, nur_aktive: bool = False, nur_offene: bool = False) -> list[dict]:
-        """nur_aktive: gewünschte Blocker (senden, gesendet); nur_offene: was noch an Google geht (senden, absagen)."""
-        felder = ("id", "person", "datum", "richtung", "zeiten", "von", "bis", "adresse", "zustand", "stand", "kalender", "google_bis",
+        """nur_aktive: gewünschte Blocker (senden, gesendet); nur_offene: was noch an Google geht (senden, absagen). bestaetigt: Zeitraum, den
+        Google zuletzt bestätigt hat, sonst None."""
+        felder = ("id", "person", "datum", "richtung", "zeiten", "von", "bis", "adresse", "zustand", "stand", "kalender", "google_bis", "bestaetigt",
                   "versuche", "naechster", "meldung")
         wo = "WHERE zustand IN ('senden', 'gesendet')" if nur_aktive else "WHERE zustand IN ('senden', 'absagen')" if nur_offene else ""
         with self._verbindung() as db:
@@ -1100,16 +1101,24 @@ class Speicher:
                        "naechster = NULL, meldung = NULL, geaendert = ? WHERE id = ? AND zustand IN ('senden', 'gesendet')",
                        (jetzt.isoformat(timespec="seconds"), kennung))
 
-    def blocker_versuch(self, b: dict, kalender: str | None) -> bool:
+    def blocker_versuch(self, b: dict, kalender: str) -> bool:
         """Vor dem Senden. google_bis ist das späteste Ende, das Google kennen kann, auch wenn die Antwort verloren geht."""
         with self.sperre, self._verbindung() as db:
-            return db.execute("UPDATE arbeitsblocker SET kalender = ?1, google_bis = CASE WHEN ?1 IS NULL THEN NULL ELSE MAX(COALESCE(google_bis, ''), bis) END "
+            return db.execute("UPDATE arbeitsblocker SET kalender = ?1, google_bis = MAX(COALESCE(google_bis, ''), bis) "
                               "WHERE id = ?2 AND stand = ?3", (kalender, b["id"], b["stand"])).rowcount == 1
+
+    def blocker_nie_angekommen(self, kennung: str, kalender: str) -> None:
+        """Google hat den ersten Versand sicher abgelehnt, weil es den Kalender nicht gibt: Bindung lösen, auch wenn sich der Blocker
+        währenddessen geändert hat. Eine inzwischen gewünschte Absage ist damit erledigt."""
+        with self.sperre, self._verbindung() as db:
+            db.execute("UPDATE arbeitsblocker SET kalender = NULL, google_bis = NULL, zustand = CASE zustand WHEN 'absagen' THEN 'abgesagt' ELSE zustand END "
+                       "WHERE id = ? AND kalender = ? AND bestaetigt IS NULL", (kennung, kalender))
 
     def blocker_fertig(self, b: dict, zustand: str, jetzt: datetime) -> None:
         with self.sperre, self._verbindung() as db:
-            db.execute("UPDATE arbeitsblocker SET zustand = ?1, google_bis = CASE WHEN ?1 = 'gesendet' THEN bis ELSE google_bis END, versuche = 0, "
-                       "naechster = NULL, meldung = NULL, geaendert = ?2 WHERE id = ?3 AND stand = ?4",
+            if zustand == "gesendet":  # was Google bestätigt hat, gilt auch, wenn der Blocker inzwischen anders gewünscht ist
+                db.execute("UPDATE arbeitsblocker SET google_bis = ?, bestaetigt = ? WHERE id = ?", (b["bis"], f"{b['von']}–{b['bis']}", b["id"]))
+            db.execute("UPDATE arbeitsblocker SET zustand = ?, versuche = 0, naechster = NULL, meldung = NULL, geaendert = ? WHERE id = ? AND stand = ?",
                        (zustand, jetzt.isoformat(timespec="seconds"), b["id"], b["stand"]))
 
     def blocker_fehler(self, b: dict, versuche: int, naechster: datetime, meldung: str) -> None:

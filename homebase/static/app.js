@@ -7031,7 +7031,8 @@ async function werUebernimmt(tag, gruppe, { feld, person: eigene }) {
 }
 
 // Blocker im Arbeitskalender in der Vorschau einer Ausnahme: Haken und anpassbare Zeit je Vorschlag, dazu was homebase absagt. wahl() liefert die
-// angehakten Blocker zum Speichern (undefined: nichts vorgeschlagen). alt: Eingaben einer früheren Vorschau derselben Ausnahme bleiben erhalten.
+// angehakten Blocker zum Speichern (undefined: nichts vorgeschlagen). alt: frühere Vorschau derselben Ausnahme. Haken und von Hand geänderte Zeiten bleiben,
+// unveränderte Zeiten folgen dem neuen Vorschlag.
 function arbeitsBlocker(arbeit, alt = null) {
   if (!arbeit) return null;
   const schluessel = (v) => `${v.person} ${v.datum} ${v.richtung}`;
@@ -7051,12 +7052,15 @@ function arbeitsBlocker(arbeit, alt = null) {
     const info = infoKnopf("Die Arbeitsadresse bekommt eine Einladung „Privat – nicht verfügbar“ ohne Kind und Grund. Ändert sich die Ausnahme, verschiebt homebase den Blocker oder sagt ihn ab.");
     return { v, haken, von, bis, teil: el("div", { role: "group", "aria-label": wo },
       el("div", { class: "titel-zeile" }, el("p", { class: "haken" }, haken, el("label", { for: haken.id }, `${wo} blocken`)), info.knopf), info.absatz,
+      frueher && frueher.vorschlag !== `${v.von}–${v.bis}` ? el("p", { class: "small" }, `Neuer Vorschlag: ${v.von}–${v.bis} statt ${frueher.vorschlag}.${
+        frueher.von || frueher.bis ? " Deine geänderte Zeit ist noch eingetragen." : ""}`) : null,
       v.bisher ? el("p", { class: "small muted" }, `Bisher geblockt: ${v.bisher}. Ohne Haken sagt homebase den Blocker ab.`) : null, zeiten) };
   });
   const offen = zeilen.filter((z) => z.haken);
   return {
     box: el("div", { class: "essen-gleich blocker" }, zeilen.map((z) => z.teil), arbeit.absagen.map((a) => el("p", { class: "small" }, a.text))),
-    stand: (s) => { const z = offen.find((x) => schluessel(x.v) === s); return z ? { an: z.haken.checked, von: zeitWert(z.von), bis: zeitWert(z.bis) } : null; },
+    stand: (s) => { const z = offen.find((x) => schluessel(x.v) === s); return z ? { an: z.haken.checked, vorschlag: `${z.v.von}–${z.v.bis}`,
+      ...Object.fromEntries(["von", "bis"].map((f) => [f, zeitWert(z[f]) === z.v[f] ? null : zeitWert(z[f])])) } : null; },
     wahl: () => (offen.length ? offen.filter((z) => z.haken.checked).map((z) => ({ person: z.v.person, datum: z.v.datum, richtung: z.v.richtung, von: zeitWert(z.von), bis: zeitWert(z.bis) })) : undefined),
     sperren: (zu) => offen.forEach((z) => [z.haken, z.von, z.bis].forEach((f) => { f.disabled = zu; })),
   };
