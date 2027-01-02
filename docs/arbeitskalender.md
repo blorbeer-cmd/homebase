@@ -49,6 +49,9 @@ Standardmäßig ist alles ausgeschaltet.
   entsteht keine zweite Einladung.
 - Wird der Kalender „Privat“ in Google gelöscht, legt homebase für neue Blocker einen neuen an. Verbindet ihr ein anderes Google-Konto, kann homebase
   alte Blocker nicht mehr ändern und sagt das.
+- Dürfen mehrere verbundene Google-Konten schreiben, bleibt homebase bei dem Konto, in dem der Kalender „Privat“ schon liegt.
+- Wird eine Aufgabe auf eine schon vergangene Uhrzeit vorgezogen, schickt homebase die Änderung trotzdem, damit die alte Zeit im Arbeitskalender frei
+  wird. Eine Einladung, die nie angekommen ist, geht nach ihrer Zeit nicht mehr hinaus.
 
 ## 4. Datensteckbrief
 

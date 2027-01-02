@@ -97,7 +97,9 @@ def _zeitpunkt(tag: str, uhrzeit: str) -> datetime:
 
 
 def vorbei(blocker: dict, jetzt: datetime) -> bool:
-    return regeln.frist_abgelaufen(jetzt, _zeitpunkt(blocker["datum"], blocker["bis"]))
+    """Ein schon verschickter Blocker zählt bis zu dem Ende, das Google noch kennen kann (google_bis): Auch eine auf eine vergangene Uhrzeit
+    vorgezogene Abholung muss dort noch ankommen."""
+    return regeln.frist_abgelaufen(jetzt, _zeitpunkt(blocker["datum"], max(blocker["bis"], blocker.get("google_bis") or "")))
 
 
 def neuer_stand(daten: dict, blocker: dict) -> dict | None:
@@ -142,9 +144,10 @@ class Arbeitskalender:
         return {**self.einstellung(person), "hindernis": self.hindernis()}
 
     def _zugang(self) -> tuple[str, google_kalender.Zugang]:
-        """Google-Zugang mit dem Recht, den eigenen Kalender zu schreiben. KalenderFehler, wenn es keinen gibt."""
-        verbindungen = self.speicher.google_verbindungen()
-        for konto in sorted(verbindungen, key=lambda k: (k != "standard", k)):
+        """Google-Zugang mit dem Recht, den eigenen Kalender zu schreiben. KalenderFehler, wenn es keinen gibt. Das Konto, in dem der
+        Kalender schon liegt, geht vor: Nur dort lassen sich verschickte Blocker ändern und absagen."""
+        verbindungen, bisher = self.speicher.google_verbindungen(), self.speicher.blocker_kalender().get("konto")
+        for konto in sorted(verbindungen, key=lambda k: (k != bisher, k != "standard", k)):
             try:
                 zugang = google_kalender.Zugang.aus_text(self.geheim().lesen(konfiguration.google_geheimnis(konto)))
             except google_kalender.KalenderFehler:
@@ -296,6 +299,9 @@ class Arbeitskalender:
             raise google_kalender.KalenderFehler(FRUEHERE_VERBINDUNG)
         vorhanden = google_kalender.blocker_lesen(token, kalender, b["id"], api) if b["kalender"] else None
         if vorhanden is None:
+            if vorbei({**b, "google_bis": None}, self.jetzt()):  # bei Google nie angekommen und inzwischen vorbei
+                self.speicher.blocker_fertig(b, "abgelaufen", self.jetzt())
+                return
             # Vor dem Senden vermerken: Geht die Antwort verloren, liest der nächste Versuch zuerst nach.
             if not self.speicher.blocker_versuch(b, kalender):
                 return  # inzwischen geändert oder abgesagt: der nächste Lauf nimmt den neuen Stand
@@ -310,6 +316,8 @@ class Arbeitskalender:
             self.speicher.blocker_fertig(b, "abgesagt", self.jetzt())
             return
         elif not google_kalender.blocker_stimmt(vorhanden, b):
+            if not self.speicher.blocker_versuch(b, kalender):
+                return
             vorhanden = google_kalender.blocker_verschieben(token, kalender, b, api)
         if not google_kalender.blocker_stimmt(vorhanden, b):
             raise google_kalender.KalenderFehler("Google hat den Blocker nicht wie gewünscht gespeichert.")

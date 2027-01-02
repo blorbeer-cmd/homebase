@@ -145,7 +145,7 @@ CREATE TABLE IF NOT EXISTS mitteilungen_gelesen (
 CREATE TABLE IF NOT EXISTS arbeitsblocker (
     id TEXT PRIMARY KEY, person TEXT NOT NULL, datum TEXT NOT NULL, richtung TEXT NOT NULL, zeiten TEXT NOT NULL,
     von TEXT NOT NULL, bis TEXT NOT NULL, adresse TEXT NOT NULL, zustand TEXT NOT NULL, stand INTEGER NOT NULL DEFAULT 1,
-    kalender TEXT, versuche INTEGER NOT NULL DEFAULT 0, naechster TEXT, meldung TEXT, geaendert TEXT NOT NULL
+    kalender TEXT, google_bis TEXT, versuche INTEGER NOT NULL DEFAULT 0, naechster TEXT, meldung TEXT, geaendert TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS verworfene_anfragen (
     anfrage_id TEXT PRIMARY KEY,
@@ -1062,7 +1062,8 @@ class Speicher:
 
     def blocker(self, nur_aktive: bool = False, nur_offene: bool = False) -> list[dict]:
         """nur_aktive: gewünschte Blocker (senden, gesendet); nur_offene: was noch an Google geht (senden, absagen)."""
-        felder = ("id", "person", "datum", "richtung", "zeiten", "von", "bis", "adresse", "zustand", "stand", "kalender", "versuche", "naechster", "meldung")
+        felder = ("id", "person", "datum", "richtung", "zeiten", "von", "bis", "adresse", "zustand", "stand", "kalender", "google_bis",
+                  "versuche", "naechster", "meldung")
         wo = "WHERE zustand IN ('senden', 'gesendet')" if nur_aktive else "WHERE zustand IN ('senden', 'absagen')" if nur_offene else ""
         with self._verbindung() as db:
             zeilen = db.execute(f"SELECT {', '.join(felder)} FROM arbeitsblocker {wo} ORDER BY datum, von, id").fetchall()
@@ -1089,12 +1090,15 @@ class Speicher:
                        (jetzt.isoformat(timespec="seconds"), kennung))
 
     def blocker_versuch(self, b: dict, kalender: str | None) -> bool:
+        """Vor dem Senden. google_bis ist das späteste Ende, das Google kennen kann, auch wenn die Antwort verloren geht."""
         with self.sperre, self._verbindung() as db:
-            return db.execute("UPDATE arbeitsblocker SET kalender = ? WHERE id = ? AND stand = ?", (kalender, b["id"], b["stand"])).rowcount == 1
+            return db.execute("UPDATE arbeitsblocker SET kalender = ?1, google_bis = CASE WHEN ?1 IS NULL THEN NULL ELSE MAX(COALESCE(google_bis, ''), bis) END "
+                              "WHERE id = ?2 AND stand = ?3", (kalender, b["id"], b["stand"])).rowcount == 1
 
     def blocker_fertig(self, b: dict, zustand: str, jetzt: datetime) -> None:
         with self.sperre, self._verbindung() as db:
-            db.execute("UPDATE arbeitsblocker SET zustand = ?, versuche = 0, naechster = NULL, meldung = NULL, geaendert = ? WHERE id = ? AND stand = ?",
+            db.execute("UPDATE arbeitsblocker SET zustand = ?1, google_bis = CASE WHEN ?1 = 'gesendet' THEN bis ELSE google_bis END, versuche = 0, "
+                       "naechster = NULL, meldung = NULL, geaendert = ?2 WHERE id = ?3 AND stand = ?4",
                        (zustand, jetzt.isoformat(timespec="seconds"), b["id"], b["stand"]))
 
     def blocker_fehler(self, b: dict, versuche: int, naechster: datetime, meldung: str) -> None:

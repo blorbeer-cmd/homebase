@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from homebase import arbeitskalender, geheim, regeln, server
-from homebase.quellen import google_kalender
+from homebase.quellen import google_kalender, konfiguration
 
 from . import test_api, test_buchen, test_quellen
 from .hilfen import ansicht_oeffnen, ausnahme_formular, ausnahme_kinder_waehlen, ausnahme_loeschen, ausnahme_tage_waehlen, testdaten
@@ -160,9 +160,9 @@ class Basis(test_api.ServerTest):
         status, antwort = self.api("PUT", "/api/arbeitskalender", {"ein": True, "adresse": ADRESSE, "vorher": 30, "nachher": 45})
         self.assertEqual(status, 200, antwort)
 
-    def verbinden(self, schreiben, kennung="v1"):
-        self.zustand.geheim().schreiben("google/standard", google_kalender.Zugang("id", "geheim", "erneuern", kennung, schreiben).als_text())
-        self.zustand.speicher.google_verbindung_setzen("standard", kennung)
+    def verbinden(self, schreiben, kennung="v1", konto="standard"):
+        self.zustand.geheim().schreiben(konfiguration.google_geheimnis(konto), google_kalender.Zugang("id", "geheim", "erneuern", kennung, schreiben).als_text())
+        self.zustand.speicher.google_verbindung_setzen(konto, kennung)
 
     def persoenlich(self, person):
         antwort, inhalt = self.anfrage("POST", "/api/anmelden", {"code": PERSONEN_CODES[person]})
@@ -360,6 +360,48 @@ class Versand(Basis):
         self.zustand.jetzt_fest = datetime(2026, 12, 8, 16, 0, tzinfo=regeln.ZEITZONE)
         self.zustand.arbeitskalender_pruefen()
         self.assertEqual((self.zustaende(), self.anzeige()), (["abgelaufen"], []))
+
+    def test_auf_vergangene_uhrzeit_vorgezogen_kommt_bei_google_noch_an(self):
+        self.eintragen(uebernahme())
+        self.zustand.arbeitskalender_pruefen()
+        self.zustand.jetzt_fest = datetime(2026, 12, 8, 12, 0, tzinfo=regeln.ZEITZONE)
+        self.google.fehler = {"PATCH": 503}
+        for i, kind in enumerate(("anna", "ben")):
+            self.eintragen({"art": "frueher_abholen", "kind": kind, "datum": DIENSTAG.isoformat(), "abholen": "10:00", "holt": "papa"}, f"anfrage-001{i}")
+        self.zustand.arbeitskalender_pruefen()
+        self.assertEqual((self.zustaende(), self.google.gueltig()), (["senden"], [("2026-12-08T14:30:00", "2026-12-08T15:45:00")]))
+        self.assertTrue(self.anzeige()[0]["problem"])
+        self.google.fehler = {}
+        self.spaeter(minutes=3)
+        for _ in range(2):  # der zweite Lauf ändert nichts mehr
+            self.zustand.arbeitskalender_pruefen()
+        self.assertEqual((self.zustaende(), self.google.gueltig(), self.anzeige()),
+                         (["gesendet"], [("2026-12-08T09:30:00", "2026-12-08T10:45:00")], []))
+        self.assertEqual([m for m, _, _ in self.google.aenderungen], ["POST", "PATCH"])
+
+    def test_nie_angekommene_einladung_geht_nach_ihrer_zeit_nicht_mehr_hinaus(self):
+        google_kalender.kalender_anlegen("zugriff", self.google.basis + "/calendar/v3")  # nur die Einladung selbst scheitert
+        self.eintragen(uebernahme())
+        self.google.fehler = {"POST": 503}
+        self.zustand.arbeitskalender_pruefen()
+        self.zustand.jetzt_fest = datetime(2026, 12, 8, 12, 0, tzinfo=regeln.ZEITZONE)
+        for i, kind in enumerate(("anna", "ben")):
+            self.eintragen({"art": "frueher_abholen", "kind": kind, "datum": DIENSTAG.isoformat(), "abholen": "10:00", "holt": "papa"}, f"anfrage-001{i}")
+        self.google.fehler = {}
+        self.zustand.arbeitskalender_pruefen()
+        self.assertEqual((self.zustaende(), self.google.aenderungen), (["abgelaufen"], []))
+
+    def test_weiteres_konto_mit_recht_uebernimmt_verschickte_blocker_nicht(self):
+        self.zustand.speicher.google_verbindung_setzen("standard", None)
+        self.verbinden(True, "z1", "zweit")
+        kennungen = self.eintragen(uebernahme())
+        self.zustand.arbeitskalender_pruefen()
+        self.assertEqual(self.zustaende(), ["gesendet"])
+        self.verbinden(True, "v2")
+        for kennung in kennungen:
+            self.api("DELETE", f"/api/ausnahmen/{kennung}")
+        self.zustand.arbeitskalender_pruefen()
+        self.assertEqual((self.zustand.speicher.blocker_kalender()["konto"], self.zustaende(), self.google.gueltig()), ("zweit", ["abgesagt"], []))
 
     def test_gescheiterte_absage_bleibt_sichtbar_bis_sie_gelingt(self):
         kennungen = self.eintragen(uebernahme())
