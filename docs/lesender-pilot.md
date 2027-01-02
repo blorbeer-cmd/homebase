@@ -11,7 +11,7 @@ Schalter, standardmäßig aus: Abschnitt „Bestellen und Abbestellen bei MensaM
 | Frage | Entscheidung |
 |---|---|
 | Wo läuft homebase? | Zuerst **lokal auf dem Windows-PC**. Echte Daten bleiben auf diesem PC. Abweichend von E3 vorerst ohne Home-Lab-Server; festgehalten als ADR im Home-Lab-Repo. |
-| Google-Zugang | **Google Calendar API** mit OAuth und zwei reinen Leserechten: Termine lesen und Kalenderliste lesen (für die Auswahl in den Einstellungen). |
+| Google-Zugang | **Google Calendar API** mit OAuth und zwei reinen Leserechten: Termine lesen und Kalenderliste lesen (für die Auswahl in den Einstellungen). Freiwillig seit 01/2027 ein drittes Recht nur für einen eigenen Kalender ([`arbeitskalender.md`](arbeitskalender.md)). |
 | Einstellungen | Kinder, Personen, Kalender und MensaMax-Konten pflegt ihr unter **Profil → Familie**, die Google-Verbindung unter **Profil → Quellen**. Kennwörter und die Google-Verbindung lassen sich auf dem Windows-PC **nur direkt am PC** einrichten (`http://localhost`), auf dem Home-Lab-Server auch in der App ([`server-betrieb.md`](server-betrieb.md)). |
 | MensaMax-Zugang | Lesecode aus dem Prototyp, gehärtet (L15), mit **Playwright** und Microsoft Edge. Playwright braucht nur der Lesedienst. |
 | Zugangsdaten | Nur im Windows-Anmeldespeicher, unter eigenen Namen `homebase/ordner-…/…`. Der Teil `ordner-…` ist eine zufällige Kennung des Datenordners: Jeder Datenordner hat eigene Zugänge, Trennen und Widerruf betreffen nur ihn. Ein neuer oder zweiter Datenordner wird deshalb neu eingerichtet. Nie im Repo, nie in der Familiendatei. Eine Dateiablage (`HOMEBASE_GEHEIMORDNER`) lehnt homebase unter Windows ab. |
@@ -212,7 +212,7 @@ eigene Seite mit eigenem „Speichern“. Unter Profil → „Quellen“ steht d
   das Google-Konto sieht, und bietet sie zur Auswahl an; homebase liest trotzdem nur die
   zugeordneten. Ohne Verbindung lässt sich die Kalender-ID eintragen.
 - **Google-Zugänge (Quellen):** Client-Datei von Google auswählen, „Mit Google verbinden“, dann den Link zur
-  Google-Anmeldung öffnen und beide Leserechte erlauben. „Trennen“ entfernt den Zugang. Zeigt die
+  Google-Anmeldung öffnen und die Häkchen setzen (zwei Leserechte, das dritte nur für Blocker im Arbeitskalender). „Trennen“ entfernt den Zugang. Zeigt die
   Seite „bitte neu verbinden“, gehört der gespeicherte Zugang nicht zu dieser Datenbank (ältere
   Version, neuer Datenordner): Der Abruf meldet dann „Stand unbekannt“ und liest nichts, bis der
   Zugang neu verbunden ist.
@@ -267,9 +267,10 @@ Voraussetzung: Python 3.12 und die Pakete aus `requirements.txt` (wie beim Proto
 
 1. In der Google Cloud Console ein eigenes Projekt anlegen und die **Google Calendar API**
    aktivieren.
-2. OAuth-Zustimmungsbildschirm: Typ „Extern“, eigene Adresse als Testnutzer. Als Bereiche nur
+2. OAuth-Zustimmungsbildschirm: Typ „Extern“, eigene Adresse als Testnutzer. Als Bereiche
    `https://www.googleapis.com/auth/calendar.events.readonly` (Termine lesen) und
-   `https://www.googleapis.com/auth/calendar.calendarlist.readonly` (Kalenderliste lesen).
+   `https://www.googleapis.com/auth/calendar.calendarlist.readonly` (Kalenderliste lesen), für Blocker im Arbeitskalender zusätzlich
+   `https://www.googleapis.com/auth/calendar.app.created` ([`arbeitskalender.md`](arbeitskalender.md)).
    Danach den Veröffentlichungsstatus auf **„In Produktion“** stellen. Im Status „Testing“ läuft
    der Zugang nach 7 Tagen ab, dann zeigt homebase „Stand unbekannt“ und verlangt eine neue
    Einrichtung ([Google Cloud Hilfe](https://support.google.com/cloud/answer/15549945?hl=en),
@@ -288,8 +289,8 @@ Voraussetzung: Python 3.12 und die Pakete aus `requirements.txt` (wie beim Proto
    python -m homebase.einrichten google --client "$HOME\Downloads\client_secret_….json"
    ```
 
-   Der Browser öffnet die Google-Anmeldung. Beide Leserechte erlauben. homebase prüft, dass
-   Google genau diese zwei Rechte erteilt hat, und speichert den Zugang im
+   Der Browser öffnet die Google-Anmeldung. Beide Leserechte erlauben, das dritte ist freiwillig. homebase prüft, dass
+   Google keine anderen Rechte erteilt hat, und speichert den Zugang im
    Windows-Anmeldespeicher. Danach die heruntergeladene JSON-Datei löschen.
 
 **Noch zu prüfen bei der Einrichtung:** Die Angaben zu Google (Bereiche

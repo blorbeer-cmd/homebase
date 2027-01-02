@@ -174,6 +174,8 @@ Ausnahme-Formular weist oben darauf hin, Uhrzeit und Person mit dem Termin abzug
 
 ## Grenzen von Etappe B
 
+Stand bei Abschluss der Etappe; Blocker im Arbeitskalender gibt es seit 01/2027 ([`arbeitskalender.md`](arbeitskalender.md)).
+
 - Keine Aktionen: kein Abbestellen in MensaMax, keine Kalendereinträge, keine Outlook-Blöcke, kein
   Push.
 - Betreuungsabschnitte mit Übergabe (z. B. „8–14 Uhr Papa, ab 14 Uhr Mama“) und Fahrtzeiten sind

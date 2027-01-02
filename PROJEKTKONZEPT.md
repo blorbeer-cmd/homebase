@@ -83,6 +83,8 @@ MensaMax wird im Normalbetrieb einmal täglich aktualisiert, vier Wochen liegen 
 
 ## Arbeitskalender ohne Firmenzugang
 
+**Umgesetzt (01/2027)** für das Übernehmen von Bringen und Abholen durch eine Ausnahme, mit Haken und änderbarer Zeit in der Vorschau: [`docs/arbeitskalender.md`](docs/arbeitskalender.md). Die Einladung an den Arbeitgeber hat der Nutzer vorab für beide Eltern geprüft. Offen bleiben Blöcke für private Termine.
+
 homebase kann später aus einem separaten privaten Google-Kalender einen neutralen Zeitblock als Termineinladung an das Arbeits-Outlook der betroffenen Person senden. Der Familienkalender dient als Quelle. Beide Eltern aktivieren die Funktion für ihre eigene Arbeitsadresse separat. Der Heimdienst erhält ausschließlich die nötigen Rechte im privaten Kalender. Er meldet sich weder bei Microsoft 365 noch im Firmenpostfach an.
 
 | Auslöser | Was übermittelt wird |

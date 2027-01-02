@@ -448,7 +448,7 @@ class GoogleEinrichtung(unittest.TestCase):
     def einrichten(self, code="guter-code", state=None):
         def browser(adresse):
             werte = urllib.parse.parse_qs(urllib.parse.urlsplit(adresse).query)
-            self.assertEqual(werte["scope"], [" ".join(google_kalender.SCOPES)])
+            self.assertEqual(werte["scope"], [" ".join((*google_kalender.SCOPES, google_kalender.SCOPE_EIGENE))])  # das dritte ist freiwillig
             self.assertEqual(werte["code_challenge_method"], ["S256"])
             self.assertTrue(werte["redirect_uri"][0].startswith("http://127.0.0.1:"))
             ziel = werte["redirect_uri"][0] + "?" + urllib.parse.urlencode({"code": code, "state": state or werte["state"][0]})

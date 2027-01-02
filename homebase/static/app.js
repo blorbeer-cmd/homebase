@@ -1402,9 +1402,9 @@ function datenstand(tage, daten, offline) {
     ? { name: "Abruf", text: "fehlgeschlagen (Server meldet einen Fehler) – angezeigt wird der letzte Stand", problem: true }
     : { name: "Verbindung", text: "offline – angezeigt wird der letzte Stand", problem: true });
   zeilen.push(daten.lesebetrieb && daten.buchen && daten.automatik
-    ? "Echte Daten · Google nur lesen · MensaMax: von Hand nur nach Ihrer Bestätigung; außerdem bestellt homebase einmal je Woche automatisch (Profil → Einstellungen)"
-    : daten.lesebetrieb && daten.buchen ? "Echte Daten · Google nur lesen · MensaMax: Bestellen und Abbestellen nur nach Ihrer Bestätigung"
-    : daten.lesebetrieb ? "Echte Daten · nur lesen (MensaMax und Google werden nicht geändert)"
+    ? "Echte Daten · Termine nur lesen · MensaMax: von Hand nur nach Ihrer Bestätigung; außerdem bestellt homebase einmal je Woche automatisch (Profil → Einstellungen)"
+    : daten.lesebetrieb && daten.buchen ? "Echte Daten · Termine nur lesen · MensaMax: Bestellen und Abbestellen nur nach Ihrer Bestätigung"
+    : daten.lesebetrieb ? "Echte Daten · nur lesen (MensaMax und Termine werden nicht geändert)"
     : `Beispieldaten · Uhrzeit der Demo ${standText(daten.jetzt)}`);
   return { status: gesamt, zeilen, aeltester, bis: tage.map((t) => t.datum).sort().at(-1),
     quellen: { kalender: kalender.size > 0, mensa: tage.some((t) => essenKinder(t).length > 0) } };
@@ -1483,7 +1483,7 @@ function standSetzen(stand) {
     const eintraege = stand.zeilen.filter((z) => typeof z !== "string" && z.gruppe === gruppe);
     return eintraege.length ? [el("h4", { class: "stand-gruppe" }, gruppe), el("ul", {}, eintraege.map(zeile))] : [];
   });
-  // Die Betriebsart („Echte Daten · Google nur lesen …“) steht hinter einem „i“ am Titel; Verbindungsprobleme bleiben sichtbar.
+  // Die Betriebsart („Echte Daten · Termine nur lesen …“) steht hinter einem „i“ am Titel; Verbindungsprobleme bleiben sichtbar.
   const allgemein = stand.zeilen.filter((z) => typeof z !== "string" && !z.gruppe);
   const betriebsart = stand.zeilen.filter((z) => typeof z === "string").join(" ");
   const titel = [el("strong", {}, "Datenstand")];
@@ -4082,7 +4082,7 @@ function zeichneProfil(r) {
       el("a", { class: "zeilen-link", href: RHYTHMUS_PFAD },
         el("span", {}, el("strong", {}, "Wochenrhythmus")),
         icon("rechts")),
-      einstellungenKarte(), ...(zustand.lesebetrieb ? [automatikKarte()] : [])));
+      einstellungenKarte(), ...(zustand.lesebetrieb ? [automatikKarte(), arbeitskalenderKarte()] : [])));
   }
   return zeichneZugang();
 }
@@ -4245,6 +4245,68 @@ function zugangKarte() {
   return el("section", { class: "panel", "aria-labelledby": "zugang-titel" },
     el("h2", { id: "zugang-titel" }, persoenlich ? "Persönlichen Code ändern" : "Eltern-Code ändern"),
     info, form);
+}
+
+// Blocker im Arbeitskalender (docs/arbeitskalender.md): Jeder Elternteil stellt nur den eigenen ein, der Server prüft das.
+function arbeitskalenderKarte() {
+  const meldung = el("p", { class: "form-meldung", role: "alert" });
+  const status = el("p", { class: "small ok-text", role: "status" });
+  const lage = el("p", { class: "small", role: "status" }, "Lädt …");
+  const ein = el("input", { type: "checkbox", id: "ak-ein" });
+  const adresse = el("input", { type: "email", id: "ak-adresse", autocomplete: "off", maxlength: 200, placeholder: "name@firma.example" });
+  const minuten = (id) => el("input", { type: "number", id, inputmode: "numeric", min: 0, max: 240, step: 5 });
+  const vorher = minuten("ak-vorher"), nachher = minuten("ak-nachher");
+  const speichern = el("button", { type: "submit", class: "primary" }, "Arbeitskalender speichern");
+  const felder = [ein, adresse, vorher, nachher, speichern];
+  const sperren = (an) => felder.forEach((f) => { f.disabled = an; });
+  const sitzung = zustand.sitzung;
+  const form = el("form", { class: "einstellungen", novalidate: true, "aria-labelledby": "arbeitskalender-titel" },
+    ...mitInfo(el("h2", { id: "arbeitskalender-titel" }, "Mein Arbeitskalender"),
+      "Übernimmst du durch eine Ausnahme das Bringen oder Abholen und fällt das in deine Arbeitszeit, schlägt homebase in der Vorschau einen Blocker vor. "
+      + "Mit Haken bekommt deine Arbeitsadresse eine Einladung „Privat – nicht verfügbar“ ohne Kind und Grund. Ändert sich die Ausnahme, verschiebt homebase "
+      + "den Blocker oder sagt ihn ab. Beginn und Ende lassen sich in der Vorschau jedes Mal anpassen."),
+    el("p", {}, el("span", { class: "haken" }, ein, el("label", { for: "ak-ein" }, "Blocker vorschlagen"))),
+    el("label", { for: "ak-adresse" }, "E-Mail-Adresse der Arbeit"), adresse,
+    el("label", { for: "ak-vorher" }, "Beginnt früher (Minuten)"), vorher,
+    el("label", { for: "ak-nachher" }, "Dauert länger (Minuten)"), nachher,
+    lage, meldung, status, el("div", { class: "actions links" }, speichern));
+  const zeigen = (a) => {
+    ein.checked = a.ein; adresse.value = a.adresse; vorher.value = a.vorher; nachher.value = a.nachher;
+    lage.textContent = a.hindernis || "";
+  };
+  const laden = async () => {
+    sperren(true);
+    try {
+      const a = await api("/api/arbeitskalender");
+      if (sitzung !== zustand.sitzung) return;
+      zeigen(a);
+      sperren(false);
+    } catch (fehler) {
+      if (sitzung !== zustand.sitzung) return;
+      if (fehler instanceof NichtAngemeldet) { zeigeAnmeldung("Bitte erneut anmelden."); return; }
+      lage.textContent = fehler.status === 403 ? fehler.message : `Nicht geladen: ${fehler.message} Bitte die Seite neu laden.`;
+    }
+  };
+  form.addEventListener("submit", async (ereignis) => {
+    ereignis.preventDefault();
+    meldung.textContent = status.textContent = "";
+    const zahl = (f) => (/^\d+$/.test(f.value.trim()) ? Number(f.value) : null);
+    sperren(true);
+    try {
+      const a = await api("/api/arbeitskalender", { method: "PUT",
+        body: JSON.stringify({ ein: ein.checked, adresse: adresse.value.trim(), vorher: zahl(vorher), nachher: zahl(nachher) }) });
+      if (sitzung !== zustand.sitzung) return;
+      zeigen(a);
+      status.textContent = "Gespeichert.";
+    } catch (fehler) {
+      if (sitzung !== zustand.sitzung) return;
+      if (fehler instanceof NichtAngemeldet) { zeigeAnmeldung("Bitte erneut anmelden."); return; }
+      meldung.textContent = fehler instanceof Verbindungsfehler ? "Keine Verbindung. Ob gespeichert wurde, ist unklar. Bitte erneut speichern." : fehler.message;
+    }
+    sperren(false);
+  });
+  laden();
+  return el("section", { class: "panel einstellungen-panel", id: "arbeitskalender" }, form);
 }
 
 const ZEITRAEUME = [["2w", "2 Wochen"], ["1m", "1 Monat"], ["3m", "3 Monate"], ["6m", "6 Monate"], ["12m", "12 Monate"]];
@@ -5455,9 +5517,9 @@ async function zeichneQuellen() {
   }
 
   function googleKarte() {
-    // Die Erklärung (nur zwei Leserechte) bleibt über das „i“ erreichbar; mit der Schrittfolge, was zu tun ist.
+    // Die Erklärung (welche Rechte) bleibt über das „i“ erreichbar; mit der Schrittfolge, was zu tun ist.
     const teile = [...mitInfo(el("h2", { id: "google-titel" }, "Google Kalender"),
-      el("div", {}, el("p", {}, "homebase bekommt nur zwei Leserechte: Termine lesen und die Liste der Kalender lesen. Im Kalender wird nichts geändert. Welche Kalender gelesen werden, legst du unter „Familie“ bei der jeweiligen Person fest."),
+      el("div", {}, el("p", {}, "homebase liest Termine und die Liste der Kalender und ändert daran nichts. Mit dem freiwilligen dritten Recht legt homebase einen eigenen Kalender „Privat“ an und verschickt daraus Blocker für den Arbeitskalender. Welche Kalender gelesen werden, legst du unter „Familie“ bei der jeweiligen Person fest."),
         el("p", {}, el("strong", {}, "So verbindest du Google:")),
         el("ol", {},
           el("li", {}, "In der Google Cloud Console eine OAuth-Client-ID vom Typ „Desktop-App“ anlegen und die JSON-Datei herunterladen (Anleitung: docs/lesender-pilot.md)."),
@@ -5485,6 +5547,7 @@ async function zeichneQuellen() {
       if (g.status === "verbunden" && g.verbindung !== "wartet") {
         zeilen.push(el("p", { class: "small" }, "Kalender wählst du jetzt aus der Liste von Google aus: ",
           el("a", { id: `g-${g.konto}-zuordnen`, href: "#/profil/familie" }, "Kalender unter „Familie“ zuordnen"), "."));
+        if (!g.blocker) zeilen.push(el("p", { class: "small" }, "Für Blocker im Arbeitskalender bitte neu verbinden und alle Häkchen setzen."));
       }
       if (geladen.einrichten && !geladen.ablage_fehler) {
         const client = el("textarea", { id: `g-${g.konto}-client`, rows: 3, spellcheck: "false", autocomplete: "off" });
@@ -5494,7 +5557,7 @@ async function zeichneQuellen() {
         const link = el("div", { class: "small familie-anmeldung" });
         const linkZeigen = (adresse) => link.replaceChildren(el("p", {},
           el("a", { id: `g-${g.konto}-link`, href: adresse, target: "_blank", rel: "noopener noreferrer" }, "Google-Anmeldung öffnen"),
-          g.einfuegen ? " – dort beide Leserechte erlauben." : " – dort beide Leserechte erlauben. Danach hier „Status aktualisieren“."),
+          g.einfuegen ? " – dort alle Häkchen setzen." : " – dort alle Häkchen setzen. Danach hier „Status aktualisieren“."),
           ...(g.einfuegen ? einfuegenTeil(g, rueck) : []));
         if (g.verbindung === "wartet" && g.adresse) linkZeigen(g.adresse);  // Server hält den Link bis zum Abschluss
         verbinden.addEventListener("click", async () => {
@@ -6620,13 +6683,15 @@ function ausnahmeFenster(planung, vorgabe) {
     if (fenster.open) (folgen ? folgenTitel : vorschauKnopf).focus({ preventScroll: true });
   }
   let essenGleich = null; // „Essen gleich abbestellen“ zu dieser Vorschau (abbestellVorschlag)
+  let blocker = null; // Blocker im Arbeitskalender zu dieser Vorschau (arbeitsBlocker)
   const speichernBeschriften = () => { speichernKnopf.textContent = essenGleich?.gewaehlt() ? "Speichern und abbestellen" : "Speichern"; };
-  function vorschauZeigen(antwort, kandidat, essen) {
+  function vorschauZeigen(antwort, kandidat, essen, vorherige = null) {
     geprueftStand = antwort.vorschau_stand;
     geprueftVorschau = antwort.vorschau;
     essenGleich = essen;
+    blocker = arbeitsBlocker(antwort.vorschau.arbeitskalender, vorherige);
     essen?.box.addEventListener("change", speichernBeschriften);
-    vorschauBox.replaceChildren(ausnahmeVorschau(antwort.vorschau, kandidat, planung, essen));
+    vorschauBox.replaceChildren(ausnahmeVorschau(antwort.vorschau, kandidat, planung, essen, blocker));
     speichernKnopf.disabled = false;
     speichernBeschriften();
     schritt(true);
@@ -6747,6 +6812,8 @@ function ausnahmeFenster(planung, vorgabe) {
     const gesendetStand = eingabeStand;
     const essen = essenGleich;
     const abbestellen = Boolean(essen?.gewaehlt());
+    const geblockt = blocker, arbeitskalender = blocker?.wahl();
+    geblockt?.sperren(true);
     essen?.sperren(true);  // was bestätigt ist, ändert sich während des Speicherns nicht mehr
     speichernKnopf.disabled = true;
     speichernKnopf.textContent = "Wird gespeichert …";
@@ -6754,7 +6821,7 @@ function ausnahmeFenster(planung, vorgabe) {
     meldung.textContent = vorschauMeldung.textContent = "";
     try {
       const antwort = await api("/api/ausnahmen", { method: "POST",
-        body: JSON.stringify({ ausnahme: gepruefte, anfrage_id: anfrageId, vorschau_stand: geprueftStand }) });
+        body: JSON.stringify({ ausnahme: gepruefte, anfrage_id: anfrageId, vorschau_stand: geprueftStand, arbeitskalender }) });
       // Erst die Ausnahme, dann das Essen: Auch eine wiederholte Anfrage („war bereits gespeichert“) hat noch nichts abbestellt.
       if (!form.isConnected) { if (abbestellen) essenNachAusnahme(essen, gesendet); return; }
       // Die Adresse verliert die Vorgaben, damit ein Neuladen nichts erneut vorausfüllt.
@@ -6794,7 +6861,7 @@ function ausnahmeFenster(planung, vorgabe) {
           throw fehler;
         }
         if (!form.isConnected || gesendet !== gepruefte || gesendetStand !== eingabeStand) return;
-        vorschauZeigen(e.daten, gesendet, neu);
+        vorschauZeigen(e.daten, gesendet, neu, geblockt);
       }
       schritt(true);  // auch nach „Zurück“ während des Speicherns: Meldung und „Speichern“ gehören zu dieser Vorschau
       vorschauMeldung.textContent = text;
@@ -6802,6 +6869,7 @@ function ausnahmeFenster(planung, vorgabe) {
     } finally {
       speichert = false;
       essen?.sperren(false);
+      geblockt?.sperren(false);
       speichernBeschriften();
     }
   });
@@ -6927,7 +6995,8 @@ async function werUebernimmt(tag, gruppe, { feld, person: eigene }) {
     (form.querySelector("[name='wer-person']:checked") || form.querySelector("[name='wer-person']"))?.focus({ preventScroll: true });
   }
 
-  function folgen(planung, form, weiter, ausnahme, antwort, anfrageId, hinweis = "") {
+  function folgen(planung, form, weiter, ausnahme, antwort, anfrageId, hinweis = "", vorherige = null) {
+    const blocker = arbeitsBlocker(antwort.vorschau.arbeitskalender, vorherige);
     const meldung = el("p", { class: "form-meldung", role: "alert" }, hinweis);
     const zurueck = el("button", { type: "button", class: "ghost", onclick: () => { zeigen(form); weiter.focus({ preventScroll: true }); } }, "Zurück");
     const speichern = el("button", { type: "button", class: "primary" }, "Speichern");
@@ -6935,8 +7004,10 @@ async function werUebernimmt(tag, gruppe, { feld, person: eigene }) {
       speichert = speichern.disabled = zurueck.disabled = true;
       speichern.textContent = "Wird gespeichert …";
       meldung.textContent = "";
+      const arbeitskalender = blocker?.wahl();
+      blocker?.sperren(true);
       try {
-        await api("/api/ausnahmen", { method: "POST", body: JSON.stringify({ ausnahme, anfrage_id: anfrageId, vorschau_stand: antwort.vorschau_stand }) });
+        await api("/api/ausnahmen", { method: "POST", body: JSON.stringify({ ausnahme, anfrage_id: anfrageId, vorschau_stand: antwort.vorschau_stand, arbeitskalender }) });
         if (sitzung !== zustand.sitzung) return;
         speichert = false;
         if (aktuell()) dialog.close();
@@ -6946,20 +7017,53 @@ async function werUebernimmt(tag, gruppe, { feld, person: eigene }) {
         if (!aktuell()) return;
         if (fehler instanceof NichtAngemeldet) { zeigeAnmeldung("Bitte erneut anmelden."); return; }
         // Folgen haben sich geändert: neue Vorschau zeigen; „Speichern“ bestätigt dann genau diese.
-        if (fehler.status === 409 && fehler.daten?.vorschau) { folgen(planung, form, weiter, ausnahme, fehler.daten, anfrageId, fehler.message); return; }
+        if (fehler.status === 409 && fehler.daten?.vorschau) { folgen(planung, form, weiter, ausnahme, fehler.daten, anfrageId, fehler.message, blocker); return; }
         meldung.textContent = fehlerText(fehler, "Keine Verbindung. Ob gespeichert wurde, ist unklar. Bitte erneut auf Speichern tippen; es entsteht keine zweite Ausnahme.");
         speichern.disabled = zurueck.disabled = false;
+        blocker?.sperren(false);
         speichern.textContent = "Speichern";
       }
     });
-    zeigen(kopf("Das ändert sich"), ausnahmeVorschau(antwort.vorschau, ausnahme, planung), fensterFuss(meldung, zurueck, speichern));
+    zeigen(kopf("Das ändert sich"), ausnahmeVorschau(antwort.vorschau, ausnahme, planung, null, blocker), fensterFuss(meldung, zurueck, speichern));
     dialog.querySelector("#wer-dialog-titel").focus({ preventScroll: true });
   }
   await laden();
 }
 
+// Blocker im Arbeitskalender in der Vorschau einer Ausnahme: Haken und anpassbare Zeit je Vorschlag, dazu was homebase absagt. wahl() liefert die
+// angehakten Blocker zum Speichern (undefined: nichts vorgeschlagen). alt: Eingaben einer früheren Vorschau derselben Ausnahme bleiben erhalten.
+function arbeitsBlocker(arbeit, alt = null) {
+  if (!arbeit) return null;
+  const schluessel = (v) => `${v.person} ${v.datum} ${v.richtung}`;
+  const mehrereTage = new Set(arbeit.vorschlaege.map((v) => v.datum)).size > 1;
+  const zeilen = arbeit.vorschlaege.map((v, i) => {
+    const wo = `Arbeitskalender von ${v.name}${mehrereTage ? ` am ${tagText(v.datum)}` : ""}`;
+    if (arbeit.hindernis) return { v, teil: el("div", {}, el("p", {}, el("strong", {}, `${wo}: ${v.von}–${v.bis}`)),
+      el("p", { class: "small problem" }, `homebase kann gerade nicht einladen, bitte selbst eintragen. ${arbeit.hindernis}`)) };
+    const frueher = alt?.stand(schluessel(v));
+    const haken = el("input", { type: "checkbox", id: `blocker-${i}`, checked: frueher ? frueher.an : true });
+    const von = zeitEingabe({ wert: frueher?.von || v.von, id: `blocker-${i}-von`, required: true });
+    const bis = zeitEingabe({ wert: frueher?.bis || v.bis, id: `blocker-${i}-bis`, required: true });
+    const zeiten = el("div", { class: "blocker-zeiten" }, el("div", {}, el("label", { for: von.id }, "Von"), von), el("div", {}, el("label", { for: bis.id }, "Bis"), bis));
+    const folgen = () => { zeiten.hidden = !haken.checked; };
+    haken.addEventListener("change", folgen);
+    folgen();
+    const info = infoKnopf("Die Arbeitsadresse bekommt eine Einladung „Privat – nicht verfügbar“ ohne Kind und Grund. Ändert sich die Ausnahme, verschiebt homebase den Blocker oder sagt ihn ab.");
+    return { v, haken, von, bis, teil: el("div", { role: "group", "aria-label": wo },
+      el("div", { class: "titel-zeile" }, el("p", { class: "haken" }, haken, el("label", { for: haken.id }, `${wo} blocken`)), info.knopf), info.absatz,
+      v.bisher ? el("p", { class: "small muted" }, `Bisher geblockt: ${v.bisher}. Ohne Haken sagt homebase den Blocker ab.`) : null, zeiten) };
+  });
+  const offen = zeilen.filter((z) => z.haken);
+  return {
+    box: el("div", { class: "essen-gleich blocker" }, zeilen.map((z) => z.teil), arbeit.absagen.map((a) => el("p", { class: "small" }, a.text))),
+    stand: (s) => { const z = offen.find((x) => schluessel(x.v) === s); return z ? { an: z.haken.checked, von: zeitWert(z.von), bis: zeitWert(z.bis) } : null; },
+    wahl: () => (offen.length ? offen.filter((z) => z.haken.checked).map((z) => ({ person: z.v.person, datum: z.v.datum, richtung: z.v.richtung, von: zeitWert(z.von), bis: zeitWert(z.bis) })) : undefined),
+    sperren: (zu) => offen.forEach((z) => [z.haken, z.von, z.bis].forEach((f) => { f.disabled = zu; })),
+  };
+}
+
 // Folgen einer Ausnahme nach Tagen, je Kind mit seinem Zeichen.
-function ausnahmeVorschau(vorschau, a, planung, essen = null) {
+function ausnahmeVorschau(vorschau, a, planung, essen = null, blocker = null) {
   const namen = Object.fromEntries([...planung.kinder, ...planung.personen].map((p) => [p.id, p.name]));
   const kinder = a.kinder || [a.kind];
   const t = ausnahmeText({ ...a, kind: kinder[0] }, namen);
@@ -6985,7 +7089,7 @@ function ausnahmeVorschau(vorschau, a, planung, essen = null) {
   return el("div", {},
     el("div", { class: "ausnahme-worum" }, kinder.map((id) => personZeichen(planung, id)),
       el("div", { class: "t-text" }, el("strong", {}, `${namenListe(kinder.map((id) => namen[id]))} · ${t.art}`), el("span", { class: "t-meta" }, t.wann))),
-    ...(essen ? [essen.box] : []),  // vor den Tagen: am Handy ohne Scrollen zu sehen
+    ...(blocker ? [blocker.box] : []), ...(essen ? [essen.box] : []),  // vor den Tagen: am Handy ohne Scrollen zu sehen
     liste);
 }
 
@@ -7260,7 +7364,8 @@ function ausnahmeZeile(a, planung, namen) {
   return el("li", {}, zeichen, el("div", { class: "t-text" },
     el("span", { class: "t-titel" }, el("span", { class: eindeutig ? "visually-hidden" : null }, `${t.wer} · `), t.art),
     el("span", { class: "t-meta" }, t.wann, ausnahmeZusatz(t)),
-    t.notiz ? el("span", { class: "t-meta" }, t.notiz) : null),
+    t.notiz ? el("span", { class: "t-meta" }, t.notiz) : null,
+    (planung.arbeitskalender || []).filter((b) => b.ausnahmen.includes(a.id)).map((b) => el("span", { class: `t-meta${b.problem ? " problem" : ""}` }, b.kurz))),
   el("button", { type: "button", class: "ghost icon-knopf ausnahme-weg", title: "Löschen", "aria-label": `Ausnahme löschen: ${t.titel}`,
     onclick: () => ausnahmeLoeschen(a, planung, namen) }, icon("loeschen")));
 }
@@ -7324,6 +7429,7 @@ function ausnahmeLoeschen(a, planung, namen) {
     weitere.length ? el("div", {}, el("p", {}, "An diesen Tagen gelten weiter:"),
       el("ul", {}, weitere.map((x) => el("li", {}, ausnahmeText(x, namen).titel))), el("p", {}, "Sonst gilt der Wochenrhythmus."))
       : el("p", {}, von === bis ? "Danach gilt an diesem Tag wieder der Wochenrhythmus." : "Danach gilt an diesen Tagen wieder der Wochenrhythmus."),
+    ...(planung.arbeitskalender || []).filter((b) => b.endet_mit.includes(a.id)).map((b) => el("p", {}, `homebase sagt den Blocker im Arbeitskalender von ${b.name} (${b.spanne}) ab.`)),
     fensterFuss(meldung, behalten, loeschen));
   dialog.showModal();
   behalten.focus();
@@ -7355,6 +7461,27 @@ function ausnahmenZeitraumWaehlen(filter, heute, fertig) {
     kreuzKnopf("Schließen", { onclick: () => dialogAbbrechen(dialog) })),  // nur solange die Knöpfe mitlaufen
   monatsZeitraum(von, bis, heute, { schluessel: "filter" }), fensterFuss(abbrechen, uebernehmen));
   dialog.showModal();
+}
+
+// Blocker, zu denen keine Zeile der Liste mehr gehört (Absage unterwegs oder gescheitert). Ist noch etwas unterwegs, lädt die Liste einmal nach.
+let blockerNachladen = null;
+function blockerOhneAusnahme(planung) {
+  const alle = planung.arbeitskalender || [];
+  if (alle.some((b) => b.zustand !== "gesendet" && !b.problem) && !blockerNachladen) {
+    blockerNachladen = setTimeout(async () => {
+      try {
+        const sitzung = zustand.sitzung;
+        const neu = await api("/api/planung");
+        const liste = document.querySelector("section[aria-labelledby='ausnahmen-titel']");
+        // Nicht unter einem offenen Fenster oder dem Fokus austauschen
+        if (sitzung !== zustand.sitzung || !liste || liste.inert || liste.contains(document.activeElement) || document.querySelector("dialog[open]")) return;
+        liste.replaceWith(ausnahmenListe(neu, Object.fromEntries([...neu.kinder, ...neu.personen].map((x) => [x.id, x.name]))));
+        ausnahmenFilterKnopfZeigen(neu);
+      } catch { /* beim nächsten Öffnen */ } finally { setTimeout(() => { blockerNachladen = null; }, 15000); }
+    }, 4000);
+  }
+  const ohne = alle.filter((b) => !b.ausnahmen.length);
+  return ohne.length ? el("ul", { class: "small blocker-liste", "aria-label": "Arbeitskalender" }, ohne.map((b) => el("li", { class: b.problem ? "problem" : null }, b.text))) : null;
 }
 
 function ausnahmenListe(planung, namen) {
@@ -7424,7 +7551,7 @@ function ausnahmenListe(planung, namen) {
   werFeld, grundFeld, el("fieldset", { class: "chips filter", id: "f-zeitraum" }, titel("Zeitraum"), alleTage, eigene),
   el("div", { class: "ausnahmen-filter-fuss" }, handy ? null : zaehler, zuruecksetzen));
   return el("section", { class: "ausnahmen-seite", "aria-labelledby": "ausnahmen-titel" },
-    el("h2", { class: "visually-hidden", id: "ausnahmen-titel" }, "Eingetragene Ausnahmen"), felder, status, gruppen, leer,
+    el("h2", { class: "visually-hidden", id: "ausnahmen-titel" }, "Eingetragene Ausnahmen"), blockerOhneAusnahme(planung), felder, status, gruppen, leer,
     handy ? el("div", { class: "ausnahmen-leiste" }, zaehler, ausnahmeNeuKnopf()) : null);
 }
 

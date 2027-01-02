@@ -142,6 +142,11 @@ CREATE TABLE IF NOT EXISTS mitteilungen (
 CREATE TABLE IF NOT EXISTS mitteilungen_gelesen (
     konto TEXT NOT NULL, id TEXT NOT NULL, stand TEXT NOT NULL, zeit TEXT NOT NULL, PRIMARY KEY (konto, id)
 );
+CREATE TABLE IF NOT EXISTS arbeitsblocker (
+    id TEXT PRIMARY KEY, person TEXT NOT NULL, datum TEXT NOT NULL, richtung TEXT NOT NULL, zeiten TEXT NOT NULL,
+    von TEXT NOT NULL, bis TEXT NOT NULL, adresse TEXT NOT NULL, zustand TEXT NOT NULL, stand INTEGER NOT NULL DEFAULT 1,
+    kalender TEXT, versuche INTEGER NOT NULL DEFAULT 0, naechster TEXT, meldung TEXT, geaendert TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS verworfene_anfragen (
     anfrage_id TEXT PRIMARY KEY,
     verworfen TEXT NOT NULL
@@ -511,6 +516,7 @@ class Speicher:
                 db.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (f"google_verbindung/{konto}", verbindung))
             else:
                 db.execute("DELETE FROM meta WHERE schluessel = ?", (f"google_verbindung/{konto}",))
+            db.execute("UPDATE arbeitsblocker SET naechster = NULL")  # mit der neuen Verbindung sofort wieder versuchen
             self._version_erhoehen(db)
 
     def mensamax_zuordnungen(self) -> dict[str, str]:
@@ -780,6 +786,8 @@ class Speicher:
             grenze_mitteilungen = (jetzt - timedelta(days=mitteilungen.TAGE + 1)).isoformat(timespec="seconds")
             for tabelle in ("mitteilungen", "mitteilungen_gelesen"):
                 db.execute(f"DELETE FROM {tabelle} WHERE julianday(zeit) < julianday(?)", (grenze_mitteilungen,))
+            # Blocker im Arbeitskalender (arbeitskalender.py) samt Arbeitsadresse: 30 Tage nach ihrem Tag
+            db.execute("DELETE FROM arbeitsblocker WHERE datum < ?", ((jetzt - timedelta(days=30)).date().isoformat(),))
             # Aktionsprotokoll der Buchungen (und ihre gespeicherten Ergebnisse) ebenfalls nach einem Jahr; offene nie.
             # Ein Auftrag (Buchungszeilen und gespeichertes Ergebnis) wird nur als Ganzes gelöscht: erst wenn keine seiner Zeilen mehr
             # offen ist (sonst baut klaeren sein Ergebnis aus den übrigen Zeilen neu auf und verlöre die bestätigten Tage) und seine
@@ -806,9 +814,9 @@ class Speicher:
             db.execute("INSERT OR REPLACE INTO meta VALUES ('widerruf', ?)", (secrets.token_hex(8),))
             db.execute("DELETE FROM meta WHERE schluessel LIKE 'google_verbindung/%'")
             for tabelle in ("abruf_essen", "abruf_guthaben", "abruf_kalender", "abruf_protokoll", "buchungen", "hinweise",
-                            "push_geraete", "mitteilungen", "mitteilungen_gelesen"):
+                            "push_geraete", "mitteilungen", "mitteilungen_gelesen", "arbeitsblocker"):
                 db.execute(f"DELETE FROM {tabelle}")
-            db.execute("DELETE FROM meta WHERE schluessel = 'seitencheck'")
+            db.execute("DELETE FROM meta WHERE schluessel IN ('seitencheck', 'arbeitskalender', 'arbeitskalender_ziel')")
             db.execute("DELETE FROM bestellanfragen WHERE ergebnis LIKE '%\"simulation\": false%'")
             self._version_erhoehen(db)
         with closing(sqlite3.connect(self.pfad)) as db:
@@ -1023,6 +1031,76 @@ class Speicher:
     def automatik_speichern(self, werte: dict) -> None:
         with self.sperre, self._verbindung() as db:
             db.execute("INSERT OR REPLACE INTO meta VALUES ('automatik', ?)", (json.dumps(werte),))
+
+    # --- Blocker im Arbeitskalender (arbeitskalender.py) --------------------------
+    def _meta_json(self, schluessel: str) -> dict:
+        with self._verbindung() as db:
+            zeile = db.execute("SELECT wert FROM meta WHERE schluessel = ?", (schluessel,)).fetchone()
+        try:
+            wert = json.loads(zeile[0]) if zeile else {}
+        except (TypeError, ValueError):
+            return {}
+        return wert if isinstance(wert, dict) else {}
+
+    def arbeitskalender_laden(self) -> dict[str, dict]:
+        """Einstellung je Person (eigener Eintrag wie bei der Automatik)."""
+        return self._meta_json("arbeitskalender")
+
+    def arbeitskalender_speichern(self, person: str, werte: dict) -> None:
+        with self.sperre:
+            neu = {**self.arbeitskalender_laden(), person: werte}
+            with self._verbindung() as db:
+                db.execute("INSERT OR REPLACE INTO meta VALUES ('arbeitskalender', ?)", (json.dumps(neu, ensure_ascii=False),))
+
+    def blocker_kalender(self) -> dict:
+        """Der eigene Google-Kalender: {"konto", "verbindung", "google_id"} oder leer."""
+        return self._meta_json("arbeitskalender_ziel")
+
+    def blocker_kalender_setzen(self, wert: dict | None) -> None:
+        with self.sperre, self._verbindung() as db:
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('arbeitskalender_ziel', ?)", (json.dumps(wert or {}),))
+
+    def blocker(self, nur_aktive: bool = False, nur_offene: bool = False) -> list[dict]:
+        """nur_aktive: gewünschte Blocker (senden, gesendet); nur_offene: was noch an Google geht (senden, absagen)."""
+        felder = ("id", "person", "datum", "richtung", "zeiten", "von", "bis", "adresse", "zustand", "stand", "kalender", "versuche", "naechster", "meldung")
+        wo = "WHERE zustand IN ('senden', 'gesendet')" if nur_aktive else "WHERE zustand IN ('senden', 'absagen')" if nur_offene else ""
+        with self._verbindung() as db:
+            zeilen = db.execute(f"SELECT {', '.join(felder)} FROM arbeitsblocker {wo} ORDER BY datum, von, id").fetchall()
+        return [{**dict(zip(felder, z)), "zeiten": json.loads(z[4])} for z in zeilen]
+
+    def blocker_anlegen(self, b: dict, jetzt: datetime) -> None:
+        with self.sperre, self._verbindung() as db:
+            db.execute("INSERT INTO arbeitsblocker (id, person, datum, richtung, zeiten, von, bis, adresse, zustand, geaendert) "
+                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'senden', ?)", (b["id"], b["person"], b["datum"], b["richtung"], json.dumps(b["zeiten"]),
+                                                                       b["von"], b["bis"], b["adresse"], jetzt.isoformat(timespec="seconds")))
+
+    # stand zählt jede gewollte Änderung: Das Ergebnis eines Versands gilt nur, wenn sich der Blocker währenddessen nicht geändert hat.
+    def blocker_aendern(self, kennung: str, neu: dict, jetzt: datetime) -> None:
+        with self.sperre, self._verbindung() as db:
+            db.execute("UPDATE arbeitsblocker SET zeiten = ?, von = ?, bis = ?, zustand = 'senden', stand = stand + 1, versuche = 0, naechster = NULL, "
+                       "meldung = NULL, geaendert = ? WHERE id = ? AND zustand IN ('senden', 'gesendet')",
+                       (json.dumps(neu["zeiten"]), neu["von"], neu["bis"], jetzt.isoformat(timespec="seconds"), kennung))
+
+    def blocker_absagen(self, kennung: str, jetzt: datetime) -> None:
+        """Was Google nie bekommen hat (kalender leer), ist damit schon erledigt."""
+        with self.sperre, self._verbindung() as db:
+            db.execute("UPDATE arbeitsblocker SET zustand = CASE WHEN kalender IS NULL THEN 'abgesagt' ELSE 'absagen' END, stand = stand + 1, versuche = 0, "
+                       "naechster = NULL, meldung = NULL, geaendert = ? WHERE id = ? AND zustand IN ('senden', 'gesendet')",
+                       (jetzt.isoformat(timespec="seconds"), kennung))
+
+    def blocker_versuch(self, b: dict, kalender: str | None) -> bool:
+        with self.sperre, self._verbindung() as db:
+            return db.execute("UPDATE arbeitsblocker SET kalender = ? WHERE id = ? AND stand = ?", (kalender, b["id"], b["stand"])).rowcount == 1
+
+    def blocker_fertig(self, b: dict, zustand: str, jetzt: datetime) -> None:
+        with self.sperre, self._verbindung() as db:
+            db.execute("UPDATE arbeitsblocker SET zustand = ?, versuche = 0, naechster = NULL, meldung = NULL, geaendert = ? WHERE id = ? AND stand = ?",
+                       (zustand, jetzt.isoformat(timespec="seconds"), b["id"], b["stand"]))
+
+    def blocker_fehler(self, b: dict, versuche: int, naechster: datetime, meldung: str) -> None:
+        with self.sperre, self._verbindung() as db:
+            db.execute("UPDATE arbeitsblocker SET versuche = ?, naechster = ?, meldung = ? WHERE id = ? AND stand = ?",
+                       (versuche, naechster.isoformat(timespec="seconds"), meldung, b["id"], b["stand"]))
 
     def automatik_woche(self) -> dict | None:
         """Lauf der Automatik in der zuletzt bearbeiteten Kalenderwoche: {"woche": Montag, "kennung", "abgeschlossen"}. Wird vor dem

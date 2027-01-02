@@ -4,6 +4,15 @@ Was sich in homebase ändert, neuester Tag oben: zuerst, was man in der App beme
 Das Datum ist der Tag des Eintrags, die PR-Nummer führt zur genauen Änderung. Die Regel für neue Einträge steht in
 [`DEVELOPMENT_GUIDELINES.md`](DEVELOPMENT_GUIDELINES.md), Abschnitt 6.
 
+## 02.01.2027
+
+- Übernimmt ein Elternteil das Bringen oder Abholen während der Arbeitszeit, blockt homebase die Zeit auf Wunsch im Arbeitskalender, verschiebt den Blocker bei Änderungen und sagt ihn wieder ab.
+  Jeder Elternteil schaltet das unter Profil → Einstellungen ein und legt fest, wie viel früher der Blocker beginnt und wie viel länger er dauert. ([#112](https://github.com/blorbeer-cmd/homebase/pull/112))
+
+### Technisch
+
+- Einladungen laufen über einen eigenen Google-Kalender mit dem zusätzlichen Recht calendar.app.created. Dafür ist Google einmal neu zu verbinden, ohne das Recht bleibt alles Übrige wie bisher. ([#112](https://github.com/blorbeer-cmd/homebase/pull/112))
+
 ## 31.12.2026
 
 - Unter Profil → Zugang steht jetzt ein Changelog: was sich zuletzt geändert hat, auf Wunsch auch technisch. ([#111](https://github.com/blorbeer-cmd/homebase/pull/111))

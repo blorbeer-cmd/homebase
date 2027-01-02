@@ -266,7 +266,7 @@ main { overflow-x: clip; }
 .login .panel { display: grid; gap: var(--space-3); }
 .login-logo { display: block; width: 64px; height: 64px; }
 label { font-weight: 600; }
-input[type="password"], input[type="number"], input.zeitfeld, input[type="date"] {
+input[type="password"], input[type="number"], input[type="email"], input.zeitfeld, input[type="date"] {
   width: 100%; min-height: var(--touch); padding: 0 var(--space-3);
   border: 1px solid var(--field-edge); border-radius: var(--radius-s); background: var(--paper);
 }
@@ -1249,6 +1249,11 @@ input[type="file"]:hover::file-selector-button { background: var(--lilac); borde
 .essen-gleich ul { padding-left: var(--space-4); }
 .essen-gleich .haken { font-weight: 600; }
 .essen-gleich .titel-zeile { justify-content: space-between; }
+.blocker-zeiten { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.blocker-zeiten[hidden] { display: none; }
+.blocker-zeiten > div { display: grid; gap: var(--space-1); flex: 1 1 7rem; min-width: 0; }
+.essen-gleich .problem, .blocker-liste .problem, .t-meta.problem { color: var(--berry); }
+.blocker-liste { margin: 0 0 var(--space-3); padding-left: var(--space-4); }
 
 /* Essen eines Tages für alle Kinder (Dialog aus der Handy-Woche) */
 /* Schnell bestellen/abbestellen (14.12.2026): eine Bestätigung im Essensfenster */
