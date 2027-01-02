@@ -816,7 +816,7 @@ class Speicher:
             for tabelle in ("abruf_essen", "abruf_guthaben", "abruf_kalender", "abruf_protokoll", "buchungen", "hinweise",
                             "push_geraete", "mitteilungen", "mitteilungen_gelesen", "arbeitsblocker"):
                 db.execute(f"DELETE FROM {tabelle}")
-            db.execute("DELETE FROM meta WHERE schluessel IN ('seitencheck', 'arbeitskalender', 'arbeitskalender_ziel')")
+            db.execute("DELETE FROM meta WHERE schluessel IN ('seitencheck', 'arbeitskalender', 'arbeitskalender_stand', 'arbeitskalender_ziel')")
             db.execute("DELETE FROM bestellanfragen WHERE ergebnis LIKE '%\"simulation\": false%'")
             self._version_erhoehen(db)
         with closing(sqlite3.connect(self.pfad)) as db:
@@ -1048,9 +1048,17 @@ class Speicher:
 
     def arbeitskalender_speichern(self, person: str, werte: dict) -> None:
         with self.sperre:
-            neu = {**self.arbeitskalender_laden(), person: werte}
+            alt = self.arbeitskalender_laden()
+            if alt.get(person) == werte:
+                return
+            neu, stand = {**alt, person: werte}, {**self._meta_json("arbeitskalender_stand"), person: secrets.token_hex(8)}
             with self._verbindung() as db:
                 db.execute("INSERT OR REPLACE INTO meta VALUES ('arbeitskalender', ?)", (json.dumps(neu, ensure_ascii=False),))
+                db.execute("INSERT OR REPLACE INTO meta VALUES ('arbeitskalender_stand', ?)", (json.dumps(stand),))
+
+    def arbeitskalender_stand(self, person: str) -> str:
+        """Zufälliges Kennzeichen der Einstellung, neu bei jeder Änderung. Verrät nichts über ihren Inhalt."""
+        return self._meta_json("arbeitskalender_stand").get(person, "")
 
     def blocker_kalender(self) -> dict:
         """Der eigene Google-Kalender: {"konto", "verbindung", "google_id"} oder leer."""

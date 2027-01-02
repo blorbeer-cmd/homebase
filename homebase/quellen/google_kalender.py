@@ -249,12 +249,19 @@ def _blocker_zeiten(b: dict) -> dict:
 
 
 def blocker_lesen(token: str, kalender: str, kennung: str, api_url: str = API_URL) -> dict | None:
+    """None nur, wenn der Termin sicher fehlt: Google antwortet auch dann mit 404, wenn der ganze Kalender nicht erreichbar ist."""
     try:
         return _anfrage(_blocker_adresse(kalender, api_url, kennung), kopf=_kopf(token))
     except KalenderFehler as fehler:
+        if fehler.code not in (404, 410):
+            raise
+    try:
+        _anfrage(f"{_blocker_adresse(kalender, api_url)}?maxResults=1", kopf=_kopf(token))
+    except KalenderFehler as fehler:
         if fehler.code in (404, 410):
-            return None
+            raise KalenderFehler("Google findet den Kalender „Privat“ für Blocker nicht.") from None
         raise
+    return None
 
 
 def blocker_anlegen(token: str, kalender: str, b: dict, api_url: str = API_URL) -> dict:
@@ -270,11 +277,16 @@ def blocker_verschieben(token: str, kalender: str, b: dict, api_url: str = API_U
 
 
 def blocker_loeschen(token: str, kalender: str, kennung: str, api_url: str = API_URL) -> None:
-    """Sagt die Einladung ab. Schon gelöscht oder nie angekommen ist auch ein Erfolg."""
+    """Sagt die Einladung ab. Schon gelöscht oder nie angekommen ist auch ein Erfolg, aber nur, wenn das feststeht."""
     try:
         _anfrage(f"{_blocker_adresse(kalender, api_url, kennung)}?sendUpdates=all", kopf=_kopf(token), methode="DELETE")
     except KalenderFehler as fehler:
-        if fehler.code not in (404, 410):
+        if fehler.code == 410:
+            return
+        if fehler.code != 404:
+            raise
+        vorhanden = blocker_lesen(token, kalender, kennung, api_url)
+        if vorhanden is not None and not (isinstance(vorhanden, dict) and vorhanden.get("status") == "cancelled"):
             raise
 
 

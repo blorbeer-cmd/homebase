@@ -2722,7 +2722,8 @@ class Anfrage(BaseHTTPRequestHandler):
                 neu = arbeitskalender_modul.einstellung_pruefen(self._koerper())
             except ValueError as fehler:
                 return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
-            z.speicher.arbeitskalender_speichern(person, neu)
+            with z.schreib_sperre:  # nicht zwischen Prüfung und Speichern einer Ausnahme
+                z.speicher.arbeitskalender_speichern(person, neu)
         return self._json(HTTPStatus.OK, z.arbeitskalender.einstellung_antwort(person))
 
     def _hinweis_quittieren(self):

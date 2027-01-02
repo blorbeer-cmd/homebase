@@ -5557,7 +5557,7 @@ async function zeichneQuellen() {
         const link = el("div", { class: "small familie-anmeldung" });
         const linkZeigen = (adresse) => link.replaceChildren(el("p", {},
           el("a", { id: `g-${g.konto}-link`, href: adresse, target: "_blank", rel: "noopener noreferrer" }, "Google-Anmeldung öffnen"),
-          g.einfuegen ? " – dort alle Häkchen setzen." : " – dort alle Häkchen setzen. Danach hier „Status aktualisieren“."),
+          " – dort die beiden Häkchen zum Lesen setzen, das dritte nur für Blocker im Arbeitskalender.", g.einfuegen ? "" : " Danach hier „Status aktualisieren“."),
           ...(g.einfuegen ? einfuegenTeil(g, rueck) : []));
         if (g.verbindung === "wartet" && g.adresse) linkZeigen(g.adresse);  // Server hält den Link bis zum Abschluss
         verbinden.addEventListener("click", async () => {

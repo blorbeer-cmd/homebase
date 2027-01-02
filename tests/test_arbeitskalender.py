@@ -74,6 +74,8 @@ class NachgebautesGoogle:
                 kalender = pfad[1]
                 if kalender not in g.kalender:
                     return self.antworten(404, {"error": {}})
+                if self.command == "GET" and len(pfad) == 3:
+                    return self.antworten(200, {"items": [t for (k, _), t in g.termine.items() if k == kalender and t["status"] != "cancelled"]})
                 schluessel = (kalender, pfad[3] if len(pfad) > 3 else inhalt.get("id"))
                 vorhanden = g.termine.get(schluessel)
                 if self.command == "GET":
@@ -252,6 +254,32 @@ class Vorschlagen(Basis):
         self.assertEqual(self.speichern(uebernahme(), blocker=[gut, gut])[0], 400)
         self.assertEqual((self.zustand.speicher.blocker(), self.zustand.daten["ausnahmen"]), ([], []))
 
+    def test_geaenderte_adresse_macht_die_vorschau_ungueltig(self):
+        alt = self.vorschau(uebernahme())
+        self.assertNotIn(ADRESSE, json.dumps(alt))
+        neu = {"ein": True, "adresse": "neu@firma.example", "vorher": 30, "nachher": 45}
+        self.assertEqual(self.api("PUT", "/api/arbeitskalender", neu)[0], 200)
+        felder = ("person", "datum", "richtung", "von", "bis")
+        koerper = {"ausnahme": uebernahme(), "anfrage_id": "anfrage-0001", "vorschau_stand": alt["vorschau_stand"],
+                   "arbeitskalender": [{f: b[f] for f in felder} for b in alt["vorschau"]["arbeitskalender"]["vorschlaege"]]}
+        status, antwort = self.api("POST", "/api/ausnahmen", koerper)
+        self.assertEqual((status, self.zustand.speicher.blocker(), self.zustand.daten["ausnahmen"]), (409, [], []))
+        self.assertEqual(self.api("PUT", "/api/arbeitskalender", neu)[0], 200)  # unverändert gespeichert: die neue Vorschau gilt weiter
+        self.assertEqual(self.api("POST", "/api/ausnahmen", {**koerper, "vorschau_stand": antwort["vorschau_stand"]})[0], 201)
+        self.assertEqual([b["adresse"] for b in self.zustand.speicher.blocker()], ["neu@firma.example"])
+
+    def test_vergangene_zeit_wird_fuer_neue_blocker_abgelehnt(self):
+        self.zustand.jetzt_fest = datetime(2026, 12, 8, 12, 0, tzinfo=regeln.ZEITZONE)
+        status, antwort = self.speichern(uebernahme(), von="09:00", bis="10:00")
+        self.assertEqual((status, self.zustand.daten["ausnahmen"]), (400, []))
+        self.assertIn("in der Vergangenheit", antwort["fehler"])
+        self.eintragen(uebernahme())
+        self.zustand.arbeitskalender_pruefen()
+        frueher = {"art": "frueher_abholen", "kind": "anna", "datum": DIENSTAG.isoformat(), "abholen": "14:00", "holt": "papa"}
+        self.eintragen(frueher, "anfrage-0002", von="09:00", bis="10:00")  # schon verschickt: die alte Zeit muss frei werden können
+        self.zustand.arbeitskalender_pruefen()
+        self.assertEqual(self.google.gueltig(), [("2026-12-08T09:00:00", "2026-12-08T10:00:00")])
+
     def test_kuechentablet_darf_mit_blocker_speichern(self):
         status, _ = self.speichern(uebernahme(), keks=self.tablet)
         self.assertEqual((status, self.zustaende()), (201, ["senden"]))
@@ -415,6 +443,41 @@ class Versand(Basis):
         self.spaeter(minutes=3)
         self.zustand.arbeitskalender_pruefen()
         self.assertEqual((self.zustaende(), self.google.gueltig()), (["abgesagt"], []))
+
+    def test_404_bei_der_absage_gilt_erst_wenn_der_termin_sicher_fehlt(self):
+        kennungen = self.eintragen(uebernahme())
+        self.zustand.arbeitskalender_pruefen()
+        for kennung in kennungen:
+            self.api("DELETE", f"/api/ausnahmen/{kennung}")
+        self.google.fehler = {"DELETE": 404}  # Termin steht noch da
+        self.zustand.arbeitskalender_pruefen()
+        self.assertEqual(self.zustaende(), ["absagen"])
+        self.google.fehler = {}
+        name = "eigen1@group.calendar.google.com"
+        kalender = self.google.kalender.pop(name)  # Kalender nicht erreichbar
+        self.spaeter(minutes=3)
+        self.zustand.arbeitskalender_pruefen()
+        self.assertEqual(self.zustaende(), ["absagen"])
+        self.assertIn("Google findet den Kalender", self.anzeige()[0]["text"])
+        self.google.kalender[name] = kalender
+        self.google.termine.clear()  # jetzt sicher: Kalender da, Termin fehlt
+        self.spaeter(minutes=5)
+        self.zustand.arbeitskalender_pruefen()
+        self.assertEqual(self.zustaende(), ["abgesagt"])
+
+    def test_nicht_erreichbarer_kalender_laedt_verschickte_blocker_nicht_neu_ein(self):
+        self.eintragen(uebernahme())
+        self.zustand.arbeitskalender_pruefen()
+        kalender = self.google.kalender.pop("eigen1@group.calendar.google.com")
+        for i, kind in enumerate(("anna", "ben")):
+            self.eintragen({"art": "frueher_abholen", "kind": kind, "datum": DIENSTAG.isoformat(), "abholen": "14:00", "holt": "papa"}, f"anfrage-001{i}")
+        for _ in range(2):
+            self.zustand.arbeitskalender_pruefen()
+            self.spaeter(minutes=5)
+        self.assertEqual((self.zustaende(), [m for m, _, _ in self.google.aenderungen]), (["senden"], ["POST"]))
+        self.google.kalender["eigen1@group.calendar.google.com"] = kalender
+        self.zustand.arbeitskalender_pruefen()
+        self.assertEqual((self.zustaende(), self.google.gueltig()), (["gesendet"], [("2026-12-08T13:30:00", "2026-12-08T14:45:00")]))
 
     def test_aenderung_waehrend_des_sendens_geht_nicht_verloren(self):
         kennungen = self.eintragen(uebernahme())

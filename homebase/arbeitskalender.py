@@ -192,7 +192,9 @@ class Arbeitskalender:
             return None
         if vorschlaege:
             hindernis = self.hindernis()
-        return {"vorschlaege": vorschlaege, "absagen": absagen, "hindernis": hindernis}
+        # einstellung: Kennzeichen ohne die Adresse. Ändert jemand die Einstellung nach der Vorschau, passt deren Stand nicht mehr.
+        return {"vorschlaege": vorschlaege, "absagen": absagen, "hindernis": hindernis,
+                "einstellung": {p: self.speicher.arbeitskalender_stand(p) for p in sorted({v["person"] for v in vorschlaege})}}
 
     @staticmethod
     def _name(daten: dict, person: str) -> str:
@@ -208,6 +210,7 @@ class Arbeitskalender:
         if eingabe and (vorschau or {}).get("hindernis"):
             raise ValueError(vorschau["hindernis"])
         gewaehlt = []
+        bei_google = {(b["person"], b["datum"], b["richtung"]) for b in self.speicher.blocker(nur_aktive=True) if b["kalender"]}
         for b in eingabe:
             if not isinstance(b, dict) or set(b) != {"person", "datum", "richtung", "von", "bis"} or not all(isinstance(w, str) for w in b.values()):
                 raise ValueError("Ungültige Angaben zum Arbeitskalender.")
@@ -221,6 +224,8 @@ class Arbeitskalender:
                 raise ValueError("Diese Uhrzeit gibt es am Tag der Zeitumstellung nicht.")
             if not in_arbeitszeit(daten, b["person"], tag, b["von"], b["bis"]):
                 raise ValueError(f"Der Blocker liegt außerhalb der Arbeitszeit von {vorschlag['name']}. Bitte die Uhrzeit anpassen oder den Haken entfernen.")
+            if (b["person"], b["datum"], b["richtung"]) not in bei_google and vorbei(b, self.jetzt()):
+                raise ValueError("Der Blocker liegt schon in der Vergangenheit. Bitte die Uhrzeit anpassen oder den Haken entfernen.")
             gewaehlt.append({**b, "zeiten": vorschlag["zeiten"]})
         return gewaehlt
 
@@ -308,7 +313,7 @@ class Arbeitskalender:
             try:
                 vorhanden = google_kalender.blocker_anlegen(token, kalender, b, api)
             except google_kalender.KalenderFehler as fehler:
-                if fehler.code == 404:  # den Kalender gibt es nicht mehr: beim nächsten Versuch neu anlegen
+                if fehler.code == 404 and not b["kalender"]:  # den Kalender gibt es nicht mehr: beim nächsten Versuch neu anlegen
                     self.speicher.blocker_kalender_setzen(None)
                     self.speicher.blocker_versuch(b, None)
                 raise
