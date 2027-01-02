@@ -331,8 +331,10 @@ class Arbeitskalender:
             try:
                 vorhanden = google_kalender.blocker_anlegen(token, kalender, b, api)
             except google_kalender.KalenderFehler as fehler:
-                if fehler.code == 404 and not b["kalender"]:  # den Kalender gibt es nicht mehr: beim nächsten Versuch neu anlegen
-                    self.speicher.blocker_kalender_setzen(None)
+                # Eine Ablehnung (4xx) steht fest, alles andere ist unklar: Die Einladung kann trotzdem angelegt sein.
+                if fehler.code is not None and 400 <= fehler.code < 500 and fehler.code not in (408, 409):
+                    if fehler.code == 404 and self.speicher.blocker_kalender().get("google_id") == kalender:
+                        self.speicher.blocker_kalender_setzen(None)  # den Kalender gibt es nicht mehr: beim nächsten Versuch neu anlegen
                     self.speicher.blocker_nie_angekommen(b["id"], kalender)
                 raise
         elif vorhanden.get("status") == "cancelled":  # von Hand im eigenen Google-Kalender gelöscht: nicht wieder einladen
@@ -378,11 +380,15 @@ class Arbeitskalender:
             elif b["bestaetigt"]:
                 was, selbst = "Änderung", f"Im Arbeitskalender kann noch {b['bestaetigt']} stehen, bitte dort bei Bedarf selbst anpassen."
             else:
-                was, selbst = "Einladung", "Bitte im Arbeitskalender nachsehen und die Zeit bei Bedarf selbst eintragen."
+                was, selbst = "Einladung", "Bitte die Zeit bei Bedarf selbst eintragen."
             if b["zustand"] == "gesendet":
                 text = "Einladung gesendet"
+            elif not b["meldung"]:
+                text = f"{was} wird gesendet"
+            elif was == "Einladung" and b["kalender"]:  # Versand versucht, Antwort unklar: nicht zum zweiten Eintrag raten
+                text = f"Einladung ungeklärt. {b['meldung']} Sie kann schon angekommen sein, homebase prüft das weiter."
             else:
-                text = f"{was} noch nicht gesendet. {b['meldung']} {selbst}" if b["meldung"] else f"{was} wird gesendet"
+                text = f"{was} noch nicht gesendet. {b['meldung']} {selbst}"
             zeit = b["bestaetigt"] if b["zustand"] == "absagen" and b["bestaetigt"] else spanne(b)
             liste.append({"id": b["id"], "datum": b["datum"], "name": name, "spanne": zeit, "zustand": b["zustand"], "problem": bool(b["meldung"]),
                           "text": f"Arbeitskalender {name} · {_tag_kurz(b['datum'])} {zeit}: {text}", "kurz": f"Arbeitskalender {name} {zeit}: {text}", "ausnahmen": beteiligt, "endet_mit": endet})

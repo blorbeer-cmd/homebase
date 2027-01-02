@@ -1108,8 +1108,8 @@ class Speicher:
                               "WHERE id = ?2 AND stand = ?3", (kalender, b["id"], b["stand"])).rowcount == 1
 
     def blocker_nie_angekommen(self, kennung: str, kalender: str) -> None:
-        """Google hat den ersten Versand sicher abgelehnt, weil es den Kalender nicht gibt: Bindung lösen, auch wenn sich der Blocker
-        währenddessen geändert hat. Eine inzwischen gewünschte Absage ist damit erledigt."""
+        """Google hat den ersten Versand sicher abgelehnt: Bindung an den Kalender lösen, auch wenn sich der Blocker währenddessen
+        geändert hat. Eine inzwischen gewünschte Absage ist damit erledigt."""
         with self.sperre, self._verbindung() as db:
             db.execute("UPDATE arbeitsblocker SET kalender = NULL, google_bis = NULL, zustand = CASE zustand WHEN 'absagen' THEN 'abgesagt' ELSE zustand END "
                        "WHERE id = ? AND kalender = ? AND bestaetigt IS NULL", (kennung, kalender))

@@ -7698,23 +7698,41 @@ function ausnahmenZeitraumWaehlen(filter, heute, fertig) {
   dialog.showModal();
 }
 
-// Blocker, zu denen keine Zeile der Liste mehr gehört (Absage unterwegs oder gescheitert). Ist noch etwas unterwegs, lädt die Liste einmal nach.
-let blockerNachladen = null;
+// Solange ein Blocker noch nicht bestätigt ist, liest die offene Liste den Stand nach: erst nach 4 Sekunden, dann seltener, höchstens je Minute.
+let blockerNachladen = null, blockerGezeigt = "";
+function blockerBeobachten(planung, warten = 4000) {
+  clearTimeout(blockerNachladen);
+  const alle = planung.arbeitskalender || [];
+  blockerGezeigt = JSON.stringify(alle);
+  if (alle.every((b) => b.zustand === "gesendet")) return;
+  blockerNachladen = setTimeout(() => blockerNachlesen(planung, Math.min(warten * 2, 60000)), warten);
+}
+
+async function blockerNachlesen(planung, warten) {
+  const liste = () => document.querySelector("section[aria-labelledby='ausnahmen-titel']");
+  // Nicht unter einem offenen Fenster oder dem Fokus austauschen
+  const frei = () => liste() && !document.hidden && !liste().inert && !liste().contains(document.activeElement) && !document.querySelector("dialog[open]");
+  if (!liste()) return;  // Ansicht verlassen: Das nächste Öffnen beginnt von vorn.
+  const meiner = blockerNachladen, sitzung = zustand.sitzung;
+  const ueberholt = () => meiner !== blockerNachladen || sitzung !== zustand.sitzung;
+  try {
+    if (frei()) {
+      const neu = await api("/api/planung");
+      if (ueberholt()) return;
+      if (JSON.stringify(neu.arbeitskalender || []) !== blockerGezeigt && frei()) {
+        liste().replaceWith(ausnahmenListe(neu, Object.fromEntries([...neu.kinder, ...neu.personen].map((x) => [x.id, x.name]))));
+        ausnahmenFilterKnopfZeigen(neu);
+        return;
+      }
+    }
+  } catch { /* beim nächsten Mal */ }
+  if (!ueberholt()) blockerBeobachten(planung, warten);
+}
+
+// Blocker, zu denen keine Zeile der Liste mehr gehört (Absage unterwegs oder gescheitert).
 function blockerOhneAusnahme(planung) {
   const alle = planung.arbeitskalender || [];
-  if (alle.some((b) => b.zustand !== "gesendet" && !b.problem) && !blockerNachladen) {
-    blockerNachladen = setTimeout(async () => {
-      try {
-        const sitzung = zustand.sitzung;
-        const neu = await api("/api/planung");
-        const liste = document.querySelector("section[aria-labelledby='ausnahmen-titel']");
-        // Nicht unter einem offenen Fenster oder dem Fokus austauschen
-        if (sitzung !== zustand.sitzung || !liste || liste.inert || liste.contains(document.activeElement) || document.querySelector("dialog[open]")) return;
-        liste.replaceWith(ausnahmenListe(neu, Object.fromEntries([...neu.kinder, ...neu.personen].map((x) => [x.id, x.name]))));
-        ausnahmenFilterKnopfZeigen(neu);
-      } catch { /* beim nächsten Öffnen */ } finally { setTimeout(() => { blockerNachladen = null; }, 15000); }
-    }, 4000);
-  }
+  blockerBeobachten(planung);
   const ohne = alle.filter((b) => !b.ausnahmen.length);
   return ohne.length ? el("ul", { class: "small blocker-liste", "aria-label": "Arbeitskalender" }, ohne.map((b) => el("li", { class: b.problem ? "problem" : null }, b.text))) : null;
 }
