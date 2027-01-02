@@ -427,7 +427,7 @@ class GoogleAbruf(LesebetriebMitSpeicher):
     def test_abgelaufener_zugang_und_fehlender_zugang(self):
         self.sim.token_fehler = "invalid_grant"
         meldungen = self.abrufen()
-        self.assertTrue(all("Profil → Quellen" in m and "einrichten google" in m for m in meldungen))
+        self.assertTrue(all("Profil → Google Kalender" in m and "einrichten google" in m for m in meldungen))
         self.assertEqual(len([a for a in self.sim.anfragen if a[0] == "POST"]), 1)  # Token nur einmal je Konto versucht
         self.geheim = geheim.Speicherintern()
         self.assertTrue(all("Google-Zugang fehlt" in m for m in self.abrufen()))
@@ -448,7 +448,7 @@ class GoogleEinrichtung(unittest.TestCase):
     def einrichten(self, code="guter-code", state=None):
         def browser(adresse):
             werte = urllib.parse.parse_qs(urllib.parse.urlsplit(adresse).query)
-            self.assertEqual(werte["scope"], [" ".join(google_kalender.SCOPES)])
+            self.assertEqual(werte["scope"], [" ".join((*google_kalender.SCOPES, google_kalender.SCOPE_EIGENE))])  # das dritte ist freiwillig
             self.assertEqual(werte["code_challenge_method"], ["S256"])
             self.assertTrue(werte["redirect_uri"][0].startswith("http://127.0.0.1:"))
             ziel = werte["redirect_uri"][0] + "?" + urllib.parse.urlencode({"code": code, "state": state or werte["state"][0]})

@@ -201,6 +201,7 @@ class PwaBrowser(unittest.TestCase):
         gespeichert = seite.evaluate("localStorage.getItem('homebase-letzter-stand')")
         self.assertNotIn(CODE, gespeichert, "keine Zugangsdaten im Speicher")
         seite.get_by_role("link", name="Profil").first.click()
+        seite.locator("[data-zeile=konto]").click()
         seite.get_by_role("button", name="Abmelden").first.click()
         seite.get_by_label("Zugangscode").wait_for()
         self.assertIsNone(seite.evaluate("localStorage.getItem('homebase-letzter-stand')"))

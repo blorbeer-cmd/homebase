@@ -30,7 +30,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from . import aenderungen, ansicht, daten as daten_modul, regeln, speicher as speicher_modul, zugang
-from . import abruf as abruf_modul, einrichten, erinnerung as erinnerung_modul, familie as familie_modul, geheim as geheim_modul
+from . import abruf as abruf_modul, arbeitskalender as arbeitskalender_modul, einrichten, erinnerung as erinnerung_modul, familie as familie_modul, geheim as geheim_modul
 from . import mitteilungen as mitteilungen_modul, push as push_modul
 from .bestellkern import ablauf as kern_ablauf, automatik as automatik_modul, buchungen as buchen_modul, kinderzeichen, mensamax, regeln as kern_regeln, sim as mensamax_sim, steuerung
 from .quellen import google_kalender, konfiguration
@@ -187,6 +187,8 @@ class Zustand(steuerung.Bestellsteuerung):
         self._nachlesen_zeit: float | None = None  # zeit.monotonic() des letzten Nachlesens offener Buchungen
         # Pushnachrichten an die Geräte der Eltern (push.py): nur mit echten Daten; ohne eingeschaltetes Gerät geschieht nichts
         self.push = push_modul.Push(self.speicher, self.geheim, self.jetzt, self._push_konto_gilt) if echt else None
+        # Blocker im Arbeitskalender (arbeitskalender.py): nur mit echten Daten, je Elternteil einzuschalten
+        self.arbeitskalender = arbeitskalender_modul.Arbeitskalender(self.speicher, self.geheim, self.jetzt, self.google_urls, self.push) if echt else None
         self._hintergrund: threading.Thread | None = None  # regelmäßige Klärung offener Buchungen (hintergrund_starten)
         self._ende = threading.Event()
 
@@ -248,7 +250,7 @@ class Zustand(steuerung.Bestellsteuerung):
                 geheim = self.geheim()
                 quellen = konfiguration.lesen(self.speicher.familie())
                 if not quellen.kalender:
-                    return HTTPStatus.CONFLICT, {"fehler": "Es ist noch kein Google-Kalender zugeordnet (Profil → Familie)."}
+                    return HTTPStatus.CONFLICT, {"fehler": "Es ist noch kein Google-Kalender zugeordnet (Profil → Kinder und Erwachsene)."}
                 with abruf_modul.allein(self.datenordner):
                     self._letzter_handabruf = jetzt_zeit
                     jetzt = self.jetzt()
@@ -292,7 +294,7 @@ class Zustand(steuerung.Bestellsteuerung):
                 geheim = self.geheim()
                 quellen = konfiguration.lesen(self.speicher.familie())
                 if not quellen.mensamax:
-                    return HTTPStatus.CONFLICT, {"fehler": "Es ist noch kein MensaMax-Konto zugeordnet (Profil → Familie)."}
+                    return HTTPStatus.CONFLICT, {"fehler": "Es ist noch kein MensaMax-Konto zugeordnet (Profil → Kinder und Erwachsene)."}
                 if kind is not None and kind not in {k.kind for k in quellen.mensamax}:
                     return HTTPStatus.BAD_REQUEST, {"fehler": "Für dieses Kind ist kein MensaMax-Konto zugeordnet."}
                 stapel.enter_context(abruf_modul.allein(self.datenordner))
@@ -534,6 +536,32 @@ class Zustand(steuerung.Bestellsteuerung):
         if self.speicher.erinnerung_beanspruchen(heute):
             self.push.senden(meldung, f"erinnerung-{heute}")
 
+    def arbeitskalender_abgleichen(self) -> None:
+        """Nach jeder Änderung am Plan (unter schreib_sperre): bestätigte Blocker verschieben oder absagen, nie neue anlegen. Dann verschickt der
+        Hintergrund sie gleich; ohne ihn (Tests) geht nichts von selbst hinaus. Ein Fehler hier hält das Speichern des Plans nicht auf."""
+        if self.arbeitskalender is None:
+            return
+        try:
+            self.arbeitskalender.abgleichen(self.daten)
+        except Exception as fehler:  # noqa: BLE001 - die nächste Runde des Hintergrunds versucht es erneut
+            print(f"Arbeitskalender nicht abgeglichen: {type(fehler).__name__}", file=sys.stderr, flush=True)
+        if self._hintergrund is not None:
+            threading.Thread(target=self._arbeitskalender_versenden, daemon=True, name="homebase-arbeitskalender").start()
+
+    def _arbeitskalender_versenden(self) -> None:
+        try:
+            self.arbeitskalender.versenden()
+        except Exception as fehler:  # noqa: BLE001 - was offen ist, bleibt gespeichert
+            print(f"Arbeitskalender nicht gesendet: {type(fehler).__name__}", file=sys.stderr, flush=True)
+
+    def arbeitskalender_pruefen(self) -> None:
+        """Eine Runde des Hintergrunds: abgleichen und senden, was offen oder nach einem Fehler wieder fällig ist."""
+        if self.arbeitskalender is None:
+            return
+        with self.schreib_sperre:
+            self.arbeitskalender.abgleichen(self.daten)
+        self._arbeitskalender_versenden()
+
     def auffrischen(self) -> None:
         """Lesebetrieb: Hat ein Abruf (python -m homebase.abruf) neue Stände gespeichert, Daten neu laden."""
         if not self.echt:
@@ -596,6 +624,10 @@ class Zustand(steuerung.Bestellsteuerung):
                     self.erinnerung_pruefen()
                 except Exception as fehler:  # noqa: BLE001 - die nächste Runde versucht es erneut (nie doppelt: ein Vermerk je Abend)
                     print(f"Erinnerung nicht geprüft: {type(fehler).__name__}", file=sys.stderr, flush=True)
+                try:
+                    self.arbeitskalender_pruefen()
+                except Exception as fehler:  # noqa: BLE001 - die nächste Runde versucht es erneut (feste Kennung je Blocker)
+                    print(f"Arbeitskalender nicht geprüft: {type(fehler).__name__}", file=sys.stderr, flush=True)
                 if self._ende.wait(intervall):
                     return
 
@@ -785,7 +817,7 @@ class Zustand(steuerung.Bestellsteuerung):
             geheim = self.geheim()
             quellen = konfiguration.lesen(self.speicher.familie())
             if not quellen.mensamax:
-                raise abruf_modul.AbrufFehler("Es ist kein MensaMax-Konto zugeordnet (Profil → Familie).")
+                raise abruf_modul.AbrufFehler("Es ist kein MensaMax-Konto zugeordnet (Profil → Kinder und Erwachsene).")
         except (abruf_modul.AbrufFehler, geheim_modul.GeheimFehler) as fehler:
             return aufgeben(str(fehler)) if letzter else spaeter(str(fehler))
         kanal = os.environ.get("HOMEBASE_BROWSER_KANAL", "msedge") or None
@@ -941,7 +973,7 @@ class Zustand(steuerung.Bestellsteuerung):
         return None
 
     def automatik_als_json(self) -> dict:
-        """Einstellung, nächster Lauf und die letzten Ergebnisse der Automatik (Profil → Einstellungen, nur Eltern)."""
+        """Einstellung, nächster Lauf und die letzten Ergebnisse der Automatik (Profil → Automatisch bestellen, nur Eltern)."""
         einst = self.automatik
         antwort = {**automatik_modul.als_json(einst), "verfuegbar": bool(self.echt and self.buchen and self.speicher is not None),
                    "lesebetrieb": self.echt, "laeuft": False, "laufende_zielwoche": None, "meldung": None, "naechster_lauf": None, "zielwoche": None,
@@ -1481,12 +1513,13 @@ def einstellungen_pruefen(alt: Einstellungen, eingabe) -> Einstellungen:
     if not isinstance(eingabe, dict) or not eingabe:
         raise ValueError("Bitte mindestens eine Einstellung angeben.")
     erlaubt = {"mensamax_max_alter_stunden": (1, 168), "kalender_max_alter_minuten": (1, 1440)}
+    namen = {"mensamax_max_alter_stunden": "Essensstatus zu alt nach (Stunden)", "kalender_max_alter_minuten": "Kalender zu alt nach (Minuten)"}
     neu = {}
     for feld, wert in eingabe.items():
         if feld in erlaubt:
             unten, oben = erlaubt[feld]
             if not isinstance(wert, int) or isinstance(wert, bool) or not unten <= wert <= oben:
-                raise ValueError(f"'{feld}' muss eine ganze Zahl zwischen {unten} und {oben} sein.")
+                raise ValueError(f"{namen[feld]}: bitte eine ganze Zahl von {unten} bis {oben} angeben.")
             neu[feld] = wert
         elif feld == "kalender_zeitraum":
             if not isinstance(wert, str) or wert not in regeln.KALENDER_ZEITRAEUME:
@@ -1513,7 +1546,7 @@ def einstellungen_pruefen(alt: Einstellungen, eingabe) -> Einstellungen:
                     raise ValueError
                 neu[feld] = time.fromisoformat(wert)
             except ValueError:
-                raise ValueError("'erinnerung_vortag' muss eine Uhrzeit HH:MM sein.") from None
+                raise ValueError("Erinnern am Vorabend: Uhrzeit bitte als HH:MM angeben.") from None
         else:
             raise ValueError(f"Unbekannte Einstellung '{feld}'.")
     ergebnis = replace(alt, **neu)
@@ -1631,6 +1664,7 @@ def planung_als_json(z: "Zustand", person: str | None, rolle: str = ELTERN) -> d
         "rhythmus_stand": speicher_modul.rhythmus_stand(roh["wochenrhythmus"]),
         "versionen": [v["gueltig_ab"] for v in versionen],
         "ausnahmen": ausnahmen,
+        "arbeitskalender": z.arbeitskalender.anzeige(z.daten) if z.arbeitskalender is not None else [],
     }
 
 
@@ -2084,6 +2118,7 @@ class Anfrage(BaseHTTPRequestHandler):
             if not z.speicher.ausnahme_loeschen(ausnahme_id, z.jetzt()):
                 return self._fehler(HTTPStatus.NOT_FOUND, "Diese Ausnahme gibt es nicht (mehr).")
             z.daten = z.speicher.daten()
+            z.arbeitskalender_abgleichen()
             essen = {}
             if weg is not None and weg["art"] in ESSEN_ENTFAELLT and z.echt and z.buchen:  # nur ein Vorschlag, wie beim Eintragen
                 essen = {"essen": z.ausnahme_essen(z.daten, z.daten, "bestellen", [weg["kind"]], ansicht.ausnahme_tage(weg))}
@@ -2190,6 +2225,10 @@ class Anfrage(BaseHTTPRequestHandler):
             if widerspruch:
                 return self._fehler(HTTPStatus.BAD_REQUEST, widerspruch)
             vorschau = ansicht.vorschau(vorher, nachher, tage, z.jetzt(), z.einstellungen, person, rolle)
+            # Blocker im Arbeitskalender gehören zu den bestätigten Folgen
+            arbeit = z.arbeitskalender.vorschau(vorher, nachher, tage) if z.arbeitskalender is not None else None
+            if arbeit is not None:
+                vorschau["arbeitskalender"] = arbeit
             stand = vorschau_stand(vorschau)
             # Nur ein Vorschlag für „Essen gleich abbestellen“; gesendet wird über /api/essen/bestellen oder /api/essen/abbestellen mit eigener Prüfung.
             essen = {}
@@ -2202,7 +2241,16 @@ class Anfrage(BaseHTTPRequestHandler):
                     "fehler": "Die Folgen haben sich seit der Vorschau geändert (z. B. auf einem anderen Gerät). "
                               "Es wurde nichts gespeichert. Bitte die neue Vorschau prüfen und erneut speichern.",
                     "vorschau": vorschau, "vorschau_stand": stand, **essen})
-            ids, angelegt, z.daten = z.speicher.ausnahmen_anlegen(ausnahmen, anfrage_id, z.jetzt())
+            try:
+                blocker = z.arbeitskalender.auswahl_pruefen(eingabe.get("arbeitskalender"), arbeit, nachher) if z.arbeitskalender is not None else None
+            except ValueError as fehler:
+                return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+            with z.speicher.eine_transaktion():  # Ausnahme und bestätigte Blocker gemeinsam oder gar nicht
+                ids, angelegt, daten = z.speicher.ausnahmen_anlegen(ausnahmen, anfrage_id, z.jetzt())
+                if angelegt and z.arbeitskalender is not None:
+                    z.arbeitskalender.uebernehmen(blocker, arbeit)
+            z.daten = daten
+            z.arbeitskalender_abgleichen()
         return self._json(HTTPStatus.CREATED if angelegt else HTTPStatus.OK,
                           {"id": ids[0], "ids": ids, "angelegt": angelegt, "vorschau": vorschau if angelegt else None})
 
@@ -2591,6 +2639,7 @@ class Anfrage(BaseHTTPRequestHandler):
                 return self._fehler(HTTPStatus.BAD_REQUEST, meldung_ohne_ort(fehler))
             except ValueError as fehler:
                 return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+            z.arbeitskalender_abgleichen()
         return self._json(HTTPStatus.OK, planung_als_json(z, person))
 
     def do_PUT(self):  # noqa: N802
@@ -2628,6 +2677,8 @@ class Anfrage(BaseHTTPRequestHandler):
             if rolle != ELTERN:
                 return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen Einstellungen ändern.")
             return self._automatik_speichern()
+        if pfad == "/api/arbeitskalender":
+            return self._arbeitskalender(konto, speichern=True)
         if pfad == "/api/essen/hinweis":
             if rolle != ELTERN:
                 return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen Hinweise als gesehen markieren.")
@@ -2658,6 +2709,23 @@ class Anfrage(BaseHTTPRequestHandler):
                 self.zustand.speicher.einstellungen_speichern(einstellungen_als_json(neu))
             self.zustand.einstellungen = neu
         return self._json(HTTPStatus.OK, einstellungen_als_json(neu))
+
+    def _arbeitskalender(self, konto: str, speichern: bool):
+        """Blocker im Arbeitskalender: Jeder Elternteil sieht und ändert nur die eigene Einstellung mit der eigenen Arbeitsadresse."""
+        z = self.zustand
+        person = z.person(konto)
+        if z._rolle(konto) != ELTERN or not person:
+            return self._fehler(HTTPStatus.FORBIDDEN, "Den Arbeitskalender stellt jeder Elternteil mit dem persönlichen Zugang selbst ein.")
+        if z.arbeitskalender is None:
+            return self._fehler(HTTPStatus.CONFLICT, "Blocker im Arbeitskalender gibt es nur mit echten Daten.")
+        if speichern:
+            try:
+                neu = arbeitskalender_modul.einstellung_pruefen(self._koerper())
+            except ValueError as fehler:
+                return self._fehler(HTTPStatus.BAD_REQUEST, str(fehler))
+            with z.schreib_sperre:  # nicht zwischen Prüfung und Speichern einer Ausnahme
+                z.speicher.arbeitskalender_speichern(person, neu)
+        return self._json(HTTPStatus.OK, z.arbeitskalender.einstellung_antwort(person))
 
     def _hinweis_quittieren(self):
         """Hinweis des Bestandsvergleichs als gesehen markieren (nur Eltern). Tritt dasselbe Ereignis später erneut auf, erscheint
@@ -2797,21 +2865,24 @@ class Anfrage(BaseHTTPRequestHandler):
         quellen = konfiguration.lesen(familie)
         konten = {k.kind: k for k in quellen.mensamax}
         kinder = [{**k, "kennwort": vorhanden(konten[k["id"]].geheimnis) if k["id"] in konten else None} for k in familie["kinder"]]
-        def google_zustand(konto):
-            """verbunden nur, wenn der gespeicherte Zugang zur Verbindung in dieser Datenbank gehört."""
+        def google_zustand(konto) -> tuple[str, bool]:
+            """(Stand, Schreibrecht für Blocker) aus einem Lesezugriff. verbunden nur, wenn der gespeicherte Zugang zur Verbindung in dieser
+            Datenbank gehört."""
             if ablage is None:
-                return "unbekannt"
+                return "unbekannt", False
             try:
                 text = ablage.lesen(konfiguration.google_geheimnis(konto))
             except geheim_modul.GeheimFehler:
-                return "unbekannt"
+                return "unbekannt", False
             if not text:
-                return "fehlt"
+                return "fehlt", False
             try:
-                verbindung = google_kalender.Zugang.aus_text(text).verbindung
+                zugang = google_kalender.Zugang.aus_text(text)
             except google_kalender.KalenderFehler:
-                return "neu_verbinden"
-            return "gespeichert" if verbindung and verbindung == verbindungen.get(konto) else "neu_verbinden"
+                return "neu_verbinden", False
+            if zugang.verbindung and zugang.verbindung == verbindungen.get(konto):
+                return "gespeichert", zugang.schreiben
+            return "neu_verbinden", False
 
         verbindungen = z.speicher.google_verbindungen()
         sperre = self._einrichten_sperre()
@@ -2820,11 +2891,14 @@ class Anfrage(BaseHTTPRequestHandler):
             with z.google_sperre:
                 z.google_ablauf_pruefen(konto)
                 laufend = dict(z.google_status.get(konto, {}))
-            status = google_zustand(konto)
+            status, blocker = google_zustand(konto)
             eintrag = {"konto": konto, "status": "verbunden" if status == "gespeichert" else status,
                        "verbindung": laufend.get("status"), "meldung": laufend.get("meldung"),
                        # Kennung der aktuellen Verbindung: Eine Kalenderliste gilt nur für sie (Codex-Review PR #1).
-                       "kennung": verbindungs_kennung(verbindungen.get(konto)) if status == "gespeichert" else None}
+                       "kennung": verbindungs_kennung(verbindungen.get(konto)) if status == "gespeichert" else None,
+                       "blocker": blocker,
+                       # Neu verbinden geht ohne Client-Datei, solange ein lesbarer Zugang gespeichert ist.
+                       "client": ablage is not None and status in ("gespeichert", "neu_verbinden") and self._google_client(ablage, konto) is not None}
             # Mit Einfügen nur, solange der Server noch auf die Adresse wartet: Während ein Abschluss eingelöst wird, gibt es
             # keinen Link und kein zweites Formular (Review PR #31).
             noch_offen = not laufend.get("einfuegen") or "abschluss" in laufend
@@ -2905,7 +2979,7 @@ class Anfrage(BaseHTTPRequestHandler):
         return self._familie_lesen()
 
     def _kinderzeichen_speichern(self, kind: str):
-        """Farbe und Foto eines Kindes (Profil → Familie). Fehlt eine der beiden Angaben, bleibt sie unverändert."""
+        """Farbe und Foto eines Kindes (Profil → Kinder und Erwachsene). Fehlt eine der beiden Angaben, bleibt sie unverändert."""
         z = self.zustand
         if z.speicher is None:
             return self._fehler(HTTPStatus.CONFLICT, PLANEN_AUS)
@@ -3003,6 +3077,15 @@ class Anfrage(BaseHTTPRequestHandler):
                 return self._json(HTTPStatus.OK, {"ok": True})
         return self._fehler(HTTPStatus.NOT_FOUND, "Nicht gefunden.")
 
+    @staticmethod
+    def _google_client(ablage, konto) -> tuple[str, str] | None:
+        """Client (Kennung, Geheimnis) des gespeicherten Zugangs. Er verlässt den Server nicht."""
+        try:
+            zugang = google_kalender.Zugang.aus_text(ablage.lesen(konfiguration.google_geheimnis(konto)))
+        except (geheim_modul.GeheimFehler, google_kalender.KalenderFehler):
+            return None
+        return zugang.client_id, zugang.client_secret
+
     def _google_verbinden(self):
         ablage = self._ablage()
         if ablage is None:
@@ -3014,9 +3097,12 @@ class Anfrage(BaseHTTPRequestHandler):
             client = eingabe.get("client") if isinstance(eingabe, dict) else None
             if not isinstance(konto, str) or not konfiguration._KONTO.match(konto):
                 raise ValueError("Name des Google-Zugangs: nur a-z, 0-9 und Bindestrich.")
-            if not isinstance(client, str) or len(client) > 20_000:
+            if client is None and isinstance(eingabe, dict) and (alt := self._google_client(ablage, konto)):
+                client_id, client_secret = alt  # neu verbinden mit der schon gespeicherten Client-Datei
+            elif not isinstance(client, str) or len(client) > 20_000:
                 raise ValueError("Bitte den Inhalt der Client-Datei von Google einfügen.")
-            client_id, client_secret = einrichten.client_aus_text(client)
+            else:
+                client_id, client_secret = einrichten.client_aus_text(client)
         except ValueError as f:
             return self._fehler(HTTPStatus.BAD_REQUEST, str(f))
         except google_kalender.KalenderFehler as f:
@@ -3064,7 +3150,7 @@ class Anfrage(BaseHTTPRequestHandler):
                     zugang = google_kalender.code_einloesen(client_id, client_secret, code, rueckleitung, pruefwert,
                                                             urls["token"])
                     google_kalender.zugriffstoken(zugang, urls["token"])
-                    melden("verbunden", "Verbunden (nur Leserechte).", zugang)
+                    melden("verbunden", "Verbunden." if zugang.schreiben else "Verbunden (nur Leserechte).", zugang)
                 except (google_kalender.KalenderFehler, geheim_modul.GeheimFehler) as f:
                     ersatz = f"{f} (Bitte erneut verbinden.)"
                     melden("fehler", str(f))  # kann selbst scheitern (Datenbank), dann greift der Ersatz unten
@@ -3158,7 +3244,7 @@ class Anfrage(BaseHTTPRequestHandler):
             verbindungen = self.zustand.speicher.google_verbindungen() if self.zustand.speicher is not None else {}
             if not zugang.verbindung or zugang.verbindung != verbindungen.get(konto):
                 return self._fehler(HTTPStatus.CONFLICT, "Google-Zugang passt nicht zu dieser Datenbank. "
-                                    "Bitte unter Profil → Quellen neu verbinden.")
+                                    "Bitte unter Profil → Google Kalender neu verbinden.")
             liste = google_kalender.kalenderliste(google_kalender.zugriffstoken(zugang, urls["token"]), urls["api"])
         except (google_kalender.KalenderFehler, geheim_modul.GeheimFehler) as f:
             return self._fehler(HTTPStatus.BAD_GATEWAY, str(f))
@@ -3229,6 +3315,8 @@ class Anfrage(BaseHTTPRequestHandler):
                 if rolle != ELTERN:
                     return self._fehler(HTTPStatus.FORBIDDEN, "Nur Eltern dürfen Einstellungen sehen.")
                 return self._json(HTTPStatus.OK, z.automatik_als_json())
+            if pfad == "/api/arbeitskalender":
+                return self._arbeitskalender(konto, speichern=False)
             if pfad == "/api/planung":
                 return self._json(HTTPStatus.OK, planung_als_json(z, z.person(konto), rolle))
             if pfad == "/api/zugangscode":

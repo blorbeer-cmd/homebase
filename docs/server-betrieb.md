@@ -44,7 +44,7 @@ So landen Kennwörter nie im normalen Backup oder im Update-Archiv (ADR 0006). D
 ## Zugänge auf dem Server einrichten
 
 **In der App** (Entscheidung des Nutzers vom 07.12.2026): Ein Elternteil richtet Familie, MensaMax-Kennwörter und die
-Google-Verbindung unter **Profil → Familie** und **Profil → Quellen** ein, im Heimnetz und über den Fernzugang. Bedingungen,
+Google-Verbindung unter **Profil → Kinder und Erwachsene** und **Profil → Google Kalender** ein, im Heimnetz und über den Fernzugang. Bedingungen,
 geprüft vom Server:
 
 - nur mit **persönlichem Elternzugang** (eigener Code oder Cloudflare-Anmeldung), nie mit dem gemeinsamen Eltern-Code und nie
@@ -53,11 +53,11 @@ geprüft vom Server:
   abgelehnt, die Seite nennt den Grund;
 - Kennwörter werden nur geschrieben und nie zurückgegeben; die App zeigt nur „Kennwort gespeichert“ bzw. „fehlt“.
 - **Google:** Client-Datei auswählen oder ihren Inhalt einfügen, „Mit Google verbinden“, dann „Google-Anmeldung öffnen“ und
-  nur die beiden Leserechte erlauben. Danach zeigt der Browser „Seite nicht erreichbar“ für `http://127.0.0.1:8799/…`. Das ist
+  die Häkchen setzen (zwei Leserechte, das dritte nur für Blocker im Arbeitskalender, `docs/arbeitskalender.md`). Danach zeigt der Browser „Seite nicht erreichbar“ für `http://127.0.0.1:8799/…`. Das ist
   richtig. Die ganze Adresse aus der Adresszeile kopieren, in der App unter „Adresse der Seite ‚nicht erreichbar‘“ einfügen
   und „Anmeldung abschließen“. Eine falsche Adresse speichert nichts, die Anmeldung wartet dann weiter. Nach 15 Minuten
   verfällt eine wartende Anmeldung; „Trennen“ bricht sie sofort ab.
-- **Kalender zuordnen:** Nach dem Verbinden unter **Profil → Familie** bei der jeweiligen Person (bzw. beim Familienkalender)
+- **Kalender zuordnen:** Nach dem Verbinden unter **Profil → Kinder und Erwachsene** bei der jeweiligen Person (bzw. beim Familienkalender)
   den Google-Kalender aus der Liste wählen. homebase lädt die Liste mit dem Leserecht für die Kalenderliste; Kennungen muss
   niemand mehr abtippen. Die Anmeldung am Fernzugang (Cloudflare) gibt homebase keinen Zugriff auf Kalender, dafür braucht
   es diese eigene Google-Verbindung.
@@ -75,7 +75,7 @@ docker compose exec homebase python -m homebase.einrichten status
 - **MensaMax:** Kennwort unsichtbar eingeben, je Kind.
 - **Google:** Mit `HOMEBASE_SERVER=ein` (oder `--einfuegen`) öffnet homebase keinen Browser. Es fragt nach dem Inhalt der
   Client-Datei (`--client -`, eine Zeile, Eingabe unsichtbar) und zeigt die Anmeldeadresse von Google. Diese am PC im Browser öffnen,
-  zustimmen (nur die beiden Leserechte). Danach zeigt der Browser „Seite nicht erreichbar“ für `http://127.0.0.1:8799/…`:
+  zustimmen (zwei Leserechte, das dritte nur für Blocker im Arbeitskalender). Danach zeigt der Browser „Seite nicht erreichbar“ für `http://127.0.0.1:8799/…`:
   Das ist richtig, auf dem PC lauscht nichts. Die ganze Adresse aus der Adresszeile kopieren und ins Terminal einfügen
   (auch unsichtbar: Sie enthält den einmaligen Code). homebase prüft Adresse, `state` und löst den Code mit PKCE ein. Eine falsche oder fremde Adresse speichert nichts.
 - Alle drei Eingaben brauchen ein interaktives Terminal (`docker compose exec` bzw. `run` ohne `-T`, nicht über eine Pipe).

@@ -1,9 +1,8 @@
-# Aktueller Auftrag: Changelog einführen
+# Aktueller Auftrag: Profil übersichtlicher aufbauen
 
-**31.12.2026** · Wunsch des Nutzers („Ggf eher als change log mit hinweis zur version? Auch für homebase“): Jede Änderung bekommt einen Eintrag in `CHANGELOG.md`.
-homebase hat keine Versionsnummern, deshalb stehen die Einträge nach Datum mit PR-Nummer. Nachtrag vom 31.12.2026 („Die
-release notes sollten aus homebase und linchloop heraus einsehbar sein oder?“): homebase zeigt sie unter Profil → Zugang als „Changelog“, ohne Fenster nach einem Update.
-Technische Änderungen erscheinen dort nur auf Wunsch („die möglichkeit, die detaillierte / dev ansicht zu öffnen“). Der Nutzer kann einzelne Änderungen vom Changelog ausnehmen. Kein Merge durch Claude.
+**02.01.2027** · Auftrag des Nutzers: Einstellungen samt Unterseiten sind am Handy unübersichtlich, sollen kompakter werden und mit dem Rest der App einheitlich sein („Wenn in den überarbeiteten
+einstellungen neue elemente etc vorkommen, dann sollten sie auch im rest der app eingesetzt werden“), danach seine Freigabe zum Umsetzen der Empfehlung. Eine Liste aller Themen mit aktuellem Stand statt vier Reitern, je Thema eine
+Seite, eine Leiste zum Speichern, Schalter, Haken, Auswahlknöpfe und Listen nach einer Regel (`DESIGN.md`, „Auswählen und Einschalten“). Dazu die dabei gefundenen Fehler. Nur erfundene Daten, kein Merge durch Claude.
 
 ## Frühere Aufträge
 

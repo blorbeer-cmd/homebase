@@ -322,7 +322,15 @@ class FamilieApi(test_api.ServerTest):
         liste = json.loads(inhalt)["kalender"]
         self.assertEqual([k["name"] for k in liste], ["Mama", "Familie"])  # Hauptkalender zuerst
         self.assertNotIn("geheim", json.dumps(self.lesen()))
+        # Neu verbinden ohne die Client-Datei: Der gespeicherte Client gilt weiter, sein Geheimnis verlässt den Server nicht.
+        self.assertIs(g["client"], True)
+        antwort, inhalt = self.anfrage("POST", "/api/quellen/google/verbinden", {"konto": "standard"}, keks=self.eltern)
+        self.assertEqual(antwort.status, 200, inhalt)
+        self.assertEqual(urllib.parse.parse_qs(urllib.parse.urlsplit(json.loads(inhalt)["adresse"]).query)["client_id"], ["id"])
+        self.assertNotIn("geheim", json.dumps([json.loads(inhalt), self.lesen()["google"]]))
         self.assertEqual(self.anfrage("DELETE", "/api/quellen/google/standard", keks=self.eltern)[0].status, 200)
+        self.assertEqual(self.anfrage("POST", "/api/quellen/google/verbinden", {"konto": "standard"}, keks=self.eltern)[0].status, 400)
+        self.assertIs(self.lesen()["google"][0]["client"], False)
         self.assertEqual(self.lesen()["google"][0]["status"], "fehlt")
 
     def test_alter_zugang_ohne_kalenderliste(self):
@@ -423,8 +431,8 @@ class FamilieImBrowser(unittest.TestCase):
         seite.locator("#detail-titel").filter(has_text=titel or name).wait_for()
 
     def zur_liste(self, seite):
-        """Reiter „Familie“ und warten, bis die Liste ohne geöffneten Eintrag neu gezeichnet ist."""
-        seite.get_by_role("navigation", name="Profil").get_by_role("link", name="Familie").click()
+        """Zur Liste der Familie und warten, bis die Liste ohne geöffneten Eintrag neu gezeichnet ist."""
+        seite.evaluate("location.hash = '#/profil/familie'")
         seite.locator(".familie-layout:not(.mit-detail)").wait_for()
 
     def zeile(self, seite, name):
@@ -438,7 +446,7 @@ class FamilieImBrowser(unittest.TestCase):
         # Seite nach oben springen lassen (Wunsch des Nutzers vom 08.12.2026).
         seite = self.seite(1366)
         seite.set_viewport_size({"width": 1366, "height": 500})
-        seite.get_by_role("heading", name="Familie", exact=True).wait_for()
+        seite.get_by_role("heading", name="Kinder und Erwachsene", exact=True).wait_for()
         seite.locator(".familie-liste a.familie-zeile").first.wait_for()
         seite.wait_for_function("() => document.documentElement.scrollHeight > window.innerHeight + 300")
         seite.evaluate("window.scrollTo(0, 300)")
@@ -459,7 +467,7 @@ class FamilieImBrowser(unittest.TestCase):
         # Antwort kommt verzögert: Die weiterhin sichtbare Seite darf beim Eintreffen nicht auf die alte Position zurückspringen.
         seite = self.seite(1366)
         seite.set_viewport_size({"width": 1366, "height": 400})
-        seite.get_by_role("heading", name="Familie", exact=True).wait_for()
+        seite.get_by_role("heading", name="Kinder und Erwachsene", exact=True).wait_for()
         seite.locator(".familie-liste a.familie-zeile").first.wait_for()
         seite.wait_for_function("() => document.documentElement.scrollHeight > window.innerHeight + 500")
         seite.evaluate("""() => { const f = window.fetch;
@@ -472,26 +480,60 @@ class FamilieImBrowser(unittest.TestCase):
         seite.locator("#detail-titel").filter(has_text="Anna").wait_for()
         self.assertEqual(seite.evaluate("window.scrollY"), 450)
 
-    def test_einstellungen_nutzen_das_raster_der_reiter(self):
-        seite = self.seite(1366, pfad="/#/profil/einstellungen")
-        seite.get_by_role("heading", name="Einstellungen", exact=True).wait_for()
-        karten = seite.locator(".einstellungen-raster > .panel")
-        self.assertEqual(karten.count(), 2)  # Einstellungen und automatische Bestellung (Lesebetrieb)
-        links, rechts = karten.nth(0).bounding_box(), karten.nth(1).bounding_box()
-        self.assertGreaterEqual(rechts["x"] - (links["x"] + links["width"]), 16, "Karten haben Abstand")
-        self.assertAlmostEqual(links["y"], rechts["y"], delta=1)  # nebeneinander statt links gestapelt
-        self.assertGreater(rechts["x"] + rechts["width"], 1000)  # die Breite wird genutzt
-        # Die Seite ist mit und ohne Scrollleiste gleich breit (kein Springen beim Wechsel der Reiter).
+    def test_profil_ist_eine_liste_mit_aktuellem_stand(self):
+        # Entscheidung des Nutzers vom 02.01.2027: eine Liste aller Themen mit Stand statt vier Reitern, je Thema eine Seite.
+        for breite in (320, 1366):
+            with self.subTest(breite=breite):
+                seite = self.seite(breite, pfad="/#/profil")
+                zeile = lambda name: seite.locator(f"[data-zeile={name}]")
+                zeile("mensamax").get_by_text("2 Kennwörter fehlen").wait_for()
+                self.assertIn("2 Kinder", zeile("familie").inner_text())
+                self.assertIn("Nicht gesetzt", zeile("fristen").inner_text())
+                self.assertEqual(seite.locator(".unter-reiter").count(), 0)
+                self.ohne_waagerechtes_scrollen(seite)
+                zeile("fristen").click()
+                seite.get_by_role("heading", name="Bestellfristen", level=1).wait_for()
+                seite.get_by_role("link", name="Profil", exact=True).last.click()
+                zeile("fristen").wait_for()
+        # Die Seite ist mit und ohne Scrollleiste gleich breit (kein Springen beim Wechsel der Seiten).
         self.assertEqual(seite.evaluate("getComputedStyle(document.documentElement).scrollbarGutter"), "stable")
 
-    def test_reiter_und_liste_mit_status(self):
+    def test_profilliste_nennt_einen_unlesbaren_stand(self):
+        seite = self.seite(375, pfad="/#/heute")
+        seite.route("**/api/einstellungen", lambda r: r.fulfill(status=500, content_type="application/json", body='{"fehler": "Testfehler"}'))
+        ansicht_oeffnen(seite, "#/profil")
+        seite.locator("[data-zeile=fristen]").get_by_text("Stand unbekannt").wait_for()
+        self.assertNotIn("Nicht gesetzt", seite.locator("main").inner_text())
+
+    def test_ungespeicherte_eingaben_bleiben_beim_verlassen_der_seite(self):
+        seite = self.seite(375, pfad="/#/profil/fristen")
+        seite.locator("form:not([aria-busy]) #e-best-tage").wait_for()
+        leiste = seite.locator(".speicherleiste")
+        self.assertTrue(leiste.is_hidden())  # erst nach einer Änderung
+        seite.locator("#e-best-tage").fill("5")
+        leiste.get_by_text("Geändert").wait_for()
+        ansicht_oeffnen(seite, "#/profil")
+        seite.locator("[data-zeile=fristen]").get_by_text("Nicht gespeichert").wait_for()
+        ansicht_oeffnen(seite, "#/profil/fristen")
+        seite.locator("form:not([aria-busy]) #e-best-tage").wait_for()
+        self.assertEqual(seite.locator("#e-best-tage").input_value(), "5")
+        self.assertIsNone(self.api.zustand.einstellungen.bestellen_tage_vorher)
+        # Eine ungültige Zahl nennt das Feld mit seinem sichtbaren Namen und bekommt den Fokus.
+        seite.locator("#e-best-tage").fill("99")
+        leiste.get_by_role("button", name="Speichern").click()
+        seite.locator(".form-meldung", has_text="Tage vorher").wait_for()
+        self.assertEqual(seite.evaluate("document.activeElement.id"), "e-best-tage")
+        leiste.get_by_role("button", name="Verwerfen").click()
+        seite.locator("form:not([aria-busy]) #e-best-tage").wait_for()
+        self.assertEqual(seite.locator("#e-best-tage").input_value(), "")
+        self.assertTrue(leiste.is_hidden())
+
+    def test_liste_mit_status(self):
         for breite in (375, 1366):
             with self.subTest(breite=breite):
                 seite = self.seite(breite)
-                seite.get_by_role("heading", name="Familie", exact=True).wait_for()
-                reiter = seite.get_by_role("navigation", name="Profil")
-                self.assertEqual(reiter.get_by_role("link").all_inner_texts(), ["Zugang", "Familie", "Quellen", "Einstellungen"])
-                self.assertEqual(reiter.get_by_role("link", name="Familie").get_attribute("aria-current"), "page")
+                seite.get_by_role("heading", name="Kinder und Erwachsene", exact=True).wait_for()
+                self.assertEqual(seite.get_by_role("link", name="Profil", exact=True).last.get_attribute("href"), "#/profil")
                 liste = seite.locator(".familie-liste")
                 # Status steht als Text in der Zeile: Kennwörter fehlen noch.
                 self.assertIn("Kennwort fehlt", liste.locator("a.familie-zeile").filter(has_text="Anna").inner_text())
@@ -683,8 +725,8 @@ class FamilieImBrowser(unittest.TestCase):
         self.oeffnen(seite, "Anna")
         seite.locator("#fd-name").fill("Annika")
         # Wechsel zu „Quellen“ und zurück: die Eingabe bleibt als Entwurf und ist in der Liste markiert.
-        seite.get_by_role("navigation", name="Profil").get_by_role("link", name="Quellen").click()
-        seite.get_by_role("heading", name="Google Kalender").wait_for()
+        seite.evaluate("location.hash = '#/profil/quellen'")
+        seite.get_by_role("heading", name="Google Kalender", level=1).wait_for()
         self.zur_liste(seite)
         self.assertIn("Nicht gespeichert", self.zeile(seite, "Anna").inner_text())
         self.oeffnen(seite, "Anna", "Annika")
@@ -744,8 +786,8 @@ class FamilieImBrowser(unittest.TestCase):
                 self.zur_liste(seite)
                 with seite.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/api/familie")):
                     gehalten.pop().continue_()
-                seite.get_by_role("navigation", name="Profil").get_by_role("link", name="Quellen").click()
-                seite.get_by_role("heading", name="Google Kalender").wait_for()
+                seite.evaluate("location.hash = '#/profil/quellen'")
+                seite.get_by_role("heading", name="Google Kalender", level=1).wait_for()
                 self.zur_liste(seite)
                 self.assertNotIn("Nicht gespeichert", seite.locator(".familie-liste").inner_text())
         self.assertEqual([p["name"] for p in self.api.lesen()["personen"]].count("Tante Erna"), 1)
@@ -863,7 +905,7 @@ class FamilieImBrowser(unittest.TestCase):
         # Gemeinsamer Kalender wird persönlich: danach steht er bei der Person.
         self.oeffnen(seite, "Familienkalender")
         seite.get_by_label("Gehört zu").select_option("mama")
-        seite.get_by_label("Art").wait_for()
+        seite.get_by_role("group", name="Art").wait_for()
         seite.get_by_role("button", name="Speichern", exact=True).click()
         seite.get_by_text("Gespeichert.").wait_for()
         self.assertTrue(seite.url.endswith("#/profil/familie/person/mama"))
@@ -1117,7 +1159,7 @@ class FamilieImBrowser(unittest.TestCase):
         seite.get_by_role("button", name="Speichern", exact=True).click()
         while not gehalten:
             seite.wait_for_timeout(50)
-        seite.get_by_role("navigation", name="Profil").get_by_role("link", name="Zugang").click()
+        seite.evaluate("location.hash = '#/profil/konto'")
         seite.get_by_role("button", name="Abmelden").click()
         seite.get_by_label("Zugangscode").fill(test_api.CODES[test_api.ELTERN])
         seite.get_by_role("button", name="Anmelden").click()
@@ -1127,6 +1169,7 @@ class FamilieImBrowser(unittest.TestCase):
         self.oeffnen(seite, "Anna")
         self.assertEqual(seite.get_by_text("Wird gerade gespeichert", exact=False).count(), 0)
         self.assertFalse(seite.locator("#fd-name").is_disabled())
+        seite.locator("#fd-name").fill("Annika")
         self.assertFalse(seite.get_by_role("button", name="Speichern", exact=True).is_disabled())
         gehalten.pop().abort()
 
@@ -1179,14 +1222,15 @@ class FamilieImBrowser(unittest.TestCase):
 
     def test_google_status_aktualisieren_behaelt_fokus(self):
         seite = self.seite(375, pfad="/#/profil/quellen")
-        seite.get_by_role("heading", name="Google Kalender").wait_for()
+        seite.get_by_role("heading", name="Google Kalender", level=1).wait_for()
         seite.get_by_text("Verbinden …").first.click()
         for _ in range(2):
             seite.get_by_role("button", name="Status aktualisieren").first.click()
             seite.locator("button:focus", has_text="Status aktualisieren").wait_for()  # neu gezeichnet, Fokus bleibt
         self.ohne_waagerechtes_scrollen(seite)
-        # Überblick MensaMax führt zum Kind, wo Konto und Kennwort stehen.
-        seite.locator("section[aria-labelledby=mensamax-titel] a").filter(has_text="Anna").click()
+        # Die Seite „MensaMax-Konten“ führt zum Kind, wo Konto und Kennwort stehen.
+        seite.evaluate("location.hash = '#/profil/mensamax'")
+        seite.locator(".familie-zeile").filter(has_text="Anna").click()
         seite.locator("#detail-titel").filter(has_text="Anna").wait_for()
 
     def test_anmeldelink_bleibt_beim_aktualisieren(self):
@@ -1234,7 +1278,7 @@ class FamilieImBrowser(unittest.TestCase):
         auswahl.wait_for()
         self.assertEqual(auswahl.input_value(), "mama@example.org")
         self.assertIn("Mama (Hauptkalender)", auswahl.locator("option").all_inner_texts())
-        seite.get_by_role("navigation", name="Profil").get_by_role("link", name="Quellen").click()
+        seite.evaluate("location.hash = '#/profil/quellen'")
         seite.once("dialog", lambda dialog: dialog.accept())
         seite.get_by_role("button", name="Trennen").first.click()
         seite.get_by_text("Zugang „standard“: nicht verbunden").wait_for()
@@ -1243,23 +1287,41 @@ class FamilieImBrowser(unittest.TestCase):
         self.oeffnen(seite, "Mama")
         seite.get_by_label("Google-Kalender-ID").wait_for()
         self.assertEqual(seite.get_by_role("combobox", name="Google-Kalender").count(), 0)
-        self.assertGreater(seite.get_by_role("link", name="Zu den Quellen").count(), 0)
+        self.assertGreater(seite.get_by_role("link", name="Zu Google Kalender").count(), 0)
 
     def test_kennwortfeld_am_pc_und_pc_breite_dunkel(self):
         seite = self.seite(1366, "dark")
         self.ohne_waagerechtes_scrollen(seite)
         self.oeffnen(seite, "Anna")
-        seite.get_by_label("MensaMax-Kennwort (Kennwort fehlt)").wait_for()
+        seite.get_by_label("Kennwort (fehlt)").wait_for()
         feld = seite.locator("#fd-pw")
         feld.fill("erfunden-123")
-        seite.get_by_role("button", name="Kennwort speichern").click()
-        seite.get_by_text("Kennwort gespeichert. homebase zeigt es nie wieder an.").wait_for()
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.locator("#familie-status", has_text="Gespeichert.").wait_for()
         self.assertEqual(feld.input_value(), "")
         # Codex-Review PR #1 (Runde 6): Beschriftung und Zeile der Liste daneben zeigen den neuen Stand sofort.
-        seite.get_by_label("MensaMax-Kennwort (Kennwort gespeichert)").wait_for()
+        seite.get_by_label("Kennwort (gespeichert)").wait_for()
         self.assertIn("Bereit", self.zeile(seite, "Anna").inner_text())
         self.zur_liste(seite)
         self.assertIn("Bereit", self.zeile(seite, "Anna").inner_text())
+
+    def test_speichern_uebernimmt_kennwort_und_andere_felder_zusammen(self):
+        # Fund vom 02.01.2027: „Speichern“ meldete „Gespeichert.“ und verwarf das eingegebene Kennwort.
+        seite = self.seite(375)
+        self.oeffnen(seite, "Anna")
+        seite.locator("#fd-name").fill("Annika")
+        seite.locator("#fd-pw").fill("erfunden-123")
+        muster = "**/api/quellen/mensamax/anna"
+        seite.route(muster, lambda r: r.fulfill(status=503, content_type="application/json", body='{"fehler": "Testfehler."}'))
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.locator("main").get_by_text("Testfehler.", exact=False).first.wait_for()
+        self.assertEqual(seite.locator("#familie-status", has_text=re.compile("^Gespeichert\\.$")).count(), 0)  # kein falscher Erfolg
+        self.assertIn("Annika", [k["name"] for k in self.api.lesen()["kinder"]])
+        self.assertEqual(seite.locator("#fd-pw").input_value(), "erfunden-123")  # nicht verloren
+        seite.unroute(muster)
+        seite.get_by_role("button", name="Speichern", exact=True).click()
+        seite.get_by_label("Kennwort (gespeichert)").wait_for()
+        self.assertEqual(seite.locator("#fd-pw").input_value(), "")
 
 
 # ---------------------------------------------------------------- Befunde aus dem Review von PR #7

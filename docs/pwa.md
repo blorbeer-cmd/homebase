@@ -59,7 +59,7 @@ selbst neu. Das geschieht nur, wenn dabei nichts verloren geht und der Server ge
 
 - offenem Fenster, Vorschau oder aufgeklapptem Kalender am Handy,
 - angehakten Tagen, laufender Prüfung nach einer Ausnahme oder ungelesenem Ergebnis einer Bestellung,
-- Schreiben in einem Textfeld oder ungespeicherten Angaben unter Profil → Familie,
+- Schreiben in einem Textfeld oder ungespeicherten Angaben im Profil,
 - einer gesendeten Bestellung oder anderen Änderung, deren Antwort oder Ausgang noch fehlt.
 
 Dann und in den übrigen Bereichen bleibt die Meldung „Neue Version von homebase verfügbar“ mit „Neu laden“ oben auf der Seite. Je

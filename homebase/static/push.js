@@ -1,4 +1,4 @@
-// Pushnachrichten auf diesem Gerät (docs/push.md): Karte unter Profil → Zugang und Anmeldung beim Push-Dienst des Browsers.
+// Pushnachrichten auf diesem Gerät (docs/push.md): Karte unter Profil → Nachrichten und Erinnerung und Anmeldung beim Push-Dienst des Browsers.
 // Ob Nachrichten gewünscht sind, merkt sich das Gerät selbst (WUNSCH). So meldet es sich nach einem geänderten Code, einem neuen Schlüssel
 // des Servers oder einer abgelaufenen Adresse beim nächsten Öffnen von selbst wieder an (abgleichen). „Abmelden“ schaltet sie aus.
 const WUNSCH = "homebase-push";  // "ein": nur wenn etwas nicht geklappt hat, "alles": auch fertige Bestellungen
@@ -75,10 +75,11 @@ async function ausschalten() {
 }
 
 export function karte() {
-  const { el, mitInfo, zeitText } = homebase;
+  const { el, mitInfo, schalter, zeitText } = homebase;
   const ein = el("input", { type: "checkbox", id: "push-ein", disabled: true });
   const alles = el("input", { type: "checkbox", id: "push-alles", disabled: true });
-  const allesZeile = el("p", { hidden: true }, el("span", { class: "haken" }, alles, el("label", { for: "push-alles" }, "Auch melden, wenn eine Bestellung geklappt hat")));
+  const allesZeile = schalter(alles, "Auch melden, wenn eine Bestellung geklappt hat");
+  allesZeile.hidden = true;
   const status = el("p", { class: "small", role: "status" }, "Lädt …");
   const meldung = el("p", { class: "form-meldung", role: "alert" });
   const test = el("button", { type: "button", class: "ghost", hidden: true }, "Testnachricht schicken");
@@ -157,6 +158,6 @@ export function karte() {
     ...mitInfo(el("h2", { id: "push-titel" }, "Nachrichten auf dieses Gerät"),
       "Am Vorabend, wenn für morgen etwas offen ist, und wenn eine Bestellung oder Abbestellung nicht klappt. Auf dem Sperrbildschirm stehen keine Namen und Beträge. "
       + "Der Inhalt geht verschlüsselt über den Push-Dienst des Browsers (Google, Apple, Mozilla oder Microsoft). Beim Abmelden werden die Nachrichten auf diesem Gerät ausgeschaltet."),
-    el("p", {}, el("span", { class: "haken" }, ein, el("label", { for: "push-ein" }, "Melden, wenn etwas offen ist oder nicht klappt"))),
+    schalter(ein, "Melden, wenn etwas offen ist oder nicht klappt"),
     allesZeile, status, meldung, el("div", { class: "actions links" }, test));
 }

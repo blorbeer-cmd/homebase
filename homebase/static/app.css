@@ -266,7 +266,7 @@ main { overflow-x: clip; }
 .login .panel { display: grid; gap: var(--space-3); }
 .login-logo { display: block; width: 64px; height: 64px; }
 label { font-weight: 600; }
-input[type="password"], input[type="number"], input.zeitfeld, input[type="date"] {
+input[type="password"], input[type="number"], input[type="email"], input.zeitfeld, input[type="date"] {
   width: 100%; min-height: var(--touch); padding: 0 var(--space-3);
   border: 1px solid var(--field-edge); border-radius: var(--radius-s); background: var(--paper);
 }
@@ -718,26 +718,54 @@ a.tag-link:hover { background: var(--lilac); color: var(--plum); }
 @media (min-width: 760px) { .profil-raster { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .profil-raster .panel { display: grid; gap: var(--space-2); }
 .profil-raster .panel > h2, .profil-raster .panel > .titel-zeile { margin-bottom: var(--space-1); }
-/* Zugang: „Angemeldet“ und „Code ändern“ untereinander links, „Darstellung“ rechts, ohne Lücken */
-@media (min-width: 760px) {
-  .zugang-raster { grid-template-rows: auto 1fr; }  /* Überhöhe der rechten Karte landet unter der linken Spalte, nicht zwischen den Karten */
-  .zugang-raster > :nth-child(2) { grid-column: 2; grid-row: 1 / span 2; }
+/* Liste der Themen: je Gruppe ein Kasten, rechts der aktuelle Stand */
+.profil-uebersicht { display: grid; gap: var(--space-4); align-items: start; }
+@media (min-width: 760px) { .profil-uebersicht { display: block; columns: 2; column-gap: var(--space-4); } .profil-gruppe { break-inside: avoid; margin-bottom: var(--space-4); } }
+.profil-gruppe > h2 { margin: 0 0 var(--space-1); font-size: var(--text-s); font-weight: 650; color: var(--muted-ink); }
+.profil-liste { list-style: none; margin: 0; padding: 0; background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m); }
+.profil-liste > li + li { border-top: 1px solid var(--edge); }
+.profil-zeile {
+  display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-2); min-height: calc(var(--touch) + 4px); padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  color: var(--ink); text-decoration: none; border-radius: var(--radius-m);
 }
+@media (hover: hover) { .profil-zeile:hover { background: var(--lilac); } }
+.profil-zeile:focus-visible { outline: 3px solid var(--plum); outline-offset: -3px; }
+.profil-zeile > strong { flex: 1 1 auto; min-width: 0; font-weight: 600; }
+.profil-zeile > .icon { flex: none; color: var(--muted-ink); }
+.profil-wert { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; text-align: end; }
+.profil-wert .chip { white-space: normal; }
+.profil-wert :is(.familie-zeichen, .kuerzel) { width: 26px; height: 26px; font-size: 0.6875rem; }
+/* Seite eines Themas: eine Spalte in Lesebreite */
+.profil-seite { display: grid; gap: var(--space-4); max-width: 640px; }
+.profil-seite .panel, .profil-abschnitt, .push-platz { display: grid; gap: var(--space-2); min-width: 0; }
+.profil-seite .panel { gap: var(--space-3); }
+.push-platz:empty { display: none; }
+.profil-seite :is(.form-meldung, .ok-text, p.small):empty { display: none; }
+#e-erinnerung { max-width: 8rem; }
 .neu-liste { display: grid; gap: var(--space-2); }
 .neu-liste h3, .neu-liste h4, .neu-liste ul { margin: 0; }
 .neu-technisch { display: grid; gap: var(--space-1); color: var(--muted-ink); overflow-wrap: anywhere; }
 .neu-liste ul { display: grid; gap: var(--space-1); padding-left: 1.2em; }
-.segment { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.segment legend { font-weight: 600; margin-bottom: var(--space-2); padding: 0; }
-.segment-option { position: relative; display: inline-flex; }
-/* Das Radiofeld deckt die Auswahl ab und reicht oben und unten 2 px darüber hinaus: 44 px Berührungsfläche bei 40 px sichtbarer Höhe. */
-.segment-option input { position: absolute; opacity: 0; inset: 0; top: calc((var(--touch) - var(--knopf)) / -2); margin: 0; width: 100%; height: calc(100% + var(--touch) - var(--knopf)); cursor: pointer; }
-.segment-option label {
-  display: inline-flex; align-items: center; min-height: var(--knopf); padding: 0 var(--space-4);
-  border: 1px solid var(--edge); border-radius: 999px; background: var(--sheet);
+/* Auswahl aus zwei bis vier Möglichkeiten (app.js, wahlKnoepfe): Aussehen aus der gemeinsamen Bestelloberfläche, Überschrift wie bei den übrigen Feldern */
+.wahl .chips > legend { font-size: var(--text-m); font-weight: 600; color: var(--ink); margin-bottom: var(--space-1); }
+/* Schiebeschalter: wirkt sofort (DESIGN.md, „Auswählen und Einschalten“). Die ganze Zeile schaltet um. */
+.schalter { position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: var(--touch); }
+.schalter > label { min-width: 0; cursor: pointer; }
+.schalter > label::before { content: ""; position: absolute; inset: 0; }
+.schalter > input {
+  appearance: none; flex: none; position: relative; z-index: 1; width: 46px; height: 28px; margin: 0; cursor: pointer;
+  border: 2px solid var(--field-edge); border-radius: 999px; background: var(--paper); transition: background-color 0.16s, border-color 0.16s;
 }
-.segment-option input:checked + label { background: var(--plum); color: var(--on-plum); border-color: var(--plum); }
-.segment-option input:focus-visible + label { outline: 3px solid var(--plum); outline-offset: 2px; }
+.schalter > input::before {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--muted-ink); transition: translate 0.16s, background-color 0.16s;
+}
+.schalter > input:checked { background: var(--plum); border-color: var(--plum); }
+.schalter > input:checked::before { background: var(--on-plum); translate: 18px 0; }
+.schalter > input:focus-visible { outline: 3px solid var(--plum); outline-offset: 2px; }
+.schalter:has(input:disabled) { opacity: 0.55; }
+.schalter:has(input:disabled) :is(label, input) { cursor: not-allowed; }
+@media (forced-colors: active) { .schalter > input { appearance: auto; width: 22px; height: 22px; } .schalter > input::before { content: none; } }
+@media (prefers-reduced-motion: reduce) { .schalter > input, .schalter > input::before { transition: none; } }
 .einstellungen { display: grid; gap: var(--space-2); }
 
 /* Dialoge */
@@ -835,7 +863,11 @@ input[type="text"] {
 @media (min-width: 760px) { .rhythmus-tag { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .rhythmus-kind { border: 1px solid var(--edge); border-radius: var(--radius-m); padding: var(--space-3); margin: 0; min-width: 0; display: grid; gap: var(--space-2); }
 .rhythmus-kind legend { font-weight: 650; padding: 0 var(--space-1); }
+.rhythmus-arbeitszeit { border: 0; margin: 0; padding: 0; min-width: 0; }
+.gruppe .rhythmus-arbeitszeit > legend { font-weight: 600; padding: 0; }
 .rhythmus-raster { display: grid; gap: var(--space-2); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* Umbrechende Beschriftung: Die Felder bleiben auf einer Höhe, solange keine Fehlermeldung darunter steht. */
+.rhythmus-raster:not(:has(.zeit-fehler)) { align-items: end; }
 .rhythmus-raster .haken { grid-column: 1 / -1; }
 /* Wochenrhythmus: Wochenansicht (eine Zeile je Tag) und Tag mit Pfeilen und Wischen */
 .rhythmus-ansicht { display: grid; gap: var(--space-2); min-width: 0; }
@@ -864,8 +896,14 @@ input[type="text"] {
 .rhythmus-kindzeile small { color: var(--muted-ink); font-size: 0.8125rem; }
 .rhythmus-zurwoche { border: 0; background: transparent; color: var(--plum); font: inherit; font-weight: 600; cursor: pointer; }
 .rhythmus-tagkopf { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
-.rhythmus-tagwahl { display: flex; align-items: center; gap: var(--space-1); margin-inline-start: auto; }
-.rhythmus-tagtitel { min-width: 7.5em; margin: 0; padding: 2px var(--space-2); border-radius: var(--radius-s); font-size: 1.125rem; text-align: center; }
+.rhythmus-tagleiste { flex: 1 1 100%; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; padding: 2px; border: 1px solid var(--edge); border-radius: var(--radius-m); }
+.rhythmus-tagleiste > button {
+  position: relative; min-height: var(--touch); padding: 0; border: 0; border-radius: var(--radius-s); background: transparent; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer;
+}
+.rhythmus-tagleiste > button[aria-current] { background: var(--lilac); color: var(--plum); box-shadow: inset 0 0 0 1px var(--plum); }
+.rhythmus-tagleiste > button[data-geaendert]::after { content: ""; position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--alert); }
+.rhythmus-tagleiste > button:focus-visible { outline: 3px solid var(--plum); outline-offset: -2px; }
+.rhythmus-tagtitel { margin: 0; padding: 2px var(--space-2); border-radius: var(--radius-s); font-size: 1.125rem; text-align: center; }
 .rhythmus-tagtitel:focus { outline: none; }
 .rhythmus-tagtitel:focus-visible { outline: 3px solid var(--plum); outline-offset: 2px; }
 .rhythmus-tag { touch-action: pan-y pinch-zoom; }
@@ -1041,7 +1079,7 @@ input.datum-wahl { width: 10rem; }
 }
 @media (min-width: 900px) { .familie-zurueck { display: none; } }
 .familie-liste, .familie-detail, .familie-felder { display: grid; gap: var(--space-3); }
-fieldset.familie-felder, fieldset.familie-aktionen { border: 0; margin: 0; padding: 0; min-width: 0; }
+fieldset.familie-felder, fieldset.familie-aktionen, .speicherleiste { border: 0; margin: 0; padding: 0; min-width: 0; }
 fieldset.familie-aktionen { border-top: 1px solid var(--edge); padding-top: var(--space-3); }
 .familie-gruppe { font-size: var(--text-m); margin-top: var(--space-2); }
 .familie-gruppe:first-of-type { margin-top: 0; }
@@ -1069,16 +1107,13 @@ fieldset.familie-aktionen { border-top: 1px solid var(--edge); padding-top: var(
 .familie-zurueck { justify-self: start; }
 .familie-detail-kopf h2 { margin: 0; }
 .familie-aktionen { border-top: 1px solid var(--edge); padding-top: var(--space-3); }
-.familie-aktionen .entfernen { margin-left: auto; color: var(--berry); }
+.familie-aktionen .entfernen { color: var(--berry); }
+.speicherleiste { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.geaendert-wort { color: var(--alert); font-weight: 600; }
 .familie-detail .form-meldung:empty, .familie-detail .ok-text:empty { display: none; }
 .gruppe { border: 1px solid var(--edge); border-radius: var(--radius-m); padding: var(--space-3); margin: 0; min-width: 0; display: grid; gap: var(--space-2); }
 .gruppe legend { font-weight: 650; padding: 0 var(--space-1); }
-/* Einstellungen im Raster der Profil-Reiter: gleicher Abstand zwischen den Karten, Platz wird genutzt */
-.einstellungen-raster > .zeilen-link { grid-column: 1 / -1; margin-bottom: 0; }
-.einstellungen-raster .einstellungen-panel { max-width: none; }
 .einstellungen-gruppen { gap: var(--space-3); }
-.fristen { display: grid; gap: var(--space-2) var(--space-3); }
-@media (min-width: 560px) { .fristen { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .familie-google { display: grid; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--edge); }
 .familie-google > .abschnitt { margin: 0; }
 .familie-google > [role="status"]:empty + * { margin-top: calc(var(--space-2) * -1); }  /* leer kein doppelter Abstand; bleibt für Vorleseprogramme vorhanden */
@@ -1110,17 +1145,6 @@ input[type="file"]::file-selector-button {
 }
 input[type="file"]:hover::file-selector-button { background: var(--lilac); border-color: var(--plum); }
 
-/* Zeile, die zu einer eigenen Seite führt (Profil → Einstellungen → Wochenrhythmus) */
-.zeilen-link {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: var(--touch);
-  margin-bottom: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--edge); border-radius: var(--radius-m);
-  background: var(--paper); color: var(--ink); text-decoration: none;
-}
-.zeilen-link:hover { background: var(--lilac); }
-.zeilen-link > span { display: grid; min-width: 0; }
-.zeilen-link strong { color: var(--plum); }
-.zeilen-link small { color: var(--muted-ink); }
-.zeilen-link .icon { flex: none; color: var(--muted-ink); }
 .view-head .handy-zurueck { align-self: start; }
 /* Rücksprung-Link („‹ Einstellungen“): auch am Tablet und PC mindestens 44 px hoch */
 .handy-zurueck {
@@ -1152,21 +1176,23 @@ input[type="file"]:hover::file-selector-button { background: var(--lilac); borde
   .handy-kopf > .handy-zurueck { flex: none; justify-content: center; margin-inline-start: calc(var(--space-3) * -1); }
   /* Profil: flache Abschnitte statt Karten, Kopf nur mit Titel */
   .persoenlicher-zugang main:has(> .profil-kopf) .panel {
-    padding: var(--space-3) 0 0; border: 0; border-top: 1px solid var(--edge); border-radius: 0; background: transparent;
+    padding: var(--space-3) 0; border: 0; border-top: 1px solid var(--edge); border-radius: 0; background: transparent;
   }
-  .persoenlicher-zugang main:has(> .profil-kopf) .unter-reiter + .panel, .persoenlicher-zugang main:has(> .profil-kopf) .unter-reiter + * > .panel:first-child,
-  .persoenlicher-zugang main > .profil-kopf + .panel, .persoenlicher-zugang main > .profil-kopf + * > .panel:first-child { border-top: 0; }
+  .persoenlicher-zugang main > :is(.profil-kopf, .profil-kopf + .info-text) + .panel, .persoenlicher-zugang main > :is(.profil-kopf, .profil-kopf + .info-text) + * > .panel:first-child,
+  .persoenlicher-zugang main > :is(.profil-kopf, .profil-kopf + .info-text) + * > :first-child > .panel:first-child,
+  .persoenlicher-zugang main:has(> .profil-kopf) #quellen-meldung:empty + .panel,
+  .persoenlicher-zugang main:has(> .profil-kopf) .familie-layout > .panel { border-top: 0; }
   .persoenlicher-zugang main:has(> .profil-kopf) .panel > h2 { font-size: 0.9375rem; margin-bottom: var(--space-2); }
   .persoenlicher-zugang main:has(> .profil-kopf) .profil-raster { gap: 0; }
   .persoenlicher-zugang main:has(> .profil-kopf) .profil-raster > .panel:not(:last-child) { padding-bottom: var(--space-4); }  /* Knöpfe kleben nicht an der Linie darunter */
-  .persoenlicher-zugang main:has(> .profil-kopf) .zeilen-link { border: 0; border-top: 1px solid var(--edge); border-radius: 0; background: transparent; margin-bottom: 0; padding-inline: 0; }
-  /* Wochenrhythmus: Speichern als Leiste über der Navigation */
+  /* Speichern als Leiste über der Navigation, solange etwas geändert ist */
   .persoenlicher-zugang main:has(> .rhythmus) { padding-bottom: calc(var(--handy-nav-hoehe) + 80px); }
   .persoenlicher-zugang .rhythmus { margin-top: var(--space-2); }
-  .persoenlicher-zugang .rhythmus-speichern {
+  .persoenlicher-zugang .speicherleiste {
     position: sticky; bottom: var(--handy-nav-hoehe); z-index: 13; margin-inline: calc(var(--space-3) * -1);
     padding: var(--space-2) var(--space-3); background: var(--sheet); border-top: 1px solid var(--edge);
   }
+  .persoenlicher-zugang .familie-zurueck { display: none; }  /* dafür steht der Pfeil in der Kopfzeile */
   .persoenlicher-zugang #rhythmus-titel, .persoenlicher-zugang .rhythmus form > .small.muted:first-of-type {
     position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
   }
@@ -1249,6 +1275,11 @@ input[type="file"]:hover::file-selector-button { background: var(--lilac); borde
 .essen-gleich ul { padding-left: var(--space-4); }
 .essen-gleich .haken { font-weight: 600; }
 .essen-gleich .titel-zeile { justify-content: space-between; }
+.blocker-zeiten { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.blocker-zeiten[hidden] { display: none; }
+.blocker-zeiten > div { display: grid; gap: var(--space-1); flex: 1 1 7rem; min-width: 0; }
+.essen-gleich .problem, .blocker-liste .problem, .t-meta.problem { color: var(--berry); }
+.blocker-liste { margin: 0 0 var(--space-3); padding-left: var(--space-4); }
 
 /* Essen eines Tages für alle Kinder (Dialog aus der Handy-Woche) */
 /* Schnell bestellen/abbestellen (14.12.2026): eine Bestätigung im Essensfenster */

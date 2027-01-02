@@ -30,19 +30,19 @@ nachts und auf Knopfdruck (`DEVELOPMENT_GUIDELINES.md`, Abschnitt 4).
 - `PROJEKTKONZEPT.md`, `FAMILIENALLTAG-REGELN.md`: Ziele, Architektur, fachliche Regeln
 - `DESIGN.md`, `design/homebase.html`: Ansichten, Zustände, klickbarer Entwurf
 - `MARKTVERGLEICH.md`: geprüfte fertige Angebote
-- `CHANGELOG.md`, `homebase/aenderungen.py`: was sich ändert, nach Datum, für alle und technisch, in der App unter Profil → Zugang (Regel in `DEVELOPMENT_GUIDELINES.md`, Abschnitt 6)
+- `CHANGELOG.md`, `homebase/aenderungen.py`: was sich ändert, nach Datum, für alle und technisch, in der App unter Profil → Changelog (Regel in `DEVELOPMENT_GUIDELINES.md`, Abschnitt 6)
 - `homebase/quellen/` (Google Kalender, Zuordnung der Konten), `homebase/abruf.py`, `homebase/einrichten.py`, `homebase/familie.py`: lesender
-  Pilot (Google, MensaMax) und Profil-Reiter „Familie“ und „Quellen“, Bedienung in `docs/lesender-pilot.md`
+  Pilot (Google, MensaMax) und Profil-Seiten „Kinder und Erwachsene“ und „Google Kalender“, Bedienung in `docs/lesender-pilot.md`
 - `homebase/zeitplan.py`, `docs/server-betrieb.md`: echte Daten auf dem Home-Lab-Server (Schalter `HOMEBASE_SERVER`, Startregel,
   geplante Abrufe, Einrichtung per SSH)
 - `homebase/bestellkern/`, `tests/kern/`, `scripts/kern_abgleich.py`: gemeinsamer Bestellkern, byte-gleiche Kopie aus LunchLoop
   (Paket 3; nie hier ändern, Stand in `scripts/kern_stand.json`; Ablauf `kern-neuere.yml` meldet wöchentlich neuere Tags). App und Tests importieren
   direkt daraus; die Steuerung der Aufträge erbt `server.Zustand` von `bestellkern.steuerung.Bestellsteuerung`
 - `homebase/static/bestellung/`: gemeinsame Bestelloberfläche, Teil derselben byte-gleichen Kopie (nie hier ändern).
-  `homebase/static/essen-neu.js`, `essen-neu.css`: Anbindung der Essen-Ansicht (nur mit echten Daten; im Beispielbetrieb steht dort ein Hinweis); dazu Farbe und Foto je Kind (Profil → Familie, `kinderzeichen` in `speicher.py`)
+  `homebase/static/essen-neu.js`, `essen-neu.css`: Anbindung der Essen-Ansicht (nur mit echten Daten; im Beispielbetrieb steht dort ein Hinweis); dazu Farbe und Foto je Kind (Profil → Kinder und Erwachsene, `kinderzeichen` in `speicher.py`)
 - `homebase/bestellkern/buchungen.py`, `docs/mensamax-buchen.md`: Bestellen und Abbestellen bei echtem MensaMax (Schalter
   `HOMEBASE_BUCHEN`, standardmäßig aus)
-- `homebase/bestellkern/automatik.py`: automatisch bestellen einmal je Woche (Profil → Einstellungen, standardmäßig aus, wirkt nur mit
+- `homebase/bestellkern/automatik.py`: automatisch bestellen einmal je Woche (Profil → Automatisch bestellen, standardmäßig aus, wirkt nur mit
   `HOMEBASE_BUCHEN`; `docs/mensamax-buchen.md` Abschnitt 7)
 - `homebase/`: Web-App (Etappen A und B) mit Regeln, API, Speicher (`speicher.py`, SQLite),
   Oberfläche (`static/`) und Beispieldaten
@@ -59,6 +59,7 @@ nachts und auf Knopfdruck (`DEVELOPMENT_GUIDELINES.md`, Abschnitt 4).
   im Service Worker, letzter Stand im Browserspeicher)
 - `homebase/push.py`, `homebase/static/push.js`, `docs/push.md`: Pushnachrichten an die Geräte der Eltern (Web Push, je Gerät einzuschalten; auf dem
   Sperrbildschirm nie Namen, Beträge oder Gründe); `homebase/erinnerung.py`: Erinnerung am Vorabend
+- `homebase/arbeitskalender.py`, `docs/arbeitskalender.md`: Blocker im Arbeitskalender als neutrale Google-Einladung, wenn ein Elternteil durch eine Ausnahme bringt oder abholt (je Elternteil, standardmäßig aus)
 - `homebase/mitteilungen.py`, `homebase/static/mitteilungen.js`: Mitteilungen der letzten 30 Tage hinter der Glocke, gelesen je Zugang (`DESIGN.md`, „Mitteilungen“)
 - `docs/windows-prototyp.md`: Bedienung des Prototyps (nur für Betriebsaufträge)
 - `docs/manual-pr-review.md`: Ablauf für Review und Merge

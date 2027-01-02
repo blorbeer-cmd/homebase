@@ -1,6 +1,6 @@
 # Etappe B: Wochenrhythmus und Ausnahmen erfassen
 
-Eltern pflegen in homebase unter **Organisieren → Ausnahmen** Ausnahmen und unter **Profil → Einstellungen → Wochenrhythmus** die übliche Woche. Vor dem
+Eltern pflegen in homebase unter **Organisieren → Ausnahmen** Ausnahmen und unter **Profil → Wochenrhythmus** die übliche Woche. Vor dem
 Speichern zeigt eine Vorschau, was sich ändert. Gespeichert wird nur mit genau den Folgen dieser Vorschau;
 haben sie sich inzwischen geändert (z. B. Essen auf einem anderen Gerät bestellt), zeigt homebase die neue
 Vorschau und speichert erst nach erneuter Bestätigung. Bei echten Diensten bucht, bestellt, bestellt ab
@@ -20,7 +20,7 @@ Datenbank `homebase.sqlite3`. Danach ist die Datenbank maßgeblich.
 
 ## Bedienung
 
-- **Navigation:** „Übersicht“ (Tag | Woche) und „Organisieren“ (Essen, Ausnahmen; am Handy mit persönlichem Zugang beide direkt in der Fußleiste); der Wochenrhythmus liegt unter Profil → Einstellungen.
+- **Navigation:** „Übersicht“ (Tag | Woche) und „Organisieren“ (Essen, Ausnahmen; am Handy mit persönlichem Zugang beide direkt in der Fußleiste); der Wochenrhythmus liegt unter Profil.
 - **Tag bearbeiten:** in der Tagesansicht oben bzw. „Bearbeiten“ an jeder Wochenkarte. Bündelt
   offene Punkte, Ausnahmen je Kind (Datum vorausgefüllt), Mittagessen des Tages und Termine.
 - **Termin-Menü (⋯):** „In Google anzeigen“ (Link kommt mit der Kalenderanbindung) und
@@ -174,13 +174,15 @@ Ausnahme-Formular weist oben darauf hin, Uhrzeit und Person mit dem Termin abzug
 
 ## Grenzen von Etappe B
 
+Stand bei Abschluss der Etappe; Blocker im Arbeitskalender gibt es seit 01/2027 ([`arbeitskalender.md`](arbeitskalender.md)).
+
 - Keine Aktionen: kein Abbestellen in MensaMax, keine Kalendereinträge, keine Outlook-Blöcke, kein
   Push.
 - Betreuungsabschnitte mit Übergabe (z. B. „8–14 Uhr Papa, ab 14 Uhr Mama“) und Fahrtzeiten sind
   noch nicht erfasst.
 - In der Oberfläche ist je Elternteil und Tag ein Arbeitsblock bearbeitbar; weitere Blöcke aus den
   Daten bleiben erhalten.
-- Kita-Fristen lassen sich unter Profil → Einstellungen eintragen; die Vorschau nennt sie. Fehlt die
+- Kita-Fristen lassen sich unter Profil → Bestellfristen eintragen; die Vorschau nennt sie. Fehlt die
   Abbestellfrist, steht das nur noch hinter dem „i“ bei „Essen gleich abbestellen“. Fällt eine Fristuhrzeit in die Stunde, die bei der Umstellung auf Sommerzeit
   ausfällt (z. B. 02:30), gilt die Frist bis zum Umstellen um 03:00 Uhr; angezeigt und geprüft wird
   dieser Zeitpunkt.

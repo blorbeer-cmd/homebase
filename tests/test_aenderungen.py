@@ -74,20 +74,20 @@ class Browser(unittest.TestCase):
         for rolle, breite, hoehe, schema in ((ELTERN, 320, 640, "dark"), (FAMILIE, 1280, 800, "light")):
             with self.subTest(rolle=rolle):
                 seite = self.seite(rolle, breite, hoehe, schema)
-                seite.goto(self.basis + "/#/profil")
+                seite.goto(self.basis + ("/#/profil/changelog" if rolle == ELTERN else "/#/profil"))  # Küchentablet: eine Seite für alles
                 karte = seite.get_by_role("region", name="Changelog")
                 karte.get_by_text("Neuer Knopf.").wait_for()
                 self.assertEqual(karte.get_by_text("Technisch", exact=True).count(), 0)
-                self.assertEqual(karte.get_by_text("3. Januar 2027").count(), 0, "ein Tag nur mit Technischem fehlt ohne Haken")
+                self.assertEqual(karte.get_by_text("3. Januar 2027").count(), 0, "ein Tag nur mit Technischem fehlt ohne Schalter")
                 aelter = karte.get_by_text("Älterer Eintrag.")
                 self.assertFalse(aelter.is_visible())
                 karte.get_by_text("Frühere Änderungen").click()
                 aelter.wait_for()
-                karte.get_by_label("Technische Änderungen anzeigen").check()
+                karte.get_by_role("switch", name="Technische Änderungen anzeigen").check()
                 karte.get_by_text("Nur Tests geändert. (#3)").wait_for()
                 self.assertTrue(karte.get_by_text("Umbau. (#2)").is_visible(), "Aufgeklapptes bleibt offen")
                 self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= innerWidth"))
-                karte.get_by_label("Technische Änderungen anzeigen").uncheck()
+                karte.get_by_role("switch", name="Technische Änderungen anzeigen").uncheck()
                 self.assertEqual(karte.get_by_text("Umbau. (#2)").count(), 0)
 
 

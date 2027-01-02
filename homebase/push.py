@@ -393,13 +393,13 @@ def bestell_nachricht(eingabe, status: int, daten, dauer: float) -> dict | None:
 
 
 def automatik_nachricht(ergebnis: dict | None, ziel: date) -> dict | None:
-    """Meldung zu einem abgeschlossenen Lauf der automatischen Wochenbestellung, eingeordnet wie im Profil. Einzelheiten stehen unter Profil → Einstellungen."""
+    """Meldung zu einem abgeschlossenen Lauf der automatischen Wochenbestellung, eingeordnet wie im Profil. Einzelheiten stehen unter Profil → Automatisch bestellen."""
     if not ergebnis:
         return None
     if ergebnis.get("fehler"):
-        return {"problem": True, "titel": "Automatische Bestellung hat nicht geklappt", "ziel": "#/profil/einstellungen",
-                "text": f"Für die Woche ab {ziel:%d.%m.} wurde nichts bestellt. Den Grund zeigt homebase unter Profil → Einstellungen."}
-    return ergebnis_nachricht([("bestellen", ergebnis, None)], "#/profil/einstellungen", automatisch=True)
+        return {"problem": True, "titel": "Automatische Bestellung hat nicht geklappt", "ziel": "#/profil/automatik",
+                "text": f"Für die Woche ab {ziel:%d.%m.} wurde nichts bestellt. Den Grund zeigt homebase unter Profil → Automatisch bestellen."}
+    return ergebnis_nachricht([("bestellen", ergebnis, None)], "#/profil/automatik", automatisch=True)
 
 
 def reihe_angehalten(meldung: dict | None) -> dict | None:

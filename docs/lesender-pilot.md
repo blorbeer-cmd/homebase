@@ -11,8 +11,8 @@ Schalter, standardmäßig aus: Abschnitt „Bestellen und Abbestellen bei MensaM
 | Frage | Entscheidung |
 |---|---|
 | Wo läuft homebase? | Zuerst **lokal auf dem Windows-PC**. Echte Daten bleiben auf diesem PC. Abweichend von E3 vorerst ohne Home-Lab-Server; festgehalten als ADR im Home-Lab-Repo. |
-| Google-Zugang | **Google Calendar API** mit OAuth und zwei reinen Leserechten: Termine lesen und Kalenderliste lesen (für die Auswahl in den Einstellungen). |
-| Einstellungen | Kinder, Personen, Kalender und MensaMax-Konten pflegt ihr unter **Profil → Familie**, die Google-Verbindung unter **Profil → Quellen**. Kennwörter und die Google-Verbindung lassen sich auf dem Windows-PC **nur direkt am PC** einrichten (`http://localhost`), auf dem Home-Lab-Server auch in der App ([`server-betrieb.md`](server-betrieb.md)). |
+| Google-Zugang | **Google Calendar API** mit OAuth und zwei reinen Leserechten: Termine lesen und Kalenderliste lesen (für die Auswahl in den Einstellungen). Freiwillig seit 01/2027 ein drittes Recht nur für einen eigenen Kalender ([`arbeitskalender.md`](arbeitskalender.md)). |
+| Einstellungen | Kinder, Personen, Kalender und MensaMax-Konten pflegt ihr unter **Profil → Kinder und Erwachsene**, die Google-Verbindung unter **Profil → Google Kalender**. Kennwörter und die Google-Verbindung lassen sich auf dem Windows-PC **nur direkt am PC** einrichten (`http://localhost`), auf dem Home-Lab-Server auch in der App ([`server-betrieb.md`](server-betrieb.md)). |
 | MensaMax-Zugang | Lesecode aus dem Prototyp, gehärtet (L15), mit **Playwright** und Microsoft Edge. Playwright braucht nur der Lesedienst. |
 | Zugangsdaten | Nur im Windows-Anmeldespeicher, unter eigenen Namen `homebase/ordner-…/…`. Der Teil `ordner-…` ist eine zufällige Kennung des Datenordners: Jeder Datenordner hat eigene Zugänge, Trennen und Widerruf betreffen nur ihn. Ein neuer oder zweiter Datenordner wird deshalb neu eingerichtet. Nie im Repo, nie in der Familiendatei. Eine Dateiablage (`HOMEBASE_GEHEIMORDNER`) lehnt homebase unter Windows ab. |
 
@@ -80,7 +80,7 @@ Aufgabenplanung ──► python -m homebase.abruf google|mensamax ──► hom
 - Bekannte Einschränkung: Liest homebase sowohl den Familienkalender als auch einen persönlichen
   Kalender, in dem dieselbe Einladung als Kopie liegt, erscheint der Termin zweimal (mit doppeltem
   Hinweis). Das Zusammenführen folgt in einem eigenen PR.
-- **Abrufzeitraum** (Profil → Einstellungen, nur im Lesebetrieb sichtbar): 2 Wochen, 1, 3, 6 oder
+- **Abrufzeitraum** (Profil → Erweitert, nur im Lesebetrieb sichtbar): 2 Wochen, 1, 3, 6 oder
   12 Monate, Standard 12 Monate. Die Monate sind Kalendermonate ab dem Montag der laufenden Woche: Ab
   Montag, 30.11., reicht „1 Monat“ bis einschließlich 29.12., „12 Monate“ bis 29.11. des Folgejahres. Er gilt für die geplante Aufgabe, den Kommandozeilen-Abruf und
   „Kalender abrufen“ ab dem nächsten Abruf. Jeder Abruf holt den ganzen Zeitraum: Ein Familienkalender
@@ -190,15 +190,15 @@ noch gespeichert. Kinder
 ohne Google-Konto bekommen eine eigene Adresse (z. B. einen Mail-Alias), damit Kindertermine im
 Familienkalender zugeordnet werden.
 
-## Familie und Quellen im Profil
+## Familie und Google Kalender im Profil
 
-Unter Profil → „Familie“ steht eine Liste aller Kinder, Erwachsenen und gemeinsamen Kalender mit
+Unter Profil → „Kinder und Erwachsene“ steht eine Liste aller Kinder, Erwachsenen und gemeinsamen Kalender mit
 einem Status als Text (z. B. „Kennwort fehlt“, „Google nicht verbunden“). Ein Eintrag öffnet seine
-eigene Seite mit eigenem „Speichern“. Unter Profil → „Quellen“ steht die Google-Verbindung (nur Eltern):
+eigene Seite mit eigenem „Speichern“. Unter Profil → „Google Kalender“ steht die Google-Verbindung (nur Eltern):
 
 - **Kinder:** Name, Kürzel, E-Mail-Adressen, MensaMax-Konto (Projekt, Einrichtung, Benutzer) und
   am PC das MensaMax-Kennwort. Ein, zwei oder bis zu sechs Kinder sind möglich. Ein neues Kind hat
-  zunächst an keinem Tag Kita; den Wochenrhythmus unter „Profil → Einstellungen“ pflegen. Ein MensaMax-Konto
+  zunächst an keinem Tag Kita; den Wochenrhythmus unter „Profil → Wochenrhythmus“ pflegen. Ein MensaMax-Konto
   gehört genau einem Kind. Wird ein Konto entfernt und wieder zugeordnet, zeigt homebase „Stand
   unbekannt“, bis es neu gelesen wurde.
 - **Erwachsene:** Name, Rolle (Elternteil oder Großeltern), E-Mail-Adressen. Mindestens ein
@@ -212,7 +212,7 @@ eigene Seite mit eigenem „Speichern“. Unter Profil → „Quellen“ steht d
   das Google-Konto sieht, und bietet sie zur Auswahl an; homebase liest trotzdem nur die
   zugeordneten. Ohne Verbindung lässt sich die Kalender-ID eintragen.
 - **Google-Zugänge (Quellen):** Client-Datei von Google auswählen, „Mit Google verbinden“, dann den Link zur
-  Google-Anmeldung öffnen und beide Leserechte erlauben. „Trennen“ entfernt den Zugang. Zeigt die
+  Google-Anmeldung öffnen und die Häkchen setzen (zwei Leserechte, das dritte nur für Blocker im Arbeitskalender). „Trennen“ entfernt den Zugang. Zeigt die
   Seite „bitte neu verbinden“, gehört der gespeicherte Zugang nicht zu dieser Datenbank (ältere
   Version, neuer Datenordner): Der Abruf meldet dann „Stand unbekannt“ und liest nichts, bis der
   Zugang neu verbunden ist.
@@ -267,9 +267,10 @@ Voraussetzung: Python 3.12 und die Pakete aus `requirements.txt` (wie beim Proto
 
 1. In der Google Cloud Console ein eigenes Projekt anlegen und die **Google Calendar API**
    aktivieren.
-2. OAuth-Zustimmungsbildschirm: Typ „Extern“, eigene Adresse als Testnutzer. Als Bereiche nur
+2. OAuth-Zustimmungsbildschirm: Typ „Extern“, eigene Adresse als Testnutzer. Als Bereiche
    `https://www.googleapis.com/auth/calendar.events.readonly` (Termine lesen) und
-   `https://www.googleapis.com/auth/calendar.calendarlist.readonly` (Kalenderliste lesen).
+   `https://www.googleapis.com/auth/calendar.calendarlist.readonly` (Kalenderliste lesen), für Blocker im Arbeitskalender zusätzlich
+   `https://www.googleapis.com/auth/calendar.app.created` ([`arbeitskalender.md`](arbeitskalender.md)).
    Danach den Veröffentlichungsstatus auf **„In Produktion“** stellen. Im Status „Testing“ läuft
    der Zugang nach 7 Tagen ab, dann zeigt homebase „Stand unbekannt“ und verlangt eine neue
    Einrichtung ([Google Cloud Hilfe](https://support.google.com/cloud/answer/15549945?hl=en),
@@ -288,8 +289,8 @@ Voraussetzung: Python 3.12 und die Pakete aus `requirements.txt` (wie beim Proto
    python -m homebase.einrichten google --client "$HOME\Downloads\client_secret_….json"
    ```
 
-   Der Browser öffnet die Google-Anmeldung. Beide Leserechte erlauben. homebase prüft, dass
-   Google genau diese zwei Rechte erteilt hat, und speichert den Zugang im
+   Der Browser öffnet die Google-Anmeldung. Beide Leserechte erlauben, das dritte ist freiwillig. homebase prüft, dass
+   Google keine anderen Rechte erteilt hat, und speichert den Zugang im
    Windows-Anmeldespeicher. Danach die heruntergeladene JSON-Datei löschen.
 
 **Noch zu prüfen bei der Einrichtung:** Die Angaben zu Google (Bereiche

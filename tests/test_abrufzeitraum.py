@@ -599,7 +599,7 @@ class AbrufenImBrowser(AbrufenBasis):
             seite.locator("#stand-abrufen").click()
             self.assertTrue(laeuft.wait(10))
             seite.locator("#stand-info").get_by_role("button", name="Wird abgerufen …").wait_for()
-            ansicht_oeffnen(seite, "#/profil")
+            ansicht_oeffnen(seite, "#/profil/konto")
             seite.get_by_role("button", name="Abmelden").click()
             seite.get_by_label("Zugangscode").wait_for()
             weiter.set()
@@ -744,7 +744,7 @@ class AbrufenImBrowser(AbrufenBasis):
                 text = seite.locator("#stand-abrufen-status").inner_text()
                 self.assertIn("Stand unbekannt", text)
                 self.assertIn("Abrufzeitraum verkürzen", text)
-                self.assertIn("Einstellungen", text)
+                self.assertIn("Profil → Erweitert", text)
 
     def test_ein_knopf_oben_ruft_kalender_und_mensamax_ab(self):
         # Entscheidung des Nutzers vom 26.12.2026: derselbe Abrufknopf wie in Essen, daneben kurz der älteste Stand.
@@ -803,10 +803,10 @@ class AbrufenImBrowser(AbrufenBasis):
         for groesse in ("handy", "pc"):
             with self.subTest(groesse=groesse):
                 seite = self.seite(test_api.ELTERN, groesse)
-                ansicht_oeffnen(seite, "#/profil/einstellungen")
+                ansicht_oeffnen(seite, "#/profil/erweitert")
                 auswahl = seite.get_by_label("Kalender abrufen für den Zeitraum ab dieser Woche")
                 auswahl.wait_for()
-                seite.locator("form[aria-labelledby=einstellungen-titel]:not([aria-busy])").wait_for()  # Werte geladen
+                seite.locator("form.einstellungen-gruppen:not([aria-busy])").wait_for()  # Werte geladen
                 self.assertEqual(auswahl.input_value(), self.zustand.einstellungen.kalender_zeitraum)
                 self.assertEqual(auswahl.locator("option").all_inner_texts(),
                                  ["2 Wochen", "1 Monat", "3 Monate", "6 Monate", "12 Monate"])

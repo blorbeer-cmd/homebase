@@ -50,6 +50,8 @@ Bei allen drei Arten bleiben Kita und Essensbestellung bestehen. Erst wenn eine 
 
 ## Betreuung planen und Arbeitszeit blockieren
 
+**Stand 01/2027:** Umgesetzt ist die neutrale Einladung, wenn ein Elternteil durch eine Ausnahme das Bringen oder Abholen übernimmt ([`docs/arbeitskalender.md`](docs/arbeitskalender.md)). Statt Fahrtzeiten gelten feste Minuten davor und danach je Person, in der Vorschau änderbar.
+
 1. **Betreuungsfenster bestimmen.** Für jeden betroffenen Tag fragt die App, ab wann und bis wann Betreuung gebraucht wird. Bereits bestätigte Kita-Zeiten und reguläre Betreuung werden übernommen. Pausen und Fahrtzeiten sind bei Bedarf eigene Zeitangaben.
 2. **Betreuung übernehmen.** Eine Person kann den ganzen Zeitraum übernehmen. Alternativ werden Abschnitte mit einer konkreten Übergabe angelegt, etwa **08:00–14:00 Papa**, **ab 14:00 Mama**. Die App zeigt Lücken und widersprüchliche Zusagen. Ein Elternteil kann sich selbst verbindlich eintragen. Eine vorgeschlagene Übernahme durch jemand anderen bleibt offen, bis sie bestätigt ist oder eine vorab gemeinsam freigegebene Regel greift.
 3. **Mit dem Normalplan vergleichen.** Für die betroffene Person zählen nur zusätzlich übernommene Abschnitte und Fahrzeiten, soweit sie in ihre gültige Arbeitszeit fallen. Betreuung, die zur selben Zeit schon regulär vorgesehen ist, benötigt keinen neuen Arbeitsblock. Geänderte private Termine können sofern eingerichtet im persönlichen Kalender erscheinen.

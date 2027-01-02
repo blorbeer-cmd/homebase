@@ -1019,7 +1019,7 @@ class OberflaecheAutomatik(AutomatikBasis):
         for groesse in (HANDY, PC):
             with self.subTest(groesse=groesse):
                 seite = self.seite(groesse)
-                ansicht_oeffnen(seite, "#/profil/einstellungen")
+                ansicht_oeffnen(seite, "#/profil/automatik")
                 karte = seite.locator("#automatik")
                 karte.get_by_text("Automatik pausiert (seit", exact=False).wait_for()
                 karte.get_by_text("Markierung", exact=False).first.wait_for()
@@ -1042,10 +1042,10 @@ class OberflaecheAutomatik(AutomatikBasis):
             return route.continue_()
 
         seite.route("**/api/essen/automatik", einmal_500)
-        ansicht_oeffnen(seite, "#/profil/einstellungen")
+        ansicht_oeffnen(seite, "#/profil/automatik")
         karte = seite.locator("#automatik")
         karte.get_by_text("Automatik nicht geladen", exact=False).wait_for()
-        self.assertTrue(karte.get_by_role("button", name="Automatik speichern").is_disabled())
+        self.assertTrue(karte.get_by_role("button", name="Speichern", include_hidden=True).is_disabled())
         self.assertTrue(seite.get_by_label("Preisgrenze je Essen (€)").is_disabled())
 
     def test_felder_bis_zum_laden_gesperrt(self):
@@ -1053,7 +1053,7 @@ class OberflaecheAutomatik(AutomatikBasis):
         seite = self.seite(HANDY)
         gehalten = []
         seite.route("**/api/essen/automatik", lambda route: gehalten.append(route))
-        ansicht_oeffnen(seite, "#/profil/einstellungen")
+        ansicht_oeffnen(seite, "#/profil/automatik")
         karte = seite.locator("#automatik")
         karte.get_by_text("Lädt", exact=False).wait_for()
         preis = seite.get_by_label("Preisgrenze je Essen (€)")
@@ -1070,15 +1070,15 @@ class OberflaecheAutomatik(AutomatikBasis):
         seite = self.seite(HANDY)
         gehalten = []
         seite.route("**/api/essen/automatik", lambda route: gehalten.append(route) if route.request.method == "PUT" else route.continue_())
-        ansicht_oeffnen(seite, "#/profil/einstellungen")
+        ansicht_oeffnen(seite, "#/profil/automatik")
         karte = seite.locator("#automatik")
         karte.get_by_text("Ausgeschaltet", exact=False).wait_for()
         seite.get_by_role("checkbox", name="Automatisch bestellen").check()
         seite.get_by_label("Preisgrenze je Essen (€)").fill("4,00")
-        karte.get_by_role("button", name="Automatik speichern").click()
+        karte.get_by_role("button", name="Speichern").click()
         seite.wait_for_function("() => document.querySelector('#a-ein').disabled")
         for feld in (seite.get_by_role("checkbox", name="Automatisch bestellen"), seite.get_by_label("Wie weit im Voraus"),
-                     seite.get_by_label("Preisgrenze je Essen (€)"), karte.get_by_role("button", name="Automatik speichern")):
+                     seite.get_by_label("Preisgrenze je Essen (€)"), karte.get_by_role("button", name="Speichern")):
             self.assertTrue(feld.is_disabled())
         self.assertEqual(len(gehalten), 1)
         gehalten[0].continue_()
@@ -1086,7 +1086,7 @@ class OberflaecheAutomatik(AutomatikBasis):
         self.assertTrue(seite.get_by_role("checkbox", name="Automatisch bestellen").is_enabled())
         seite.get_by_role("checkbox", name="Automatisch bestellen").uncheck()  # zweiter Wunsch mit dem neuen Ausgangsstand
         with seite.expect_request(lambda r: r.method == "PUT" and r.url.endswith("/api/essen/automatik")):
-            karte.get_by_role("button", name="Automatik speichern").click()
+            karte.get_by_role("button", name="Speichern").click()
         ende = time.monotonic() + 5
         while len(gehalten) < 2 and time.monotonic() < ende:  # der Route-Handler läuft erst nach dem Absenden der Anfrage
             seite.wait_for_timeout(20)
@@ -1106,17 +1106,17 @@ class OberflaecheAutomatik(AutomatikBasis):
             return route.continue_()
 
         seite.route("**/api/essen/automatik", antwort_verlieren)
-        ansicht_oeffnen(seite, "#/profil/einstellungen")
+        ansicht_oeffnen(seite, "#/profil/automatik")
         karte = seite.locator("#automatik")
         karte.get_by_text("Ausgeschaltet", exact=False).wait_for()
         seite.get_by_role("checkbox", name="Automatisch bestellen").check()
         seite.get_by_label("Preisgrenze je Essen (€)").fill("4,00")
-        karte.get_by_role("button", name="Automatik speichern").click()
+        karte.get_by_role("button", name="Speichern").click()
         karte.get_by_text("Ob gespeichert wurde, war unklar", exact=False).wait_for()
         self.assertTrue(self.zustand.automatik.ein)
         self.assertTrue(seite.get_by_role("checkbox", name="Automatisch bestellen").is_checked())  # gespeicherter Stand
         seite.get_by_role("checkbox", name="Automatisch bestellen").uncheck()
-        karte.get_by_role("button", name="Automatik speichern").click()
+        karte.get_by_role("button", name="Speichern").click()
         karte.get_by_text("Gespeichert.").wait_for()
         self.assertFalse(self.zustand.automatik.ein)
 
@@ -1126,7 +1126,7 @@ class OberflaecheAutomatik(AutomatikBasis):
         seite.add_init_script("window.HOMEBASE_AUTOMATIK_TAKT_MS = 200")
         seite.reload()
         seite.get_by_role("heading", name="Heute").wait_for()
-        ansicht_oeffnen(seite, "#/profil/einstellungen")
+        ansicht_oeffnen(seite, "#/profil/automatik")
         karte = seite.locator("#automatik")
         karte.get_by_text("für die Woche ab 28.12.2026", exact=False).wait_for()
         seite.get_by_label("Preisgrenze je Essen (€)").fill("5,00")  # ungespeicherte Eingabe
@@ -1142,7 +1142,7 @@ class OberflaecheAutomatik(AutomatikBasis):
         seite.add_init_script("window.HOMEBASE_AUTOMATIK_TAKT_MS = 200")
         seite.reload()
         seite.get_by_role("heading", name="Heute").wait_for()
-        ansicht_oeffnen(seite, "#/profil/einstellungen")
+        ansicht_oeffnen(seite, "#/profil/automatik")
         return seite, seite.locator("#automatik")
 
     def test_nach_dem_ausschalten_wird_kein_neuer_versuch_angekuendigt(self):
@@ -1151,7 +1151,7 @@ class OberflaecheAutomatik(AutomatikBasis):
         seite, karte = self.schnelle_seite()
         karte.get_by_text("homebase versucht es erneut", exact=False).wait_for()  # eingeschaltet: der Versuch steht an
         seite.get_by_role("checkbox", name="Automatisch bestellen").uncheck()
-        karte.get_by_role("button", name="Automatik speichern").click()
+        karte.get_by_role("button", name="Speichern").click()
         karte.get_by_text("Gespeichert.").wait_for()
         text = karte.inner_text()
         self.assertIn("Ausgeschaltet", text)
@@ -1182,7 +1182,7 @@ class OberflaecheAutomatik(AutomatikBasis):
         seite.wait_for_function("() => document.getElementById('a-ein').checked")  # unveränderter Schalter folgt
         self.assertEqual(seite.get_by_label("Preisgrenze je Essen (€)").input_value(), "4,00")
         schalter.uncheck()
-        karte.get_by_role("button", name="Automatik speichern").click()
+        karte.get_by_role("button", name="Speichern").click()
         karte.get_by_text("Gespeichert.").wait_for()
         self.assertFalse(self.zustand.automatik.ein)
 
@@ -1210,7 +1210,7 @@ class OberflaecheAutomatik(AutomatikBasis):
             pass  # eine Statusabfrage läuft und hängt
         seite.get_by_role("checkbox", name="Automatisch bestellen").check()
         seite.get_by_label("Preisgrenze je Essen (€)").fill("4,00")
-        karte.get_by_role("button", name="Automatik speichern").click()
+        karte.get_by_role("button", name="Speichern").click()
         karte.get_by_text("Gespeichert.").wait_for()
         self.assertTrue(self.zustand.automatik.ein)
         alt_route, alt_antwort = gehalten[0]
@@ -1248,16 +1248,16 @@ class OberflaecheAutomatik(AutomatikBasis):
         for groesse in (HANDY, PC):
             with self.subTest(groesse=groesse):
                 seite = self.seite(groesse)
-                ansicht_oeffnen(seite, "#/profil/einstellungen")
+                ansicht_oeffnen(seite, "#/profil/automatik")
                 karte = seite.locator("#automatik")
                 karte.get_by_text("Ausgeschaltet", exact=False).wait_for()
                 seite.get_by_role("checkbox", name="Automatisch bestellen").check()
                 seite.get_by_label("Wie weit im Voraus").select_option("3")
                 seite.get_by_label("Preisgrenze je Essen (€)").fill("abc")
-                karte.get_by_role("button", name="Automatik speichern").click()
+                karte.get_by_role("button", name="Speichern").click()
                 karte.get_by_text("Preisgrenze bitte als Betrag", exact=False).wait_for()
                 seite.get_by_label("Preisgrenze je Essen (€)").fill("4,00")
-                karte.get_by_role("button", name="Automatik speichern").click()
+                karte.get_by_role("button", name="Speichern").click()
                 karte.get_by_text("Gespeichert.").wait_for()
                 self.assertEqual(self.zustand.automatik, automatik.Einstellung(ein=True, wochen_voraus=3, preis_max_cent=400))
                 self.assertIn("Nächste Bestellung", karte.inner_text())
@@ -1268,7 +1268,7 @@ class OberflaecheAutomatik(AutomatikBasis):
         self.anbieter.preise = {ZIEL: 450}
         self.zustand.automatik_pruefen()
         seite = self.seite(HANDY)
-        ansicht_oeffnen(seite, "#/profil/einstellungen")
+        ansicht_oeffnen(seite, "#/profil/automatik")
         karte = seite.locator("#automatik")
         karte.get_by_text("Woche ab 28.12.2026", exact=False).wait_for()
         self.assertIn("8 bestellt", karte.inner_text())

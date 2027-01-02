@@ -2,6 +2,20 @@
 
 Frühere Aufträge aus [`AUFTRAG.md`](../AUFTRAG.md), neuester oben. Nur zur Nachverfolgung von Entscheidungen; maßgeblich sind der aktuelle Auftrag, Code und Dokumentation. Diese Datei wird nicht automatisch geladen.
 
+## Blocker im Arbeitskalender, erledigt (PR #112)
+
+**02.01.2027** · Auftrag des Nutzers („Baue es so, dass ich generell konfigurieren kann wie viel früher der blocker anfangen soll, bzw wie viel länger er gehen soll“): Übernimmt jemand durch eine Ausnahme
+das Bringen oder Abholen in seiner Arbeitszeit, lädt homebase seine Arbeitsadresse (beide Eltern nutzen Outlook) über den privaten Google-Zugang zu „Privat – nicht verfügbar“ ein. Haken und änderbare Zeit in der Vorschau,
+verschieben und absagen bei Änderungen, Minuten davor und danach je Elternteil. Einladungen an beide Arbeitgeber hat der Nutzer vorab geprüft. Tests nur gegen ein nachgebautes Google, Beschreibung in
+[`docs/arbeitskalender.md`](arbeitskalender.md). Kein Merge durch Claude.
+
+## Changelog einführen, erledigt (PR #111)
+
+**31.12.2026** · Wunsch des Nutzers („Ggf eher als change log mit hinweis zur version? Auch für homebase“): Jede Änderung bekommt einen Eintrag in `CHANGELOG.md`.
+homebase hat keine Versionsnummern, deshalb stehen die Einträge nach Datum mit PR-Nummer. Nachtrag vom 31.12.2026 („Die
+release notes sollten aus homebase und linchloop heraus einsehbar sein oder?“): homebase zeigt sie unter Profil → Zugang als „Changelog“, ohne Fenster nach einem Update.
+Technische Änderungen erscheinen dort nur auf Wunsch („die möglichkeit, die detaillierte / dev ansicht zu öffnen“). Der Nutzer kann einzelne Änderungen vom Changelog ausnehmen. Kein Merge durch Claude.
+
 ## Nächtlichen Windows-Testlauf reparieren, erledigt (PR #110)
 
 **30.12.2026** · Auftrag des Nutzers („Ja, reparieren“): Der nächtliche Windows-Lauf war am 29. und 30.12. rot. Die Tests löschten ihren Datenordner, während im Hintergrund noch eine Anfrage der

@@ -5,11 +5,11 @@ geklappt haben oder die MensaMax nicht bestätigt hat.
 
 ## Einschalten
 
-Unter **Profil → Zugang → „Nachrichten auf dieses Gerät“**, je Gerät und nur mit Elternzugang:
+Unter **Profil → Nachrichten und Erinnerung → „Nachrichten auf dieses Gerät“**, je Gerät und nur mit Elternzugang:
 
 1. homebase über die gewohnte `https://`-Adresse öffnen. **iPhone und iPad:** zuerst in Safari „Teilen“ → „Zum Home-Bildschirm“ und homebase von dort öffnen
    (Vorgabe von Apple, ab iOS 16.4).
-2. „Melden, wenn etwas offen ist oder nicht klappt“ anhaken und die Frage des Browsers erlauben.
+2. „Melden, wenn etwas offen ist oder nicht klappt“ einschalten und die Frage des Browsers erlauben.
 3. „Testnachricht schicken“. Die Karte sagt, ob der Push-Dienst sie angenommen hat. Ob sie ankommt, zeigt nur das Gerät.
 
 Auf Wunsch kommt mit „Auch melden, wenn eine Bestellung geklappt hat“ zusätzlich eine Nachricht zu jeder fertigen Bestellung. Ohne eingeschaltetes Gerät schickt homebase
@@ -29,7 +29,7 @@ nichts und spricht keinen Push-Dienst an. Im Beispielbetrieb und am Küchentable
 
 ### Erinnerung am Vorabend
 
-Auftrag des Nutzers vom 27.12.2026. Ab der Uhrzeit unter **Profil → Einstellungen → „Erinnerung am Vorabend“** (Vorgabe 18:00 Uhr) prüft homebase einmal je Abend, was offen
+Auftrag des Nutzers vom 27.12.2026. Ab der Uhrzeit unter **Profil → Nachrichten und Erinnerung → „Erinnern am Vorabend um“** (Vorgabe 18:00 Uhr) prüft homebase einmal je Abend, was offen
 ist, und schickt höchstens eine Nachricht an alle Geräte der Eltern. Es sind dieselben Hinweise wie in „Tag“ und „Woche“:
 
 - **Für morgen:** Bringen offen, Abholung offen, Essen fehlt, Essen noch bestellt (nur solange die Abbestellfrist läuft). Ein fehlendes Essen wird auch nach der
@@ -46,13 +46,13 @@ später am Abend offen wird, meldet homebase nicht mehr.
 
 ### Bestellungen
 
-Die Automatik ordnet die Tage dabei genauso ein wie unter Profil → Einstellungen. Tage, die sie absichtlich auslässt (z. B. „bleibt zuhause“ oder schon bestellt), stehen nur
+Die Automatik ordnet die Tage dabei genauso ein wie unter Profil → Automatisch bestellen. Tage, die sie absichtlich auslässt (z. B. „bleibt zuhause“ oder schon bestellt), stehen nur
 dort. Ein Tag über der Preisgrenze fehlt dagegen und wird gemeldet.
 
 Keine Nachricht kommt zu selbst abgebrochenen Tagen, zu Tagen, die nach „Essen gleich abbestellen“ gar nicht bestellt waren, zu Tagen, die schon die Vorschau ausgeschlossen hat, und zu einer wiederholten Anfrage desselben Auftrags.
 Hält wegen einer Störung die Reihe wartender Bestellungen an, steht das mit in der Nachricht: Sie starten erst nach „Fortsetzen“ in Essen.
 
-Alle Geräte der Eltern bekommen dieselbe Nachricht, egal wer bestellt hat. Antippen öffnet bei der Erinnerung den Tag, sonst die Woche in Essen, bei der Automatik Profil → Einstellungen. Ein offenes
+Alle Geräte der Eltern bekommen dieselbe Nachricht, egal wer bestellt hat. Antippen öffnet bei der Erinnerung den Tag, sonst die Woche in Essen, bei der Automatik Profil → Automatisch bestellen. Ein offenes
 Fenster in homebase (z. B. eine Bestellvorschau) bleibt dabei stehen.
 
 Endet homebase, während eine Bestellung schon gesendet wird (z. B. durch ein Update), kommt zu dieser keine Nachricht. Der Stand steht wie bisher in Essen.
@@ -73,8 +73,8 @@ Zugabe: Maßgeblich bleibt, was homebase und MensaMax zeigen.
 
 ## Ausschalten
 
-- Haken entfernen oder in homebase abmelden: Das Gerät bekommt nichts mehr.
-- **Handy verloren:** den persönlichen Code ändern (Profil → Zugang). Damit bekommen alle Geräte dieses Zugangs keine Nachrichten mehr; die übrigen eigenen Geräte
+- Ausschalten oder in homebase abmelden: Das Gerät bekommt nichts mehr.
+- **Handy verloren:** den persönlichen Code ändern (Profil → Angemeldet). Damit bekommen alle Geräte dieses Zugangs keine Nachrichten mehr; die übrigen eigenen Geräte
   melden sich nach der nächsten Anmeldung selbst wieder an. Beim Fernzugang zusätzlich die Sitzungen in Cloudflare beenden.
 - `python -m homebase.einrichten loeschen` löscht alle Geräte und den Schlüssel.
 
@@ -95,7 +95,7 @@ Zugabe: Maßgeblich bleibt, was homebase und MensaMax zeigen.
 | Empfänger | Geräte der Eltern. Der Push-Dienst des Browsers (Google, Apple, Mozilla oder Microsoft) stellt zu und sieht Zeitpunkt, Größe, Gerät und die Internetadresse des Servers, nicht den Inhalt |
 | Ablage | `homebase.sqlite3` im Datenordner (Tabelle `push_geraete`); der private Schlüssel von homebase nur in der Ablage für Zugangsdaten |
 | Löschfrist | Bis zum Ausschalten, Abmelden oder Ändern des Codes; höchstens zehn Geräte je Zugang, das am längsten nicht gesehene weicht. Beim Abmelden und Ausschalten gibt der Browser die Adresse sofort zurück; nach dem Abmelden bleibt der wertlose Eintrag, bis er verdrängt wird. Beim Push-Dienst höchstens 24 Stunden |
-| Widerruf | Haken entfernen, Erlaubnis im Browser entziehen oder `python -m homebase.einrichten loeschen` |
+| Widerruf | Ausschalten, Erlaubnis im Browser entziehen oder `python -m homebase.einrichten loeschen` |
 
 ## Prüfschritte nach dem Ausliefern (Stufe 3/4, durch den Nutzer)
 

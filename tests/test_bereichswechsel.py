@@ -158,7 +158,7 @@ class Bereichswechsel(test_essen_neu.EssenNeu):
         # Review PR #97, Runde 1: Am Fernzugang („Das ist mein Gerät“) sperrte ein Fehler beim Vorladen die Eingaben im Profil.
         seite = self.seite(HANDY, fernzugang=True)
         seite.evaluate("offlineErlauben(true)")
-        ansicht_oeffnen(seite, "#/profil/einstellungen")
+        ansicht_oeffnen(seite, "#/profil/fristen")
         feld = seite.locator("#inhalt :is(input, select, textarea)").first
         feld.wait_for(state="attached")
         faelle = {"500": lambda r: r.fulfill(status=500, body="kaputt"), "abgebrochen": lambda r: r.abort()}
@@ -368,7 +368,7 @@ class Bereichswechsel(test_essen_neu.EssenNeu):
     def test_abmelden_leert_den_vorrat(self):
         seite = self.seite(HANDY)
         self.vorgeladen(seite)
-        ansicht_oeffnen(seite, "#/profil")
+        ansicht_oeffnen(seite, "#/profil/konto")
         seite.get_by_role("button", name="Abmelden").click()
         seite.get_by_label("Zugangscode").wait_for()
         self.assertEqual(seite.evaluate("vorrat.size"), 0)

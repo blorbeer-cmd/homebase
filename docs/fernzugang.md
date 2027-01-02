@@ -81,7 +81,7 @@ Die Testversion der App liegt in `android/versuch/`, Aufbau und Abbau des Versuc
 - **Abmelden** löscht den gespeicherten Stand, schaltet das Speichern aus und öffnet `/cdn-cgi/access/logout`; das beendet die
   Cloudflare-Sitzung. Das geschieht auch, wenn homebase gerade nicht antwortet (z. B. 502); nur ohne Verbindung bleibt die
   Abmeldung offen.
-- **Letzter Stand offline** nur, wenn unter Profil → Zugang → „Dieses Gerät“ eingeschaltet („Das ist mein Gerät: letzten Stand
+- **Letzter Stand offline** nur, wenn unter Profil → „Ohne Netz“ eingeschaltet („Das ist mein Gerät: letzten Stand
   offline speichern“, standardmäßig aus). Dann wie im Heimnetz (`docs/pwa.md`): bis 7 Tage, als veraltet gekennzeichnet, auch
   nach einem Neustart ohne Netz. Gelöscht wird er beim Abmelden und sobald Cloudflare die Anmeldung ablehnt (401, 403 oder
   Umleitung zur Anmeldung), auch wenn das schon beim Laden der Seite passiert: Dann antwortet der Service Worker mit einer
