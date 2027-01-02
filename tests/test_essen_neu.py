@@ -695,7 +695,7 @@ class OberflaecheEssenNeu(EssenNeu):
 
     def test_tastaturfokus_bleibt_wenn_der_vorgang_hinter_der_karte_endet(self):
         # Review PR #104: Der Fokus auf „Abbrechen“ fiel mit der Karte auf die Seite zurück.
-        for groesse, ziel, danach in ((HANDY, "#/profil", 'nav [aria-current="page"]'), (PC, "#/profil", 'nav [aria-current="page"]'), (PC, f"#/tag/{FREITAG}", "#stand-neu")):
+        for groesse, ziel, danach in ((HANDY, "#/profil", 'nav [aria-current="page"]'), (PC, "#/profil", "main .profil-zeile[data-zeile=familie]"), (PC, f"#/tag/{FREITAG}", "#stand-neu")):
             with self.subTest(groesse=groesse, ziel=ziel):
                 with self.zustand.auftrag_laufend(f"fokus-{groesse[0]}-{len(ziel)}", [("anna", FREITAG)]):
                     seite = self.seite(groesse, person="mama")
