@@ -370,11 +370,23 @@ class Versand(Basis):
         self.zustand.arbeitskalender_pruefen()
         eintrag, = self.anzeige()
         self.assertTrue(eintrag["problem"])
-        self.assertIn("Einladung noch nicht gesendet", eintrag["text"])
+        self.assertIn("Einladung ungeklärt", eintrag["text"])
+        self.assertNotIn("selbst eintragen", eintrag["text"])
         self.google.antwort_verlieren = False
         self.spaeter(minutes=3)
         self.zustand.arbeitskalender_pruefen()
         self.assertEqual(([m for m, _, _ in self.google.aenderungen], self.zustaende()), (["POST"], ["gesendet"]))
+
+    def test_sicher_abgelehnte_einladung_raet_zum_selbsteintragen(self):
+        google_kalender.kalender_anlegen("zugriff", self.google.basis + "/calendar/v3")
+        kennungen = self.eintragen(uebernahme())
+        self.google.fehler = {"POST": 403}
+        self.zustand.arbeitskalender_pruefen()
+        self.assertIn("Einladung noch nicht gesendet", self.anzeige()[0]["text"])
+        self.assertIn("selbst eintragen", self.anzeige()[0]["text"])
+        for kennung in kennungen:
+            self.api("DELETE", f"/api/ausnahmen/{kennung}")
+        self.assertEqual(self.zustaende(), ["abgesagt"])  # bei Google steht sicher nichts
 
     def test_fehler_wartet_meldet_einmal_und_gibt_nach_dem_termin_auf(self):
         gemeldet = []
@@ -609,9 +621,11 @@ class Oberflaeche(Basis):
         cls.browser.close()
         cls.pw.stop()
 
-    def seite(self, groesse):
+    def seite(self, groesse, uhr=False):
         kontext = self.browser.new_context(viewport={"width": groesse[0], "height": groesse[1]}, locale="de-DE")
         self.addCleanup(kontext.close)
+        if uhr:
+            kontext.clock.install()
         seite, fehler = kontext.new_page(), []
         seite.on("pageerror", lambda e: fehler.append(str(e)))
         self.addCleanup(lambda: self.assertEqual(fehler, []))
@@ -668,6 +682,32 @@ class Oberflaeche(Basis):
                 self.zustand.arbeitskalender_pruefen()
                 self.assertEqual(self.google.gueltig(), [])
                 self.assertEqual(len(self.google.aenderungen), 2 * (nr + 1))
+
+    def test_offene_liste_folgt_dem_stand_bis_zur_bestaetigung(self):
+        self.eintragen(uebernahme())
+        seite = self.seite(test_buchen.HANDY, uhr=True)
+        ansicht_oeffnen(seite, "#/organisieren/ausnahmen")
+        liste = seite.locator("ul.ausnahmen")
+
+        def uhr_bis(text):
+            """Stellt die Uhr der Seite schrittweise vor, bis der Text erscheint (das Nachlesen selbst braucht echte Zeit)."""
+            for _ in range(60):
+                seite.clock.run_for(5000)
+                if liste.get_by_text(text).count():
+                    return
+                seite.evaluate("() => fetch('/api/status').then(() => null, () => null)")  # eine echte Anfrage lang warten
+            self.fail(f"{text} erscheint nicht")
+
+        liste.get_by_text("Einladung wird gesendet").first.wait_for()
+        with seite.expect_response("**/api/planung"):  # noch unterwegs: Das erste Nachlesen ändert nichts
+            seite.clock.run_for(5000)
+        self.google.antwort_verlieren = True
+        self.zustand.arbeitskalender_pruefen()
+        uhr_bis("Einladung ungeklärt")
+        self.google.antwort_verlieren = False
+        self.spaeter(minutes=3)
+        self.zustand.arbeitskalender_pruefen()
+        uhr_bis("Einladung gesendet")
 
     def test_neue_vorschau_uebernimmt_nur_von_hand_geaenderte_zeiten(self):
         seite = self.seite(test_buchen.HANDY)
