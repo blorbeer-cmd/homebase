@@ -53,6 +53,7 @@ Standardmäßig ist alles ausgeschaltet.
   bis ihre Zeit vorbei ist: homebase kann dann nicht wissen, ob sie im Arbeitskalender noch stehen. Verbindet ihr ein anderes Google-Konto, kann homebase
   alte Blocker nicht mehr ändern und sagt das.
 - Dürfen mehrere verbundene Google-Konten schreiben, bleibt homebase bei dem Konto, in dem der Kalender „Privat“ schon liegt.
+  Verschickte Blocker ändert und sagt es immer über das Konto ab, aus dem sie kamen.
 - Wird eine Aufgabe auf eine schon vergangene Uhrzeit vorgezogen, schickt homebase die Änderung trotzdem, damit die alte Zeit im Arbeitskalender frei
   wird. Eine Einladung, die nie angekommen ist, geht nach ihrer Zeit nicht mehr hinaus.
 
